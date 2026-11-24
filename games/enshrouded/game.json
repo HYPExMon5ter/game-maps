@@ -1,0 +1,89 @@
+{
+  "id": "enshrouded",
+  "name": "Enshrouded",
+  "process": "enshrouded.exe",
+  "steamAppId": 1203620,
+  "liveFeatures": false,
+  "engine": "keen",
+  "unitsPerMeter": 1,
+  "defaultHotkeys": [
+    {
+      "action": "toggle_map",
+      "vk": 77
+    }
+  ],
+  "maps": [
+    {
+      "id": "embervale",
+      "name": "Embervale",
+      "layers": [
+        "surface",
+        "caves"
+      ],
+      "background": "#1e1828",
+      "tiles": {
+        "url": "tiles/surface/{z}/{x}/{y}.webp",
+        "tileSize": 256,
+        "minNativeZoom": 3,
+        "maxNativeZoom": 8,
+        "maxZoom": 11
+      },
+      "projection": {
+        "east": "x",
+        "north": "z",
+        "up": "y",
+        "minEast": 0.0,
+        "maxEast": 10240.0,
+        "minNorth": 0.0,
+        "maxNorth": 10240.0,
+        "tileZoom": 3,
+        "tileX": 3,
+        "tileY": 3
+      }
+    }
+  ],
+  "biomes": [
+    { "id": 1, "name": "Springlands", "color": "#9ccc65" },
+    { "id": 2, "name": "Kindlewastes", "color": "#ffb74d" },
+    { "id": 3, "name": "Veilwater Basin", "color": "#4fc3f7" },
+    { "id": 4, "name": "Nomad Highlands", "color": "#d4a373" },
+    { "id": 5, "name": "Revelwood", "color": "#2e7d32" },
+    { "id": 6, "name": "Albaneve Summits", "color": "#e0f2f1" },
+    { "id": 7, "name": "Blackmire", "color": "#6d4c41" },
+    { "id": 8, "name": "Cinder's Cradle", "color": "#ef5350" }
+  ],
+  "biomeLayer": true,
+  "groups": [
+    { "id": "travel", "name": "Travel & Flame", "categories": ["spire", "fast-travel", "flame-shrine", "obelisk", "gem-forge"] },
+    { "id": "places", "name": "Places", "categories": ["location", "camp", "farm", "mine", "cave"] },
+    { "id": "danger", "name": "Enemies & Shroud", "categories": ["enemy-camp", "balefire", "shroud-root", "shroud-lair"] },
+    { "id": "dungeons", "name": "Dungeons", "categories": ["dungeon", "vault", "night-sanctum", "tomb", "hollow-halls"] },
+    { "id": "loot", "name": "Loot & Collectibles", "categories": ["collectible", "gold-chest", "silver-chest"] },
+    { "id": "quests", "name": "Quests", "categories": ["search-area"] }
+  ],
+  "categories": [
+    { "id": "spire", "name": "Ancient Spires", "color": "#4dd0e1", "icon": "builtin:flag", "shape": "hexagon", "visible": true, "visitInside": true },
+    { "id": "fast-travel", "name": "Fast Travel Points", "color": "#26c6da", "icon": "builtin:pin", "shape": "hexagon", "visible": true },
+    { "id": "flame-shrine", "name": "Flame Sanctums & Shrines", "color": "#ff8a65", "icon": "game:mapmarker_flame_essence", "visible": true, "split": true },
+    { "id": "obelisk", "name": "Ancient Obelisks", "color": "#b39ddb", "icon": "builtin:book", "visible": true },
+    { "id": "gem-forge", "name": "Gem Forges", "color": "#f06292", "icon": "builtin:gem", "visible": true },
+    { "id": "location", "name": "Locations", "color": "#ffd54f", "icon": "game:mapmarker_village", "shape": "square", "visible": true },
+    { "id": "camp", "name": "Camps", "color": "#a1887f", "icon": "game:mapmarker_survivorcamp", "visible": true },
+    { "id": "farm", "name": "Farms & Groves", "color": "#aed581", "icon": "game:mapmarker_farm", "visible": true },
+    { "id": "mine", "name": "Mines", "color": "#90a4ae", "icon": "game:mapmarker_mine", "visible": true },
+    { "id": "cave", "name": "Caves & Passages", "color": "#8d6e63", "icon": "game:mapmarker_cave", "visible": true, "entrance": true },
+    { "id": "enemy-camp", "name": "Enemy Camps", "color": "#e53935", "icon": "game:mapmarker_special_enemy_camp", "shape": "shield", "visible": true },
+    { "id": "balefire", "name": "Balefire Garrisons", "color": "#c62828", "icon": "builtin:skull", "shape": "shield", "visible": true },
+    { "id": "shroud-root", "name": "Shroud Roots & Elixir Wells", "color": "#ab47bc", "icon": "builtin:leaf", "visible": true, "split": true },
+    { "id": "shroud-lair", "name": "Shroud Lairs", "color": "#7b1fa2", "icon": "game:mapmarker_fognest", "shape": "shield", "visible": true },
+    { "id": "dungeon", "name": "Dungeons & Temples", "color": "#ffa726", "icon": "game:mapmarker_dungeon", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "vault", "name": "Ancient Vaults & Chambers", "color": "#ffca28", "icon": "builtin:lock", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "night-sanctum", "name": "Night Sanctums", "color": "#5c6bc0", "icon": "builtin:bunker", "shape": "square", "visible": true },
+    { "id": "tomb", "name": "Hidden Tombs", "color": "#bcaaa4", "icon": "game:mapmarker_tomb", "shape": "square", "visible": true },
+    { "id": "hollow-halls", "name": "Hollow Halls", "color": "#ff7043", "icon": "builtin:cave", "shape": "square", "visible": true },
+    { "id": "collectible", "name": "Collectibles", "color": "#ce93d8", "icon": "builtin:crown", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "gold-chest", "name": "Golden Chests", "color": "#ffd700", "icon": "game:icon_chest", "shape": "diamond", "visible": true },
+    { "id": "silver-chest", "name": "Silver Chests", "color": "#cfd8dc", "icon": "builtin:chest", "shape": "diamond", "visible": false },
+    { "id": "search-area", "name": "Quest Search Areas", "color": "#fff176", "icon": "game:mapmarker_investigation", "visible": false }
+  ]
+}

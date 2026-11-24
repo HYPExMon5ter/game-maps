@@ -1,0 +1,107 @@
+"""Tests for the Enshrouded map: python -I -m unittest discover -s tools/mapgen"""
+import os
+import sys
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import enshrouded  # noqa: E402
+
+
+class Mosaic(unittest.TestCase):
+    def test_tiles_are_numbered_from_the_south(self):
+        tiles = {(x, y): np.full((2, 2), 10 * x + y, dtype=np.uint8) for x in range(2) for y in range(2)}
+        m = enshrouded.tile_mosaic(tiles, 2)
+        # North up: the top row of tiles is y = 1.
+        self.assertEqual(m[0, 0], 1)
+        self.assertEqual(m[0, 3], 11)
+        self.assertEqual(m[3, 0], 0)
+        self.assertEqual(m[3, 3], 10)
+
+    def test_a_tile_keeps_its_own_rows(self):
+        t = np.array([[1, 1], [2, 2]], dtype=np.uint8)
+        m = enshrouded.tile_mosaic({(0, 0): t}, 1)
+        self.assertEqual(m[0, 0], 1)
+
+
+class Elevation(unittest.TestCase):
+    def test_tint_follows_height(self):
+        low, high = enshrouded.tint(np.array([600.0, 1700.0]))
+        self.assertGreater(high.sum(), low.sum())
+        self.assertEqual(enshrouded.tint(np.array([0.0]))[0].tolist(), list(map(float, enshrouded.TINT[0][1])))
+
+    def test_contour_lines_sit_on_their_levels(self):
+        # A slope rising 1 m per pixel from 0 to 63: lines at 0, 20, 40, 60.
+        h = np.tile(np.arange(64, dtype=np.float32), (8, 1))
+        a = enshrouded.contour_alpha(h, 20.0, 0.9)
+        self.assertGreater(a[4, 20], 0.9)
+        self.assertGreater(a[4, 40], 0.9)
+        self.assertEqual(a[4, 30], 0.0)
+
+    def test_flat_ground_has_no_lines(self):
+        a = enshrouded.contour_alpha(np.full((8, 8), 40.0, dtype=np.float32), 20.0, 0.9)
+        self.assertEqual(a.max(), 0.0)
+
+    def test_upsampling_keeps_cell_centres(self):
+        a = np.arange(16, dtype=np.float32).reshape(4, 4)
+        up = enshrouded.upsample(a, 8, order=1)
+        self.assertEqual(up.shape, (8, 8))
+        self.assertAlmostEqual(float(up[0, 0]), 0.0)
+        self.assertAlmostEqual(float(up[-1, -1]), 15.0)
+
+
+def world(markers, placements):
+    return {"markerTemplates": markers, "placements": placements}
+
+
+class BiomeNames(unittest.TestCase):
+    def setUp(self):
+        # Row 0 south: biome 1 in the south half, 2 in the north.
+        self.biome = np.zeros((4, 4), dtype=np.uint8)
+        self.biome[:2] = 1
+        self.biome[2:] = 2
+
+    def test_a_biome_takes_the_region_its_markers_stand_in(self):
+        w = world(
+            {"a": {"label": "Springlands Gem Forge"}, "b": {"label": "<location>Revelwood</location>"}},
+            {"a": [[1.0, 0.0, 1.0], [5.0, 0.0, 3.0]], "b": [[1.0, 0.0, 13.0]]},
+        )
+        self.assertEqual(enshrouded.biome_names(w, self.biome, 4.0), {1: "Springlands", 2: "Revelwood"})
+
+    def test_a_stray_marker_does_not_take_a_biome(self):
+        w = world(
+            {"a": {"label": "Springlands"}, "b": {"label": "Revelwood"}},
+            {"a": [[1.0, 0.0, 1.0], [1.0, 0.0, 2.0], [1.0, 0.0, 13.0]], "b": [[1.0, 0.0, 13.0], [2.0, 0.0, 14.0], [3.0, 0.0, 15.0]]},
+        )
+        self.assertEqual(enshrouded.biome_names(w, self.biome, 4.0), {1: "Springlands", 2: "Revelwood"})
+
+
+class BiomeOutlines(unittest.TestCase):
+    def test_each_biome_has_an_outline_and_a_label_inside_it(self):
+        biome = np.zeros((64, 64), dtype=np.uint8)
+        biome[:, :32] = 1
+        biome[:, 32:] = 2
+        land = np.ones_like(biome, dtype=bool)
+        out = enshrouded.biome_outlines(biome, land, 8.0)
+        self.assertEqual(sorted(out), [1, 2])
+        east, north = out[1]["label"]
+        self.assertLess(east, 32 * 8.0)
+        self.assertTrue(out[1]["polygons"] and out[1]["polygons"][0][0])
+
+    def test_the_void_and_specks_have_no_outline(self):
+        biome = np.ones((64, 64), dtype=np.uint8)
+        land = np.zeros_like(biome, dtype=bool)
+        land[2:4, 2:4] = True
+        self.assertEqual(enshrouded.biome_outlines(biome, land, 8.0), {})
+
+
+class Projection(unittest.TestCase):
+    def test_world_square(self):
+        p = enshrouded.projection()
+        self.assertEqual((p["east"], p["north"], p["up"]), ("x", "z", "y"))
+        self.assertEqual((p["minEast"], p["maxEast"], p["minNorth"], p["maxNorth"]), (0.0, 10240.0, 0.0, 10240.0))
+
+
+if __name__ == "__main__":
+    unittest.main()

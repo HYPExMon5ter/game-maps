@@ -14,7 +14,12 @@ games/*/3d/
 games/*/build/
 games/*/icons/game/
 games/*/preview*.png
+games/*/biomes.bin
+games/*/biomes.json
 
 # .NET build output of the map tools.
 tools/mapgen/*/bin/
 tools/mapgen/*/obj/
+
+# Build output of the Rust map tools.
+tools/mapgen/*/target/

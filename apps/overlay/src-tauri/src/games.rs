@@ -202,6 +202,7 @@ mod tests {
             include_str!("../../../../games/sunkenland/game.json"),
             include_str!("../../../../games/sons-of-the-forest/game.json"),
             include_str!("../../../../games/stranded-deep/game.json"),
+            include_str!("../../../../games/enshrouded/game.json"),
         ] {
             let game: serde_json::Value = serde_json::from_str(text).unwrap();
             let ids: Vec<&str> = game["categories"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
@@ -235,6 +236,17 @@ mod tests {
         assert_eq!(game.process, "Grounded2Steam-Win64-Shipping.exe");
         assert_eq!(game.steam_app_id, Some(2661300));
         assert!(game.live_features && !game.world_maps && !game.game_map);
+    }
+
+    #[test]
+    fn parses_enshrouded_game_json() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
+        let games = load_registry(&path);
+        let game = games.iter().find(|g| g.id == "enshrouded").expect("enshrouded registered");
+        assert_eq!(game.process, "enshrouded.exe");
+        assert_eq!(game.steam_app_id, Some(1203620));
+        // A fixed world: its map is a map pack.
+        assert!(!game.world_maps);
     }
 
     #[test]
