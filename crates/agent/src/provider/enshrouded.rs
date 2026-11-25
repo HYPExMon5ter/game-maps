@@ -68,6 +68,15 @@ impl PoseFields {
     }
 }
 
+/// Where the camera's vertical field of view is in the local player's `ClientPlayerInput`
+/// (`data.camera.fovY`, radians): the camera the client sends the server.
+fn fov_field(keen: &Keen) -> Result<usize, String> {
+    let f = |ty: &str, field: &str, want: &str| keen.field(ty, field, Some(want)).map_err(|e| e.to_string());
+    Ok(f("keen::ecs::ClientPlayerInput", "data", "keen::ecs::ClientPlayerInputData")?
+        + f("keen::ecs::ClientPlayerInputData", "camera", "keen::ecs::ClientCamera")?
+        + f("keen::ecs::ClientCamera", "fovY", "keen::float32")?)
+}
+
 /// What `player_ui` saw last.
 #[derive(Debug, Default, Clone)]
 struct Players {
@@ -79,6 +88,8 @@ struct Players {
 /// What the systems read, for the tick to pick up.
 struct Reads {
     players: Mutex<Players>,
+    /// The camera's vertical field of view, radians, as the client sends it.
+    fov_y: Mutex<Option<f32>>,
     notes: Mutex<Vec<String>>,
     camera: Arc<Mutex<Option<Camera>>>,
 }
@@ -112,7 +123,12 @@ impl Enshrouded {
         // Enshrouded's own systems and types, which another Keen game wouldn't have.
         engine.keen.system(PLAYERS).ok()?;
         engine.keen.type_info("keen::ecs::PlayerWaypoint").ok()?;
-        let reads = Arc::new(Reads { players: Mutex::new(Players::default()), notes: Mutex::new(Vec::new()), camera: engine.camera.clone() });
+        let reads = Arc::new(Reads {
+            players: Mutex::new(Players::default()),
+            fov_y: Mutex::new(None),
+            notes: Mutex::new(Vec::new()),
+            camera: engine.camera.clone(),
+        });
         let steam = Steam::load();
         if steam.is_none() {
             reads.note("Steam isn't available: no multiplayer session".into());
@@ -138,6 +154,7 @@ impl Enshrouded {
         let transform = keen.field("keen::ecs::RenderTransform", "transform", Some("keen::WorldTransform")).map_err(|e| e.to_string())?;
         let body = PoseFields::of(keen, "keen::WorldTransform", "position", "orientation", transform)?;
         let column = query.index("RenderTransform").ok_or_else(|| format!("{PLAYERS} doesn't read RenderTransform"))?;
+        let input = query.index("ClientPlayerInput").zip(fov_field(keen).map_err(|e| self.reads.note(format!("the camera's field of view is unavailable: {e}"))).ok());
         let reads = self.reads.clone();
         let (seen_once, unreadable) = (AtomicBool::new(false), AtomicBool::new(false));
         engine.watch(query, move |q, ctx| {
@@ -150,6 +167,11 @@ impl Enshrouded {
             reads.note_once(&seen_once, || format!("{PLAYERS}: {}", view.describe()));
             if let Ok(mut p) = reads.players.try_lock() {
                 *p = players;
+            }
+            let (Some((column, fov_y)), Some(row)) = (input, view.local_row()) else { return };
+            let fov = view.component(row, column).and_then(|at| mem::try_read::<f32>(at + fov_y));
+            if let Ok(mut f) = reads.fov_y.try_lock() {
+                *f = fov.filter(|v| *v > 0.1 && *v < 3.0);
             }
         })
     }
@@ -164,8 +186,9 @@ impl Enshrouded {
             let Some(view) = (unsafe { q.view(ctx) }) else { return };
             match view.transform_resources()[..] {
                 [camera] => {
+                    let fov_y = reads.fov_y.try_lock().ok().and_then(|f| *f);
                     if let (Some(p), Ok(mut c)) = (pose.read(camera), reads.camera.try_lock()) {
-                        *c = Some(Camera { position: to_proto(p.position), orientation: p.orientation, at: Instant::now() });
+                        *c = Some(Camera { position: to_proto(p.position), orientation: p.orientation, fov_y, at: Instant::now() });
                     }
                 }
                 ref other => reads.note_once(&odd, || format!("{CAMERA}: {} transform resources, not one; no camera", other.len())),

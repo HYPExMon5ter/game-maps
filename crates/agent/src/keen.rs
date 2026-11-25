@@ -26,7 +26,7 @@ use crate::walk::World;
 /// How long a value read in a system counts as now: past it, the system hasn't run (a
 /// menu, a loading screen).
 pub const FRESH: Duration = Duration::from_millis(750);
-/// Vertical field of view the game's camera uses unless it says otherwise, degrees.
+/// Vertical field of view assumed when the game doesn't say, degrees.
 const DEFAULT_FOV_Y: f32 = 60.0;
 
 /// A `keen::WorldPosition` (three 32.32 fixed-point metres) as the agent's position.
@@ -49,6 +49,8 @@ pub fn rotate(q: [f32; 4], v: [f32; 3]) -> Vec3 {
 pub struct Camera {
     pub position: Vec3,
     pub orientation: [f32; 4],
+    /// Vertical field of view, radians, when known.
+    pub fov_y: Option<f32>,
     pub at: Instant,
 }
 
@@ -146,7 +148,7 @@ impl Engine for KeenEngine {
             position: camera.position,
             forward: rotate(camera.orientation, [0.0, 0.0, 1.0]),
             up: rotate(camera.orientation, [0.0, 1.0, 0.0]),
-            fov_y: DEFAULT_FOV_Y,
+            fov_y: camera.fov_y.map_or(DEFAULT_FOV_Y, f32::to_degrees),
             aspect: self.aspect(),
         })
     }
