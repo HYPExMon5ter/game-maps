@@ -170,9 +170,20 @@ otherwise "Player".
 
 ### Cost
 
-Two detours, each reading a few dozen words per frame (one row per player): under 5 µs per
-frame in a debug build, nothing measurable against the game's frame time. The reflection
-scan at injection takes about 0.3 s on a worker thread.
+Each watched system logs what its read costs over its first 2000 frames. Measured in the
+game with the release agent (one player, standing in the Cinder Vault):
+
+| System | Median | 99th percentile | Worst |
+|---|---|---|---|
+| `player_ui` | 2.4 µs | 5.0 µs | 0.7 ms |
+| `player_camera_transform` | 3.5 µs | 5.4 µs | 8 ms |
+
+The worst calls are a readable-memory check (`VirtualQuery`) that waits on the address
+space lock while other threads stream. With regions re-checked every 250 ms (as in
+`unreal-runtime`) one call in a hundred took about 7 ms, so `keen-runtime` trusts a region
+for 5 s; an occasional re-check can still take milliseconds (see
+[planned features](../planned-features.md#enshrouded)). The hook paths don't allocate. The
+reflection scan at injection takes about 0.3 s on the agent's own thread.
 
 ### After a game patch
 
@@ -180,9 +191,9 @@ scan at injection takes about 0.3 s on a worker thread.
    system (`player_ui: 1 rows, entities [...], ... local player Some(1)`), or the lookup that
    failed.
 2. For the map data, re-run the three commands under [Map data](#map-data) and publish.
-3. If a system was renamed, list systems with their components: a reflection reader over the
-   executable's `.rdata` (`keen-runtime/src/reflect.rs` works on any byte slice), or the
-   `scratch` approach in this page's history.
+3. If a system was renamed, list the systems with their components to find its successor:
+   `keen_runtime::Reflection::scan` works on any copy of `.rdata`, and the agent's log names
+   every lookup that failed.
 
 ### Input
 

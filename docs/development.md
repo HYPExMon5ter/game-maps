@@ -48,9 +48,10 @@ cd apps/overlay && bun run lint && bun run build && bun run test
 | `crates/agent` | The agent loaded into the game: frame hook, pipe server, per-game providers |
 | `crates/unity-runtime` | Name-based access to a Unity scripting runtime (IL2CPP or Mono) from inside the process |
 | `crates/unreal-runtime` | Name-based access to an Unreal Engine 5 game's objects, properties and functions from inside the process |
+| `crates/keen-runtime` | Name-based access to a Keen engine game's reflection and ECS queries from inside the process |
 | `crates/protocol` | Messages between the app and the agent (versioned) |
 | `games/<id>` | Per-game definition (`game.json`), pins, and generated tiles and icons |
-| `tools/mapgen` | Builds map tiles and icons from game files (`grounded2-extract` is a .NET tool for Unreal games' files) |
+| `tools/mapgen` | Builds map tiles and icons from game files (`grounded2-extract` is a .NET tool for Unreal games' files, `enshrouded-extract` a Rust tool for Keen's archive) |
 | `tools/pins` | Builds `pins.json` from in-game world exports |
 | `tools/mappack` | Publishes a game's map data, and lists the maps a game update left behind |
 | `tools/release.py`, `tools/version.py` | App releases (see [Releasing](releasing.md)) |
@@ -123,6 +124,19 @@ build of the agent), and:
 python -I tools/pins/grounded2.py --out games/grounded-2 --data <data dir>/data.json "%LOCALAPPDATA%/com.gamemaps.overlay/exports/<export>.json"
 ```
 
+### Enshrouded
+
+Everything comes from the game's archive, read by a Rust tool (built on its own, not part of
+the workspace) on kfc-parser; no in-game step.
+
+```sh
+cargo run --release --manifest-path tools/mapgen/enshrouded-extract/Cargo.toml -- --game "D:/SteamLibrary/steamapps/common/Enshrouded" export --out <data dir>
+.venv/Scripts/python -I tools/mapgen/enshrouded.py --data <data dir> --out games/enshrouded
+python -I tools/pins/enshrouded.py --out games/enshrouded <data dir>/world.json
+```
+
+See [Enshrouded](games/enshrouded.md#map-data).
+
 ### Valheim
 
 Nothing to generate or publish: worlds come from a seed, so each map and its pins are read
@@ -144,12 +158,15 @@ the map and pins come from the running game. See [Stranded Deep](games/stranded-
    worlds, set `worldMaps` in `game.json` and implement `Provider::read_world_map` instead.
 3. Add the `game.json` to `bundle.resources` in `apps/overlay/src-tauri/tauri.conf.json`.
 4. For live location and teleport, add a provider in `crates/agent/src/provider/` and
-   register it in `provider::detect` (Unity) or `provider::detect_unreal` (Unreal Engine 5).
+   register it in `provider::detect` (Unity), `provider::detect_unreal` (Unreal Engine 5) or
+   `provider::detect_keen` (Keen's Holistic engine).
    IL2CPP and Mono games use the same runtime API; Unreal games get the engine-level parts
    (local player, camera, traces, navigation) from `crates/agent/src/unreal.rs`. A
    development build of the agent writes every type an Unreal game has to
-   `%TEMP%\game-maps-unreal-types.txt`, which is where to look up names. Without a
-   provider, the game works as a static map.
+   `%TEMP%\game-maps-unreal-types.txt`, which is where to look up names. Keen games get
+   reflection lookups and system queries from `keen-runtime`, and read the game at the entry
+   of systems watched with `KeenEngine::watch` (see [Enshrouded](games/enshrouded.md#engine)).
+   Without a provider, the game works as a static map.
 5. Publish its map pack and release the app. The launcher lists the game automatically.
 6. Add its page to `docs/supported-games/`, with screenshots in `docs/images/<id>/`, and
    add it to [Supported games](../README.md#supported-games) and the GitHub topics. Don't

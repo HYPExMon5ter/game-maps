@@ -181,6 +181,22 @@ yet), **Deferred** (wanted, waiting on something).
 | Underground layer | Idea | The facility under the cooler and the labs under the outposts share the park's map for now. The game has no separate painting of them. |
 | Time on the mini-map | Built | The game's clock and day. Weather isn't read yet. |
 
+## Enshrouded
+
+Built: the map (height, relief, contours, water, Shroud), biomes, about 2 200 pins, the 3D
+terrain, live location, facing and camera, the map key, the Steam session. Left:
+
+| Feature | Status | Why |
+|---|---|---|
+| Waypoint and pings, both ways | Not working | Writing the request into `ClientPlayerInput.data.waypointAction` at `player_ui`'s entry sticks, but the server never acts on it: the request has to go where the client input builder takes it from, or be marked changed. Find the builder (enshwick's `input.client_build` route starts from it) and write there. Then reading the game's markers, waypoint and pings (the interface's marker list after `replicate_map_markers_for_ui`, `UiPingEvent`), and the protocol message for mirroring the app's tracked target as the game's waypoint. |
+| Teleport | Not started | Joined clients: `TeleportAction` in the client input (target entity, `TeleporterType`, version) is what the game's fast travel sends, so it can reach the player's unlocked fast travel points and altars from any mode, with the game's own refusals; other targets would go to the nearest of those. Hosting: add `keen::ecs::Teleport` (with `searchBestSpawnPosition`) to the player on the server world, between steps. Both need the same input-writing path as the waypoint. |
+| Pins on the game's map | Skipped | Nothing found creates persistent custom markers; appending to the interface's marker list each frame works for mods but is fragile. |
+| Other players' names | Partly | Entities carry no name and no reflected type holds one; with one other player in the Steam lobby, it's their Steam name. The map's player markers have names: read them from the interface's marker list. |
+| Which save is loaded | Not found | No reflected type names it. Own saves share one world in the app, each host's world is its own. |
+| Nearby creatures | Not started | A client system whose query has the enemies (with `RenderTransform` and their template) would do, read the way `player_ui` is. |
+| Re-checking memory off the game's threads | Planned | `keen-runtime` checks memory with `VirtualQuery` inside the game's systems, and that can wait milliseconds on the address space lock. Regions are trusted for 5 s now; re-checking them on the agent's own thread would take the last hitches out. |
+| 3D structures and dungeons | Idea | The terrain is in 3D; the voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |
+
 ## Other games
 
 Ranked by players, how much of Game Maps already applies, and whether the owner has
@@ -199,4 +215,4 @@ anti-cheat stays out: injecting into it and teleporting could get players banned
 | The Forest | 5k | Unity | Idea | Same audience as Sons of the Forest, and caves make a map useful. |
 | Raft | 7k | Unity | Idea | |
 | Project Zomboid | 46k | Java | Deferred | Needs a third agent type, and its servers may reject teleports. A strong candidate later. |
-| Enshrouded | 41k | Custom | Deferred | Nothing to look up by name, so live features would break with every patch. A static map is possible. |
+| Enshrouded | 41k | Keen (Holistic) | Built | The executable carries the engine's reflection, so a third runtime reads it by name: see below. |
