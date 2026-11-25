@@ -250,7 +250,7 @@ impl Provider<KeenEngine> for Enshrouded {
             Some(l) if !l.owned => format!("host:{}", l.owner),
             _ => "own".to_owned(),
         };
-        snap.world = snap.local.is_some().then(|| GameWorld { id, name: None, kind });
+        snap.world = snap.local.is_some().then_some(GameWorld { id, name: None, kind });
         snap
     }
 
