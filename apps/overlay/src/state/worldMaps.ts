@@ -1,11 +1,12 @@
 // Generated worlds (`GameDefinition.worldMaps`): their maps are made from the running game
 // (`src-tauri/src/worldmaps.rs`), and the game's map can carry the player's pins.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { DEATH_PIN } from '../lib/actions'
 import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
+import { resolveTracked } from '../lib/tracking'
 import { loadWorldPins, worldMapBase } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
@@ -140,6 +141,31 @@ export function useWorldExtras() {
   useGameOptions()
   useClearedDungeons()
   useDiscoveredPlaces()
+}
+
+/**
+ * Makes what the player tracks the game's own waypoint, in games that have one, while the
+ * game's map setting is on: players without Game Maps see where they're headed. Sent when
+ * the target changes (a moving target where it was then); cleared when tracking stops, if
+ * this set it.
+ */
+export function useGameWaypoint() {
+  const gameId = useStore((s) => s.game?.id)
+  const enabled = useGameSetting(gameId, 'gameMap')
+  const can = useStore((s) => !!s.status?.capabilities?.game_waypoint && !!s.snapshot?.local)
+  const tracked = useStore((s) => s.tracked)
+  const set = useRef(false)
+  useEffect(() => {
+    if (!enabled || !can) return
+    const position = tracked ? resolveTracked(tracked, useStore.getState().snapshot).position : undefined
+    if (position) {
+      set.current = true
+      backend.setGameWaypoint(position).catch((e: unknown) => logUiError(`could not set the game's waypoint: ${String(e)}`))
+    } else if (set.current) {
+      set.current = false
+      backend.setGameWaypoint(null).catch((e: unknown) => logUiError(`could not clear the game's waypoint: ${String(e)}`))
+    }
+  }, [enabled, can, tracked])
 }
 
 /** Keeps the game's own map in line with the player's pins in the world they're in. */

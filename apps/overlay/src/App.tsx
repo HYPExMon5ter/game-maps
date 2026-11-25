@@ -21,7 +21,7 @@ import { acceptLatestRequest, announce, useSync, useSyncMirror } from './lib/syn
 import { startPersisting } from './state/persist'
 import { useTrail } from './state/trail'
 import { loadWorldView, useWorldTracking } from './state/useWorlds'
-import { useGamePins, useWorldExtras, useWorldMaps } from './state/worldMaps'
+import { useGamePins, useGameWaypoint, useWorldExtras, useWorldMaps } from './state/worldMaps'
 import { useFog } from './state/fog'
 import { selectAllPins, useStore } from './state/store'
 import type { Hotkey } from './lib/protocol'
@@ -438,6 +438,7 @@ function OverlayApp() {
   useFog(true)
   useWorldMaps(true)
   useGamePins()
+  useGameWaypoint()
   useWorldExtras()
   useHudSync()
   useTrackedCount()

@@ -4,6 +4,7 @@
   "process": "enshrouded.exe",
   "steamAppId": 1203620,
   "liveFeatures": true,
+  "gameMap": true,
   "engine": "keen",
   "unitsPerMeter": 1,
   "defaultHotkeys": [
