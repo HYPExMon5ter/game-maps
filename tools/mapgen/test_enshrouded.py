@@ -1,4 +1,5 @@
 """Tests for the Enshrouded map: python -I -m unittest discover -s tools/mapgen"""
+import json
 import os
 import sys
 import unittest
@@ -101,6 +102,13 @@ class Projection(unittest.TestCase):
         p = enshrouded.projection()
         self.assertEqual((p["east"], p["north"], p["up"]), ("x", "z", "y"))
         self.assertEqual((p["minEast"], p["maxEast"], p["minNorth"], p["maxNorth"]), (0.0, 10240.0, 0.0, 10240.0))
+
+    def test_the_3d_index_uses_the_map_id(self):
+        # The app looks the terrain up by the map's id in game.json.
+        game = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "games", "enshrouded", "game.json")
+        with open(game, encoding="utf8") as f:
+            maps = [m["id"] for m in json.load(f)["maps"]]
+        self.assertEqual(maps, [enshrouded.MAP_ID])
 
 
 if __name__ == "__main__":

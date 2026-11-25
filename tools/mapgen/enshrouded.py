@@ -46,6 +46,8 @@ import mesh3d  # noqa: E402
 from icons import trim_icon, write_icon_index  # noqa: E402
 from tiles import write_tiles, write_tiles_meta  # noqa: E402
 
+# The map's id in game.json, which the 3D index is keyed by.
+MAP_ID = "embervale"
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
 WORLD = 10240.0
 # 1.25 m per pixel: the relief is 1 m, so finer would only blur it.
@@ -316,7 +318,7 @@ def main() -> None:
     biomes = write_biomes(d, args.out)
     write_icons(args.data, args.out)
     terrain = write_terrain(d, args.out)
-    mesh3d.update_index(args.out, "surface", terrain=terrain)
+    mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
     print(f"tiles z{zooms[0]}..{zooms[1]}, biomes {[b['name'] for b in biomes]}, terrain z{terrain['minNativeZoom']}..{terrain['maxNativeZoom']}")
     print("projection:", json.dumps(projection()))
     print("biomes:", json.dumps(biomes))
