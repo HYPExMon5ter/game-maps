@@ -1,6 +1,7 @@
 //! Game providers: per-game knowledge of where the player, other players, and the
 //! teleport routine live. Everything game-specific in the agent goes here.
 
+mod enshrouded;
 mod grounded2;
 mod sotf;
 mod stranded_deep;
@@ -13,6 +14,7 @@ use unity_runtime::{Physics, Runtime, Vector3};
 pub use crate::engine::Cx;
 use crate::engine::{Engine, UnityEngine};
 use crate::hook::HookTarget;
+use crate::keen::KeenEngine;
 use crate::unreal::UnrealEngine;
 use crate::worldmap::WorldMapCapture;
 
@@ -183,6 +185,11 @@ pub fn detect(rt: &Runtime) -> Option<Box<dyn Provider<UnityEngine>>> {
 /// Picks the provider for the running Unreal game, if one exists.
 pub fn detect_unreal(engine: &UnrealEngine) -> Option<Box<dyn Provider<UnrealEngine>>> {
     grounded2::Grounded2::detect(engine).map(|p| Box::new(p) as Box<dyn Provider<UnrealEngine>>)
+}
+
+/// Picks the provider for the running Keen engine game, if one exists.
+pub fn detect_keen(engine: &KeenEngine) -> Option<Box<dyn Provider<KeenEngine>>> {
+    enshrouded::Enshrouded::detect(engine).map(|p| Box::new(p) as Box<dyn Provider<KeenEngine>>)
 }
 
 /// Layers games commonly use for things that aren't the world's solid geometry.

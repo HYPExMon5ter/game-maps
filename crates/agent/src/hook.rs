@@ -22,6 +22,10 @@
 //!
 //! Unreal games always tick from the message pump: their game thread pumps messages once
 //! at the start of each frame, outside any world or object work.
+//!
+//! Keen engine games tick from the message pump too, and read the game from detours on
+//! reflected ECS systems ([`install_callback`]): those run on the engine's worker threads,
+//! with the system's context as their first argument, which the thunk passes on.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -66,8 +70,8 @@ pub const ENGINE_TARGETS: &[HookTarget] = &[
     target("UnityEngine.EventSystems", "EventSystem", "Update", Shape::Instance0),
 ];
 
-/// Frame hook slots, plus one for the quit hook.
-const SLOTS: usize = 6;
+/// Hook slots (frame hooks and callbacks), plus one for the quit hook.
+const SLOTS: usize = 10;
 const QUIT_SLOT: usize = SLOTS;
 /// Hooked code addresses, and the trampolines to the original code the thunks jump to.
 static TARGETS: [AtomicUsize; SLOTS + 1] = [const { AtomicUsize::new(0) }; SLOTS + 1];
@@ -77,12 +81,20 @@ static GAME_MAPS_HOOK_ORIGINALS: [AtomicUsize; SLOTS + 1] = [const { AtomicUsize
 /// hooks can't be freed under them (see [`remove`]).
 static IN_THUNK: AtomicU32 = AtomicU32::new(0);
 
+/// What a callback slot runs instead of a tick: given the hooked function's first argument.
+pub type Callback = Box<dyn Fn(usize) + Send + Sync>;
+static CALLBACKS: [OnceLock<Callback>; SLOTS] = [const { OnceLock::new() }; SLOTS];
+static CALLBACK_PANICS: AtomicUsize = AtomicUsize::new(0);
+
 /// Called by every thunk, with all argument registers saved, before the original runs.
-extern "C" fn thunk_entry(slot: usize) {
+/// `arg` is the hooked function's first argument.
+extern "C" fn thunk_entry(slot: usize, arg: usize) {
     IN_THUNK.fetch_add(1, Ordering::SeqCst);
     #[cfg(test)]
     tests::ENTRIES.fetch_add(1, Ordering::SeqCst);
-    if let Some(s) = SHARED.get() {
+    if let Some(callback) = CALLBACKS.get(slot).and_then(OnceLock::get) {
+        run_callback(callback, arg);
+    } else if let Some(s) = SHARED.get() {
         if slot == QUIT_SLOT {
             // Unity is quitting (menu quit, Alt+F4, window close): from now on the agent
             // does no more work on the main thread, so it never touches objects or runtime
@@ -93,6 +105,22 @@ extern "C" fn thunk_entry(slot: usize) {
         }
     }
     IN_THUNK.fetch_sub(1, Ordering::SeqCst);
+}
+
+/// Runs a callback on whichever thread the game called the hooked function on. Never once
+/// the agent is stopping, and never more after it keeps panicking.
+fn run_callback(callback: &Callback, arg: usize) {
+    let Some(s) = SHARED.get() else { return };
+    if s.stopping.load(Ordering::Relaxed) || CALLBACK_PANICS.load(Ordering::Relaxed) >= MAX_TICK_PANICS {
+        return;
+    }
+    s.in_tick.fetch_add(1, Ordering::SeqCst);
+    if catch_unwind(AssertUnwindSafe(|| callback(arg))).is_err() {
+        let panics = CALLBACK_PANICS.fetch_add(1, Ordering::SeqCst) + 1;
+        crate::filelog::write(&format!("agent callback panicked ({panics})"));
+        s.log(game_maps_protocol::LogLevel::Error, if panics >= MAX_TICK_PANICS { "a game hook keeps panicking; turned off" } else { "a game hook panicked; continuing" });
+    }
+    s.in_tick.fetch_sub(1, Ordering::SeqCst);
 }
 
 fn run_tick(s: &crate::agent::Shared) {
@@ -113,7 +141,8 @@ fn run_tick(s: &crate::agent::Shared) {
 
 // Windows x64: on entry rsp = 8 (mod 16). Six pushes (48 bytes) plus 0x68 keep the call
 // below 16-byte aligned with 32 bytes of shadow space; xmm0-3 (float arguments) are
-// saved above the shadow space. r10/r11 carry Mono's hidden arguments in some calls.
+// saved above the shadow space. r10/r11 carry Mono's hidden arguments in some calls. The
+// hooked function's first argument (rcx) goes to the entry as its second.
 macro_rules! thunks {
     ($($slot:literal => $name:ident),* $(,)?) => {
         $(
@@ -131,6 +160,7 @@ macro_rules! thunks {
                 "movdqu [rsp + 0x30], xmm1",
                 "movdqu [rsp + 0x40], xmm2",
                 "movdqu [rsp + 0x50], xmm3",
+                "mov rdx, rcx",
                 concat!("mov ecx, ", stringify!($slot)),
                 "call {entry}",
                 "movdqu xmm0, [rsp + 0x20]",
@@ -168,7 +198,11 @@ thunks! {
     3 => game_maps_hook_thunk_3,
     4 => game_maps_hook_thunk_4,
     5 => game_maps_hook_thunk_5,
-    6 => game_maps_hook_thunk_quit,
+    6 => game_maps_hook_thunk_6,
+    7 => game_maps_hook_thunk_7,
+    8 => game_maps_hook_thunk_8,
+    9 => game_maps_hook_thunk_9,
+    10 => game_maps_hook_thunk_quit,
 }
 
 fn param_count(shape: Shape) -> i32 {
@@ -192,19 +226,36 @@ unsafe fn hook(slot: usize, code: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// A slot nothing is hooked through yet.
+fn free_slot() -> Option<usize> {
+    (0..SLOTS).find(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].get().is_none())
+}
+
+/// Detours the function at `code` to run `callback` with its first argument before the
+/// function itself, on whichever thread calls it.
+pub fn install_callback(code: usize, callback: Callback) -> Result<(), String> {
+    if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) {
+        return Err("already hooked".into());
+    }
+    let slot = free_slot().ok_or("no free hook slot")?;
+    if CALLBACKS[slot].set(callback).is_err() {
+        return Err("hook slot taken".into());
+    }
+    unsafe { hook(slot, code) }
+}
+
 /// Installs every resolvable target. Returns the installed method names; errors for
 /// targets that couldn't be hooked are returned alongside. On Mono, resolving native
 /// code JIT-compiles methods, so call this on an attached thread.
 pub fn install(rt: &Runtime, targets: &[HookTarget]) -> (Vec<String>, Vec<String>) {
     let mut installed = Vec::new();
     let mut errors = Vec::new();
-    let mut slot = 0;
     for t in targets {
         let label = format!("{}.{}::{}", t.namespace, t.class, t.method).trim_start_matches('.').to_owned();
-        if slot >= SLOTS {
+        let Some(slot) = free_slot() else {
             errors.push(format!("{label}: no free hook slot"));
             continue;
-        }
+        };
         let m = match rt.class(t.namespace, t.class).and_then(|c| rt.method(c, t.method, param_count(t.shape))) {
             Ok(m) => m,
             Err(e) => {
@@ -227,10 +278,7 @@ pub fn install(rt: &Runtime, targets: &[HookTarget]) -> (Vec<String>, Vec<String
             continue;
         }
         match unsafe { hook(slot, code) } {
-            Ok(()) => {
-                slot += 1;
-                installed.push(label);
-            }
+            Ok(()) => installed.push(label),
             Err(e) => errors.push(format!("{label}: {e}")),
         }
     }
