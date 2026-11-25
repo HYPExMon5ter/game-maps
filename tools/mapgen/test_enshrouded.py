@@ -97,6 +97,31 @@ class BiomeOutlines(unittest.TestCase):
         self.assertEqual(enshrouded.biome_outlines(biome, land, 8.0), {})
 
 
+class Ground(unittest.TestCase):
+    def test_heights_are_kept_where_a_teleport_can_land(self):
+        height = np.full((6, 6), 800.0, dtype=np.float32)
+        land = np.ones((6, 6), dtype=bool)
+        water = np.zeros((6, 6), dtype=bool)
+        g = enshrouded.ground_grid(height, land, water)
+        self.assertEqual(g.dtype.str, "<u2")
+        self.assertTrue((g == 800 * 16).all())
+
+    def test_water_void_and_cliffs_have_no_height(self):
+        height = np.full((8, 8), 800.0, dtype=np.float32)
+        height[0, 7] = 830.0  # a cliff at the north-east corner
+        land = np.ones((8, 8), dtype=bool)
+        land[0, 0] = False  # void at the south-west corner (row 0 south)
+        water = np.zeros((8, 8), dtype=bool)
+        water[4, 4] = True  # north up
+        g = enshrouded.ground_grid(height, land, water)
+        self.assertEqual(g[0, 0], 0)
+        self.assertEqual(g[7, 7], 0)  # the cliff, now row 0 south
+        self.assertEqual(g[7 - 4, 4], 0)
+        self.assertEqual(g[7 - 4, 5], 0, "water's edge")
+        self.assertEqual(g[7 - 4, 6], 800 * 16)
+        self.assertEqual(g[0, 4], 800 * 16)
+
+
 class Projection(unittest.TestCase):
     def test_world_square(self):
         p = enshrouded.projection()

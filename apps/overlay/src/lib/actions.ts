@@ -4,6 +4,7 @@ import { mapHandle, view3dHandle } from '../map/handle'
 import { isCategoryVisible, selectAllPins, useStore } from '../state/store'
 import { isPinVisible } from './filters'
 import { backend } from './backend'
+import { groundHeight, loadGround } from './ground'
 import { load3d } from './map3d'
 import { terrainHeight } from './terrain'
 import type { Pin } from './game'
@@ -11,7 +12,7 @@ import { LABEL_ZOOM } from '../map/style'
 import { pinById } from './lookup'
 import { nearestUnfound } from './nearest'
 import { mapZoom, toLngLat, type LngLat, toWorld } from './projection'
-import type { LocalPlayer, Vec3, WorldLayer } from './protocol'
+import type { LocalPlayer, TeleportTarget, Vec3, WorldLayer } from './protocol'
 
 export const DEATH_PIN = 'custom-death'
 
@@ -50,17 +51,38 @@ export function teleportBack() {
 /** Height added above an item's exact position so the player lands on its floor, not in it. */
 const PIN_CLEARANCE_METERS = 0.5
 
+/**
+ * A surface spot on the map pack's ground (`ground.bin`), for games whose agent can't find
+ * the ground itself: there with its height when the pack has one for it, left to the agent
+ * to snap otherwise. Undefined when the pack has no ground at all.
+ */
+async function onPackGround(position: Vec3): Promise<TeleportTarget | undefined> {
+  const { game } = useStore.getState()
+  if (!game) return undefined
+  const p = projection()
+  const units = game.unitsPerMeter ?? 1
+  const grid = await loadGround(game.id, p, units)
+  if (!grid) return undefined
+  const ground = groundHeight(grid, position[p.east], position[p.north])
+  if (ground === null) return { kind: 'position', position, snap_to_ground: true, layer: 'surface' }
+  return { kind: 'position', position: { ...position, [p.up]: ground + PIN_CLEARANCE_METERS * units }, snap_to_ground: false, layer: 'surface' }
+}
+
 export function teleportToPin(pin: Pin) {
   const snap = pin.snapToGround === true
   const { game } = useStore.getState()
   const up = projection().up
   const position = snap ? pin.position : { ...pin.position, [up]: pin.position[up] + PIN_CLEARANCE_METERS * (game?.unitsPerMeter ?? 1) }
-  return runTeleport(() => backend.teleport({ kind: 'position', position, snap_to_ground: snap, layer: pin.layer }), pin.name)
+  const own: TeleportTarget = { kind: 'position', position, snap_to_ground: snap, layer: pin.layer }
+  // A surface pin's height may be its marker's, above the ground: the pack's ground is safer.
+  const target = async () => (pin.layer === 'caves' ? own : ((await onPackGround(pin.position)) ?? own))
+  return runTeleport(async () => backend.teleport(await target()), pin.name)
 }
 
 export function teleportToMapPoint(ll: LngLat) {
   const pos = toWorld(projection(), ll, 0)
-  return runTeleport(() => backend.teleport({ kind: 'position', position: pos, snap_to_ground: true }), 'map location')
+  const own: TeleportTarget = { kind: 'position', position: pos, snap_to_ground: true }
+  return runTeleport(async () => backend.teleport((await onPackGround(pos)) ?? own), 'map location')
 }
 
 /** Teleports to an exact spot, height included (picked in the 3D view). */

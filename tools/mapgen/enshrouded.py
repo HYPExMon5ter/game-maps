@@ -276,6 +276,30 @@ def write_biomes(d: dict, out: str) -> list[dict]:
     return [{"id": k, "name": names[k]} for k in sorted(outlines)]
 
 
+# Ground steeper than this across a cell's neighbours (metres) gets no teleport height:
+# between the 8 m cells the ground could be that much above or below the height given.
+GROUND_STEEP = 12.0
+
+
+def ground_grid(height: np.ndarray, land: np.ndarray, water: np.ndarray) -> np.ndarray:
+    """The ground's height where a teleport can land, in 16ths of a metre, row 0 south; 0
+    where it can't: water (the height is the bed), the void, and steep ground. `height` and
+    `water` are north up, `land` row 0 south."""
+    h = height[::-1]
+    steep = ndimage.maximum_filter(h, size=3) - ndimage.minimum_filter(h, size=3) > GROUND_STEEP
+    wet = ndimage.binary_dilation(water[::-1], iterations=1)
+    ok = land & ~wet & ~steep
+    return np.where(ok, np.clip(np.round(h / HEIGHT_STEP), 1, 65535), 0).astype("<u2")
+
+
+def write_ground(d: dict, out: str) -> int:
+    """`ground.bin` (see `ground_grid`); returns the cells with a height."""
+    grid = ground_grid(d["height"], land_mask(d), d["water"])
+    with open(os.path.join(out, "ground.bin"), "wb") as f:
+        f.write(grid.tobytes())
+    return int(np.count_nonzero(grid))
+
+
 def write_icons(data: str, out: str) -> None:
     src = os.path.join(data, "icons")
     dst = os.path.join(out, "icons", "game")
@@ -316,9 +340,11 @@ def main() -> None:
     zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y)
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     biomes = write_biomes(d, args.out)
+    ground = write_ground(d, args.out)
     write_icons(args.data, args.out)
     terrain = write_terrain(d, args.out)
     mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
+    print(f"ground heights for {ground} cells")
     print(f"tiles z{zooms[0]}..{zooms[1]}, biomes {[b['name'] for b in biomes]}, terrain z{terrain['minNativeZoom']}..{terrain['maxNativeZoom']}")
     print("projection:", json.dumps(projection()))
     print("biomes:", json.dumps(biomes))
