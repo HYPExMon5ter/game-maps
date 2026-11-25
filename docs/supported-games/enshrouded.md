@@ -22,9 +22,13 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | **Pins** | About 2,200: Ancient Spires, fast travel points, Flame shrines, obelisks, gem forges, locations, camps, farms, mines, caves, enemy camps, Balefire garrisons, Shroud roots, Shroud lairs, dungeons, vaults, night sanctums, hidden tombs, the Hollow Halls, collectibles and chests |
 | **Underground** | Chests and collectibles in caves, dungeons and vaults on their own layer |
 | **Live location** | You, with your facing, on the map and the mini-map |
+| **Waypoint** | What you track on Game Maps becomes the game's own waypoint, on its compass and map |
+| **Pings** | Pings from Game Maps go out the game's way, so friends without Game Maps get them too |
+| **Teleport** | Fast travel to the spire, fast travel point or altar nearest the spot you pick |
+| **Your saves** | Each of your worlds keeps its own found items and pins |
 | **3D view** | Embervale's terrain in 3D, as a separate download |
 | **Playing together** | Turns on in a hosted or joined game (the Steam lobby) |
-| **Not yet** | Teleport, the game's own markers, waypoint and pings, other players' names, keeping each of your own saves apart |
+| **Not yet** | The game's own markers, waypoint and pings on Game Maps, other players' names, nearby creatures |
 
 ## The height of the land, at every zoom
 
@@ -41,10 +45,29 @@ Your position, facing and camera come from the game's own client, so they work t
 whether you play alone, host, or join a friend's world. The map opens on **M** over the
 game; while it's open the game doesn't move.
 
+## Your waypoint and pings, the game's way
+
+Track a pin, a place or a friend on Game Maps and it becomes the game's own waypoint, on the
+compass with its distance. Stop tracking and it clears. Pings from Game Maps go through the
+game, so friends playing without Game Maps see them too.
+
+## Teleport by fast travel
+
+Enshrouded can't put you on an exact spot, so a teleport fast travels you to the Ancient
+Spire, fast travel point or flame altar nearest where you picked, with the game's own loading
+screen, and tells you which one and how far it is from your spot.
+
+<img src="../images/enshrouded/teleport.png" alt="Fast travelling from the map to the nearest Ancient Spire" width="900">
+
+## In 3D
+
+<img src="../images/enshrouded/3d.png" alt="Embervale's terrain in the 3D view" width="900">
+
 ## Known limits
 
-- Teleport isn't there yet.
-- The game's own map markers, your waypoint and pings don't show up on Game Maps yet, and
-  pings from Game Maps don't reach the game.
+- Teleport goes to the nearest fast travel destination, not the exact spot, and that may be
+  deep in the Shroud. It goes to destinations you haven't unlocked too.
+- The game's own map markers, waypoint and pings don't show up on Game Maps.
 - Other players show on the map, but by name only when there's one other player.
-- Your own saves share one set of found items and pins; a friend's world has its own.
+- Until the game first saves a world you've just made, its finds are kept as a new world
+  and move over once it has saved.

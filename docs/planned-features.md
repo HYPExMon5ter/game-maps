@@ -184,15 +184,19 @@ yet), **Deferred** (wanted, waiting on something).
 ## Enshrouded
 
 Built: the map (height, relief, contours, water, Shroud), biomes, about 2 200 pins, the 3D
-terrain, live location, facing and camera, the map key, the Steam session. Left:
+terrain, live location, facing and camera, the map key, the Steam session, which save is
+loaded, the app's tracked target as the game's waypoint, pings the game's way, and teleport
+as fast travel to the nearest destination. Left:
 
 | Feature | Status | Why |
 |---|---|---|
-| Waypoint and pings, both ways | Not working | Writing the request into `ClientPlayerInput.data.waypointAction` at `player_ui`'s entry sticks, but the server never acts on it: the request has to go where the client input builder takes it from, or be marked changed. Find the builder (enshwick's `input.client_build` route starts from it) and write there. Then reading the game's markers, waypoint and pings (the interface's marker list after `replicate_map_markers_for_ui`, `UiPingEvent`), and the protocol message for mirroring the app's tracked target as the game's waypoint. |
-| Teleport | Not started | Joined clients: `TeleportAction` in the client input (target entity, `TeleporterType`, version) is what the game's fast travel sends, so it can reach the player's unlocked fast travel points and altars from any mode, with the game's own refusals; other targets would go to the nearest of those. Hosting: add `keen::ecs::Teleport` (with `searchBestSpawnPosition`) to the player on the server world, between steps. Both need the same input-writing path as the waypoint. |
+| The game's waypoint, pings and markers in the app | Not found | No client query has them: `PlayerWaypoint` is the server's, pings arrive as `UiPingEvent`s, and the interface's marker list has only the world's markers. Needs the engine's entity lookups (a query descriptor's lookup arrays) or its event queues mapped. |
+| Exact teleport | Not started | Only the host's server can place a player exactly: add `keen::ecs::Teleport` (`targetTransform`, `searchBestSpawnPosition`) to the player on the server world through the engine's add-component command buffer, between steps. For a joined player, the host's app would do it on request (a host-assisted teleport over the sync channel), which needs both to run Game Maps. |
+| Fast travel to unlocked destinations only | Open | The server (offline, as host) fast travels to destinations the player hasn't reached. `MapMarkerVisibilityState` is readable alongside each marker; whether it tells unlocked apart wasn't checked (MapTest hasn't unlocked any). Whether dedicated servers refuse locked ones isn't known. |
+| Hosting and joined play | Not seen live | The lobby, Hosted kind and sync were built but only offline play was tested: the game has no invite-only mode, and a second machine is needed for a joined client. |
+| Underground layer | Not found | Nothing read says the player is in a cave or dungeon. |
 | Pins on the game's map | Skipped | Nothing found creates persistent custom markers; appending to the interface's marker list each frame works for mods but is fragile. |
 | Other players' names | Partly | Entities carry no name and no reflected type holds one; with one other player in the Steam lobby, it's their Steam name. The map's player markers have names: read them from the interface's marker list. |
-| Which save is loaded | Not found | No reflected type names it. Own saves share one world in the app, each host's world is its own. |
 | Nearby creatures | Not started | A client system whose query has the enemies (with `RenderTransform` and their template) would do, read the way `player_ui` is. |
 | Re-checking memory off the game's threads | Planned | `keen-runtime` checks memory with `VirtualQuery` inside the game's systems, and that can wait milliseconds on the address space lock. Regions are trusted for 5 s now; re-checking them on the agent's own thread would take the last hitches out. |
 | 3D structures and dungeons | Idea | The terrain is in 3D; the voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |

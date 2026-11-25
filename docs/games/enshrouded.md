@@ -127,15 +127,20 @@ process (code may be encrypted on disk by Steam's DRM, so nothing is read from t
 | Row entities | A called function `mov rcx, [rax + records]; mov eax, [rcx + rdx*8]` after `add rdx, rdx` | `entity_records` |
 | Local player | The called check `cmp [rdx + x], ecx; sete al; ret`, and the iterator word passed in `rdx` | `local_player_check`, `local_check_word` |
 | Camera | The resource `player_camera_transform` copies whole as a `WorldTransform` (three 16-byte and one 8-byte move from one register) | `copied_transform_words` |
+| Client input builder | The function the systems `pickup_item_setup` and `server_player_input_begin_frame` both call directly (helpers called by a quarter of all systems or more aside, least-called first); among its callers' calls, the one made with `mov dword [rsp+38h], 1` to a function whose prologue saves `r9`, `r8` and `rdx` | `lib.rs`, `input_builder` |
 
 A query's read columns follow its reflected `reads` in order, then its `writes`. Each column
 record holds the first row's address and the stride, which is checked against the component's
-reflected size on **every** read: a build that orders them differently reads nothing. If any
-lookup fails, that feature is off and the log says which.
+reflected size on **every** read: a build that orders them differently reads nothing. Some
+queries carry optional columns their reflection record doesn't list, sorted in by the
+engine's type index (`replicate_map_markers_for_ui` reads 8 columns for its 2 named
+components); when the strides in reflected order don't match, each read component is the
+one column with its stride, and two columns with that stride read nothing. If any lookup
+fails, that feature is off and the log says which.
 
 ### Reads and threads
 
-ECS systems run on worker threads. The agent detours the entry of two client systems
+ECS systems run on worker threads. The agent detours the entry of three client systems
 (`hook::install_callback`, which passes on the system's context) and copies values out
 before the system runs:
 
@@ -143,6 +148,9 @@ before the system runs:
   metres, Y up, east = +x, north = +z), the local player by the system's own check, and the
   camera's field of view from the local `ClientPlayerInput.data.camera.fovY`.
 - `player_camera_transform`: the camera's `WorldTransform`.
+- `replicate_map_markers_for_ui`: every map marker the client has, a few dozen rows per call
+  and about 2 000 calls a second. Only the fast travel destinations are kept (see
+  [Teleport](#teleport)), in one 250 ms pass every 5 s; in between the callback returns at once.
 
 The engine fills a query's rows before calling the system and keeps them still while it
 runs, and component readers don't run alongside writers, so these reads are consistent.
@@ -160,9 +168,16 @@ The session id is the Steam lobby (`lobby:<id>`), from the flat API of the game'
 accessors found by export-name prefix). Hosted and dedicated sessions both have a lobby;
 offline worlds have none. Owning the lobby means hosting.
 
-Which save is loaded isn't known yet: no reflected type names it. The world is reported as
-`own` for the player's own worlds and `host:<owner steam id>` for someone else's, so found
-items and pins are kept per host but shared between the player's own saves.
+Nothing in the running game names the loaded save, but the game writes it while it's
+played: `world<N>.ksd` in the Steam Cloud folder (`userdata/<account>/1203620/remote`, the
+account from `ISteamUser::GetSteamID`, Steam's folder from the registry), and every save's
+header holds the world's GUID (`SV2C`, GUID at bytes 0x0C to 0x1C, after enshwick's
+`world_folders.rs`). So the loaded world is the one whose save was written after the player
+entered it (the folder is looked at every 5 s until then; only headers are read):
+`save:<guid>`, named "World in slot N". Until the game first writes it, it's
+`unsaved:<pid>-<n>`, which the app moves to the save once it's known, as it does for
+other games. The game wrote the loaded world on entering it and every 4.5 to 6 minutes
+after. Someone else's world is `host:<owner steam id>`, named after the host's Steam name.
 
 Other players' positions come from the same `player_ui` rows. Entities carry no name and no
 reflected type holds one; a name is given only when the lobby has exactly one other member,
@@ -170,13 +185,17 @@ otherwise "Player".
 
 ### Cost
 
-Each watched system logs what its read costs over its first 2000 frames. Measured in the
+Each watched system logs what its read costs over its first 2000 calls. Measured in the
 game with the release agent (one player, standing in the Cinder Vault):
 
 | System | Median | 99th percentile | Worst |
 |---|---|---|---|
 | `player_ui` | 2.4 µs | 5.0 µs | 0.7 ms |
 | `player_camera_transform` | 3.5 µs | 5.4 µs | 8 ms |
+| `replicate_map_markers_for_ui` (per call, about 2 000 a second) | 0.4 µs | 11 µs | 21 µs |
+
+The marker list's cost is mostly the passes: about 0.1 ms a second averaged out. The input
+builder's detour does nothing but call the game's builder unless a request is waiting.
 
 The worst calls are a readable-memory check (`VirtualQuery`) that waits on the address
 space lock while other threads stream. With regions re-checked every 250 ms (as in
@@ -194,6 +213,9 @@ reflection scan at injection takes about 0.3 s on the agent's own thread.
 3. If a system was renamed, list the systems with their components to find its successor:
    `keen_runtime::Reflection::scan` works on any copy of `.rdata`, and the agent's log names
    every lookup that failed.
+4. The fast travel marker types are listed by id in `destinations.rs` (`TYPES`); the ids are
+   hashes of the types' GUIDs in the archive, and `world.json`'s `markerTypes` lists them
+   with `isFastTravelDestination`.
 
 ### Input
 
@@ -203,19 +225,75 @@ the game's own map stays closed, and while the full map is open the game doesn't
 (checked by holding W for two seconds). The overlay shows over the game's window as in other
 games; the game ran windowed on the left monitor in testing.
 
-## Not working yet
+## Requests to the server
 
-- **Waypoint and pings.** The client asks the server for a waypoint or ping through
-  `ClientPlayerInput.data.waypointAction` (position, `enable`, `isPing` and a version the
-  server compares). Writing it at `player_ui`'s entry sticks (the version moves on) but the
-  server never acts on it: the input is probably sent from a copy the client input builder
-  makes elsewhere, or only when the component is marked changed. Reading the game's markers
-  and pings (the UI's marker list, `UiPingEvent`) isn't done either.
-- **Teleport.** Not started. Leads: `keen::ecs::TeleportAction` in the client input (target
-  entity, `TeleporterType`, version) is what the game's own fast travel sends, so it should
-  work from a joined client to unlocked fast travel points; `keen::ecs::Teleport` added on the
-  server world for anywhere while hosting.
-- **Which save.** See [Session and world](#session-and-world).
+The game's map asks the server for things through the input record the client sends every
+step (`ClientPlayerInput.data`): `waypointAction` (position, `enable`, `isPing`, version) and
+`teleportAction` (target entity, `TeleporterType`, version). The server acts on a request
+when its version differs from the last it took (`player_waypoint_selection` compares
+`PlayerInput.fromClient.waypointAction` with `ServerConsumedPlayerInput`). The agent writes
+its requests the same way (`crates/agent/src/provider/enshrouded/input.rs`):
+
+- It detours the [client input builder](#what-is-found-how) (twelve arguments: the record,
+  ..., the mode as the eighth), which runs once a step (mode 0) and once a frame (mode 1) on
+  the interface's thread, and writes after the builder's step pass, so the next step sends
+  the request as a change. Written before the pass, or at `player_ui`'s entry, requests were
+  taken back or never sent.
+- The version is the old one plus one, with the high bit set (`1 << 31`, enshwick's scheme):
+  a plain `+ 1` wasn't acted on.
+- One request at a time, on the builder's thread, only while the player is in a world, only
+  into a record that reads as one (all of it readable, a camera field of view a camera has),
+  and dropped if no step came within 2 s. Offsets are from reflection, with their types
+  checked.
+
+### Waypoint and pings
+
+`Capabilities::game_waypoint` and the protocol's `SetGameWaypoint` let the app set and clear
+the game's own waypoint: it mirrors what the player tracks in the app (a pin, a place, a
+friend), and clears only a waypoint it set. Seen in the game: the waypoint shows on the
+compass with its distance and on the game's map, and clears.
+
+A ping from the app is the same request with `isPing`. The server takes it (its version
+moves on in `player_waypoint_selection`) and sends other players the ping event; the game
+doesn't show a player their own ping, so with no second player it was seen arriving, not
+seen on another screen.
+
+### Teleport
+
+There's no exact teleport a client can ask for: `AdminTeleportAction` is for admins and
+isn't sent, and `keen::ecs::Teleport` is added by the server itself. A teleport is fast
+travel instead, to the destination nearest the spot (across the ground): the map's own
+request, with the game's loading screen. The app shows where it went in place of its usual
+toast ("Fast travelling to the nearest Ancient Spire, 62 m from there"; the protocol's
+`TeleportResult.note`).
+
+The destinations are the map markers whose type the game data marks as a fast travel
+destination: Ancient Spires, fast travel points, flame altars (the player's, and visitors'
+spawn altars) and the base marker. A marker's `markerType` is its type's GUID, and the FNV-1a
+hash of the GUID is the id `world.json` lists (`destinations.rs`).
+
+Seen in the game, offline as the host of MapTest World: fast travel to a spire 1.3 km away
+and to a fast travel point inside the Shroud, both landing on the destination's pad, and
+from the app's map with the toast. **The server doesn't check that the player has unlocked
+the destination:** neither had been reached, and the game greeted the first with "new
+location". Whether a dedicated server or another host checks it isn't known (no second
+machine here). Fast travel points can be deep in the Shroud.
+
+## Not done
+
+- **The game's own waypoint, pings and markers in the app.** No client system's query has
+  them: `PlayerWaypoint` is written by the server (the client's copy wasn't found in any
+  reflected query), pings reach the client only as `UiPingEvent`s, and the interface's
+  marker list (`replicate_map_markers_for_ui`) holds the world's markers, not the waypoint,
+  pings or the player's own markers (checked by setting and pinging while reading it).
+  Reading them needs the engine's entity lookups or its event queues, which aren't mapped.
+- **Other players' names** beyond the one-other-player case: nothing found names a player
+  entity.
+- **Underground.** Nothing read says whether the player is in a cave or dungeon; the player
+  is always on the surface layer, and the underground layer is for browsing.
+- **Hosting.** The game hosts only Friends Only or Public (no invite-only mode), and testing
+  was limited to offline play, so the lobby, the Hosted world kind and syncing with a friend
+  weren't seen live.
 
 ## Testing
 
@@ -225,7 +303,9 @@ games; the game ran windowed on the left monitor in testing.
   (`world1.ksd`, Relaxed, started Offline) are for testing.
 - Synthetic clicks and keys work in the game's menus, on the left 1080p monitor too. The
   main menu shows the last character: use **Change** to pick MapTest, and in **Start a
-  session** the owner's world is slot 1: click slot 2 first.
+  session** the owner's world is slot 1: click slot 2 first. The session modes are Offline,
+  Friends Only and Public.
 - The game opens windowed at (-1900, 20), 1880 x 992, on the left monitor.
 - A research harness that injects the agent and talks to it over its pipe (hello, snapshots,
-  detach) is quicker than the app for agent work; the app holds the pipe while it runs.
+  teleport, detach) is quicker than the app for agent work; the app holds the pipe while it
+  runs.

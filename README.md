@@ -152,10 +152,11 @@ except where the table says otherwise. What's different:
 | Nearest biome | | | ✓ | Land, shallows, open and deep sea | | ✓ |
 | Resource nodes | | | Remembered as you pass | Remembered as you pass | Every node, by resource | |
 | Your pins on the game's own map | | ✓ | ✓ | | | |
-| Your pings on the game's own map | | | ✓ | | ✓ | |
+| Your pings on the game's own map | | | ✓ | | ✓ | ✓ |
+| What you track as the game's waypoint | | | | | | ✓ |
 | Wind arrow on the mini-map | | ✓ | ✓ | | | |
 | Time and weather on the mini-map | ✓ | | ✓ | ✓ | Time | |
-| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet |
+| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | Fast travel to the nearest spire or altar |
 | Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet |
 
 Games with anti-cheat aren't supported. If Game Maps finds Easy Anti-Cheat or BattlEye in
