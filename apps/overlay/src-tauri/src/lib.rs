@@ -71,7 +71,7 @@ fn get_last_snapshot(link: State<'_, Arc<AgentLink>>) -> Option<WorldSnapshot> {
 }
 
 #[tauri::command]
-async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<(), String> {
+async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<Option<String>, String> {
     link.inner().clone().teleport(&app, target).await
 }
 
@@ -123,7 +123,7 @@ async fn companion_order(link: State<'_, Arc<AgentLink>>, companion: String, ord
 
 /// Returns the player to where they were before their last teleport.
 #[tauri::command]
-async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<(), String> {
+async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<Option<String>, String> {
     link.inner().clone().teleport_back().await
 }
 

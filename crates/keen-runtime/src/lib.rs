@@ -98,9 +98,9 @@ impl Keen {
         let resources = code::resource_layout(&code::decode(calls.init, 200));
         let targets = code::calls(&entry);
         let entities = targets.iter().find_map(|&t| code::entity_records(&code::decode(t, 24))).ok_or_else(|| Error::Layout(format!("{system}: no row entity read")))?;
-        let column = |name: &String, written: bool, index: usize| -> Result<Column> {
+        let column = |name: &str, written: bool, index: usize| -> Result<Column> {
             let size = self.type_info(&format!("keen::ecs::{name}"))?.size as usize;
-            Ok(Column { name: name.clone(), size, written, index })
+            Ok(Column { name: name.to_owned(), size, written, index })
         };
         let mut components = Vec::new();
         for (i, name) in sys.reads.iter().enumerate() {

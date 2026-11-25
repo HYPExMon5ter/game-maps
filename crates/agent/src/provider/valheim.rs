@@ -1104,7 +1104,7 @@ impl Provider for Valheim {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
         let player = self.local_player(cx);
         if player.is_null() {
             return Err("not in a world".into());
@@ -1151,7 +1151,7 @@ impl Provider for Valheim {
         let method = self.player.teleport_to.as_ref().ok_or("teleport is unavailable in this game version")?;
         let started = cx.rt.invoke(method, player, &mut args).and_then(|b| cx.rt.unbox::<bool>(b)).map_err(|e| e.to_string())?;
         if started {
-            Ok(())
+            Ok(None)
         } else {
             Err("wait a moment before teleporting again".into())
         }

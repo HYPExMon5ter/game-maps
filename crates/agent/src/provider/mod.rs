@@ -48,9 +48,12 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// Must run on the game's main thread.
     unsafe fn snapshot(&mut self, cx: &E::Cx<'_>, frame: u64) -> WorldSnapshot;
 
+    /// Teleports the player. A game without an exact teleport may do the nearest thing it
+    /// has instead, and says what it did in the note it returns.
+    ///
     /// # Safety
     /// Must run on the game's main thread.
-    unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<(), String>;
+    unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<Option<String>, String>;
 
     /// Starts exporting the loaded world (items, points of interest, cave layouts) for
     /// dev tooling. The export may span many frames; see [`Provider::poll_export`].

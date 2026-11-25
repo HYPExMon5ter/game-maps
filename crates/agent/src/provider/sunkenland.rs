@@ -926,7 +926,7 @@ impl Provider for Sunkenland {
         WorldSnapshot { frame, local, others: self.others.clone(), markers: self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect(), creatures: self.nearby.clone(), session: self.session.clone(), world: self.game_world.clone(), companions: self.companions.clone(), environment: self.wind.map(|wind| Environment { day: None, hour: 0, minute: 0, season: None, weather: None, wind: Some(wind) }), visited: self.visited.clone(), ..Default::default() }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
         let transform = self.local_transform(cx);
         if !cx.unity.is_alive(transform) {
             return Err("not in a world".into());
@@ -1009,7 +1009,7 @@ impl Provider for Sunkenland {
             }
         }
         let mut args = [&mut dest as *mut Vector3 as *mut c_void];
-        cx.rt.invoke(&t.set_position, transform, &mut args).map(|_| ()).map_err(|e| e.to_string())
+        cx.rt.invoke(&t.set_position, transform, &mut args).map(|_| None).map_err(|e| e.to_string())
     }
 
     unsafe fn set_game_pins(&mut self, _cx: &Cx, pins: Vec<GamePin>) {

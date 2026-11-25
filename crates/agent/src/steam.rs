@@ -37,8 +37,9 @@ struct FriendGameInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lobby {
     pub id: u64,
-    /// Who hosts it.
+    /// Who hosts it, and their Steam name.
     pub owner: u64,
+    pub owner_name: Option<String>,
     /// This player owns it: they're hosting.
     pub owned: bool,
     /// The other members' Steam names.
@@ -143,7 +144,8 @@ impl Steam {
                 .filter_map(|m| text((self.friend_name)(self.friends, m)))
                 .collect();
             let owner = (self.owner)(self.matchmaking, info.lobby);
-            Some(Lobby { id: info.lobby, owner, owned: owner == me, others })
+            let owner_name = (owner != 0).then(|| text((self.friend_name)(self.friends, owner))).flatten();
+            Some(Lobby { id: info.lobby, owner, owner_name, owned: owner == me, others })
         }
     }
 }

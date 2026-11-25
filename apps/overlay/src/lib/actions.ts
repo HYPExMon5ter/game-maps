@@ -21,11 +21,12 @@ function projection() {
   return map.projection
 }
 
-async function runTeleport(fn: () => Promise<void>, what: string) {
+async function runTeleport(fn: () => Promise<string | null>, what: string) {
   const { notify } = useStore.getState()
   try {
-    await fn()
-    notify(`Teleported to ${what}`)
+    // A game without an exact teleport says where it went instead.
+    const note = await fn()
+    notify(note ?? `Teleported to ${what}`)
   } catch (e) {
     notify(`Teleport failed: ${String(e)}`, 'error')
   }

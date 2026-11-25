@@ -1,7 +1,7 @@
 //! Requests to the server, made the way the game's own map makes them: written into the
 //! input record the client's input builder fills and sends (`ClientPlayerInput.data`), as
 //! the waypoint, ping and fast travel requests there. The server acts on a request when
-//! its version moves on, from a joined client as from the host.
+//! its version moves on (seen as the host; a joined client sends the same record).
 //!
 //! The builder runs once a step (mode 0) and once a frame (mode 1) on the interface's
 //! thread, and rewrites a request only when the map raises an event. A request is written
@@ -14,7 +14,8 @@
 //!
 //! The waypoint shows on the game's own map at once. A ping reaches the server, which makes
 //! the ping event the other players get; the game doesn't show the sender's own ping, which
-//! its map draws from the map's own event instead.
+//! its map draws from the map's own event instead. Fast travel takes the player to the
+//! destination entity named, with the game's own loading screen.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,6 +24,8 @@ use keen_runtime::{mem, Keen};
 
 /// Set in the versions the agent writes.
 const AGENT_VERSION: u32 = 1 << 31;
+/// `keen::ecs::TeleporterType::Normal`: how the game's map fast travels to any destination.
+const TELEPORTER_NORMAL: u8 = 1;
 /// A request still waiting this long (no builder pass, the player left the world) is dropped.
 const STALE: Duration = Duration::from_secs(2);
 
@@ -32,6 +35,9 @@ pub enum Request {
     Waypoint([i64; 3]),
     ClearWaypoint,
     Ping([i64; 3]),
+    /// Fast travel to the destination entity `target` (an Ancient Spire, fast travel point
+    /// or flame altar).
+    Travel { target: u32 },
 }
 
 /// Where the requests are in the input record, from reflection.
@@ -42,6 +48,9 @@ pub struct InputLayout {
     waypoint_enable: usize,
     waypoint_ping: usize,
     waypoint_version: usize,
+    travel_target: usize,
+    travel_kind: usize,
+    travel_version: usize,
     fov_y: usize,
 }
 
@@ -53,15 +62,19 @@ impl InputLayout {
         let version = |ty: &str| -> Result<usize, String> { Ok(f(ty, "versionData", "keen::VersionedData")? + f("keen::VersionedData", "version", "keen::VersionedDataVersion")?) };
         let waypoint = data + f("keen::ecs::ClientPlayerInputData", "waypointAction", "keen::ecs::WaypointAction")?;
         let camera = data + f("keen::ecs::ClientPlayerInputData", "camera", "keen::ecs::ClientCamera")?;
+        let travel = data + f("keen::ecs::ClientPlayerInputData", "teleportAction", "keen::ecs::TeleportAction")?;
         let layout = Self {
             size,
             waypoint_position: waypoint + f("keen::ecs::WaypointAction", "position", "keen::WorldPosition")?,
             waypoint_enable: waypoint + f("keen::ecs::WaypointAction", "enable", "keen::bool")?,
             waypoint_ping: waypoint + f("keen::ecs::WaypointAction", "isPing", "keen::bool")?,
             waypoint_version: waypoint + version("keen::ecs::WaypointAction")?,
+            travel_target: travel + f("keen::ecs::TeleportAction", "target", "keen::ecs::EntityId")? + f("keen::ecs::EntityId", "id", "keen::uint32")?,
+            travel_kind: travel + f("keen::ecs::TeleportAction", "teleporterType", "keen::ecs::TeleporterType")?,
+            travel_version: travel + version("keen::ecs::TeleportAction")?,
             fov_y: camera + f("keen::ecs::ClientCamera", "fovY", "keen::float32")?,
         };
-        let ends = [layout.waypoint_position + 24, layout.waypoint_version + 4, layout.fov_y + 4];
+        let ends = [layout.waypoint_position + 24, layout.waypoint_version + 4, layout.travel_target + 4, layout.travel_kind + 1, layout.travel_version + 4, layout.fov_y + 4];
         if ends.iter().any(|&e| e > size) {
             return Err("ClientPlayerInput's requests don't fit in it".into());
         }
@@ -87,6 +100,12 @@ impl InputLayout {
             Request::Waypoint(p) => (p, 1u8, 0u8),
             Request::Ping(p) => (p, 1, 1),
             Request::ClearWaypoint => ([0; 3], 0, 0),
+            Request::Travel { target } => {
+                put(self.travel_target, &target.to_le_bytes());
+                put(self.travel_kind, &[TELEPORTER_NORMAL]);
+                put(self.travel_version, &bump(self.travel_version).to_le_bytes());
+                return;
+            }
         };
         for (i, v) in position.iter().enumerate() {
             put(self.waypoint_position + i * 8, &v.to_le_bytes());

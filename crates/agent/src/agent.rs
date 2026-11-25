@@ -342,7 +342,11 @@ impl<E: Engine> Ticker for Main<E> {
                     if let Err(e) = &result {
                         s.log(LogLevel::Warn, format!("teleport failed: {e}"));
                     }
-                    answer(reply, AgentMessage::TeleportResult { request_id, ok: result.is_ok(), error: result.err() });
+                    let (ok, note, error) = match result {
+                        Ok(note) => (true, note, None),
+                        Err(e) => (false, None, Some(e)),
+                    };
+                    answer(reply, AgentMessage::TeleportResult { request_id, ok, error, note });
                 }
                 Command::FindPath { request_id, to } => {
                     // The latest snapshot is at most a heartbeat old: close enough for a route.
@@ -693,9 +697,9 @@ mod tests {
             }
         }
 
-        unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<(), String> {
+        unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<Option<String>, String> {
             self.0.lock().unwrap().teleports += 1;
-            Ok(())
+            Ok(None)
         }
 
         unsafe fn next_zone_pins(&mut self, _cx: &()) -> Option<ZonePins> {

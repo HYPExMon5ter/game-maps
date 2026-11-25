@@ -99,9 +99,10 @@ export interface SetupChecks {
 export const backend = {
   status: () => invoke<LinkStatus>('get_status'),
   lastSnapshot: () => invoke<WorldSnapshot | null>('get_last_snapshot'),
-  teleport: (target: TeleportTarget) => invoke<void>('teleport', { target }),
+  /** Resolves to the game's note on what it did instead of an exact teleport, if any. */
+  teleport: (target: TeleportTarget) => invoke<string | null>('teleport', { target }),
   /** Back to where the player was before their last teleport (one step per call). */
-  teleportBack: () => invoke<void>('teleport_back'),
+  teleportBack: () => invoke<string | null>('teleport_back'),
   /** Brings the game's own map in line with the player's pins. */
   setGamePins: (pins: GamePin[]) => invoke<void>('set_game_pins', { pins }),
   /** The player's options for this game that the agent acts on. */

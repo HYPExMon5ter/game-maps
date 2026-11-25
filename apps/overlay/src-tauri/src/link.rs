@@ -221,7 +221,8 @@ pub struct AgentLink {
     staged: Mutex<Option<PathBuf>>,
     /// Wakes the link loop early (connect requests, hook mode changes).
     wake: Notify,
-    teleports: Pending<()>,
+    /// Each answer is the note on what the game did instead, if anything.
+    teleports: Pending<Option<String>>,
     exports: Pending<WorldExport>,
     world_maps: Pending<WorldMap>,
     paths: Pending<PathInfo>,
@@ -389,12 +390,13 @@ impl AgentLink {
     }
 
     /// Teleports the player, remembering where they were for [`AgentLink::teleport_back`].
-    pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<(), String> {
+    /// Answers with the game's note on what it did instead of an exact teleport, if any.
+    pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<Option<String>, String> {
         let (from, world) = {
             let inner = self.inner.lock().unwrap();
             (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer)), inner.history_of)
         };
-        self.send_teleport(target).await?;
+        let note = self.send_teleport(target).await?;
         analytics::count(app, Feature::Teleport);
         if let Some(from) = from {
             let mut inner = self.inner.lock().unwrap();
@@ -406,12 +408,12 @@ impl AgentLink {
                 inner.teleported_from.push(from);
             }
         }
-        Ok(())
+        Ok(note)
     }
 
     /// Returns the player to where they were before their last teleport. Each call goes
     /// one teleport further back.
-    pub async fn teleport_back(&self) -> Result<(), String> {
+    pub async fn teleport_back(&self) -> Result<Option<String>, String> {
         let (from, world) = {
             let mut inner = self.inner.lock().unwrap();
             (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
@@ -433,7 +435,7 @@ impl AgentLink {
         self.inner.lock().unwrap().teleported_from.len()
     }
 
-    async fn send_teleport(&self, target: TeleportTarget) -> Result<(), String> {
+    async fn send_teleport(&self, target: TeleportTarget) -> Result<Option<String>, String> {
         if !self.inner.lock().unwrap().status.capabilities.is_some_and(|c| c.teleport) {
             return Err("teleport is not supported for this game".into());
         }
@@ -949,7 +951,7 @@ impl AgentLink {
                     let _ = app.emit("teleport-back", result.err());
                 });
             }
-            AgentMessage::TeleportResult { request_id, ok, error } => self.teleports.resolve(request_id, ok.then_some(()), error, "teleport failed"),
+            AgentMessage::TeleportResult { request_id, ok, error, note } => self.teleports.resolve(request_id, ok.then_some(note), error, "teleport failed"),
             AgentMessage::PathResult { request_id, path, error } => self.paths.resolve(request_id, path, error, "no route"),
             AgentMessage::RouteCheckResult { request_id, check, error } => self.route_checks.resolve(request_id, check, error, "route check failed"),
             AgentMessage::GroundProbeResult { request_id, points, error } => self.ground_probes.resolve(request_id, points, error, "ground probe failed"),

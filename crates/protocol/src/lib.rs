@@ -489,7 +489,15 @@ pub enum AgentMessage {
     /// Changes to the last [`AgentMessage::Snapshot`].
     SnapshotUpdate(Box<SnapshotUpdate>),
     HotkeyPressed { action: HotkeyAction },
-    TeleportResult { request_id: u32, ok: bool, error: Option<String> },
+    TeleportResult {
+        request_id: u32,
+        ok: bool,
+        error: Option<String>,
+        /// What the game did instead of an exact teleport, for the player to read (e.g. the
+        /// nearest fast travel destination it went to).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     Log { level: LogLevel, message: String },
     ExportResult { request_id: u32, export: Option<WorldExport>, error: Option<String> },
     PathResult { request_id: u32, path: Option<PathInfo>, error: Option<String> },
@@ -695,7 +703,8 @@ mod tests {
             },
             AgentMessage::CompanionOrderResult { request_id: 9, ok: false, error: Some("Kelvin isn't around".into()) },
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomOut },
-            AgentMessage::TeleportResult { request_id: 3, ok: false, error: Some("not in world".into()) },
+            AgentMessage::TeleportResult { request_id: 3, ok: false, error: Some("not in world".into()), note: None },
+            AgentMessage::TeleportResult { request_id: 4, ok: true, error: None, note: Some("went near".into()) },
             AgentMessage::Log { level: LogLevel::Warn, message: "x".into() },
             AgentMessage::RouteCheckResult { request_id: 6, check: Some(RouteCheck { blocked: vec![2, 3], checked: 9 }), error: None },
             AgentMessage::GroundProbeResult {

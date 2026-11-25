@@ -9,7 +9,14 @@
 //!   check says which row is the local player.
 //! - `player_camera_transform`: the camera's world transform is the resource it copies
 //!   whole.
+//! - `replicate_map_markers_for_ui`: the map's markers, for the fast travel destinations
+//!   (`destinations`).
+//!
+//! Waypoints, pings and fast travel are requests to the server, made the way the game's map
+//! makes them (`input`). There's no exact teleport: a teleport is fast travel to the
+//! destination nearest the spot.
 
+mod destinations;
 mod input;
 mod saves;
 
@@ -23,6 +30,7 @@ use keen_runtime::{mem, Keen, QueryView};
 use super::Provider;
 use crate::keen::{rotate, to_proto, Camera, KeenCx, KeenEngine, FRESH};
 use crate::steam::{Lobby, Steam};
+use destinations::Destinations;
 use input::{InputLayout, Request, Requests};
 
 const PLAYERS: &str = "player_ui";
@@ -118,6 +126,8 @@ pub struct Enshrouded {
     live: bool,
     /// Requests to the server (waypoint, pings, fast travel), when the builder was found.
     requests: Option<Arc<Requests>>,
+    /// The fast travel destinations, when the map's marker list reads.
+    destinations: Option<Arc<Destinations>>,
     steam: Option<Steam>,
     /// The Steam lobby when last looked at, and when that was.
     lobby: Option<(Instant, Option<Lobby>)>,
@@ -158,7 +168,7 @@ impl Enshrouded {
             reads.note("Steam isn't available: no multiplayer session".into());
         }
         let player_name = steam.as_ref().and_then(Steam::player_name);
-        let mut provider = Self { reads, live: false, requests: None, steam, lobby: None, player_name, own_world: OwnWorld::default() };
+        let mut provider = Self { reads, live: false, requests: None, destinations: None, steam, lobby: None, player_name, own_world: OwnWorld::default() };
         match provider.watch_players(engine) {
             Ok(()) => provider.live = true,
             Err(e) => provider.reads.note(format!("live location unavailable: {e}")),
@@ -166,6 +176,10 @@ impl Enshrouded {
         match provider.watch_input(engine) {
             Ok(requests) => provider.requests = Some(requests),
             Err(e) => provider.reads.note(format!("waypoints, pings and fast travel unavailable: {e}")),
+        }
+        match provider.watch_destinations(engine) {
+            Ok(d) => provider.destinations = Some(d),
+            Err(e) => provider.reads.note(format!("fast travel destinations unavailable (no teleport): {e}")),
         }
         if let Err(e) = provider.watch_camera(engine) {
             provider.reads.note(format!("the camera is unavailable (no waypoints drawn over the game): {e}"));
@@ -211,6 +225,22 @@ impl Enshrouded {
         let in_world = move || players.players.try_lock().ok().and_then(|p| p.at).is_some_and(|at| at.elapsed() <= FRESH);
         input::watch(builder, layout, requests.clone(), in_world, move |r| notes.note(format!("sent the game {r:?}")))?;
         Ok(requests)
+    }
+
+    fn watch_destinations(&self, engine: &KeenEngine) -> Result<Arc<Destinations>, String> {
+        let query = Arc::new(engine.keen.query(destinations::SYSTEM).map_err(|e| e.to_string())?);
+        let layout = destinations::Layout::resolve(&engine.keen, &query)?;
+        let destinations = Arc::new(Destinations::default());
+        let (found, reads) = (destinations.clone(), self.reads.clone());
+        let unreadable = AtomicBool::new(false);
+        engine.watch(query, move |q, ctx| {
+            // SAFETY: inside the system, with its own context.
+            match unsafe { q.view(ctx) } {
+                Some(view) => found.read(&layout, &view),
+                None => reads.note_once(&unreadable, || format!("{}: its query doesn't read as expected; no teleport", destinations::SYSTEM)),
+            }
+        })?;
+        Ok(destinations)
     }
 
     /// Asks the server for `request` with the next input.
@@ -308,7 +338,8 @@ impl Provider<KeenEngine> for Enshrouded {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { live_location: self.live, teleport: false, other_players: self.live, hotkeys: true, game_map: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
+        let teleport = self.requests.is_some() && self.destinations.is_some();
+        Capabilities { live_location: self.live, teleport, other_players: self.live, hotkeys: true, game_map: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -348,7 +379,7 @@ impl Provider<KeenEngine> for Enshrouded {
                 None
             }
             // Someone else's world: which save it is can't be seen from here; each host's is one.
-            (Some(l), true) if !l.owned => Some(GameWorld { id: format!("host:{}", l.owner), name: None, kind }),
+            (Some(l), true) if !l.owned => Some(GameWorld { id: format!("host:{}", l.owner), name: l.owner_name.as_ref().map(|n| format!("{n}'s world")), kind }),
             (_, true) => Some(self.own_world(kind)),
         };
         snap
@@ -362,7 +393,21 @@ impl Provider<KeenEngine> for Enshrouded {
         self.request(position.map_or(Request::ClearWaypoint, |p| Request::Waypoint(Self::fixed(p))))
     }
 
-    unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, _target: &TeleportTarget) -> Result<(), String> {
-        Err("teleport is not supported yet".into())
+    /// Fast travel to the destination nearest the spot: the game has no exact teleport a
+    /// client can ask for.
+    unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, target: &TeleportTarget) -> Result<Option<String>, String> {
+        let to = match target {
+            TeleportTarget::Position { position, .. } => Self::fixed(*position),
+            TeleportTarget::Player { id } => {
+                let players = self.players().ok_or("not in a world")?;
+                let entity = id.strip_prefix("entity:").and_then(|e| e.parse::<u32>().ok());
+                players.others.iter().find(|(e, _)| Some(*e) == entity).map(|(_, pose)| pose.position).ok_or("player not found")?
+            }
+        };
+        let destinations = self.destinations.as_ref().ok_or("fast travel destinations are unavailable")?;
+        let d = destinations.nearest(to).ok_or("the game's fast travel destinations aren't known yet; try again in a few seconds")?;
+        self.request(Request::Travel { target: d.entity })?;
+        let away = destinations::ground_distance(d.position, to);
+        Ok(Some(format!("Fast travelling to the nearest {}, {away:.0} m from there", d.name)))
     }
 }
