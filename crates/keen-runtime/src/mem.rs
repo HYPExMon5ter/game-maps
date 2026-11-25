@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use windows::Win32::System::Diagnostics::Debug::{IMAGE_NT_HEADERS64, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_WRITE, IMAGE_SECTION_HEADER};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -75,11 +77,26 @@ impl Image {
 /// Readable regions remembered per thread, so a walk over many pointers doesn't ask the
 /// system about each.
 const CACHED_REGIONS: usize = 32;
-/// How long a region is trusted without asking again. Reads run inside the game's ECS
-/// systems, where asking (`VirtualQuery`) can wait milliseconds on the address space lock
-/// other threads hold while they stream: with 250 ms, one call in a hundred took about 7 ms.
-/// The engine's allocators keep their memory mapped, so a region rarely goes away.
-const REGION_TTL_MS: u64 = 5_000;
+/// How long a region is trusted without asking again.
+///
+/// Reads run inside the game's ECS systems, where asking (`VirtualQuery`) can wait
+/// milliseconds on the address space lock other threads hold while they stream: with every
+/// thread asking every 250 ms, one call in a hundred took about 7 ms. So the asking is done
+/// by the agent's own thread ([`refresh`], every second): game threads look regions up in
+/// what it confirmed last, and ask themselves only about a region new to them. Without
+/// refreshes (tests, tools), threads ask once this long.
+const REGION_TTL_MS: u64 = 1_000;
+/// Confirmed regions older than this aren't trusted: the refreshes stopped.
+const CONFIRMED_TTL_MS: u64 = 3_000;
+/// Most regions kept confirmed.
+const MAX_CONFIRMED: usize = 4096;
+
+/// Regions [`refresh`] confirmed readable, sorted by start, as (start, end).
+static CONFIRMED: RwLock<Vec<(usize, usize)>> = RwLock::new(Vec::new());
+/// When [`refresh`] last confirmed them (ms since boot).
+static CONFIRMED_MS: AtomicU64 = AtomicU64::new(0);
+/// Regions game threads found themselves, for the next refresh to take on.
+static FOUND: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
 
 #[derive(Clone, Copy, Default)]
 struct Region {
@@ -107,20 +124,59 @@ pub fn readable(addr: usize, len: usize) -> bool {
     if regions.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
         return true;
     }
+    if let Some((start, region_end)) = confirmed(addr, end, now) {
+        regions[next] = Region { start, end: region_end, seen_ms: now };
+        REGIONS.with(|r| r.set((regions, (next + 1) % CACHED_REGIONS)));
+        return true;
+    }
     let mut at = addr;
     while at < end {
-        let mut info = MEMORY_BASIC_INFORMATION::default();
-        let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
-        if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) != 0 || info.Protect.0 == 0 {
-            return false;
-        }
-        let region_end = info.BaseAddress as usize + info.RegionSize;
-        regions[next] = Region { start: info.BaseAddress as usize, end: region_end, seen_ms: now };
+        let Some((start, region_end)) = query(at) else { return false };
+        regions[next] = Region { start, end: region_end, seen_ms: now };
         next = (next + 1) % CACHED_REGIONS;
+        if let Ok(mut found) = FOUND.try_lock() {
+            if found.len() < MAX_CONFIRMED {
+                found.push((start, region_end));
+            }
+        }
         at = region_end;
     }
     REGIONS.with(|r| r.set((regions, next)));
     true
+}
+
+/// The confirmed region holding `addr..end`, if the confirmations are current. Never waits.
+fn confirmed(addr: usize, end: usize, now: u64) -> Option<(usize, usize)> {
+    if now.saturating_sub(CONFIRMED_MS.load(Ordering::Relaxed)) > CONFIRMED_TTL_MS {
+        return None;
+    }
+    let list = CONFIRMED.try_read().ok()?;
+    let i = list.partition_point(|&(start, _)| start <= addr).checked_sub(1)?;
+    let (start, region_end) = list[i];
+    (end <= region_end).then_some((start, region_end))
+}
+
+/// What `VirtualQuery` says of the region at `addr`: its bounds, if it's readable.
+fn query(addr: usize) -> Option<(usize, usize)> {
+    let mut info = MEMORY_BASIC_INFORMATION::default();
+    let got = unsafe { VirtualQuery(Some(addr as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+    let ok = got != 0 && info.State == MEM_COMMIT && info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) == 0 && info.Protect.0 != 0;
+    ok.then(|| (info.BaseAddress as usize, info.BaseAddress as usize + info.RegionSize))
+}
+
+/// Asks the system again about every region the game threads use, so they don't have to:
+/// call about once a second from a thread of the agent's own, never a game thread.
+pub fn refresh() {
+    let found = FOUND.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default();
+    let known = CONFIRMED.read().map(|c| c.clone()).unwrap_or_default();
+    let mut regions: Vec<(usize, usize)> = known.iter().chain(&found).filter_map(|&(start, _)| query(start)).collect();
+    regions.sort_unstable();
+    regions.dedup_by(|b, a| b.0 < a.1);
+    regions.truncate(MAX_CONFIRMED);
+    if let Ok(mut c) = CONFIRMED.write() {
+        *c = regions;
+    }
+    CONFIRMED_MS.store(now_ms(), Ordering::Relaxed);
 }
 
 /// Reads a `T` at `addr` if the memory is there.
@@ -160,6 +216,18 @@ mod tests {
         assert_eq!(try_read::<u32>(&value as *const u32 as usize), Some(0x1234_5678));
         assert_eq!(try_read::<u32>(0x10), None);
         assert_eq!(try_read::<u32>(usize::MAX - 2), None);
+    }
+
+    #[test]
+    fn refreshed_regions_are_known_to_every_thread() {
+        let value = Box::new([7u8; 64]);
+        let at = value.as_ptr() as usize;
+        assert!(readable(at, 64));
+        refresh();
+        let now = now_ms();
+        assert!(confirmed(at, at + 64, now).is_some());
+        assert!(std::thread::spawn(move || confirmed(at, at + 64, now_ms()).is_some()).join().unwrap());
+        assert_eq!(confirmed(0x10, 0x20, now), None);
     }
 
     #[test]

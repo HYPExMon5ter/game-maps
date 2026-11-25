@@ -61,6 +61,8 @@ pub(crate) fn module_file_name() -> Option<String> {
 /// Long enough for a frame, even at a low frame rate.
 const LAST_TICK: Duration = Duration::from_millis(250);
 const RUNTIME_WAIT: Duration = Duration::from_secs(300);
+/// How often the Keen runtime's readable memory is checked again (see `keen_runtime::mem`).
+const MEMORY_REFRESH: Duration = Duration::from_secs(1);
 
 #[no_mangle]
 extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
@@ -115,7 +117,21 @@ fn run() -> bool {
     }
 
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime.block_on(pipe::serve(shared, rx)),
+        Ok(runtime) => runtime.block_on(async {
+            // The Keen runtime's memory checks, asked here rather than on the game's threads
+            // (a no-op for other engines, which have none).
+            let refresh = async {
+                let mut every = tokio::time::interval(MEMORY_REFRESH);
+                loop {
+                    every.tick().await;
+                    keen_runtime::mem::refresh();
+                }
+            };
+            tokio::select! {
+                () = pipe::serve(shared, rx) => {}
+                () = refresh => {}
+            }
+        }),
         Err(e) => filelog::write(&format!("tokio runtime failed: {e}")),
     }
     filelog::write("detaching");
