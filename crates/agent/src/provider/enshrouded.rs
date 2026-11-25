@@ -11,6 +11,7 @@
 //!   whole.
 
 mod input;
+mod saves;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -121,7 +122,25 @@ pub struct Enshrouded {
     /// The Steam lobby when last looked at, and when that was.
     lobby: Option<(Instant, Option<Lobby>)>,
     player_name: Option<String>,
+    /// Which of the player's own worlds is loaded (see `saves`).
+    own_world: OwnWorld,
 }
+
+/// What's known of the loaded world when it's the player's own.
+#[derive(Default)]
+struct OwnWorld {
+    /// When the player was first seen in it.
+    entered: Option<std::time::SystemTime>,
+    /// Its save, once the game has written it.
+    save: Option<saves::Save>,
+    /// When the save folder was last looked at.
+    looked: Option<Instant>,
+    /// Worlds entered so far, for unsaved ids that don't repeat.
+    count: u32,
+}
+
+/// How often the save folder is looked at until the loaded world's save is found.
+const SAVE_LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Enshrouded {
     pub fn detect(engine: &KeenEngine) -> Option<Self> {
@@ -139,7 +158,7 @@ impl Enshrouded {
             reads.note("Steam isn't available: no multiplayer session".into());
         }
         let player_name = steam.as_ref().and_then(Steam::player_name);
-        let mut provider = Self { reads, live: false, requests: None, steam, lobby: None, player_name };
+        let mut provider = Self { reads, live: false, requests: None, steam, lobby: None, player_name, own_world: OwnWorld::default() };
         match provider.watch_players(engine) {
             Ok(()) => provider.live = true,
             Err(e) => provider.reads.note(format!("live location unavailable: {e}")),
@@ -238,6 +257,27 @@ impl Enshrouded {
         self.lobby.as_ref().and_then(|(_, l)| l.clone())
     }
 
+    /// The player's own world that's loaded: its save once the game has written it, an
+    /// unsaved world until then.
+    fn own_world(&mut self, kind: WorldKind) -> GameWorld {
+        let w = &mut self.own_world;
+        if w.entered.is_none() {
+            w.entered = Some(std::time::SystemTime::now() - std::time::Duration::from_secs(1));
+            w.save = None;
+            w.looked = None;
+            w.count += 1;
+        }
+        if w.save.is_none() && w.looked.is_none_or(|at| at.elapsed() >= SAVE_LOOK_EVERY) {
+            w.looked = Some(Instant::now());
+            let folder = self.steam.as_ref().and_then(Steam::account_id).and_then(saves::folder);
+            w.save = folder.zip(w.entered).and_then(|(dir, since)| saves::written_since(&dir, since));
+        }
+        match &w.save {
+            Some(save) => GameWorld { id: format!("save:{}", save.guid), name: Some(format!("World in slot {}", save.slot + 1)), kind },
+            None => GameWorld { id: format!("unsaved:{}-{}", std::process::id(), w.count), name: Some("This world (until the game saves it)".into()), kind },
+        }
+    }
+
     fn players(&self) -> Option<Players> {
         let p = self.reads.players.lock().ok()?.clone();
         p.at.filter(|at| at.elapsed() <= FRESH)?;
@@ -302,14 +342,15 @@ impl Provider<KeenEngine> for Enshrouded {
             Some(l) if l.owned => WorldKind::Hosted,
             Some(_) => WorldKind::Joined,
         };
-        // Which save is loaded isn't known (see the game's docs): the player's own saves share
-        // one world here, and each host's world is one of its own.
-        let id = match &lobby {
-            Some(l) if !l.owned => format!("host:{}", l.owner),
-            _ => "own".to_owned(),
+        snap.world = match (&lobby, snap.local.is_some()) {
+            (_, false) => {
+                self.own_world.entered = None;
+                None
+            }
+            // Someone else's world: which save it is can't be seen from here; each host's is one.
+            (Some(l), true) if !l.owned => Some(GameWorld { id: format!("host:{}", l.owner), name: None, kind }),
+            (_, true) => Some(self.own_world(kind)),
         };
-        let name = (id == "own").then(|| "Your worlds".to_owned());
-        snap.world = snap.local.is_some().then_some(GameWorld { id, name, kind });
         snap
     }
 

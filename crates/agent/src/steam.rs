@@ -116,6 +116,13 @@ impl Steam {
         }
     }
 
+    /// The player's Steam account id (the low half of their Steam id), which names their
+    /// folder under Steam's `userdata`.
+    pub fn account_id(&self) -> Option<u32> {
+        let id = unsafe { (self.get_steam_id)(self.user) };
+        (id != 0).then_some(id as u32)
+    }
+
     /// The player's own Steam name.
     pub fn player_name(&self) -> Option<String> {
         unsafe { text((self.persona_name)(self.friends)) }
