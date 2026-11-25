@@ -203,6 +203,11 @@ impl Reflection {
         self.systems.get(name)?.as_ref()
     }
 
+    /// Every system with a unique name.
+    pub fn systems(&self) -> Vec<&System> {
+        self.systems.values().filter_map(Option::as_ref).collect()
+    }
+
     pub fn type_count(&self) -> usize {
         self.types.len()
     }

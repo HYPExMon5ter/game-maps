@@ -275,7 +275,7 @@ impl Provider<UnrealEngine> for Grounded2 {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.is_some() }
+        Capabilities { game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {

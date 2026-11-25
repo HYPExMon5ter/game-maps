@@ -44,6 +44,7 @@ pub enum Command {
     ReadWorldMap { request_id: u32, dir: String, world: String, terrain: bool },
     SetGamePins(Vec<GamePin>),
     GamePing(Vec3),
+    SetGameWaypoint(Option<Vec3>),
     SetGameOptions(std::collections::BTreeMap<String, bool>),
 }
 
@@ -60,7 +61,7 @@ impl Command {
             | Self::PlaceInfo { .. }
             | Self::CompanionOrder { .. }
             | Self::ReadWorldMap { .. } => true,
-            Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::GamePing(_) | Self::SetGameOptions(_) => false,
+            Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::GamePing(_) | Self::SetGameWaypoint(_) | Self::SetGameOptions(_) => false,
         }
     }
 }
@@ -418,6 +419,12 @@ impl<E: Engine> Ticker for Main<E> {
                     let result = st.provider.as_mut().map_or(Err("this game has no pings".to_owned()), |p| unsafe { p.game_ping(&cx, position) });
                     if let Err(e) = result {
                         s.log(LogLevel::Warn, format!("game ping failed: {e}"));
+                    }
+                }
+                Command::SetGameWaypoint(position) => {
+                    let result = st.provider.as_mut().map_or(Err("this game has no waypoint".to_owned()), |p| unsafe { p.set_game_waypoint(&cx, position) });
+                    if let Err(e) = result {
+                        s.log(LogLevel::Warn, format!("game waypoint failed: {e}"));
                     }
                 }
                 Command::SetGameOptions(options) => {

@@ -145,6 +145,15 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
         Err("this game has no pings".into())
     }
 
+    /// Sets the game's own waypoint, or clears it with `None` (see
+    /// `Capabilities::game_waypoint`).
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn set_game_waypoint(&mut self, _cx: &E::Cx<'_>, _position: Option<Vec3>) -> Result<(), String> {
+        Err("this game has no waypoint".into())
+    }
+
     /// The app went away: undo what only makes sense while it's there.
     ///
     /// # Safety

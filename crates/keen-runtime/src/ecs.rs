@@ -14,6 +14,12 @@
 use crate::code::{DescriptorLayout, EntityRecords, ResourceLayout};
 use crate::mem;
 
+/// A pointer read from the game, if it can be one: in the user address space, so the small
+/// offsets added to it (under 64 KB, or rows times a 16-bit stride) can't wrap.
+fn user_pointer(p: usize) -> Option<usize> {
+    (0x10000..0x7FFF_0000_0000).contains(&p).then_some(p)
+}
+
 /// Bytes per column record.
 const RECORD: usize = 16;
 /// Most rows a query is read for: a bound against reading garbage.
@@ -61,7 +67,7 @@ impl SystemQuery {
     /// # Safety
     /// Only inside the system, with the context it was called with.
     pub unsafe fn view(&self, ctx: usize) -> Option<QueryView<'_>> {
-        let desc = mem::try_read::<usize>(ctx)?;
+        let desc = mem::try_read::<usize>(ctx).and_then(user_pointer)?;
         let lookups = mem::try_read::<u8>(desc + self.desc.lookups)? as usize;
         let columns = mem::try_read::<u16>(desc + self.desc.columns)? as usize;
         let written = mem::try_read::<u16>(desc + self.desc.written)? as usize;
@@ -99,7 +105,7 @@ impl QueryView<'_> {
     /// The address of column `record` (counting read columns, then written ones) in `row`.
     fn cell(&self, record: usize, row: usize) -> Option<usize> {
         let r = self.desc + self.q.desc.records + record * RECORD;
-        let base = mem::try_read::<usize>(r)?;
+        let base = mem::try_read::<usize>(r).and_then(user_pointer)?;
         let stride = mem::try_read::<u16>(r + 8)? as usize;
         (base != 0).then(|| base + row * stride)
     }
@@ -108,7 +114,7 @@ impl QueryView<'_> {
         if row >= self.rows {
             return None;
         }
-        let records = mem::try_read::<usize>(self.desc + self.q.entities.offset)?;
+        let records = mem::try_read::<usize>(self.desc + self.q.entities.offset).and_then(user_pointer)?;
         mem::try_read::<u32>(records + row * self.q.entities.stride)
     }
 
@@ -125,9 +131,9 @@ impl QueryView<'_> {
     /// Resource `index` of the query: what the iterator copies whole after the columns.
     fn resource(&self, index: usize) -> Option<usize> {
         let layout = self.q.resources?;
-        let array = mem::try_read::<usize>(self.desc + layout.array)?;
+        let array = mem::try_read::<usize>(self.desc + layout.array).and_then(user_pointer)?;
         let count = mem::try_read::<u8>(array + layout.count)? as usize;
-        (index < count).then(|| mem::try_read::<usize>(array + index * 8)).flatten().filter(|&p| p != 0)
+        (index < count).then(|| mem::try_read::<usize>(array + index * 8)).flatten().and_then(user_pointer)
     }
 
     /// The query's resource that iterator word `word` holds, if it's one.

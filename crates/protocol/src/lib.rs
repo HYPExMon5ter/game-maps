@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change. Both sides refuse to talk across versions.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// Error of `ReadWorldMap` while the game is still building the map: worth asking again.
 pub const WORLD_MAP_NOT_READY: &str = "the game hasn't built its map yet";
@@ -74,6 +74,10 @@ pub struct Capabilities {
     /// The game has a ping of its own, which reaches players without the app.
     #[serde(default)]
     pub game_pings: bool,
+    /// The game has a waypoint of its own the app can set and clear
+    /// (`AppMessage::SetGameWaypoint`).
+    #[serde(default)]
+    pub game_waypoint: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -606,6 +610,9 @@ pub enum AppMessage {
     SetGamePins { pins: Vec<GamePin> },
     /// Pings `position` the way the game does, for everyone in the world.
     GamePing { position: Vec3 },
+    /// Sets the game's own waypoint to `position`, or clears it with `None`, the way the
+    /// game's map does: players without the app see it as the waypoint.
+    SetGameWaypoint { position: Option<Vec3> },
     /// The player's options for this game that the agent acts on, by name.
     SetGameOptions { options: BTreeMap<String, bool> },
     /// Unhook and unload the agent from the game process.
@@ -635,7 +642,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 agent_version: "0.1.0".into(),
                 game: Some("sons-of-the-forest".into()),
-                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false },
+                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, game_waypoint: false },
                 module: Some("game_maps_agent-0123.dll".into()),
             },
             AgentMessage::Snapshot(Box::new(WorldSnapshot {

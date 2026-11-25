@@ -10,6 +10,8 @@
 //! - `player_camera_transform`: the camera's world transform is the resource it copies
 //!   whole.
 
+mod input;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -20,6 +22,7 @@ use keen_runtime::{mem, Keen, QueryView};
 use super::Provider;
 use crate::keen::{rotate, to_proto, Camera, KeenCx, KeenEngine, FRESH};
 use crate::steam::{Lobby, Steam};
+use input::{InputLayout, Request, Requests};
 
 const PLAYERS: &str = "player_ui";
 const CAMERA: &str = "player_camera_transform";
@@ -112,6 +115,8 @@ impl Reads {
 pub struct Enshrouded {
     reads: Arc<Reads>,
     live: bool,
+    /// Requests to the server (waypoint, pings, fast travel), when the builder was found.
+    requests: Option<Arc<Requests>>,
     steam: Option<Steam>,
     /// The Steam lobby when last looked at, and when that was.
     lobby: Option<(Instant, Option<Lobby>)>,
@@ -134,10 +139,14 @@ impl Enshrouded {
             reads.note("Steam isn't available: no multiplayer session".into());
         }
         let player_name = steam.as_ref().and_then(Steam::player_name);
-        let mut provider = Self { reads, live: false, steam, lobby: None, player_name };
+        let mut provider = Self { reads, live: false, requests: None, steam, lobby: None, player_name };
         match provider.watch_players(engine) {
             Ok(()) => provider.live = true,
             Err(e) => provider.reads.note(format!("live location unavailable: {e}")),
+        }
+        match provider.watch_input(engine) {
+            Ok(requests) => provider.requests = Some(requests),
+            Err(e) => provider.reads.note(format!("waypoints, pings and fast travel unavailable: {e}")),
         }
         if let Err(e) = provider.watch_camera(engine) {
             provider.reads.note(format!("the camera is unavailable (no waypoints drawn over the game): {e}"));
@@ -173,6 +182,30 @@ impl Enshrouded {
                 *f = fov.filter(|v| *v > 0.1 && *v < 3.0);
             }
         })
+    }
+
+    fn watch_input(&self, engine: &KeenEngine) -> Result<Arc<Requests>, String> {
+        let layout = InputLayout::resolve(&engine.keen)?;
+        let builder = engine.keen.input_builder().map_err(|e| e.to_string())?;
+        let requests = Arc::new(Requests::default());
+        let (players, notes) = (self.reads.clone(), self.reads.clone());
+        let in_world = move || players.players.try_lock().ok().and_then(|p| p.at).is_some_and(|at| at.elapsed() <= FRESH);
+        input::watch(builder, layout, requests.clone(), in_world, move |r| notes.note(format!("sent the game {r:?}")))?;
+        Ok(requests)
+    }
+
+    /// Asks the server for `request` with the next input.
+    fn request(&self, request: Request) -> Result<(), String> {
+        let requests = self.requests.as_ref().ok_or("this build's input builder wasn't found")?;
+        self.players().and_then(|p| p.local).ok_or("not in a world")?;
+        requests.send(request);
+        Ok(())
+    }
+
+    /// A map position as the game's fixed point. A spot picked on the map has no height;
+    /// the game's own map sends 0 then too, and the server finds the ground.
+    fn fixed(at: game_maps_protocol::Vec3) -> [i64; 3] {
+        [at.x as f64, at.y as f64, at.z as f64].map(keen_runtime::metres_to_fixed)
     }
 
     fn watch_camera(&self, engine: &KeenEngine) -> Result<(), String> {
@@ -235,7 +268,7 @@ impl Provider<KeenEngine> for Enshrouded {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { live_location: self.live, teleport: false, other_players: self.live, hotkeys: true, game_map: false, game_pings: false }
+        Capabilities { live_location: self.live, teleport: false, other_players: self.live, hotkeys: true, game_map: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -278,6 +311,14 @@ impl Provider<KeenEngine> for Enshrouded {
         let name = (id == "own").then(|| "Your worlds".to_owned());
         snap.world = snap.local.is_some().then_some(GameWorld { id, name, kind });
         snap
+    }
+
+    unsafe fn game_ping(&mut self, _cx: &KeenCx<'_>, position: game_maps_protocol::Vec3) -> Result<(), String> {
+        self.request(Request::Ping(Self::fixed(position)))
+    }
+
+    unsafe fn set_game_waypoint(&mut self, _cx: &KeenCx<'_>, position: Option<game_maps_protocol::Vec3>) -> Result<(), String> {
+        self.request(position.map_or(Request::ClearWaypoint, |p| Request::Waypoint(Self::fixed(p))))
     }
 
     unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, _target: &TeleportTarget) -> Result<(), String> {

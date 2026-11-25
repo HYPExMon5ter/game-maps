@@ -577,7 +577,7 @@ impl Provider for SonsOfTheForest {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities {
+        Capabilities { game_waypoint: false,
             live_location: true,
             teleport: self.local.teleport.is_some(),
             other_players: self.remote.is_some(),

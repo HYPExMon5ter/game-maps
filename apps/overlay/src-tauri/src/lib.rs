@@ -239,6 +239,11 @@ fn game_ping(link: State<'_, Arc<AgentLink>>, position: Vec3) -> Result<(), Stri
 }
 
 #[tauri::command]
+fn set_game_waypoint(link: State<'_, Arc<AgentLink>>, position: Option<Vec3>) -> Result<(), String> {
+    link.set_game_waypoint(position)
+}
+
+#[tauri::command]
 async fn export_world(link: State<'_, Arc<AgentLink>>, paths: State<'_, Paths>) -> Result<String, String> {
     let export = link.inner().clone().export_world().await?;
     let dir = paths.user.parent().unwrap().join("exports");
@@ -656,6 +661,7 @@ pub fn run() {
             set_game_options,
             save_host_pins,
             game_ping,
+            set_game_waypoint,
             teleport,
             teleport_back,
             log_ui_error,

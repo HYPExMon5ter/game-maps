@@ -963,7 +963,7 @@ impl Provider for Valheim {
 
     fn capabilities(&self) -> Capabilities {
         let pins = self.minimap.as_ref().is_some_and(|m| m.add_pin.is_some() && m.remove_pin.is_some());
-        Capabilities { live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, game_pings: self.input.ping.is_some() }
+        Capabilities { game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, game_pings: self.input.ping.is_some() }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {

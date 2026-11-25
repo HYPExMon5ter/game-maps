@@ -476,6 +476,11 @@ impl AgentLink {
         self.send(AppMessage::GamePing { position })
     }
 
+    /// Sets the game's own waypoint, or clears it.
+    pub fn set_game_waypoint(&self, position: Option<Vec3>) -> Result<(), String> {
+        self.send(AppMessage::SetGameWaypoint { position })
+    }
+
     fn send(&self, message: AppMessage) -> Result<(), String> {
         let inner = self.inner.lock().unwrap();
         let sender = inner.sender.as_ref().ok_or("not connected to the game")?;

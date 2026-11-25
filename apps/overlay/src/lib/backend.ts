@@ -110,6 +110,7 @@ export const backend = {
   saveHostPins: (pins: Pin[]) => invoke<void>('save_host_pins', { pins }),
   /** Pings a spot the way the game does, for everyone in the world. */
   gamePing: (position: Vec3) => invoke<void>('game_ping', { position }),
+  setGameWaypoint: (position: Vec3 | null) => invoke<void>('set_game_waypoint', { position }),
   /** A walking route from the player to `to`, on the game's navigation mesh. */
   findPath: (to: Vec3) => invoke<PathInfo>('find_path', { to }),
   /** Which legs of a route (floor points about a meter apart) can't be walked right now. */

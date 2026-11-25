@@ -238,6 +238,62 @@ pub fn copied_transform_words(code: &[Instruction], buffer: (Register, i64)) -> 
     words
 }
 
+/// Where the function containing `at` starts: right after the `int3` padding before it.
+pub fn function_start(text: &[u8], text_va: usize, at: usize) -> Option<usize> {
+    let mut i = at.checked_sub(text_va)?;
+    while i >= 2 {
+        if text[i - 1] == 0xCC && text[i - 2] == 0xCC {
+            return Some(text_va + i);
+        }
+        i -= 1;
+    }
+    None
+}
+
+/// Every `call rel32` in `text` (mapped at `text_va`) to `target`: the call sites.
+pub fn call_sites(text: &[u8], text_va: usize, target: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 5 <= text.len() {
+        if text[i] == 0xE8 {
+            let rel = i32::from_le_bytes([text[i + 1], text[i + 2], text[i + 3], text[i + 4]]) as i64;
+            if (text_va + i + 5) as i64 + rel == target as i64 {
+                out.push(text_va + i);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Calls in `code` made with `mov dword [rsp + disp], value` among the few instructions
+/// before them (a stack argument set right before the call): their targets.
+pub fn calls_with_stack_argument(code: &[Instruction], disp: i64, value: u32) -> Vec<usize> {
+    let mut out = Vec::new();
+    for (i, set) in code.iter().enumerate() {
+        let is_set = set.mnemonic() == Mnemonic::Mov
+            && base_disp(set, 0) == Some((Register::RSP, disp))
+            && matches!(set.op1_kind(), OpKind::Immediate32 | OpKind::Immediate8to32)
+            && set.immediate32() == value;
+        if !is_set {
+            continue;
+        }
+        if let Some(t) = code[i + 1..(i + 9).min(code.len())].iter().find_map(direct_call) {
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+/// A function that starts by saving its four register arguments to their home slots
+/// (`mov [rsp+20h], r9; mov [rsp+18h], r8; mov [rsp+10h], rdx`): one that takes many.
+pub fn saves_register_arguments(f: &[Instruction]) -> bool {
+    let home = |i: &Instruction, disp: i64, reg: Register| i.mnemonic() == Mnemonic::Mov && base_disp(i, 0) == Some((Register::RSP, disp)) && i.op1_register() == reg;
+    matches!(f, [a, b, c, ..] if home(a, 0x20, Register::R9) && home(b, 0x18, Register::R8) && home(c, 0x10, Register::RDX))
+}
+
 /// Direct call targets in `code`, in order, without repeats.
 pub fn calls(code: &[Instruction]) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
@@ -334,6 +390,28 @@ mod tests {
         assert_eq!(frame_delta(&code), Some(0x100));
         // rbp-0x70 is rsp+0x90: word 6 of an iterator at rsp+0x60.
         assert_eq!(copied_transform_words(&code, (Register::RSP, 0x60)), vec![6]);
+    }
+
+    #[test]
+    fn finds_calls_by_their_stack_argument_and_callers_by_their_call() {
+        let code = asm(
+            &[
+                0xC7, 0x44, 0x24, 0x38, 0x01, 0x00, 0x00, 0x00, // mov dword ptr [rsp+38h],1
+                0x48, 0x89, 0x44, 0x24, 0x30, // mov [rsp+30h],rax
+                0xE8, 0x00, 0x01, 0x00, 0x00, // call +0x100
+            ],
+            0x1000,
+        );
+        assert_eq!(calls_with_stack_argument(&code, 0x38, 1), vec![0x1000 + 18 + 0x100]);
+        assert!(calls_with_stack_argument(&code, 0x38, 0).is_empty());
+
+        let text = [0xCC, 0xCC, 0x90, 0xE8, 0x10, 0x00, 0x00, 0x00, 0x90];
+        assert_eq!(call_sites(&text, 0x2000, 0x2000 + 8 + 0x10), vec![0x2003]);
+        assert_eq!(function_start(&text, 0x2000, 0x2003), Some(0x2002));
+
+        let prologue = asm(&[0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55], 0);
+        assert!(saves_register_arguments(&prologue));
+        assert!(!saves_register_arguments(&prologue[1..]));
     }
 
     #[test]

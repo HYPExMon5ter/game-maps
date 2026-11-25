@@ -28,7 +28,7 @@
 //! with the system's context as their first argument, which the thunk passes on.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -83,7 +83,11 @@ static IN_THUNK: AtomicU32 = AtomicU32::new(0);
 
 /// What a callback slot runs instead of a tick: given the hooked function's first argument.
 pub type Callback = Box<dyn Fn(usize) + Send + Sync>;
-static CALLBACKS: [OnceLock<Callback>; SLOTS] = [const { OnceLock::new() }; SLOTS];
+/// Each slot's callback, as a leaked `Box<Callback>` (null for none): set before its hook goes
+/// on, taken back if the hook fails, never freed once the game may call it.
+static CALLBACKS: [AtomicPtr<Callback>; SLOTS] = [const { AtomicPtr::new(std::ptr::null_mut()) }; SLOTS];
+/// Slots taken by a detour of the caller's own ([`install_detour`]).
+static DETOURS: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
 static CALLBACK_PANICS: AtomicUsize = AtomicUsize::new(0);
 
 /// Called by every thunk, with all argument registers saved, before the original runs.
@@ -92,7 +96,8 @@ extern "C" fn thunk_entry(slot: usize, arg: usize) {
     IN_THUNK.fetch_add(1, Ordering::SeqCst);
     #[cfg(test)]
     tests::ENTRIES.fetch_add(1, Ordering::SeqCst);
-    if let Some(callback) = CALLBACKS.get(slot).and_then(OnceLock::get) {
+    // SAFETY: a set callback is never freed (see `CALLBACKS`).
+    if let Some(callback) = CALLBACKS.get(slot).and_then(|c| unsafe { c.load(Ordering::Acquire).as_ref() }) {
         run_callback(callback, arg);
     } else if let Some(s) = SHARED.get() {
         if slot == QUIT_SLOT {
@@ -228,7 +233,49 @@ unsafe fn hook(slot: usize, code: usize) -> Result<(), String> {
 
 /// A slot nothing is hooked through yet.
 fn free_slot() -> Option<usize> {
-    (0..SLOTS).find(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].get().is_none())
+    (0..SLOTS).find(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].load(Ordering::SeqCst).is_null() && !DETOURS[s].load(Ordering::SeqCst))
+}
+
+/// Counts a thread as inside the agent while it lives, as the thunks do, so [`remove`]
+/// waits for it: for the agent's own detours ([`install_detour`]).
+pub struct Inside;
+
+impl Inside {
+    pub fn enter() -> Self {
+        IN_THUNK.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Inside {
+    fn drop(&mut self) {
+        IN_THUNK.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Detours the function at `code` to `detour`, a function of the same signature that holds an
+/// [`Inside`] while it runs and calls the returned trampoline for the original. Taken out with
+/// the other hooks by [`remove`].
+pub fn install_detour(code: usize, detour: *mut std::ffi::c_void) -> Result<usize, String> {
+    if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) {
+        return Err("already hooked".into());
+    }
+    let slot = free_slot().ok_or("no free hook slot")?;
+    DETOURS[slot].store(true, Ordering::SeqCst);
+    let target = code as *mut std::ffi::c_void;
+    let fail = |e: String| {
+        DETOURS[slot].store(false, Ordering::SeqCst);
+        e
+    };
+    let original = unsafe { MinHook::create_hook(target, detour) }.map_err(|e| fail(format!("hook failed {e:?}")))?;
+    // The caller publishes the trampoline before the hook goes on: see `enable_detour`.
+    TARGETS[slot].store(code, Ordering::SeqCst);
+    Ok(original as usize)
+}
+
+/// Turns on a detour made by [`install_detour`], once its trampoline is where it looks.
+pub fn enable_detour(code: usize) -> Result<(), String> {
+    unsafe { MinHook::enable_hook(code as *mut std::ffi::c_void) }.map_err(|e| format!("enable failed {e:?}"))
 }
 
 /// Detours the function at `code` to run `callback` with its first argument before the
@@ -238,10 +285,20 @@ pub fn install_callback(code: usize, callback: Callback) -> Result<(), String> {
         return Err("already hooked".into());
     }
     let slot = free_slot().ok_or("no free hook slot")?;
-    if CALLBACKS[slot].set(callback).is_err() {
+    let boxed = Box::into_raw(Box::new(callback));
+    if CALLBACKS[slot].compare_exchange(std::ptr::null_mut(), boxed, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        // SAFETY: never published.
+        drop(unsafe { Box::from_raw(boxed) });
         return Err("hook slot taken".into());
     }
-    unsafe { hook(slot, code) }
+    let result = unsafe { hook(slot, code) };
+    if result.is_err() {
+        // The hook never went on, so nothing can be calling it: the slot is free again.
+        let taken = CALLBACKS[slot].swap(std::ptr::null_mut(), Ordering::SeqCst);
+        // SAFETY: the pointer set above, which no thunk could load.
+        drop(unsafe { Box::from_raw(taken) });
+    }
+    result
 }
 
 /// Installs every resolvable target. Returns the installed method names; errors for

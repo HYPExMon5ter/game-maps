@@ -118,6 +118,70 @@ impl Keen {
     }
 }
 
+/// Systems that look up an item's info: the function both call directly, less the query
+/// helpers most systems call, is where the client input builder's caller is found.
+const ITEM_INFO_SYSTEMS: [&str; 2] = ["pickup_item_setup", "server_player_input_begin_frame"];
+/// A function called by this share of all systems or more is a helper, not what's looked for.
+const HELPER_SHARE: f64 = 0.25;
+
+impl Keen {
+    /// The client's input builder, `(input, ..., mode, ...)`: it writes the local player's
+    /// input record the client sends the server, once a step (mode 0) and once a frame
+    /// (mode 1), on the interface's thread. Found by structure: among the callers of the
+    /// item info function (the one function two reflected systems both call, helpers
+    /// aside), a call made with the mode 1 stack argument (`mov dword [rsp+38h], 1`) to a
+    /// function that saves all four register arguments.
+    pub fn input_builder(&self) -> Result<usize> {
+        let not_found = |what: &str| Error::Layout(format!("input builder: {what}"));
+        let systems: Vec<&System> = ITEM_INFO_SYSTEMS.iter().map(|n| self.system(n)).collect::<Result<_>>()?;
+        let mut common: Option<Vec<usize>> = None;
+        for sys in &systems {
+            let called = code::calls(&code::decode(sys.entry, 4000));
+            common = Some(match common {
+                None => called,
+                Some(c) => c.into_iter().filter(|t| called.contains(t)).collect(),
+            });
+        }
+        let common = common.unwrap_or_default();
+        // How many of all systems call each candidate.
+        let mut users = vec![0usize; common.len()];
+        let all = self.reflection.systems();
+        for sys in &all {
+            let called = code::calls(&code::decode(sys.entry, 4000));
+            for (i, c) in common.iter().enumerate() {
+                users[i] += called.contains(c) as usize;
+            }
+        }
+        let limit = (all.len() as f64 * HELPER_SHARE) as usize;
+        let text = self.image.section(".text").ok_or_else(|| not_found("no .text"))?;
+        let bytes = unsafe { mem::section_bytes(text) };
+        // Each remaining candidate with its call sites, the least called first: the first
+        // whose callers make exactly one call that looks like the builder's wins.
+        let mut candidates: Vec<Vec<usize>> = common.iter().zip(&users).filter(|(_, &n)| n < limit).map(|(&c, _)| code::call_sites(bytes, text.start, c)).collect();
+        candidates.sort_by_key(Vec::len);
+        for sites in candidates {
+            let mut builders = Vec::new();
+            let mut starts = Vec::new();
+            for site in sites {
+                let Some(start) = code::function_start(bytes, text.start, site) else { continue };
+                if starts.contains(&start) {
+                    continue;
+                }
+                starts.push(start);
+                for target in code::calls_with_stack_argument(&code::decode(start, 4000), 0x38, 1) {
+                    if !builders.contains(&target) && code::saves_register_arguments(&code::decode(target, 4)) {
+                        builders.push(target);
+                    }
+                }
+            }
+            if let [builder] = builders[..] {
+                return Ok(builder);
+            }
+        }
+        Err(not_found("no single call matches"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

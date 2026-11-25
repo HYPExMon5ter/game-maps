@@ -104,6 +104,7 @@ async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut 
                     Ok(AppMessage::ReadWorldMap { request_id, dir, world, terrain }) => shared.push_command(Command::ReadWorldMap { request_id, dir, world, terrain }),
                     Ok(AppMessage::SetGamePins { pins }) => shared.push_command(Command::SetGamePins(pins)),
                     Ok(AppMessage::GamePing { position }) => shared.push_command(Command::GamePing(position)),
+                    Ok(AppMessage::SetGameWaypoint { position }) => shared.push_command(Command::SetGameWaypoint(position)),
                     Ok(AppMessage::SetGameOptions { options }) => shared.push_command(Command::SetGameOptions(options)),
                     Ok(AppMessage::Detach) => return true,
                     Err(e) => shared.log(LogLevel::Warn, format!("bad message from app: {e}")),
