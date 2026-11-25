@@ -5,12 +5,13 @@
 //!
 //! The builder runs once a step (mode 0) and once a frame (mode 1) on the interface's
 //! thread, and rewrites a request only when the map raises an event. A request is written
-//! right after its step pass, so the next step sends it as a change, and it stays as
-//! written: the server (`player_waypoint_selection` for the waypoint and pings) takes a
-//! version that differs from the last it took (enshwick's notes on the builder, client
-//! 26430625; seen live). One request at a time, on the builder's thread, only while the
-//! player is in a world, and only into a record that reads as one
-//! ([`InputLayout::plausible`]).
+//! right before a step pass, from a callback that reads the mode from the builder's stack
+//! and never calls the builder itself, so a builder whose arguments changed in a patch is
+//! left alone. The step then sends the request as a change: the server
+//! (`player_waypoint_selection` for the waypoint and pings) takes a version that differs
+//! from the last it took (enshwick's notes on the builder, client 26430625; seen live). One
+//! request at a time, on the builder's thread, only while the player is in a world, and
+//! only into a record that reads as one ([`InputLayout::plausible`]).
 //!
 //! The waypoint shows on the game's own map at once. A ping reaches the server, which makes
 //! the ping event the other players get; the game doesn't show the sender's own ping, which
@@ -21,6 +22,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keen_runtime::{mem, Keen};
+
+use crate::hook::Call;
 
 /// Set in the versions the agent writes.
 const AGENT_VERSION: u32 = 1 << 31;
@@ -90,7 +93,7 @@ impl InputLayout {
     /// Writes `request` into `input` as a new one.
     ///
     /// # Safety
-    /// `input` must be the builder's own record, on its thread, right after its step pass.
+    /// `input` must be the builder's own record, on its thread, right before its step pass.
     unsafe fn write(&self, input: usize, request: Request) {
         let put = |at: usize, v: &[u8]| std::ptr::copy_nonoverlapping(v.as_ptr(), (input + at) as *mut u8, v.len());
         // The game numbers its requests by step; the high bit keeps the agent's apart from
@@ -143,7 +146,7 @@ impl Requests {
             return None;
         }
         // SAFETY: the builder's own record, checked readable and plausible, on its thread
-        // before its pass.
+        // before its step pass.
         unsafe { layout.write(input, request) };
         *pending = None;
         Some(request)
@@ -152,45 +155,22 @@ impl Requests {
 
 /// The builder's mode for its pass once a game step: the one whose input is sent.
 const STEP: u32 = 0;
-
-type Builder = extern "system" fn(usize, usize, usize, usize, usize, usize, usize, u32, usize, usize, u32, usize);
-
-struct Watch {
-    next: Builder,
-    layout: InputLayout,
-    requests: Arc<Requests>,
-    in_world: Box<dyn Fn() -> bool + Send + Sync>,
-    written: Box<dyn Fn(Request) + Send + Sync>,
-}
-
-static WATCH: std::sync::OnceLock<Watch> = std::sync::OnceLock::new();
-
-/// The builder's detour: `(input, consumer, consumer, _, mapping, settings, camera, mode,
-/// _, _, _, _)`, twelve arguments and no result (enshwick's notes, client 26430625). The
-/// game's pass runs first; a request is written after its step pass, so the next step sends
-/// it as a change.
-extern "system" fn builder_detour(input: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize, mode: u32, a9: usize, a10: usize, a11: u32, a12: usize) {
-    let _inside = crate::hook::Inside::enter();
-    let Some(w) = WATCH.get() else { return };
-    (w.next)(input, a2, a3, a4, a5, a6, a7, mode, a9, a10, a11, a12);
-    if mode != STEP || input == 0 {
-        return;
-    }
-    let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.requests.apply(&w.layout, input, (w.in_world)())));
-    if let Ok(Some(r)) = written {
-        (w.written)(r);
-    }
-}
+/// The builder's mode is its eighth argument, on the stack (enshwick's notes on the builder,
+/// client 26430625: `(input, consumer, consumer, _, mapping, settings, camera, mode, ...)`).
+const MODE_ARGUMENT: usize = 7;
 
 /// Watches the builder at `builder`: `in_world` says whether the player is in a world now;
-/// `written` hears of each request written.
+/// `written` hears of each request written. The callback runs before each pass with the
+/// builder's own arguments untouched, and acts only on a step pass.
 pub fn watch(builder: usize, layout: InputLayout, requests: Arc<Requests>, in_world: impl Fn() -> bool + Send + Sync + 'static, written: impl Fn(Request) + Send + Sync + 'static) -> Result<(), String> {
-    if WATCH.get().is_some() {
-        return Err("the input builder is watched already".into());
-    }
-    let next = crate::hook::install_detour(builder, builder_detour as *mut std::ffi::c_void).map_err(|e| format!("input builder: {e}"))?;
-    // SAFETY: the trampoline MinHook made for a function of this signature.
-    let next: Builder = unsafe { std::mem::transmute::<usize, Builder>(next) };
-    let _ = WATCH.set(Watch { next, layout, requests, in_world: Box::new(in_world), written: Box::new(written) });
-    crate::hook::enable_detour(builder).map_err(|e| format!("input builder: {e}"))
+    let callback = move |call: Call| {
+        let mode = call.stack_argument(MODE_ARGUMENT).and_then(mem::try_read::<u32>);
+        if mode != Some(STEP) || call.first == 0 {
+            return;
+        }
+        if let Some(r) = requests.apply(&layout, call.first, in_world()) {
+            written(r);
+        }
+    };
+    crate::hook::install_callback(builder, Box::new(callback)).map_err(|e| format!("input builder: {e}"))
 }

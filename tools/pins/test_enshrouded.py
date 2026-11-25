@@ -96,5 +96,22 @@ class Labels(unittest.TestCase):
         self.assertIsNone(enshrouded.clean(""))
 
 
+class Destinations(unittest.TestCase):
+    SOURCE = 'const TYPES: [(u32, &str); 2] = [\n    (2, "Ancient Spire"),\n    (5, "Flame Altar"),\n];'
+
+    def test_the_agent_table_reads(self):
+        with open(enshrouded.AGENT_DESTINATIONS, encoding="utf8") as f:
+            self.assertIn(2708501182, enshrouded.agent_destination_types(f.read()))
+
+    def test_matching_types_pass(self):
+        w = {"markerTypes": [{"id": 2, "isFastTravelDestination": True}, {"id": 5, "isFastTravelDestination": True}, {"id": 1}]}
+        enshrouded.check_destinations(w, self.SOURCE)
+
+    def test_a_changed_type_stops_the_build(self):
+        w = {"markerTypes": [{"id": 2, "isFastTravelDestination": True}, {"id": 6, "isFastTravelDestination": True}]}
+        with self.assertRaises(SystemExit):
+            enshrouded.check_destinations(w, self.SOURCE)
+
+
 if __name__ == "__main__":
     unittest.main()

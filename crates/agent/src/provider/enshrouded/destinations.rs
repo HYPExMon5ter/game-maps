@@ -26,7 +26,8 @@ const PASS: Duration = Duration::from_millis(250);
 const ROOM: usize = 512;
 
 /// The marker types players can fast travel to (`isFastTravelDestination` in the game
-/// data), by id, with what the game calls them.
+/// data), by id, with what the game calls them. `tools/pins/enshrouded.py` stops when the
+/// archive's set is no longer this one.
 const TYPES: [(u32, &str); 6] = [
     (2708501182, "Ancient Spire"),
     (278227022, "Fast Travel Point"),

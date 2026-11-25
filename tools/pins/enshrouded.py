@@ -223,6 +223,28 @@ def build(world: dict, ground: Ground | None = None) -> list[dict]:
     return sorted(unique.values(), key=lambda p: (p["category"], p["name"], p["id"]))
 
 
+# The agent's table of fast travel destinations by marker type id: it fast travels to
+# these, and the archive is what says which types they are.
+AGENT_DESTINATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "agent", "src", "provider", "enshrouded", "destinations.rs")
+
+
+def agent_destination_types(source: str) -> set[int]:
+    """The marker type ids in the agent's `TYPES` table."""
+    table = re.search(r"const TYPES: \[\(u32, &str\); \d+\] = \[(.*?)\];", source, re.S)
+    if not table:
+        raise SystemExit("destinations.rs has no TYPES table")
+    return {int(n) for n in re.findall(r"\((\d+),", table.group(1))}
+
+
+def check_destinations(world: dict, source: str) -> None:
+    """Stops when the archive's fast travel marker types aren't the agent's: after a game
+    patch, `TYPES` in destinations.rs needs the same change."""
+    archive = {t["id"] for t in world["markerTypes"] if t.get("isFastTravelDestination")}
+    agent = agent_destination_types(source)
+    if archive != agent:
+        raise SystemExit(f"fast travel marker types changed: the archive has {sorted(archive)}, the agent's destinations.rs {sorted(agent)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, help="games/enshrouded")
@@ -230,6 +252,8 @@ def main() -> None:
     args = ap.parse_args()
     with open(args.world, encoding="utf8") as f:
         world = json.load(f)
+    with open(AGENT_DESTINATIONS, encoding="utf8") as f:
+        check_destinations(world, f.read())
     with open(os.path.join(os.path.dirname(args.world), "map", "base_height.bin"), "rb") as f:
         ground = Ground(f.read())
     pins = build(world, ground)

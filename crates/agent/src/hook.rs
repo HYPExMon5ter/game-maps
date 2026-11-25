@@ -25,7 +25,10 @@
 //!
 //! Keen engine games tick from the message pump too, and read the game from detours on
 //! reflected ECS systems ([`install_callback`]): those run on the engine's worker threads,
-//! with the system's context as their first argument, which the thunk passes on.
+//! with the system's context as their first argument, which the thunk passes on, with the
+//! stack as the function found it (see [`Call`]). A callback never declares the hooked
+//! function's signature, so a function that turns out to take other arguments still gets
+//! all of them.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -81,24 +84,45 @@ static GAME_MAPS_HOOK_ORIGINALS: [AtomicUsize; SLOTS + 1] = [const { AtomicUsize
 /// hooks can't be freed under them (see [`remove`]).
 static IN_THUNK: AtomicU32 = AtomicU32::new(0);
 
-/// What a callback slot runs instead of a tick: given the hooked function's first argument.
-pub type Callback = Box<dyn Fn(usize) + Send + Sync>;
+/// A call of a hooked function, as a callback sees it before the function runs.
+#[derive(Debug, Clone, Copy)]
+pub struct Call {
+    /// The first argument (`rcx`).
+    pub first: usize,
+    /// `rsp` on entry: the return address, then the caller's shadow space, then the stack
+    /// arguments.
+    pub stack: usize,
+}
+
+impl Call {
+    /// The address of argument `n` (counting from 0), for arguments passed on the stack
+    /// (the fifth on).
+    pub fn stack_argument(&self, n: usize) -> Option<usize> {
+        (n >= 4).then(|| self.stack + 8 * (n + 1))
+    }
+}
+
+/// What a callback slot runs instead of a tick.
+pub type Callback = Box<dyn Fn(Call) + Send + Sync>;
 /// Each slot's callback, as a leaked `Box<Callback>` (null for none): set before its hook goes
 /// on, taken back if the hook fails, never freed once the game may call it.
 static CALLBACKS: [AtomicPtr<Callback>; SLOTS] = [const { AtomicPtr::new(std::ptr::null_mut()) }; SLOTS];
-/// Slots taken by a detour of the caller's own ([`install_detour`]).
-static DETOURS: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
 static CALLBACK_PANICS: AtomicUsize = AtomicUsize::new(0);
 
 /// Called by every thunk, with all argument registers saved, before the original runs.
-/// `arg` is the hooked function's first argument.
-extern "C" fn thunk_entry(slot: usize, arg: usize) {
+/// `arg` is the hooked function's first argument, `stack` its `rsp` on entry.
+extern "C" fn thunk_entry(slot: usize, arg: usize, stack: usize) {
     IN_THUNK.fetch_add(1, Ordering::SeqCst);
     #[cfg(test)]
-    tests::ENTRIES.fetch_add(1, Ordering::SeqCst);
+    {
+        tests::ENTRIES.fetch_add(1, Ordering::SeqCst);
+        let call = Call { first: arg, stack };
+        let fifth = call.stack_argument(4).map(|at| unsafe { *(at as *const u64) });
+        *tests::LAST_CALL.lock().unwrap() = fifth.map(|v| (arg, v));
+    }
     // SAFETY: a set callback is never freed (see `CALLBACKS`).
     if let Some(callback) = CALLBACKS.get(slot).and_then(|c| unsafe { c.load(Ordering::Acquire).as_ref() }) {
-        run_callback(callback, arg);
+        run_callback(callback, Call { first: arg, stack });
     } else if let Some(s) = SHARED.get() {
         if slot == QUIT_SLOT {
             // Unity is quitting (menu quit, Alt+F4, window close): from now on the agent
@@ -114,13 +138,13 @@ extern "C" fn thunk_entry(slot: usize, arg: usize) {
 
 /// Runs a callback on whichever thread the game called the hooked function on. Never once
 /// the agent is stopping, and never more after it keeps panicking.
-fn run_callback(callback: &Callback, arg: usize) {
+fn run_callback(callback: &Callback, call: Call) {
     let Some(s) = SHARED.get() else { return };
     if s.stopping.load(Ordering::Relaxed) || CALLBACK_PANICS.load(Ordering::Relaxed) >= MAX_TICK_PANICS {
         return;
     }
     s.in_tick.fetch_add(1, Ordering::SeqCst);
-    if catch_unwind(AssertUnwindSafe(|| callback(arg))).is_err() {
+    if catch_unwind(AssertUnwindSafe(|| callback(call))).is_err() {
         let panics = CALLBACK_PANICS.fetch_add(1, Ordering::SeqCst) + 1;
         crate::filelog::write(&format!("agent callback panicked ({panics})"));
         s.log(game_maps_protocol::LogLevel::Error, if panics >= MAX_TICK_PANICS { "a game hook keeps panicking; turned off" } else { "a game hook panicked; continuing" });
@@ -147,7 +171,8 @@ fn run_tick(s: &crate::agent::Shared) {
 // Windows x64: on entry rsp = 8 (mod 16). Six pushes (48 bytes) plus 0x68 keep the call
 // below 16-byte aligned with 32 bytes of shadow space; xmm0-3 (float arguments) are
 // saved above the shadow space. r10/r11 carry Mono's hidden arguments in some calls. The
-// hooked function's first argument (rcx) goes to the entry as its second.
+// hooked function's first argument (rcx) goes to the entry as its second, and its rsp on
+// entry (above the six pushes and 0x68) as its third.
 macro_rules! thunks {
     ($($slot:literal => $name:ident),* $(,)?) => {
         $(
@@ -166,6 +191,7 @@ macro_rules! thunks {
                 "movdqu [rsp + 0x40], xmm2",
                 "movdqu [rsp + 0x50], xmm3",
                 "mov rdx, rcx",
+                "lea r8, [rsp + 0x98]",
                 concat!("mov ecx, ", stringify!($slot)),
                 "call {entry}",
                 "movdqu xmm0, [rsp + 0x20]",
@@ -233,53 +259,11 @@ unsafe fn hook(slot: usize, code: usize) -> Result<(), String> {
 
 /// A slot nothing is hooked through yet.
 fn free_slot() -> Option<usize> {
-    (0..SLOTS).find(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].load(Ordering::SeqCst).is_null() && !DETOURS[s].load(Ordering::SeqCst))
+    (0..SLOTS).find(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].load(Ordering::SeqCst).is_null())
 }
 
-/// Counts a thread as inside the agent while it lives, as the thunks do, so [`remove`]
-/// waits for it: for the agent's own detours ([`install_detour`]).
-pub struct Inside;
-
-impl Inside {
-    pub fn enter() -> Self {
-        IN_THUNK.fetch_add(1, Ordering::SeqCst);
-        Self
-    }
-}
-
-impl Drop for Inside {
-    fn drop(&mut self) {
-        IN_THUNK.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// Detours the function at `code` to `detour`, a function of the same signature that holds an
-/// [`Inside`] while it runs and calls the returned trampoline for the original. Taken out with
-/// the other hooks by [`remove`].
-pub fn install_detour(code: usize, detour: *mut std::ffi::c_void) -> Result<usize, String> {
-    if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) {
-        return Err("already hooked".into());
-    }
-    let slot = free_slot().ok_or("no free hook slot")?;
-    DETOURS[slot].store(true, Ordering::SeqCst);
-    let target = code as *mut std::ffi::c_void;
-    let fail = |e: String| {
-        DETOURS[slot].store(false, Ordering::SeqCst);
-        e
-    };
-    let original = unsafe { MinHook::create_hook(target, detour) }.map_err(|e| fail(format!("hook failed {e:?}")))?;
-    // The caller publishes the trampoline before the hook goes on: see `enable_detour`.
-    TARGETS[slot].store(code, Ordering::SeqCst);
-    Ok(original as usize)
-}
-
-/// Turns on a detour made by [`install_detour`], once its trampoline is where it looks.
-pub fn enable_detour(code: usize) -> Result<(), String> {
-    unsafe { MinHook::enable_hook(code as *mut std::ffi::c_void) }.map_err(|e| format!("enable failed {e:?}"))
-}
-
-/// Detours the function at `code` to run `callback` with its first argument before the
-/// function itself, on whichever thread calls it.
+/// Detours the function at `code` to run `callback` before the function itself, on
+/// whichever thread calls it.
 pub fn install_callback(code: usize, callback: Callback) -> Result<(), String> {
     if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) {
         return Err("already hooked".into());
@@ -505,6 +489,25 @@ mod tests {
     #[inline(never)]
     extern "C" fn sample(a: u64, b: f64, c: u64, d: f32, e: u64, f: f64) -> f64 {
         a as f64 * 1000.0 + b * 100.0 + c as f64 * 10.0 + d as f64 + e as f64 * 0.1 + f * 0.01
+    }
+
+    /// The last call the thunks passed on: the first argument, and the fifth read from the stack.
+    pub(super) static LAST_CALL: std::sync::Mutex<Option<(usize, u64)>> = std::sync::Mutex::new(None);
+
+    #[inline(never)]
+    extern "C" fn five(a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
+        a + b + c + d + e
+    }
+
+    #[test]
+    fn the_thunk_passes_the_first_argument_and_the_stack() {
+        let f: extern "C" fn(u64, u64, u64, u64, u64) -> u64 = std::hint::black_box(five);
+        unsafe { hook(SLOTS - 2, f as usize).expect("hook") };
+        assert_eq!(f(7, 2, 3, 4, 55), 71);
+        assert_eq!(*LAST_CALL.lock().unwrap(), Some((7, 55)));
+        unsafe {
+            let _ = MinHook::disable_hook(f as *mut std::ffi::c_void);
+        }
     }
 
     #[test]

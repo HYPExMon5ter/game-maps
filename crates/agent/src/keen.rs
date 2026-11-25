@@ -93,7 +93,8 @@ impl KeenEngine {
     pub fn watch(&self, query: Arc<SystemQuery>, read: impl Fn(&SystemQuery, usize) + Send + Sync + 'static) -> Result<(), String> {
         let q = query.clone();
         let cost = Mutex::new(Vec::with_capacity(COST_SAMPLE));
-        let callback = move |ctx| {
+        let callback = move |call: crate::hook::Call| {
+            let ctx = call.first;
             let started = Instant::now();
             read(&q, ctx);
             let took = started.elapsed();
