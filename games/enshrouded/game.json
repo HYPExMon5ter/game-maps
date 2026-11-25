@@ -3,7 +3,7 @@
   "name": "Enshrouded",
   "process": "enshrouded.exe",
   "steamAppId": 1203620,
-  "liveFeatures": false,
+  "liveFeatures": true,
   "engine": "keen",
   "unitsPerMeter": 1,
   "defaultHotkeys": [

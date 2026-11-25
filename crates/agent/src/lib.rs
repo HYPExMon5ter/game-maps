@@ -15,6 +15,7 @@ mod hotkeys;
 mod keen;
 mod pipe;
 mod provider;
+mod steam;
 mod unreal;
 mod walk;
 mod worldmap;

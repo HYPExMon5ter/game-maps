@@ -14,14 +14,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use game_maps_protocol::{Capabilities, LocalPlayer, TeleportTarget, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, MultiplayerSession, RemotePlayer, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
 use keen_runtime::{mem, Keen, QueryView};
 
 use super::Provider;
 use crate::keen::{rotate, to_proto, Camera, KeenCx, KeenEngine, FRESH};
+use crate::steam::{Lobby, Steam};
 
 const PLAYERS: &str = "player_ui";
 const CAMERA: &str = "player_camera_transform";
+/// How often the Steam session is looked at.
+const SESSION_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// A position and a rotation, as the game keeps them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,6 +101,10 @@ impl Reads {
 pub struct Enshrouded {
     reads: Arc<Reads>,
     live: bool,
+    steam: Option<Steam>,
+    /// The Steam lobby when last looked at, and when that was.
+    lobby: Option<(Instant, Option<Lobby>)>,
+    player_name: Option<String>,
 }
 
 impl Enshrouded {
@@ -106,7 +113,12 @@ impl Enshrouded {
         engine.keen.system(PLAYERS).ok()?;
         engine.keen.type_info("keen::ecs::PlayerWaypoint").ok()?;
         let reads = Arc::new(Reads { players: Mutex::new(Players::default()), notes: Mutex::new(Vec::new()), camera: engine.camera.clone() });
-        let mut provider = Self { reads, live: false };
+        let steam = Steam::load();
+        if steam.is_none() {
+            reads.note("Steam isn't available: no multiplayer session".into());
+        }
+        let player_name = steam.as_ref().and_then(Steam::player_name);
+        let mut provider = Self { reads, live: false, steam, lobby: None, player_name };
         match provider.watch_players(engine) {
             Ok(()) => provider.live = true,
             Err(e) => provider.reads.note(format!("live location unavailable: {e}")),
@@ -161,6 +173,15 @@ impl Enshrouded {
         })
     }
 
+    /// The Steam lobby the player is in now, looked at once a second.
+    fn lobby(&mut self) -> Option<Lobby> {
+        let steam = self.steam.as_ref()?;
+        if self.lobby.as_ref().is_none_or(|(at, _)| at.elapsed() >= SESSION_EVERY) {
+            self.lobby = Some((Instant::now(), steam.lobby()));
+        }
+        self.lobby.as_ref().and_then(|(_, l)| l.clone())
+    }
+
     fn players(&self) -> Option<Players> {
         let p = self.reads.players.lock().ok()?.clone();
         p.at.filter(|at| at.elapsed() <= FRESH)?;
@@ -189,7 +210,7 @@ impl Provider<KeenEngine> for Enshrouded {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { live_location: self.live, teleport: false, other_players: false, hotkeys: true, game_map: false, game_pings: false }
+        Capabilities { live_location: self.live, teleport: false, other_players: self.live, hotkeys: true, game_map: false, game_pings: false }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -203,6 +224,33 @@ impl Provider<KeenEngine> for Enshrouded {
             let forward = rotate(pose.orientation, [0.0, 0.0, 1.0]);
             snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(forward), layer: WorldLayer::Surface, camera: None });
         }
+        let lobby = self.lobby();
+        // Entities don't say whose they are; with one other player in the lobby, it's them.
+        let only_other = lobby.as_ref().filter(|l| l.others.len() == 1 && players.others.len() == 1).map(|l| l.others[0].clone());
+        snap.others = players
+            .others
+            .iter()
+            .map(|(entity, pose)| RemotePlayer {
+                id: format!("entity:{entity}"),
+                name: only_other.clone().unwrap_or_else(|| "Player".to_owned()),
+                color: None,
+                position: to_proto(pose.position),
+                forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])),
+            })
+            .collect();
+        snap.session = lobby.as_ref().map(|l| MultiplayerSession { id: format!("lobby:{}", l.id), player_name: self.player_name.clone() });
+        let kind = match &lobby {
+            None => WorldKind::SinglePlayer,
+            Some(l) if l.owned => WorldKind::Hosted,
+            Some(_) => WorldKind::Joined,
+        };
+        // Which save is loaded isn't known (see the game's docs): the player's own saves share
+        // one world here, and each host's world is one of its own.
+        let id = match &lobby {
+            Some(l) if !l.owned => format!("host:{}", l.owner),
+            _ => "own".to_owned(),
+        };
+        snap.world = snap.local.is_some().then(|| GameWorld { id, name: None, kind });
         snap
     }
 
