@@ -156,7 +156,7 @@ except where the table says otherwise. What's different:
 | What you track as the game's waypoint | | | | | | ✓ |
 | Wind arrow on the mini-map | | ✓ | ✓ | | | |
 | Time and weather on the mini-map | ✓ | | ✓ | ✓ | Time | |
-| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | Fast travel to the nearest spire or altar |
+| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | In your own world; fast travel in a friend's |
 | Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet |
 
 Games with anti-cheat aren't supported. If Game Maps finds Easy Anti-Cheat or BattlEye in

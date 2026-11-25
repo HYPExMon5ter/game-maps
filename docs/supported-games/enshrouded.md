@@ -22,13 +22,13 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | **Pins** | About 2,200: Ancient Spires, fast travel points, Flame shrines, obelisks, gem forges, locations, camps, farms, mines, caves, enemy camps, Balefire garrisons, Shroud roots, Shroud lairs, dungeons, vaults, night sanctums, hidden tombs, the Hollow Halls, collectibles and chests |
 | **Underground** | Chests and collectibles in caves, dungeons and vaults on their own layer |
 | **Live location** | You, with your facing, on the map and the mini-map |
-| **Waypoint** | What you track on Game Maps becomes the game's own waypoint, on its compass and map |
-| **Pings** | Pings from Game Maps go out the game's way, so friends without Game Maps get them too |
-| **Teleport** | Fast travel to the spire, fast travel point or altar nearest the spot you pick |
+| **Waypoint** | What you track on Game Maps becomes the game's own waypoint, on its compass and map; in your own world, the waypoint you set in the game shows on Game Maps |
+| **Pings** | Pings from Game Maps go out the game's way, so friends without Game Maps get them too; in your own world, everyone's pings show on Game Maps |
+| **Teleport** | In your own world, right to the spot; in a friend's, fast travel to the nearest spire, fast travel point or altar |
 | **Your saves** | Each of your worlds keeps its own found items and pins |
 | **3D view** | Embervale's terrain in 3D, as a separate download |
 | **Playing together** | Turns on in a hosted or joined game (the Steam lobby) |
-| **Not yet** | The game's own markers, waypoint and pings on Game Maps, other players' names, nearby creatures |
+| **Not yet** | Waypoints and pings in a friend's world, your own map markers, other players' names, nearby creatures |
 
 ## The height of the land, at every zoom
 
@@ -51,11 +51,12 @@ Track a pin, a place or a friend on Game Maps and it becomes the game's own wayp
 compass with its distance. Stop tracking and it clears. Pings from Game Maps go through the
 game, so friends playing without Game Maps see them too.
 
-## Teleport by fast travel
+## Teleport
 
-Enshrouded can't put you on an exact spot, so a teleport fast travels you to the Ancient
-Spire, fast travel point or flame altar nearest where you picked, with the game's own loading
-screen, and tells you which one and how far it is from your spot.
+In your own world (offline or hosting), a teleport takes you right to the spot, by way of the
+game's own fast travel and its loading screen. Spots over water or on very steep ground, and
+any spot in a friend's world, take you to the Ancient Spire, fast travel point or flame altar
+nearest instead, and Game Maps says which and how far.
 
 <img src="../images/enshrouded/teleport.png" alt="Fast travelling from the map to the nearest Ancient Spire" width="900">
 
@@ -65,9 +66,12 @@ screen, and tells you which one and how far it is from your spot.
 
 ## Known limits
 
-- Teleport goes to the nearest fast travel destination, not the exact spot, and that may be
-  deep in the Shroud. It goes to destinations you haven't unlocked too.
-- The game's own map markers, waypoint and pings don't show up on Game Maps.
+- Teleport doesn't keep you out of danger: it will put you deep in the Shroud or among
+  enemies if that's where you picked. It goes to fast travel destinations you haven't
+  unlocked too.
+- In a friend's world, teleport is fast travel to the nearest destination, and their
+  waypoints and pings don't show on Game Maps.
+- Your own map markers from the game don't show on Game Maps.
 - Other players show on the map, but by name only when there's one other player.
 - Until the game first saves a world you've just made, its finds are kept as a new world
   and move over once it has saved.

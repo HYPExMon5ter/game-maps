@@ -185,20 +185,22 @@ yet), **Deferred** (wanted, waiting on something).
 
 Built: the map (height, relief, contours, water, Shroud), biomes, about 2 200 pins, the 3D
 terrain, live location, facing and camera, the map key, the Steam session, which save is
-loaded, the app's tracked target as the game's waypoint, pings the game's way, and teleport
-as fast travel to the nearest destination. Left:
+loaded, the app's tracked target as the game's waypoint, pings the game's way, everyone's
+waypoints and pings in the app offline and hosting, and teleport (exact offline and hosting,
+fast travel to the nearest destination otherwise). Left:
 
 | Feature | Status | Why |
 |---|---|---|
-| The game's waypoint, pings and markers in the app | Not found | No client query has them: `PlayerWaypoint` is the server's, pings arrive as `UiPingEvent`s, and the interface's marker list has only the world's markers. Needs the engine's entity lookups (a query descriptor's lookup arrays) or its event queues mapped. |
-| Exact teleport | Not started | Only the host's server can place a player exactly: add `keen::ecs::Teleport` (`targetTransform`, `searchBestSpawnPosition`) to the player on the server world through the engine's add-component command buffer, between steps. For a joined player, the host's app would do it on request (a host-assisted teleport over the sync channel), which needs both to run Game Maps. |
+| Waypoints and pings as a joined client | Not found | Read from the server's `player_waypoint_selection` offline and hosting. A joined client has no server here: pings arrive as `UiPingEvent`s and the waypoint as the server's replicated state, in none of the client's queries. Needs the engine's event queues read (the `UiPingEvent` stream the interface consumes) or its entity lookups (a query descriptor's lookup arrays) mapped. |
+| The player's own map markers | Not found | Not in the interface's marker list or any query found. |
+| Exact teleport as a joined client | Idea | Only the server places a player exactly. The host's app could do it on request (a host-assisted teleport over the sync channel, the host's agent placing the joined player's `Teleport`), which needs both to run Game Maps. |
+| Exact teleport over water and steep ground | Idea | The game's spawn search doesn't look down, so these get no height and fast travel instead. The water's surface height (the water chunks have it) would let water spots land on the surface. |
 | Fast travel to unlocked destinations only | Open | The server (offline, as host) fast travels to destinations the player hasn't reached. `MapMarkerVisibilityState` is readable alongside each marker; whether it tells unlocked apart wasn't checked (MapTest hasn't unlocked any). Whether dedicated servers refuse locked ones isn't known. |
-| Hosting and joined play | Not seen live | The lobby, Hosted kind and sync were built but only offline play was tested: the game has no invite-only mode, and a second machine is needed for a joined client. |
+| Hosting and joined play | Not seen live | The lobby, Hosted kind, sync and the server reads while hosting were built, but only offline play was tested: the game has no invite-only mode, hosting as Friends Only was held back (it shows the session to Steam friends), and a joined client needs a second machine. |
 | Underground layer | Not found | Nothing read says the player is in a cave or dungeon. |
 | Pins on the game's map | Skipped | Nothing found creates persistent custom markers; appending to the interface's marker list each frame works for mods but is fragile. |
 | Other players' names | Partly | Entities carry no name and no reflected type holds one; with one other player in the Steam lobby, it's their Steam name. The map's player markers have names: read them from the interface's marker list. |
 | Nearby creatures | Not started | A client system whose query has the enemies (with `RenderTransform` and their template) would do, read the way `player_ui` is. |
-| Re-checking memory off the game's threads | Planned | `keen-runtime` checks memory with `VirtualQuery` inside the game's systems, and that can wait milliseconds on the address space lock. Regions are trusted for 5 s now; re-checking them on the agent's own thread would take the last hitches out. |
 | 3D structures and dungeons | Idea | The terrain is in 3D; the voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |
 
 ## Other games
