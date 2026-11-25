@@ -11,29 +11,37 @@
 //!   whole.
 //! - `replicate_map_markers_for_ui`: the map's markers, for the fast travel destinations
 //!   (`destinations`).
+//! - Offline and hosting, the server's own systems too (`server`): every player's waypoint
+//!   and pings, and the fast travel to adjust for an exact teleport.
 //!
 //! Waypoints, pings and fast travel are requests to the server, made the way the game's map
-//! makes them (`input`). There's no exact teleport: a teleport is fast travel to the
-//! destination nearest the spot.
+//! makes them (`input`). A teleport is fast travel to the destination nearest the spot, and
+//! where the server is here and the spot has a height, to the spot itself.
 
 mod destinations;
 mod input;
 mod saves;
+mod server;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, MultiplayerSession, RemotePlayer, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
 use keen_runtime::{mem, Keen, QueryView};
 
 use super::Provider;
 use crate::keen::{rotate, to_proto, Camera, KeenCx, KeenEngine, FRESH};
 use crate::steam::{Lobby, Steam};
 use destinations::Destinations;
+use server::Server;
 use input::{InputLayout, Request, Requests};
 
 const PLAYERS: &str = "player_ui";
+/// Icons of the server's waypoints and pings: the app's, as for Valheim's pings, so the app
+/// knows its own pings when they come back.
+const WAYPOINT_ICON: &str = "builtin:flag";
+const PING_ICON: &str = "builtin:radio";
 const CAMERA: &str = "player_camera_transform";
 /// How often the Steam session is looked at.
 const SESSION_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -128,6 +136,12 @@ pub struct Enshrouded {
     requests: Option<Arc<Requests>>,
     /// The fast travel destinations, when the map's marker list reads.
     destinations: Option<Arc<Destinations>>,
+    /// The server's systems, when they read (they only run here offline and hosting).
+    server: Option<Arc<Server>>,
+    /// The server's `teleport` system is watched: exact teleports can be placed.
+    exact: bool,
+    /// The game waypoint the app last set, which isn't shown back to it.
+    app_waypoint: Option<[i64; 3]>,
     steam: Option<Steam>,
     /// The Steam lobby when last looked at, and when that was.
     lobby: Option<(Instant, Option<Lobby>)>,
@@ -168,7 +182,7 @@ impl Enshrouded {
             reads.note("Steam isn't available: no multiplayer session".into());
         }
         let player_name = steam.as_ref().and_then(Steam::player_name);
-        let mut provider = Self { reads, live: false, requests: None, destinations: None, steam, lobby: None, player_name, own_world: OwnWorld::default() };
+        let mut provider = Self { reads, live: false, requests: None, destinations: None, server: None, exact: false, app_waypoint: None, steam, lobby: None, player_name, own_world: OwnWorld::default() };
         match provider.watch_players(engine) {
             Ok(()) => provider.live = true,
             Err(e) => provider.reads.note(format!("live location unavailable: {e}")),
@@ -180,6 +194,13 @@ impl Enshrouded {
         match provider.watch_destinations(engine) {
             Ok(d) => provider.destinations = Some(d),
             Err(e) => provider.reads.note(format!("fast travel destinations unavailable (no teleport): {e}")),
+        }
+        match provider.watch_server(engine) {
+            Ok((server, exact)) => {
+                provider.server = Some(server);
+                provider.exact = exact;
+            }
+            Err(e) => provider.reads.note(format!("the server's waypoints and pings unavailable: {e}")),
         }
         if let Err(e) = provider.watch_camera(engine) {
             provider.reads.note(format!("the camera is unavailable (no waypoints drawn over the game): {e}"));
@@ -241,6 +262,70 @@ impl Enshrouded {
             }
         })?;
         Ok(destinations)
+    }
+
+    /// The server's waypoint system, and its `teleport` system when it reads: whether exact
+    /// teleports can be placed.
+    fn watch_server(&self, engine: &KeenEngine) -> Result<(Arc<Server>, bool), String> {
+        let query = Arc::new(engine.keen.query(server::WAYPOINTS).map_err(|e| e.to_string())?);
+        let layout = server::Layout::resolve(&engine.keen, &query)?;
+        let server = Arc::new(Server::default());
+        let (seen, reads) = (server.clone(), self.reads.clone());
+        let unreadable = AtomicBool::new(false);
+        engine.watch(query, move |q, ctx| {
+            // SAFETY: inside the system, with its own context.
+            match unsafe { q.view(ctx) } {
+                Some(view) => seen.read_waypoints(&layout, &view),
+                None => reads.note_once(&unreadable, || format!("{}: its query doesn't read as expected", server::WAYPOINTS)),
+            }
+        })?;
+        let exact = (|| -> Result<(), String> {
+            let query = Arc::new(engine.keen.query(server::TELEPORT).map_err(|e| e.to_string())?);
+            let layout = server::TeleportLayout::resolve(&engine.keen, &query)?;
+            let (placer, reads) = (server.clone(), self.reads.clone());
+            let unreadable = AtomicBool::new(false);
+            engine.watch(query, move |q, ctx| {
+                // SAFETY: inside the system, with its own context.
+                match unsafe { q.view(ctx) } {
+                    Some(view) => placer.place(&layout, &view),
+                    None => reads.note_once(&unreadable, || format!("{}: its query doesn't read as expected; no exact teleport", server::TELEPORT)),
+                }
+            })
+        })();
+        if let Err(e) = &exact {
+            self.reads.note(format!("exact teleport unavailable: {e}"));
+        }
+        Ok((server, exact.is_ok()))
+    }
+
+    /// The server's waypoints and pings as markers: other players' waypoints, the player's
+    /// own unless the app set it, and pings.
+    fn server_markers(&self, local: Option<u32>) -> Vec<Marker> {
+        let Some(server) = &self.server else { return Vec::new() };
+        if !server.here() {
+            return Vec::new();
+        }
+        let near = |a: [i64; 3], b: [i64; 3]| destinations::ground_distance(a, b) < 1.0;
+        let mut markers: Vec<Marker> = server
+            .waypoints()
+            .into_iter()
+            .filter(|&(player, p)| Some(player) != local || !self.app_waypoint.is_some_and(|a| near(a, p)))
+            .map(|(player, p)| Marker {
+                id: format!("waypoint:{player}"),
+                kind: MarkerKind::Locator,
+                label: Some(if Some(player) == local { "Your waypoint".into() } else { "A player's waypoint".into() }),
+                icon: Some(WAYPOINT_ICON.into()),
+                position: to_proto(p),
+            })
+            .collect();
+        markers.extend(server.pings().into_iter().map(|p| Marker {
+            id: format!("ping:{}", p.number),
+            kind: MarkerKind::Locator,
+            label: Some(if Some(p.player) == local { "Your ping".into() } else { "Ping".into() }),
+            icon: Some(PING_ICON.into()),
+            position: to_proto(p.position),
+        }));
+        markers
     }
 
     /// Asks the server for `request` with the next input.
@@ -353,6 +438,10 @@ impl Provider<KeenEngine> for Enshrouded {
             let forward = rotate(pose.orientation, [0.0, 0.0, 1.0]);
             snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(forward), layer: WorldLayer::Surface, camera: None });
         }
+        snap.markers = self.server_markers(players.local.map(|(entity, _)| entity));
+        if let Some(at) = self.server.as_ref().and_then(|s| s.take_placed()) {
+            self.reads.note(format!("exact teleport placed at {:?}", to_proto(at)));
+        }
         let lobby = self.lobby();
         // Entities don't say whose they are; with one other player in the lobby, it's them.
         let only_other = lobby.as_ref().filter(|l| l.others.len() == 1 && players.others.len() == 1).map(|l| l.others[0].clone());
@@ -390,12 +479,16 @@ impl Provider<KeenEngine> for Enshrouded {
     }
 
     unsafe fn set_game_waypoint(&mut self, _cx: &KeenCx<'_>, position: Option<game_maps_protocol::Vec3>) -> Result<(), String> {
-        self.request(position.map_or(Request::ClearWaypoint, |p| Request::Waypoint(Self::fixed(p))))
+        let at = position.map(Self::fixed);
+        self.request(at.map_or(Request::ClearWaypoint, Request::Waypoint))?;
+        self.app_waypoint = at;
+        Ok(())
     }
 
-    /// Fast travel to the destination nearest the spot: the game has no exact teleport a
-    /// client can ask for.
+    /// Fast travel to the destination nearest the spot, and where the server is here and the
+    /// spot has a height (not one to snap to the ground), on to the spot itself.
     unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, target: &TeleportTarget) -> Result<Option<String>, String> {
+        let has_height = !matches!(target, TeleportTarget::Position { snap_to_ground: true, .. });
         let to = match target {
             TeleportTarget::Position { position, .. } => Self::fixed(*position),
             TeleportTarget::Player { id } => {
@@ -406,8 +499,16 @@ impl Provider<KeenEngine> for Enshrouded {
         };
         let destinations = self.destinations.as_ref().ok_or("fast travel destinations are unavailable")?;
         let d = destinations.nearest(to).ok_or("the game's fast travel destinations aren't known yet; try again in a few seconds")?;
+        let exact = self.server.as_ref().filter(|s| has_height && self.exact && s.here());
+        // Before the request: the server may take it at the next step.
+        if let Some(server) = exact {
+            server.place_next(d.entity, d.position, to);
+        }
         self.request(Request::Travel { target: d.entity })?;
         let away = destinations::ground_distance(d.position, to);
+        if exact.is_some() {
+            return Ok(Some(format!("Teleporting by way of the {} {away:.0} m away; with no room at the spot, you stay there", d.name)));
+        }
         Ok(Some(format!("Fast travelling to the nearest {}, {away:.0} m from there", d.name)))
     }
 }

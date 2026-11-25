@@ -3,10 +3,10 @@
 //!
 //! A query keeps its components in strided columns: a record per column holds the first
 //! row's address and the stride, the components it reads first, then those it writes, each
-//! in the order the system's reflection record lists them. Some systems read more columns
+//! in the order the system's reflection record lists them. Some systems have more columns
 //! than their record names (optional components, sorted in with the others); where the
-//! strides in reflected order aren't the components', each read component is the one
-//! column with its stride. Every column's stride is checked
+//! strides in reflected order aren't the components', each component is the one column of
+//! its group (read or written) with its stride. Every column's stride is checked
 //! against its component's reflected size each time, so a build that orders them
 //! differently reads nothing rather than the wrong thing.
 //!
@@ -27,8 +27,8 @@ fn user_pointer(p: usize) -> Option<usize> {
 const RECORD: usize = 16;
 /// Most rows a query is read for: a bound against reading garbage.
 const MAX_ROWS: usize = 1 << 16;
-/// Most read columns a query is read with.
-const MAX_READS: usize = 32;
+/// Most columns of each group (read, written) a query is read with.
+const MAX_COLUMNS: usize = 32;
 
 /// One component of a query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,33 +77,38 @@ impl SystemQuery {
         let columns = mem::try_read::<u16>(desc + self.desc.columns)? as usize;
         let written = mem::try_read::<u16>(desc + self.desc.written)? as usize;
         let reads = self.components.iter().filter(|c| !c.written).count();
-        if columns < reads || columns > MAX_READS || written != self.components.len() - reads {
+        let writes = self.components.len() - reads;
+        if columns < reads || written < writes || columns > MAX_COLUMNS || written > MAX_COLUMNS || self.components.len() > MAX_COLUMNS {
             return None;
         }
         let rows = mem::try_read::<u64>(desc + self.desc.rows)? as usize;
         let stride = |record: usize| mem::try_read::<u16>(desc + self.desc.records + record * RECORD + 8).map(usize::from);
-        let mut strides = [0usize; MAX_READS];
-        for (record, s) in strides.iter_mut().enumerate().take(columns) {
-            *s = stride(record)?;
+        let mut records = [0u8; MAX_COLUMNS];
+        for (is_written, first, count) in [(false, 0, columns), (true, columns, written)] {
+            let mut strides = [0usize; MAX_COLUMNS];
+            for (i, s) in strides.iter_mut().enumerate().take(count) {
+                *s = stride(first + i)?;
+            }
+            let strides = &strides[..count];
+            let group = || self.components.iter().enumerate().filter(move |(_, c)| c.written == is_written);
+            // In their reflected order, when the strides there are theirs; otherwise each in
+            // the one column with its stride.
+            let in_order = group().all(|(_, c)| strides[c.index] == c.size);
+            for (at, c) in group() {
+                let column = if in_order {
+                    c.index
+                } else {
+                    let mut matching = strides.iter().enumerate().filter(|(_, &s)| s == c.size).map(|(r, _)| r);
+                    match (matching.next(), matching.next()) {
+                        (Some(r), None) => r,
+                        _ => return None,
+                    }
+                };
+                records[at] = (first + column) as u8;
+            }
         }
-        let strides = &strides[..columns];
-        // The read components in their reflected order, when the strides there are theirs;
-        // otherwise each in the one column with its stride.
-        let in_order = self.components.iter().filter(|c| !c.written).all(|c| strides[c.index] == c.size);
-        let mut read_records = [0u8; MAX_READS];
-        for c in self.components.iter().filter(|c| !c.written) {
-            read_records[c.index] = if in_order {
-                c.index
-            } else {
-                let mut matching = strides.iter().enumerate().filter(|(_, &s)| s == c.size).map(|(r, _)| r);
-                match (matching.next(), matching.next()) {
-                    (Some(r), None) => r,
-                    _ => return None,
-                }
-            } as u8;
-        }
-        let view = QueryView { q: self, desc, rows, lookups, columns, written, read_records };
-        let sizes_match = self.components.iter().all(|c| stride(view.record(c)).is_some_and(|s| s == c.size));
+        let view = QueryView { q: self, desc, rows, lookups, columns, written, records };
+        let sizes_match = self.components.iter().enumerate().all(|(at, c)| stride(view.records[at] as usize).is_some_and(|s| s == c.size));
         (rows <= MAX_ROWS && sizes_match).then_some(view)
     }
 }
@@ -116,8 +121,9 @@ pub struct QueryView<'a> {
     lookups: usize,
     columns: usize,
     written: usize,
-    /// The record of each read component, by its place among them.
-    read_records: [u8; MAX_READS],
+    /// The record (counting read columns, then written ones) of each component, by its
+    /// place in [`SystemQuery::components`].
+    records: [u8; MAX_COLUMNS],
 }
 
 impl QueryView<'_> {
@@ -125,14 +131,6 @@ impl QueryView<'_> {
         self.rows
     }
 
-    /// The record (counting read columns, then written ones) of `c`.
-    fn record(&self, c: &Column) -> usize {
-        if c.written {
-            self.columns + c.index
-        } else {
-            self.read_records[c.index] as usize
-        }
-    }
 
     /// The address of column `record` (counting read columns, then written ones) in `row`.
     fn cell(&self, record: usize, row: usize) -> Option<usize> {
@@ -156,7 +154,14 @@ impl QueryView<'_> {
         if row >= self.rows {
             return None;
         }
-        self.cell(self.record(c), row).filter(|&p| mem::readable(p, c.size))
+        self.cell(self.records[index] as usize, row).filter(|&p| mem::readable(p, c.size))
+    }
+
+    /// The address of component `index` in `row`, for writing: only a component the system
+    /// itself writes, which the engine runs no reader of alongside it.
+    pub fn written_component(&self, row: usize, index: usize) -> Option<usize> {
+        self.q.components.get(index).filter(|c| c.written)?;
+        self.component(row, index)
     }
 
     /// Resource `index` of the query: what the iterator copies whole after the columns.
@@ -240,6 +245,12 @@ mod tests {
     }
 
     fn fake(strides: &[u16]) -> Fake {
+        fake_with_written(strides, &[])
+    }
+
+    /// [`fake`], with written columns of `written` strides after the read ones.
+    fn fake_with_written(reads: &[u16], written: &[u16]) -> Fake {
+        let strides: Vec<u16> = reads.iter().chain(written).copied().collect();
         let mut f = Fake { desc: vec![0; RECORDS + strides.len() * RECORD], cells: Vec::new(), entities: vec![0; 16], ctx: Box::new(0) };
         f.entities[..4].copy_from_slice(&7u32.to_le_bytes());
         for (i, &stride) in strides.iter().enumerate() {
@@ -251,7 +262,8 @@ mod tests {
             f.desc[r + 8..r + 10].copy_from_slice(&stride.to_le_bytes());
         }
         f.desc[ROWS..ROWS + 8].copy_from_slice(&1u64.to_le_bytes());
-        f.desc[COLUMNS..COLUMNS + 2].copy_from_slice(&(strides.len() as u16).to_le_bytes());
+        f.desc[COLUMNS..COLUMNS + 2].copy_from_slice(&(reads.len() as u16).to_le_bytes());
+        f.desc[WRITTEN..WRITTEN + 2].copy_from_slice(&(written.len() as u16).to_le_bytes());
         f.desc[ENTITIES..ENTITIES + 8].copy_from_slice(&(f.entities.as_ptr() as usize).to_le_bytes());
         *f.ctx = f.desc.as_ptr() as usize;
         f
@@ -277,6 +289,25 @@ mod tests {
         let f = fake(&[2, 40, 24, 8, 176, 56]);
         let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
         assert_eq!((column_of(&view, 0), column_of(&view, 1)), (Some(1), Some(4)));
+    }
+
+    #[test]
+    fn written_components_among_unnamed_ones_are_found_by_stride() {
+        let written = |name: &str, size: usize, index: usize| Column { name: name.into(), size, written: true, index };
+        let q = query(vec![written("CurrentTransform", 56, 0), written("LastTransform", 72, 1), written("Teleport", 80, 2), written("TeleportCount", 16, 3)]);
+        let f = fake_with_written(&[0], &[56, 72, 272, 84, 32, 80, 16, 12]);
+        let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
+        // Column numbers count the read column first.
+        assert_eq!((column_of(&view, 0), column_of(&view, 2), column_of(&view, 3)), (Some(1), Some(6), Some(7)));
+        assert!(view.written_component(0, 2).is_some());
+    }
+
+    #[test]
+    fn only_written_components_are_given_out_for_writing() {
+        let q = query(vec![read("A", 40, 0), read("B", 176, 1)]);
+        let f = fake(&[40, 176]);
+        let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
+        assert_eq!(view.written_component(0, 0), None);
     }
 
     #[test]
