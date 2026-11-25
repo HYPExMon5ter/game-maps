@@ -1,4 +1,4 @@
-// A generated world's biomes: what's under the cursor, and the way to the nearest of each.
+// A world's biomes: what's under the cursor, and the way to the nearest of each.
 
 import { Compass } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -25,7 +25,7 @@ export function BiomeTools() {
   useEffect(() => {
     if (!game?.biomes || !map) return
     let current = true
-    loadBiomes(game.id, worldId, map.projection)
+    loadBiomes(game.id, game.worldMaps ? worldId : null, map.projection)
       .then((g) => current && setGrid(g))
       .catch((e: unknown) => logUiError(`could not load the world's biomes: ${String(e)}`))
     return () => {

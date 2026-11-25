@@ -67,11 +67,28 @@ MARKER_CATEGORIES = {
     "mapmarker_investigation": "search-area",
 }
 
-# Default names for markers without a label, by category.
+# Names for markers without a label, by category.
 UNNAMED = {
-    "shroud-root": "Elixir Well",
-    "spire": "Ancient Spire",
     "location": "Ruin",
+    "camp": "Camp",
+    "farm": "Farm",
+    "enemy-camp": "Enemy Camp",
+    "balefire": "Balefire Garrison",
+    "mine": "Mine",
+    "cave": "Cave",
+    "dungeon": "Dungeon",
+    "vault": "Ancient Vault",
+    "hollow-halls": "Hollow Halls",
+    "tomb": "Hidden Tomb",
+    "shroud-lair": "Shroud Lair",
+    "shroud-root": "Elixir Well",
+    "night-sanctum": "Night Sanctum",
+    "spire": "Ancient Spire",
+    "fast-travel": "Fast Travel Point",
+    "flame-shrine": "Flame Shrine",
+    "obelisk": "Ancient Obelisk",
+    "gem-forge": "Gem Forge",
+    "search-area": "Search Area",
 }
 
 # Chests worth pins, by template name.
@@ -166,7 +183,7 @@ def marker_pins(world: dict, areas) -> list[dict]:
             if icon == "mapmarker_tower_locked":
                 spires_locked.append((name, p))
                 continue
-            pins.append(pin(category, name or "Unnamed", guid, p))
+            pins.append(pin(category, name or UNNAMED[category], guid, p))
     # A climbed spire's marker is its fast travel point; the one before covers the same spire.
     spires = [p for p in pins if p["category"] == "spire"]
     for name, p in spires_locked:

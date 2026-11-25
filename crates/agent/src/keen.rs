@@ -26,6 +26,8 @@ use crate::walk::World;
 /// How long a value read in a system counts as now: past it, the system hasn't run (a
 /// menu, a loading screen).
 pub const FRESH: Duration = Duration::from_millis(750);
+/// Calls a watched system's cost is measured over, once.
+const COST_SAMPLE: usize = 2000;
 /// Vertical field of view assumed when the game doesn't say, degrees.
 const DEFAULT_FOV_Y: f32 = 60.0;
 
@@ -86,9 +88,30 @@ impl KeenEngine {
     /// Runs `read` with the context of `query`'s system each time the game runs it, on the
     /// thread it runs on, before the system itself. `read` must be quick and must not keep
     /// anything it reads from the game.
+    ///
+    /// After `COST_SAMPLE` calls the log gets one line with what `read` costs per call.
     pub fn watch(&self, query: Arc<SystemQuery>, read: impl Fn(&SystemQuery, usize) + Send + Sync + 'static) -> Result<(), String> {
         let q = query.clone();
-        crate::hook::install_callback(query.entry, Box::new(move |ctx| read(&q, ctx))).map_err(|e| format!("{}: {e}", query.system))
+        let cost = Mutex::new(Vec::with_capacity(COST_SAMPLE));
+        let callback = move |ctx| {
+            let started = Instant::now();
+            read(&q, ctx);
+            let took = started.elapsed();
+            let Ok(mut c) = cost.try_lock() else { return };
+            if c.len() < COST_SAMPLE {
+                c.push(took);
+                if c.len() == COST_SAMPLE {
+                    c.sort_unstable();
+                    let us = |d: Duration| d.as_secs_f64() * 1e6;
+                    // The worst calls are mostly the worker thread being preempted mid-read.
+                    let line = format!("{}: reading takes {:.1} µs a frame (median), {:.1} µs at the 99th percentile, {:.0} µs at most", q.system, us(c[COST_SAMPLE / 2]), us(c[COST_SAMPLE * 99 / 100]), us(c[COST_SAMPLE - 1]));
+                    if let Some(s) = crate::SHARED.get() {
+                        s.log(game_maps_protocol::LogLevel::Info, line);
+                    }
+                }
+            }
+        };
+        crate::hook::install_callback(query.entry, Box::new(callback)).map_err(|e| format!("{}: {e}", query.system))
     }
 
     fn aspect(&self) -> f32 {

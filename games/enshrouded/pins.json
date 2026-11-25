@@ -1939,6 +1939,16 @@
    }
   },
   {
+   "id": "dungeon-a931022c2a",
+   "category": "dungeon",
+   "name": "Dungeon",
+   "position": {
+    "x": 5225.93,
+    "y": 783.42,
+    "z": 3174.82
+   }
+  },
+  {
    "id": "dungeon-41c271ac9c",
    "category": "dungeon",
    "name": "Gate to the Pillars of Creation",
@@ -2219,16 +2229,6 @@
    }
   },
   {
-   "id": "dungeon-a931022c2a",
-   "category": "dungeon",
-   "name": "Unnamed",
-   "position": {
-    "x": 5225.93,
-    "y": 783.42,
-    "z": 3174.82
-   }
-  },
-  {
    "id": "enemy-camp-c7a514d986",
    "category": "enemy-camp",
    "name": "\"Maelstrom\" Construction Site",
@@ -2486,6 +2486,56 @@
     "x": 6836.11,
     "y": 1001.82,
     "z": 4636.0
+   }
+  },
+  {
+   "id": "enemy-camp-395cf2e36e",
+   "category": "enemy-camp",
+   "name": "Enemy Camp",
+   "position": {
+    "x": 8075.6,
+    "y": 793.43,
+    "z": 2837.56
+   }
+  },
+  {
+   "id": "enemy-camp-8f5c035a83",
+   "category": "enemy-camp",
+   "name": "Enemy Camp",
+   "position": {
+    "x": 8080.32,
+    "y": 781.06,
+    "z": 2465.82
+   }
+  },
+  {
+   "id": "enemy-camp-944f84467e",
+   "category": "enemy-camp",
+   "name": "Enemy Camp",
+   "position": {
+    "x": 6064.34,
+    "y": 796.0,
+    "z": 1897.74
+   }
+  },
+  {
+   "id": "enemy-camp-a5bfda7556",
+   "category": "enemy-camp",
+   "name": "Enemy Camp",
+   "position": {
+    "x": 5482.22,
+    "y": 931.96,
+    "z": 2809.65
+   }
+  },
+  {
+   "id": "enemy-camp-a90f24654e",
+   "category": "enemy-camp",
+   "name": "Enemy Camp",
+   "position": {
+    "x": 5796.45,
+    "y": 829.0,
+    "z": 3023.09
    }
   },
   {
@@ -3009,56 +3059,6 @@
    }
   },
   {
-   "id": "enemy-camp-395cf2e36e",
-   "category": "enemy-camp",
-   "name": "Unnamed",
-   "position": {
-    "x": 8075.6,
-    "y": 793.43,
-    "z": 2837.56
-   }
-  },
-  {
-   "id": "enemy-camp-8f5c035a83",
-   "category": "enemy-camp",
-   "name": "Unnamed",
-   "position": {
-    "x": 8080.32,
-    "y": 781.06,
-    "z": 2465.82
-   }
-  },
-  {
-   "id": "enemy-camp-944f84467e",
-   "category": "enemy-camp",
-   "name": "Unnamed",
-   "position": {
-    "x": 6064.34,
-    "y": 796.0,
-    "z": 1897.74
-   }
-  },
-  {
-   "id": "enemy-camp-a5bfda7556",
-   "category": "enemy-camp",
-   "name": "Unnamed",
-   "position": {
-    "x": 5482.22,
-    "y": 931.96,
-    "z": 2809.65
-   }
-  },
-  {
-   "id": "enemy-camp-a90f24654e",
-   "category": "enemy-camp",
-   "name": "Unnamed",
-   "position": {
-    "x": 5796.45,
-    "y": 829.0,
-    "z": 3023.09
-   }
-  },
-  {
    "id": "enemy-camp-524ce0993c",
    "category": "enemy-camp",
    "name": "Vukah Arena",
@@ -3299,6 +3299,26 @@
    }
   },
   {
+   "id": "farm-35d69f536a",
+   "category": "farm",
+   "name": "Farm",
+   "position": {
+    "x": 3017.0,
+    "y": 893.0,
+    "z": 1620.5
+   }
+  },
+  {
+   "id": "farm-805021586a",
+   "category": "farm",
+   "name": "Farm",
+   "position": {
+    "x": 3212.05,
+    "y": 832.64,
+    "z": 2049.65
+   }
+  },
+  {
    "id": "farm-4006c74956",
    "category": "farm",
    "name": "Fenrig's Farm",
@@ -3456,26 +3476,6 @@
     "x": 7832.28,
     "y": 774.56,
     "z": 2462.6
-   }
-  },
-  {
-   "id": "farm-35d69f536a",
-   "category": "farm",
-   "name": "Unnamed",
-   "position": {
-    "x": 3017.0,
-    "y": 893.0,
-    "z": 1620.5
-   }
-  },
-  {
-   "id": "farm-805021586a",
-   "category": "farm",
-   "name": "Unnamed",
-   "position": {
-    "x": 3212.05,
-    "y": 832.64,
-    "z": 2049.65
    }
   },
   {
@@ -9344,6 +9344,16 @@
    }
   },
   {
+   "id": "mine-60a57b619a",
+   "category": "mine",
+   "name": "Mine",
+   "position": {
+    "x": 6956.44,
+    "y": 1172.62,
+    "z": 5241.29
+   }
+  },
+  {
    "id": "mine-68150d1df4",
    "category": "mine",
    "name": "Mine",
@@ -9451,16 +9461,6 @@
     "x": 7597.7,
     "y": 883.08,
     "z": 3544.66
-   }
-  },
-  {
-   "id": "mine-60a57b619a",
-   "category": "mine",
-   "name": "Unnamed",
-   "position": {
-    "x": 6956.44,
-    "y": 1172.62,
-    "z": 5241.29
    }
   },
   {
@@ -10714,6 +10714,116 @@
    }
   },
   {
+   "id": "search-area-038e6e4a6b",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 4626.41,
+    "y": 775.56,
+    "z": 3210.57
+   }
+  },
+  {
+   "id": "search-area-11847372b3",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 5202.15,
+    "y": 804.49,
+    "z": 4245.44
+   }
+  },
+  {
+   "id": "search-area-1fc544c51a",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 5107.63,
+    "y": 806.97,
+    "z": 4118.46
+   }
+  },
+  {
+   "id": "search-area-55d5e7f3bd",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 8551.79,
+    "y": 766.38,
+    "z": 3223.36
+   }
+  },
+  {
+   "id": "search-area-5d8662517c",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 7452.2,
+    "y": 1348.15,
+    "z": 4944.17
+   }
+  },
+  {
+   "id": "search-area-6432cb7207",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 3880.41,
+    "y": 745.9,
+    "z": 2905.52
+   }
+  },
+  {
+   "id": "search-area-8e0fc364c1",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 8976.42,
+    "y": 997.51,
+    "z": 3558.15
+   }
+  },
+  {
+   "id": "search-area-9759ebaf67",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 5190.52,
+    "y": 861.42,
+    "z": 4372.02
+   }
+  },
+  {
+   "id": "search-area-b2eaf3869f",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 4999.49,
+    "y": 806.86,
+    "z": 4261.45
+   }
+  },
+  {
+   "id": "search-area-c310aab1d1",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 5252.26,
+    "y": 843.01,
+    "z": 4059.99
+   }
+  },
+  {
+   "id": "search-area-e8f491d215",
+   "category": "search-area",
+   "name": "Search Area",
+   "position": {
+    "x": 7082.99,
+    "y": 1170.17,
+    "z": 5892.26
+   }
+  },
+  {
    "id": "search-area-9abce12bd3",
    "category": "search-area",
    "name": "Small Brewery",
@@ -10851,116 +10961,6 @@
     "x": 8079.27,
     "y": 766.73,
     "z": 2463.09
-   }
-  },
-  {
-   "id": "search-area-038e6e4a6b",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 4626.41,
-    "y": 775.56,
-    "z": 3210.57
-   }
-  },
-  {
-   "id": "search-area-11847372b3",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 5202.15,
-    "y": 804.49,
-    "z": 4245.44
-   }
-  },
-  {
-   "id": "search-area-1fc544c51a",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 5107.63,
-    "y": 806.97,
-    "z": 4118.46
-   }
-  },
-  {
-   "id": "search-area-55d5e7f3bd",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 8551.79,
-    "y": 766.38,
-    "z": 3223.36
-   }
-  },
-  {
-   "id": "search-area-5d8662517c",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 7452.2,
-    "y": 1348.15,
-    "z": 4944.17
-   }
-  },
-  {
-   "id": "search-area-6432cb7207",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 3880.41,
-    "y": 745.9,
-    "z": 2905.52
-   }
-  },
-  {
-   "id": "search-area-8e0fc364c1",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 8976.42,
-    "y": 997.51,
-    "z": 3558.15
-   }
-  },
-  {
-   "id": "search-area-9759ebaf67",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 5190.52,
-    "y": 861.42,
-    "z": 4372.02
-   }
-  },
-  {
-   "id": "search-area-b2eaf3869f",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 4999.49,
-    "y": 806.86,
-    "z": 4261.45
-   }
-  },
-  {
-   "id": "search-area-c310aab1d1",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 5252.26,
-    "y": 843.01,
-    "z": 4059.99
-   }
-  },
-  {
-   "id": "search-area-e8f491d215",
-   "category": "search-area",
-   "name": "Unnamed",
-   "position": {
-    "x": 7082.99,
-    "y": 1170.17,
-    "z": 5892.26
    }
   },
   {

@@ -721,6 +721,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'pin-size', category: 'map', scope: 'all', label: 'Pin size', keywords: 'icon marker bigger smaller', Control: uiSlider('pinSize', { min: 0.6, max: 1.6, step: 0.05 }) },
   { id: 'teleport', category: 'map', scope: 'all', label: 'Teleport', hint: 'Shows teleport buttons on the map, in games that support it', keywords: 'jump travel fast cheat', Control: uiToggle('teleport') },
   { id: 'fog-of-war', category: 'map', scope: 'all', label: 'Fog of war', hint: "Only what you've explored is revealed, so the map doesn't spoil anything (each world keeps its own)", keywords: 'explored unexplored discover reveal radius distance range reset spoiler spoil hide pins icons', Control: FogOfWar },
+  { id: 'biomes', category: 'map', scope: 'all', label: 'Biomes', hint: "Tints each biome and draws its borders and name, in games whose map has them", keywords: 'region area zone border territory', Control: uiToggle('showBiomes') },
   { id: 'trail', category: 'map', scope: 'all', label: 'Path history', hint: "Draws where you've walked since the app started", keywords: 'trail breadcrumbs route walked history', Control: uiToggle('showTrail') },
   { id: 'trail-clear', category: 'map', scope: 'all', label: 'Clear path history', keywords: 'trail breadcrumbs reset', Control: ClearTrail },
   { id: 'pin-files', category: 'map', scope: 'all', label: 'Pins in a file', hint: "Save this world's pins, or add pins someone sent you", keywords: 'import export share backup json', Control: PinFiles },

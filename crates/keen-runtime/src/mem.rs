@@ -75,8 +75,11 @@ impl Image {
 /// Readable regions remembered per thread, so a walk over many pointers doesn't ask the
 /// system about each.
 const CACHED_REGIONS: usize = 32;
-/// How long a region is trusted without asking again.
-const REGION_TTL_MS: u64 = 250;
+/// How long a region is trusted without asking again. Reads run inside the game's ECS
+/// systems, where asking (`VirtualQuery`) can wait milliseconds on the address space lock
+/// other threads hold while they stream: with 250 ms, one call in a hundred took about 7 ms.
+/// The engine's allocators keep their memory mapped, so a region rarely goes away.
+const REGION_TTL_MS: u64 = 5_000;
 
 #[derive(Clone, Copy, Default)]
 struct Region {

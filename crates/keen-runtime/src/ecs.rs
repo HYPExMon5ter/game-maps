@@ -138,9 +138,10 @@ impl QueryView<'_> {
     }
 
     /// The resources the system copies whole as a `keen::WorldTransform`, in the order its
-    /// code reads them.
-    pub fn transform_resources(&self) -> Vec<usize> {
-        self.q.transforms.iter().filter_map(|&w| self.resource_word(w)).collect()
+    /// code reads them. Doesn't allocate: it runs inside the game's systems, where waiting
+    /// on the heap's lock shows as a hitch.
+    pub fn transform_resources(&self) -> impl Iterator<Item = usize> + '_ {
+        self.q.transforms.iter().filter_map(|&w| self.resource_word(w))
     }
 
     /// The local player's entity id, as the system's own check reads it: from the resource
@@ -154,7 +155,7 @@ impl QueryView<'_> {
     /// A line for a log about what this view holds.
     pub fn describe(&self) -> String {
         let entities: Vec<Option<u32>> = (0..self.rows.min(8)).map(|r| self.entity(r)).collect();
-        format!("{} rows, entities {entities:?}, {} lookups, {} read and {} written columns, local player {:?}, {} transform resources", self.rows, self.lookups, self.columns, self.written, self.local_player(), self.transform_resources().len())
+        format!("{} rows, entities {entities:?}, {} lookups, {} read and {} written columns, local player {:?}, {} transform resources", self.rows, self.lookups, self.columns, self.written, self.local_player(), self.transform_resources().count())
     }
 
     /// The local player's row, if the query has it.

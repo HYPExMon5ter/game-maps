@@ -76,8 +76,9 @@ export interface GameDefinition {
   sendCompanions?: boolean
   /** Heading of `checklist`. */
   checklistName?: string
-  /** The biomes in a generated world's `biomes.bin`. */
-  biomes?: { id: number; name: string }[]
+  /** The biomes in `biomes.bin` (a generated world's, or the map pack's), with the colour
+   * the biome layer tints each with. */
+  biomes?: { id: number; name: string; color?: string }[]
   /** Worlds are generated: each world's map and pins come from the running game. */
   worldMaps?: boolean
   /** Pins and pings can go on the game's own map (see `Capabilities.game_map`). */

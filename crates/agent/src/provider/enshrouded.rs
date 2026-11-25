@@ -163,10 +163,9 @@ impl Enshrouded {
                 reads.note_once(&unreadable, || format!("{PLAYERS}: its query doesn't read as expected; live location off"));
                 return;
             };
-            let players = read_players(&view, column, &body);
             reads.note_once(&seen_once, || format!("{PLAYERS}: {}", view.describe()));
             if let Ok(mut p) = reads.players.try_lock() {
-                *p = players;
+                read_players(&view, column, &body, &mut p);
             }
             let (Some((column, fov_y)), Some(row)) = (input, view.local_row()) else { return };
             let fov = view.component(row, column).and_then(|at| mem::try_read::<f32>(at + fov_y));
@@ -184,14 +183,15 @@ impl Enshrouded {
         engine.watch(query, move |q, ctx| {
             // SAFETY: inside the system, with its own context.
             let Some(view) = (unsafe { q.view(ctx) }) else { return };
-            match view.transform_resources()[..] {
-                [camera] => {
+            let mut found = view.transform_resources();
+            match (found.next(), found.next()) {
+                (Some(camera), None) => {
                     let fov_y = reads.fov_y.try_lock().ok().and_then(|f| *f);
                     if let (Some(p), Ok(mut c)) = (pose.read(camera), reads.camera.try_lock()) {
                         *c = Some(Camera { position: to_proto(p.position), orientation: p.orientation, fov_y, at: Instant::now() });
                     }
                 }
-                ref other => reads.note_once(&odd, || format!("{CAMERA}: {} transform resources, not one; no camera", other.len())),
+                _ => reads.note_once(&odd, || format!("{CAMERA}: not exactly one transform resource; no camera")),
             }
         })
     }
@@ -212,10 +212,13 @@ impl Enshrouded {
     }
 }
 
-/// Every player's pose in `player_ui`'s rows, the local one apart.
-fn read_players(view: &QueryView, column: usize, body: &PoseFields) -> Players {
+/// Every player's pose in `player_ui`'s rows, the local one apart, into `players` (whose
+/// list keeps its room: no allocating inside the game's systems once it's grown).
+fn read_players(view: &QueryView, column: usize, body: &PoseFields, players: &mut Players) {
     let local = view.local_player();
-    let mut players = Players { at: Some(Instant::now()), ..Default::default() };
+    players.at = Some(Instant::now());
+    players.local = None;
+    players.others.clear();
     for row in 0..view.rows() {
         let (Some(entity), Some(pose)) = (view.entity(row), view.component(row, column).and_then(|at| body.read(at))) else { continue };
         if Some(entity) == local {
@@ -224,7 +227,6 @@ fn read_players(view: &QueryView, column: usize, body: &PoseFields) -> Players {
             players.others.push((entity, pose));
         }
     }
-    players
 }
 
 impl Provider<KeenEngine> for Enshrouded {
@@ -273,7 +275,8 @@ impl Provider<KeenEngine> for Enshrouded {
             Some(l) if !l.owned => format!("host:{}", l.owner),
             _ => "own".to_owned(),
         };
-        snap.world = snap.local.is_some().then_some(GameWorld { id, name: None, kind });
+        let name = (id == "own").then(|| "Your worlds".to_owned());
+        snap.world = snap.local.is_some().then_some(GameWorld { id, name, kind });
         snap
     }
 

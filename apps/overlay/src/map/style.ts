@@ -79,6 +79,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
       pins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       track: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       trail: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      biomes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       markers: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       creatures: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       pings: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
@@ -108,6 +109,39 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
             },
           ]
         : []),
+      // Biomes over the terrain, under everything else: a light tint, a border and a name.
+      {
+        id: 'biome-fill',
+        type: 'fill',
+        source: 'biomes',
+        filter: ['==', ['get', 'kind'], 'area'],
+        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.2 },
+      },
+      {
+        id: 'biome-line',
+        type: 'line',
+        source: 'biomes',
+        filter: ['==', ['get', 'kind'], 'area'],
+        layout: { 'line-join': 'round' },
+        paint: { 'line-color': 'rgba(20,16,28,0.75)', 'line-width': ['interpolate', ['linear'], ['zoom'], z(0), 1, z(4), 2.2], 'line-dasharray': [3, 1.5] },
+      },
+      {
+        id: 'biome-label',
+        type: 'symbol',
+        source: 'biomes',
+        filter: ['==', ['get', 'kind'], 'label'],
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], z(0), 11, z(3), 15],
+          'text-letter-spacing': 0.12,
+          'text-transform': 'uppercase',
+          // A handful of names: always shown, and pins still place over them.
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: { 'text-color': 'rgba(255,248,230,0.92)', 'text-halo-color': 'rgba(20,16,28,0.85)', 'text-halo-width': 1.6 },
+      },
       {
         id: 'trail-line',
         type: 'line',
