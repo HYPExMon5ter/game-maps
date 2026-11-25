@@ -324,8 +324,10 @@ What the server did with the spot, in MapTest World (offline):
 So the game's spawn search makes room near the height given but doesn't search down: the
 height has to be right. That's why map spots take the pack's ground and get none over water
 or steep ground, why surface pins use the ground and not their own height, and why a spot
-without a height is plain fast travel. A joined client fast travels only: the server isn't
-here.
+without a height is plain fast travel. Underground pins are plain fast travel too: the one
+exact teleport into a cave killed the character within seconds and the cause wasn't
+confirmed, so it stays off until cave and dungeon teleports have been tested enough to
+trust. A joined client fast travels only: the server isn't here.
 
 The destinations are the map markers whose type the game data marks as a fast travel
 destination: Ancient Spires, fast travel points, flame altars (the player's, and visitors'

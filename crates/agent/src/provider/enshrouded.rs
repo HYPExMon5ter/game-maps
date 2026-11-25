@@ -486,9 +486,11 @@ impl Provider<KeenEngine> for Enshrouded {
     }
 
     /// Fast travel to the destination nearest the spot, and where the server is here and the
-    /// spot has a height (not one to snap to the ground), on to the spot itself.
+    /// spot is on the surface with a height (not one to snap to the ground), on to the spot
+    /// itself. Underground spots stay fast travel: the one exact teleport into a cave tried
+    /// in the game killed the player within seconds, so it isn't known to be safe.
     unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, target: &TeleportTarget) -> Result<Option<String>, String> {
-        let has_height = !matches!(target, TeleportTarget::Position { snap_to_ground: true, .. });
+        let has_height = !matches!(target, TeleportTarget::Position { snap_to_ground: true, .. } | TeleportTarget::Position { layer: WorldLayer::Caves, .. });
         let to = match target {
             TeleportTarget::Position { position, .. } => Self::fixed(*position),
             TeleportTarget::Player { id } => {
