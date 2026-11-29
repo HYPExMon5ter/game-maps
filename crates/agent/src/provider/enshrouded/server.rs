@@ -62,7 +62,6 @@ pub struct Layout {
     waypoint_position: usize,
     /// In `ServerConsumedPlayerInput`.
     consumed_version: usize,
-    consumed_travel: usize,
 }
 
 impl Layout {
@@ -85,7 +84,6 @@ impl Layout {
             enabled: f("keen::ecs::PlayerWaypoint", "enabled", "keen::bool")?,
             waypoint_position: f("keen::ecs::PlayerWaypoint", "waypointPosition", "keen::WorldPosition")?,
             consumed_version: f("keen::ecs::ServerConsumedPlayerInput", "consumedWaypointAction", "keen::VersionedData")? + version,
-            consumed_travel: f("keen::ecs::ServerConsumedPlayerInput", "consumedTeleportAction", "keen::VersionedData")? + version,
         })
     }
 }
@@ -200,6 +198,8 @@ impl Server {
         self.seen_ms.store((self.epoch.elapsed().as_millis() as u64).max(1), Ordering::Relaxed);
         let Ok(mut s) = self.state.try_lock() else { return };
         let now = Instant::now();
+        // Rows whose fast travel request is the one written; ours only if it's the only one.
+        let mut travellers = (0u32, 0u32);
         for row in 0..view.rows() {
             let Some(player) = view.entity(row) else { continue };
             let waypoint = view.component(row, layout.waypoint).filter(|&w| mem::try_read::<u8>(w + layout.enabled) == Some(1)).and_then(|w| mem::try_read::<[i64; 3]>(w + layout.waypoint_position));
@@ -213,15 +213,13 @@ impl Server {
                 _ => {}
             }
             let Some(input) = view.component(row, layout.input) else { continue };
-            let Some(consumed) = view.component(row, layout.consumed) else { continue };
-            // The player whose request is ours: the version and destination written, not
-            // taken yet (two players with the app can write the same version).
             if let Some(w) = written {
-                let request = (mem::try_read::<u32>(input + layout.travel_version), mem::try_read::<u32>(input + layout.travel_target), mem::try_read::<u32>(consumed + layout.consumed_travel));
+                let request = (mem::try_read::<u32>(input + layout.travel_version), mem::try_read::<u32>(input + layout.travel_target));
                 if is_our_travel(w, request) {
-                    s.traveller = Some((w.number, player));
+                    travellers = (travellers.0 + 1, player);
                 }
             }
+            let Some(consumed) = view.component(row, layout.consumed) else { continue };
             let Some(version) = mem::try_read::<u32>(input + layout.action_version) else { continue };
             let untaken = mem::try_read::<u32>(consumed + layout.consumed_version).is_some_and(|c| c != version);
             if !untaken || mem::try_read::<u8>(input + layout.action_ping) != Some(1) || s.ping_versions.iter().any(|&(p, v, _)| p == player && v == version) {
@@ -235,6 +233,11 @@ impl Server {
             s.pings_made += 1;
             let number = s.pings_made;
             s.pings.push(Ping { player, position, at: now, number });
+        }
+        // Two players with the app can write the same version to the same destination at
+        // once: then neither is known to be ours, and the teleport stays a fast travel.
+        if let (Some(w), (1, player)) = (written, travellers) {
+            s.traveller = Some((w.number, player));
         }
     }
 
@@ -339,10 +342,11 @@ impl State {
     }
 }
 
-/// Whether a player's fast travel request (version, target, the version the server took
-/// last) is the one written, not taken yet.
-fn is_our_travel(w: WrittenTravel, (version, target, consumed): (Option<u32>, Option<u32>, Option<u32>)) -> bool {
-    version == Some(w.version) && target == Some(w.target) && consumed.is_some_and(|c| c != w.version)
+/// Whether a player's fast travel request (version, target) is the one written. Whether the
+/// server has taken it yet can't be part of it: it sometimes takes it before this system
+/// sees it.
+fn is_our_travel(w: WrittenTravel, (version, target): (Option<u32>, Option<u32>)) -> bool {
+    version == Some(w.version) && target == Some(w.target)
 }
 
 fn distance(a: [i64; 3], b: [i64; 3]) -> f64 {
@@ -386,11 +390,11 @@ mod tests {
     }
 
     #[test]
-    fn our_travel_is_the_untaken_request_to_our_destination() {
+    fn our_travel_is_the_request_written_to_our_destination() {
         let w = WrittenTravel { number: 1, version: 0x8000_0001, target: 10 };
-        assert!(is_our_travel(w, (Some(0x8000_0001), Some(10), Some(0x8000_0000))));
-        assert!(!is_our_travel(w, (Some(0x8000_0001), Some(10), Some(0x8000_0001))), "already taken");
-        assert!(!is_our_travel(w, (Some(0x8000_0001), Some(11), Some(0x8000_0000))), "another player's, same version");
+        assert!(is_our_travel(w, (Some(0x8000_0001), Some(10))));
+        assert!(!is_our_travel(w, (Some(0x8000_0001), Some(11))), "another player's, same version");
+        assert!(!is_our_travel(w, (Some(0x8000_0002), Some(10))));
     }
 
     #[test]
