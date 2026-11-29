@@ -7,6 +7,7 @@ import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
 import { resolveTracked } from '../lib/tracking'
+import { mirrorWaypoint, type MirrorState } from '../lib/gameWaypoint'
 import { loadWorldPins, worldMapBase } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
@@ -15,6 +16,9 @@ import { useStore } from './store'
 import { keys } from './worlds'
 import { discoveredPins, enteredDungeon, regrowthTimers } from '../lib/worldExtras'
 import type { Vec3 } from '../lib/protocol'
+
+/** The id prefix of the agent's live markers for the game's waypoints (Enshrouded). */
+const GAME_WAYPOINT_MARKER = 'waypoint:'
 
 /** A new world's map can arrive while the map is still switching to that world. */
 const SWITCH_WAIT_MS = 500
@@ -146,26 +150,40 @@ export function useWorldExtras() {
 /**
  * Makes what the player tracks the game's own waypoint, in games that have one, while the
  * game's map setting is on: players without Game Maps see where they're headed. Sent when
- * the target changes (a moving target where it was then); cleared when tracking stops, if
- * this set it.
+ * the target moves; cleared when tracking stops or the setting goes off, if this set it, and
+ * only in the world it was set in (see `mirrorWaypoint`). Tracking the game's own waypoint
+ * leaves it as it is.
  */
 export function useGameWaypoint() {
   const gameId = useStore((s) => s.game?.id)
   const enabled = useGameSetting(gameId, 'gameMap')
-  const can = useStore((s) => !!s.status?.capabilities?.game_waypoint && !!s.snapshot?.local)
+  // The game's world, while it's the one shown and the player is in it.
+  const world = useStore((s) => (s.status?.capabilities?.game_waypoint && s.snapshot?.local && s.snapshot.world?.id === s.world.id ? s.snapshot.world.id : null))
   const tracked = useStore((s) => s.tracked)
-  const set = useRef(false)
+  // Rounded to the metre, so a moving target doesn't re-render every snapshot.
+  const target = useStore((s) => {
+    const p = s.tracked ? resolveTracked(s.tracked, s.snapshot).position : undefined
+    return p ? `${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}` : null
+  })
+  const state = useRef<MirrorState>({ world: null, set: null })
   useEffect(() => {
-    if (!enabled || !can) return
-    const position = tracked ? resolveTracked(tracked, useStore.getState().snapshot).position : undefined
-    if (position) {
-      set.current = true
-      backend.setGameWaypoint(position).catch((e: unknown) => logUiError(`could not set the game's waypoint: ${String(e)}`))
-    } else if (set.current) {
-      set.current = false
-      backend.setGameWaypoint(null).catch((e: unknown) => logUiError(`could not clear the game's waypoint: ${String(e)}`))
+    const position = target === null ? undefined : (() => {
+      const [x, y, z] = target.split(',').map(Number)
+      return { x, y, z }
+    })()
+    const targetIsGameWaypoint = tracked?.kind === 'live' && tracked.id.startsWith(GAME_WAYPOINT_MARKER)
+    const { action, next } = mirrorWaypoint(state.current, { enabled, world, target: position, targetIsGameWaypoint })
+    if (action === undefined) {
+      state.current = next
+      return
     }
-  }, [enabled, can, tracked])
+    backend
+      .setGameWaypoint(action)
+      .then(() => {
+        state.current = next
+      })
+      .catch((e: unknown) => logUiError(`could not ${action ? 'set' : 'clear'} the game's waypoint: ${String(e)}`))
+  }, [enabled, world, target, tracked])
 }
 
 /** Keeps the game's own map in line with the player's pins in the world they're in. */
