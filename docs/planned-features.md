@@ -186,27 +186,28 @@ yet), **Deferred** (wanted, waiting on something).
 Built: the map (height, relief, contours, water, Shroud), biomes, about 2 200 pins, the 3D
 terrain, live location, facing and camera, the map key, the Steam session, which world and
 save are loaded, the underground layer (from the pack's ground), places the game charts
-marked found, the app's tracked target as the game's waypoint, pings the game's way,
+marked found, a spires-and-vaults checklist, the player's grave, altars and other markers
+made in play, the app's tracked target as the game's waypoint, pings the game's way,
 everyone's waypoints and pings in the app offline and hosting, and teleport (exact to 98% of
-the pins offline and hosting, above and below ground; fast travel to the nearest destination
-otherwise). Left:
+the pins offline and hosting, above and below ground, with a warning for the Shroud; fast
+travel otherwise, to unlocked destinations only in someone else's world). Left:
 
 | Feature | Status | Why |
 |---|---|---|
-| Waypoints and pings as a joined client | Not found | Read from the server's `player_waypoint_selection` offline and hosting. A joined client has no server here: pings arrive as `UiPingEvent`s and the waypoint as the server's replicated state, in none of the client's queries. Needs the engine's event queues read (the `UiPingEvent` stream the interface consumes) or its entity lookups (a query descriptor's lookup arrays) mapped. `player_waypoints_ui` and `custom_map_markers_ui` name no components; whether they have unnamed columns or work on a resource wasn't looked at. |
-| The player's own map markers, the grave, quest markers, bases | Not seen | The marker list carries every map marker with its type, so these should come through it, but MapTest has none of them (no custom markers, nothing to drop on death, no quests, no base). Needs a character that has them. |
-| Exact teleport as a joined client | Idea | Only the server places a player exactly. The host's app could do it on request (a host-assisted teleport over the sync channel, the host's agent placing the joined player's `Teleport`), which needs both to run Game Maps. |
-| Exact teleport over water | Idea | The pack has the bed, not the surface, and a player put on the bed drowns. The water's surface height (the water chunks have it) would let water spots land on the surface. |
-| The odd ignored fast travel | Open | Besides the 30 s cooldown, the server once ignored a fast travel six minutes after the last; asking again worked. The agent could see the player didn't move and ask once more. |
-| Fast travel to unlocked destinations only | Open (owner's decision) | The server (offline) fast travels to destinations the player hasn't reached. A climbed spire's marker is Visible, so the visibility tells unlocked spires apart; altars weren't checked (MapTest has none). |
+| Waypoints, pings and custom markers as a joined client | Not found | `player_waypoints_ui` and `custom_map_markers_ui` name no components, so the reflection scan skips them; registering such systems (entry in code, no component lists) and reading what their entries iterate is the next step. Pings otherwise arrive as `UiPingEvent`s, in none of the client's queries. |
+| Time of day | Not found | `client_update_daytime` iterates two resources that aren't `DaytimeSync` themselves; its getters lead to it. |
+| Nearby creatures | Not found | `fill_ui_healthbar` has two 8-byte columns, so `NetworkHealth` can't be told by stride; mapping a column record's type index to component names would, and a component naming the creature is still needed for them to mean anything. |
+| Dying | Not found | The player's health isn't in `player_ui`'s columns. |
+| Bases and quest markers | Not seen | Built from the marker list's types, but MapTest has neither: a Flame Altar needs the early game's materials and recipe. |
+| The grave going away | Not seen | The grave seen stood on a spire's lift pad, whose prompt took priority over collecting it. |
+| Exact teleport as a joined client | Idea | Only the server places a player exactly. The host's app could do it on request (a host-assisted teleport over the sync channel), which needs both to run Game Maps. |
+| Exact teleport over water | Idea | The pack has the bed, not the surface. The water chunks have the surface height. |
+| The Shroud underground | Not in the data | Cave and dungeon teleports can land in it without a warning. |
 | Hosting and joined play | Not seen live | The lobby, Hosted kind, sync and the server reads while hosting were built, but only offline play was tested: the game has no invite-only mode, hosting as Friends Only was held back (it shows the session to Steam friends), and a joined client needs a second machine. |
-| Dungeon zones and dying | Not found | `PlayerState.dungeonZoneMapMarkerId` stayed 0 in a temple, a tomb and a vault. Dying wasn't looked for. |
-| Pins on the game's map | Skipped | Nothing found creates persistent custom markers; appending to the interface's marker list each frame works for mods but is fragile. |
-| Other players' names | Partly | Entities carry no name and no reflected type holds one; with one other player in the Steam lobby, it's their Steam name. |
-| Nearby creatures | Not started | `fill_ui_healthbar` goes through everything with a health bar (`NetworkHealth`, `RenderTransform`); naming them needs a component that gives the template. |
-| Time of day | Not started | `keen::DaytimeSync` (`gameTime`) is the clock; the systems that use it (`client_update_daytime`, `player_daytime_ui`) name no components, so it's likely a resource. |
-| Progress checklist | Idea | The eight spires and the named Ancient Vaults are natural milestones; a marker turning Completed could tick them. |
-| 3D structures and dungeons | Idea | The terrain is in 3D; the voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |
+| Pins on the game's map | Skipped | Nothing found creates persistent custom markers. |
+| Other players' names | Partly | Entities carry no name; with one other player in the Steam lobby, it's their Steam name. |
+| Pin descriptions and chest variants | Idea | The extractor has the marker text and the chest templates (locked, Shroud, sarcophagus); adding them would let search find them. |
+| 3D structures and dungeons | Idea | The voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |
 
 ## Other games
 

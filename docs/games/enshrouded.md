@@ -116,8 +116,20 @@ point per axis in the chunk records).
 About 2 200 pins: 8 spires, 2 fast travel points, 63 flame shrines and sanctums, 14
 obelisks, 21 gem forges, 67 locations, 44 camps, 37 farms, 21 mines, 55 caves, 92 enemy
 camps, 9 Balefire garrisons, 76 Shroud roots and elixir wells, 15 Shroud lairs, 37 dungeons,
-26 vaults, 30 night sanctums, 4 hidden tombs, 6 Hollow Halls, 74 collectibles, 394 golden
-chests, 991 silver chests (hidden by default) and 111 quest search areas (hidden by default).
+26 vaults, 30 night sanctums, 4 hidden tombs, 6 Hollow Halls, 74 collectibles, and, hidden
+by default, 394 golden chests, 991 silver chests and 111 quest search areas. Dungeons are
+split by name in the filters (17 kinds); collectibles and search areas aren't, as most of
+their names occur once. Eight pins (two Sky Ports, five chests, a Lost Villager Soul) stand
+where the land mask counts as outside the world: no biome or ground, so a teleport there
+fast travels.
+
+### Shroud
+
+`shroud.bin` is the Shroud's zone (1 to 10) per 8 m cell, 0 outside it, row 0 south: from
+the `FogZone` texture's zone channel, and its depth channel at the edges, where the zone is
+0 but a character died to the deadly Shroud. Whether a zone kills depends on the player's
+Flame level, which the map doesn't know, so the app only warns: a teleport aimed into the
+Shroud says so in its toast. The Shroud in caves and dungeons isn't in the map data.
 
 Framed game icons (a solid diamond behind the symbol) turn into a white diamond on the app's
 one-colour badges, so those categories use the app's own symbols; the others use the game's.
@@ -204,9 +216,15 @@ the game has started Steamworks, it looks again every 5 s.
 
 **Which world.** The local player's simulation tick counts on through fast travel, death,
 respawn and a pause, and starts again near zero in a world just loaded (seen: 34 938, then
-976 after quitting to the menu and loading MapTest World again). A tick lower than the last
-seen is a new world: the agent forgets the old world's save, map markers, server reads and
-waiting requests. A pause or a loading screen keeps the world.
+976 after quitting to the menu and loading MapTest World again). While the player is out of
+the world it stands still (a 12 s pause moved it by 1). So `player_ui`'s callback, which
+runs whenever the player is in a world, counts a new world when the tick goes back, or when
+after a second away it goes on by more than 50 (a world left in its first seconds and one
+that took longer to load). The agent then forgets the old world's save, map markers, server
+reads, waiting requests and fast travel. Seen: pauses, fast travels and an app
+reconnecting kept the world; quits and reloads were new worlds, matched back to the save
+within 25 s. (The check was first in the snapshot, which only runs while an app is
+connected, so a reconnect looked like a new world.)
 
 **Which save.** Nothing in the running game names the loaded save, but the game writes it
 while it's played: `world<N>.ksd` in the Steam Cloud folder (`userdata/<account>/1203620/
@@ -231,15 +249,18 @@ Measured in the game with the release agent (one player, offline):
 
 | System | Calls | Median | 99th percentile | Worst |
 |---|---|---|---|---|
-| `player_ui` | ~70 a second | 3.4 µs | 6.0 µs | 0.2 ms |
-| `player_camera_transform` | a frame | 3.2 µs | 5.2 µs | 11 ms |
-| `replicate_map_markers_for_ui` | ~2 000 a second | 0.1 µs | 58 µs | 0.2 ms |
-| `player_waypoint_selection` (server) | ~50 a second | 3.1 µs | 6.1 µs | 9 ms |
+| `player_ui` | ~70 a second | 3.6 µs | 6.8 µs | 0.1 ms |
+| `player_camera_transform` | a frame | 3.4 µs | 6.3 µs | 10 ms |
+| `replicate_map_markers_for_ui` | ~2 000 a second | 0.1 µs | 17 to 22 µs | 0.4 ms |
+| `player_waypoint_selection` (server) | ~50 a second | 3.5 µs | 10.6 µs | 10 ms |
 | `teleport` (server) | a frame | returns at once unless a teleport waits | | |
 | The input builder | twice a step | returns at once unless a request waits | | |
 
 The marker list's 99th percentile is its pass calls, about one call in eight while a pass
-runs; averaged out it costs about 0.1 ms a second.
+runs; a pass skips repeats through a hash set with its room reserved (it was a scan of
+everything found so far, 58 µs). Discovered places and markers made in play are rebuilt
+only after a pass, and the snapshot update carries the places only when they changed
+(with 400 places that's about 30 KB of JSON an update saved).
 
 Reads check that memory is there first, and asking the system (`VirtualQuery`) waits on the
 address space lock while other threads stream. The agent's own pipe thread re-confirms every
@@ -326,7 +347,19 @@ snapshot's `visited` places, and the app marks their pins found: the categories 
 `visitInside` in `game.json`, the places a player reaches (locations, camps, farms, mines,
 caves, dungeons, vaults, tombs, night sanctums, spires, fast travel points, the Hollow
 Halls). Seen: after the teleport tests, exactly the 15 places MapTest had been to. Enemy
-camps, Shroud roots and the like aren't marked: seen isn't done.
+camps, Shroud roots and the like aren't marked: seen isn't done. The progress checklist
+(eight spires, five craftspeople's vaults) ticks from these.
+
+### Markers made in play
+
+The same marker list has the player's grave (`mapmarker_player_corpse`), which goes out as
+`dropped_bag`, and flame altars, bases, quest markers, other players' pings and the custom
+marker types, which go out as live markers with the game's icons. Seen: the grave, after the
+character drowned by a spire (at the spire, as the game shows it), and the Cinder Vault's
+flame altar. Not seen: the grave going away once collected (it stood on the spire's lift
+pad, whose prompt took priority), a base or quest marker (MapTest has neither), and the
+player's own custom markers, which don't come through this list (two placed on the game's
+map, none in it).
 
 ### Teleport
 
@@ -342,7 +375,11 @@ it sets) until its `teleport` system applies it, a few frames later. When the se
 here and the target has a height, the agent waits in that system for the local player's row
 (the server entity whose fast travel request carries the version the agent wrote), whose
 `Teleport` still names the destination asked for, at its position and not applied, and puts
-the exact spot in its place. It stops waiting after 10 s, or after 2 s if its fast travel
+the exact spot in its place. The row is the one whose fast travel request carries the
+version and destination written; two players with the app on one host who write the same
+version to the same destination at once leave it ambiguous, and the teleport stays a fast
+travel. (Requiring the request not yet taken missed it: the server sometimes takes it
+before this system sees it.) It stops waiting after 10 s, or after 2 s if its fast travel
 was never written (dropped or replaced), so a fast travel from the game's own map isn't
 redirected. Only a column the system declares as written is written, inside the system.
 
@@ -370,34 +407,50 @@ so a death would be about the landing):
 | 11 chests and collectibles underground: 3 caves, 3 mines, 3 dungeons, a vault, a tomb | the pin's + 0.5 m | All on the floor at the spot. The 4 deaths after were the deadly Shroud |
 | A lake | the bed + 1 m (before water was left out) | Under water: drowned |
 
-**The fast travel cooldown.** The game ignores a fast travel asked for too soon after the
-last: 10 s after, dropped; 30 s after, taken. The agent refuses one within 30 s of the last
-and says how long to wait. Separately, the server once ignored a fast travel six minutes
-after the last one; asking again worked. The cause wasn't found.
+**Ignored fast travels.** The server takes every request (its consumed version moves on)
+but ignores a fast travel asked for within about 10 s of the last (seen at 5 s; taken at
+13 s), and once ignored one six minutes after; nothing readable says which. So the agent
+watches the player: until they're within 50 m of the destination or the exact spot, it
+asks again every 6 s, for up to 30 s, and logs it if the game never moved them. Seen: a
+fast travel 5 s after another, ignored, asked again 6 s later and taken.
+
+**Someone else's world.** There, the agent fast travels only to destinations the game's
+map shows as unlocked (Visible or Completed markers): the nearest of those, saying so when
+the nearest overall was locked. A climbed spire's marker is Visible; altars weren't
+checked (MapTest has none).
 
 The destinations are the map markers whose type the game data marks as a fast travel
 destination: Ancient Spires, fast travel points, flame altars (the player's, and visitors'
 spawn altars) and the base marker. **The server doesn't check that the player has unlocked
-the destination** (seen offline). Whether a dedicated server or another host checks it
-isn't known. Fast travel works from inside the Shroud.
+the destination** (seen offline), which is why joined worlds are limited as above. Fast
+travel works from inside the Shroud.
 
 ## Not done
 
 - **Waypoints and pings as a joined client.** No client system's query has them:
   `PlayerWaypoint` is the server's, pings reach the client only as `UiPingEvent`s, and the
-  interface's marker list holds the world's markers, not the waypoint or pings. Reading them
-  needs the engine's event queues or entity lookups, which aren't mapped.
-- **The player's own map markers, the grave, quest markers, bases.** Not seen in the
-  marker list: MapTest has no custom markers, carries nothing to drop on death (no grave
-  marker appeared after a dozen deaths), has no quest markers and no base.
+  interface's marker list holds the world's markers, not the waypoint or pings.
+  `player_waypoints_ui` and `custom_map_markers_ui` name no components, so the reflection
+  scan (which takes only systems that name some) doesn't register them; what they iterate
+  wasn't looked at. A next attempt starts by registering systems without components and
+  reading their entries, as below.
+- **The player's own custom markers.** Not in the marker list; likely what
+  `custom_map_markers_ui` reads.
+- **Time of day.** `client_update_daytime` names no components: its entry sets up an
+  iterator over two resources, which getters then read. Read raw, neither resource holds a
+  `DaytimeSync` (24 bytes: `ecsTime`, `gameTime`, `gameTimeScale`); both are engine
+  objects whose first words are pointers. Following those getters is the next step.
+- **Nearby creatures.** `fill_ui_healthbar` goes through everything with a health bar, but
+  its query has 11 read columns for its two named components, two of them 8 bytes wide, so
+  `NetworkHealth` can't be told apart by stride; and none names what the creature is. The
+  record's type index (the u16 after the stride) would tell the columns apart once mapped to
+  component names. Unnamed creatures without hostile or not would add dots with no meaning,
+  so they aren't shown.
+- **Dying.** Not found: the player's health isn't in `player_ui`'s columns.
 - **Dungeon zones (`indoors`).** `PlayerState.dungeonZoneMapMarkerId` stayed 0 inside a
-  hidden temple, a tomb and a vault: it doesn't mark ordinary dungeons. The layer from the
-  ground covers caves and dungeons instead.
-- **Dying.** Not read.
+  hidden temple, a tomb and a vault. The layer from the ground covers caves and dungeons.
 - **Other players' names** beyond the one-other-player case: nothing found names a player
   entity.
-- **Nearby creatures, time of day.** Not started; see
-  [planned features](../planned-features.md#enshrouded).
 - **Hosting.** Hosting MapTest World as Friends Only (even with a password) shows the
   session to the owner's Steam friends, so it wasn't started: the lobby, the Hosted world
   kind, sync with a friend and the server reads while hosting weren't seen live. Offline,

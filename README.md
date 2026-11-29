@@ -145,8 +145,8 @@ except where the table says otherwise. What's different:
 | Underground map | ✓ | | | | The Abyss | Loot in caves and dungeons |
 | Walking routes through caves | ✓ | | | | | |
 | Companion stats and orders | ✓ | ✓ | | | Your buggy | |
-| Your bag or grave marked | ✓ | | ✓ | | ✓ | |
-| Progress checklist | Key items | | Bosses | Bosses and the carrier | | |
+| Your bag or grave marked | ✓ | | ✓ | | ✓ | ✓ |
+| Progress checklist | Key items | | Bosses | Bosses and the carrier | | Spires and vaults |
 | Details for each location | | ✓ | | | | |
 | Biomes on the map | | | | | | ✓ |
 | Nearest biome | | | ✓ | Land, shallows, open and deep sea | | ✓ |

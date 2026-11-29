@@ -29,8 +29,10 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | **Your saves** | Each of your worlds keeps its own found items and pins |
 | **3D view** | Embervale's terrain in 3D, as a separate download |
 | **Playing together** | Turns on in a hosted or joined game (the Steam lobby) |
-| **Hidden at first** | Silver chests and quest search areas: turn them on in the pin list |
-| **Not yet** | Waypoints and pings in a friend's world, your own map markers, your grave, other players' names, nearby creatures, time of day |
+| **Your grave** | Where your dropped things are, after dying |
+| **Progress** | The eight Ancient Spires and the five craftspeople's vaults, ticked as you reach them |
+| **Hidden at first** | Golden and silver chests and quest search areas: turn them on in the pin list |
+| **Not yet** | Waypoints and pings in a friend's world, your own map markers, other players' names, nearby creatures, time of day |
 
 ## The height of the land, at every zoom
 
@@ -88,10 +90,14 @@ where you go.
 
 ## Known limits
 
-- Teleport doesn't keep you out of danger: it will put you deep in the Shroud or among
-  enemies if that's where you picked. It goes to fast travel destinations you haven't
+- Teleport doesn't keep you out of danger. On the surface Game Maps warns you when the spot
+  is in the Shroud, but caves and dungeons can be in the Shroud too, without a warning, and
+  it will put you among enemies if that's where you picked. It goes to fast travel destinations you haven't
   unlocked too.
-- Now and then the game ignores a teleport: ask again.
+- The game ignores a fast travel asked for too soon after the last: Game Maps asks again
+  until you're there, for up to half a minute.
+- In a friend's world, teleport only goes to the spires, fast travel points and altars
+  you've unlocked, as the game's own map does.
 - In a friend's world, teleport is fast travel to the nearest destination, and their
   waypoints and pings don't show on Game Maps.
 - Your own map markers from the game don't show on Game Maps.
