@@ -23,6 +23,12 @@ const DESCRIPTOR_FIELD_COUNT: usize = 0x48;
 const DESCRIPTOR_KIND: usize = 0x4c;
 const DESCRIPTOR_HASH: usize = 0x50;
 const DESCRIPTOR_FIELDS: usize = 0x58;
+/// An enum's members: a table of `ENUM_RECORD`-byte records, a name slice and the value
+/// at `ENUM_VALUE`.
+const DESCRIPTOR_MEMBERS: usize = 0x60;
+const ENUM_RECORD: usize = 0x28;
+const ENUM_VALUE: usize = 16;
+const MAX_MEMBERS: u32 = 512;
 const FIELD_RECORD: usize = 48;
 const FIELD_TYPE: usize = 16;
 const FIELD_OFFSET: usize = 24;
@@ -35,6 +41,7 @@ const MAX_LIST: usize = 64;
 
 /// Kind of a reflected type (`keen::TypeKind`, as the descriptor's kind byte).
 pub const KIND_STRUCT: u8 = 0x12;
+pub const KIND_ENUM: u8 = 0x0c;
 
 /// FNV-1a over 32 bits: the hash the engine keys type names and ECS component types by.
 pub const fn fnv1a32(bytes: &[u8]) -> u32 {
@@ -54,11 +61,18 @@ pub struct TypeInfo {
     pub size: u32,
     pub kind: u8,
     pub fields: Vec<Field>,
+    /// An enum's members, by name, with their values.
+    pub members: Vec<(String, u64)>,
 }
 
 impl TypeInfo {
     pub fn field(&self, name: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// The value of enum member `name`.
+    pub fn member(&self, name: &str) -> Option<u64> {
+        self.members.iter().find(|(n, _)| n == name).map(|&(_, v)| v)
     }
 }
 
@@ -132,7 +146,8 @@ impl<'a> Reader<'a> {
         let count = self.u32(va + DESCRIPTOR_FIELD_COUNT)?;
         let kind = *self.bytes(va + DESCRIPTOR_KIND, 1)?.first()?;
         let fields = if kind == KIND_STRUCT && count > 0 && count <= MAX_FIELDS { self.fields(self.u64(va + DESCRIPTOR_FIELDS)? as usize, count as usize) } else { Vec::new() };
-        Some(TypeInfo { name: name.to_owned(), size: self.u32(va + DESCRIPTOR_SIZE)?, kind, fields })
+        let members = if kind == KIND_ENUM && count > 0 && count <= MAX_MEMBERS { self.members(self.u64(va + DESCRIPTOR_MEMBERS)? as usize, count as usize) } else { Vec::new() };
+        Some(TypeInfo { name: name.to_owned(), size: self.u32(va + DESCRIPTOR_SIZE)?, kind, fields, members })
     }
 
     fn fields(&self, table: usize, count: usize) -> Vec<Field> {
@@ -146,9 +161,18 @@ impl<'a> Reader<'a> {
             .collect()
     }
 
-    fn system(&self, va: usize, name: &str, text: &Range<usize>) -> Option<System> {
+    fn members(&self, table: usize, count: usize) -> Vec<(String, u64)> {
+        (0..count)
+            .map_while(|i| {
+                let record = table.checked_add(i * ENUM_RECORD)?;
+                Some((self.slice(record)?.to_owned(), self.u64(record + ENUM_VALUE)?))
+            })
+            .collect()
+    }
+
+    fn system(&self, va: usize, name: &str, code: &[Range<usize>]) -> Option<System> {
         let entry = self.u64(va + SYSTEM_ENTRY)? as usize;
-        if entry != 0 && !text.contains(&entry) {
+        if entry != 0 && !code.iter().any(|c| c.contains(&entry)) {
             return None;
         }
         let [triggers, reads, writes] = SYSTEM_LISTS.map(|at| self.list(va + at));
@@ -174,8 +198,8 @@ fn is_system_name(name: &str) -> bool {
 
 impl Reflection {
     /// Scans `rdata` (mapped at `rdata_va`) for type descriptors and system records whose
-    /// entries lie in `text`.
-    pub fn scan(rdata: &[u8], rdata_va: usize, text: Range<usize>) -> Self {
+    /// entries lie in one of the executable sections `code`.
+    pub fn scan(rdata: &[u8], rdata_va: usize, code: &[Range<usize>]) -> Self {
         let reader = Reader { data: rdata, va: rdata_va };
         let mut types: HashMap<String, Option<TypeInfo>> = HashMap::new();
         let mut systems: HashMap<String, Option<System>> = HashMap::new();
@@ -185,7 +209,7 @@ impl Reflection {
                 if let Some(info) = reader.descriptor(va) {
                     types.entry(info.name.clone()).and_modify(|e| *e = None).or_insert(Some(info));
                 } else if is_system_name(name) {
-                    if let Some(system) = reader.system(va, name, &text) {
+                    if let Some(system) = reader.system(va, name, code) {
                         systems.entry(system.name.clone()).and_modify(|e| *e = None).or_insert(Some(system));
                     }
                 }
@@ -274,6 +298,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn finds_an_enum_and_its_members() {
+        let mut f = Fake::new(0x2000);
+        let (at, name) = (VA + 0x100, "keen::ecs::TeleporterType");
+        f.slice(at, VA + 0x1000, "TeleporterType");
+        f.slice(at + DESCRIPTOR_FULL_NAME, VA + 0x1040, name);
+        f.put(at + DESCRIPTOR_SIZE, &1u32.to_le_bytes());
+        f.put(at + DESCRIPTOR_FIELD_COUNT, &2u32.to_le_bytes());
+        f.put(at + DESCRIPTOR_KIND, &[KIND_ENUM]);
+        f.put(at + DESCRIPTOR_HASH, &fnv1a32(name.as_bytes()).to_le_bytes());
+        f.u64(at + DESCRIPTOR_MEMBERS, (VA + 0x400) as u64);
+        f.slice(VA + 0x400, VA + 0x1100, "None");
+        f.slice(VA + 0x400 + ENUM_RECORD, VA + 0x1120, "Normal");
+        f.u64(VA + 0x400 + ENUM_RECORD + ENUM_VALUE, 1);
+        let r = Reflection::scan(&f.0, VA, &[]);
+        let t = r.type_info(name).expect("found");
+        assert_eq!((t.member("None"), t.member("Normal"), t.member("FallenCrypt")), (Some(0), Some(1), None));
+    }
+
+    #[test]
     fn fnv1a32_matches_reference_values() {
         assert_eq!(fnv1a32(b""), 0x811c_9dc5);
         assert_eq!(fnv1a32(b"a"), 0xe40c_292c);
@@ -285,7 +328,7 @@ pub(crate) mod tests {
         let mut f = Fake::new(0x2000);
         let mut strings = VA + 0x1000;
         f.descriptor(VA + 0x100, "keen::ecs::PlayerWaypoint", 0x20, &[("enabled", 0), ("waypointPosition", 8)], &mut strings, VA + 0x400);
-        let r = Reflection::scan(&f.0, VA, 0..0);
+        let r = Reflection::scan(&f.0, VA, &[]);
         let t = r.type_info("keen::ecs::PlayerWaypoint").expect("found");
         assert_eq!((t.size, t.fields.len()), (0x20, 2));
         assert_eq!(t.field("waypointPosition").map(|f| f.offset), Some(8));
@@ -297,7 +340,7 @@ pub(crate) mod tests {
         let mut strings = VA + 0x1000;
         f.descriptor(VA + 0x100, "keen::ecs::Health", 4, &[], &mut strings, VA + 0x400);
         f.put(VA + 0x100 + DESCRIPTOR_HASH, &0u32.to_le_bytes());
-        assert!(Reflection::scan(&f.0, VA, 0..0).type_info("keen::ecs::Health").is_none());
+        assert!(Reflection::scan(&f.0, VA, &[]).type_info("keen::ecs::Health").is_none());
     }
 
     #[test]
@@ -311,12 +354,16 @@ pub(crate) mod tests {
         f.u64(record + SYSTEM_LISTS[1] + 8, 2);
         f.slice(VA + 0x600, VA + 0x900, "PlayerState");
         f.slice(VA + 0x610, VA + 0x920, "RenderTransform");
-        let r = Reflection::scan(&f.0, VA, text.clone());
+        let r = Reflection::scan(&f.0, VA, std::slice::from_ref(&text));
         let s = r.system("player_ui").expect("found");
         assert_eq!((s.entry, s.reads.clone()), (0x1040, vec!["PlayerState".to_owned(), "RenderTransform".to_owned()]));
 
+        // An entry between two code sections (in `.rdata` or `.data`) isn't one.
+        let gap = Reflection::scan(&f.0, VA, &[0x0..0x1000, 0x1100..0x2000]);
+        assert!(gap.system("player_ui").is_none());
+
         let copy = f.0[0x100..0x180].to_vec();
         f.put(VA + 0x200, &copy);
-        assert!(Reflection::scan(&f.0, VA, text).system("player_ui").is_none());
+        assert!(Reflection::scan(&f.0, VA, &[text]).system("player_ui").is_none());
     }
 }

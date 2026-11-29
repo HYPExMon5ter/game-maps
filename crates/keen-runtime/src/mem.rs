@@ -1,14 +1,14 @@
 //! Raw memory access: the game executable's sections, and reads that check the memory is
 //! there first (the same checks `unreal-runtime` makes).
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 
 use windows::Win32::System::Diagnostics::Debug::{IMAGE_NT_HEADERS64, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_WRITE, IMAGE_SECTION_HEADER};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Memory::{VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS};
+use windows::Win32::System::Memory::{VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE, PAGE_WRITECOPY};
 use windows::Win32::System::SystemServices::IMAGE_DOS_HEADER;
 
 /// A section of the game's executable.
@@ -95,8 +95,12 @@ const MAX_CONFIRMED: usize = 4096;
 static CONFIRMED: RwLock<Vec<(usize, usize)>> = RwLock::new(Vec::new());
 /// When [`refresh`] last confirmed them (ms since boot).
 static CONFIRMED_MS: AtomicU64 = AtomicU64::new(0);
-/// Regions game threads found themselves, for the next refresh to take on.
+/// Regions game threads found themselves, for the next refresh to take on. Its room is
+/// made by [`refresh`], on the agent's thread: a game thread only adds while there's room,
+/// so it never allocates.
 static FOUND: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+/// Room [`refresh`] leaves in [`FOUND`].
+const FOUND_ROOM: usize = 256;
 
 #[derive(Clone, Copy, Default)]
 struct Region {
@@ -105,8 +109,21 @@ struct Region {
     seen_ms: u64,
 }
 
+/// A thread's remembered regions, and where the next goes.
+struct Cache {
+    regions: [Region; CACHED_REGIONS],
+    next: usize,
+}
+
+impl Cache {
+    fn remember(&mut self, start: usize, end: usize, now: u64) {
+        self.regions[self.next] = Region { start, end, seen_ms: now };
+        self.next = (self.next + 1) % CACHED_REGIONS;
+    }
+}
+
 thread_local! {
-    static REGIONS: Cell<([Region; CACHED_REGIONS], usize)> = const { Cell::new(([Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], 0)) };
+    static REGIONS: RefCell<Cache> = const { RefCell::new(Cache { regions: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0 }) };
 }
 
 fn now_ms() -> u64 {
@@ -120,28 +137,60 @@ pub fn readable(addr: usize, len: usize) -> bool {
     }
     let end = addr + len;
     let now = now_ms();
-    let (mut regions, mut next) = REGIONS.with(Cell::get);
-    if regions.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
-        return true;
-    }
-    if let Some((start, region_end)) = confirmed(addr, end, now) {
-        regions[next] = Region { start, end: region_end, seen_ms: now };
-        REGIONS.with(|r| r.set((regions, (next + 1) % CACHED_REGIONS)));
-        return true;
-    }
+    REGIONS.with(|cache| {
+        let Ok(mut cache) = cache.try_borrow_mut() else { return query_range(addr, end).is_some() };
+        if cache.regions.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
+            return true;
+        }
+        if let Some((start, region_end)) = confirmed(addr, end, now) {
+            cache.remember(start, region_end, now);
+            return true;
+        }
+        let mut at = addr;
+        while at < end {
+            let Some((start, region_end)) = query(at) else { return false };
+            cache.remember(start, region_end, now);
+            note_found(start, region_end);
+            at = region_end;
+        }
+        true
+    })
+}
+
+/// Whether `addr..end` is readable, asking the system.
+fn query_range(addr: usize, end: usize) -> Option<()> {
     let mut at = addr;
     while at < end {
-        let Some((start, region_end)) = query(at) else { return false };
-        regions[next] = Region { start, end: region_end, seen_ms: now };
-        next = (next + 1) % CACHED_REGIONS;
-        if let Ok(mut found) = FOUND.try_lock() {
-            if found.len() < MAX_CONFIRMED {
-                found.push((start, region_end));
-            }
-        }
-        at = region_end;
+        at = query(at)?.1;
     }
-    REGIONS.with(|r| r.set((regions, next)));
+    Some(())
+}
+
+/// Hands a region a game thread found to the next refresh, if there's room. Never waits.
+fn note_found(start: usize, end: usize) {
+    if let Ok(mut found) = FOUND.try_lock() {
+        if found.len() < found.capacity() {
+            found.push((start, end));
+        }
+    }
+}
+
+/// Whether `len` bytes at `addr` are committed, writable memory. Asks the system each
+/// time: for checks before a write, which are rare.
+pub fn writable(addr: usize, len: usize) -> bool {
+    if addr < 0x10000 || addr.checked_add(len).is_none() || addr >= 0x7FFF_FFFF_FFFF {
+        return false;
+    }
+    let mut at = addr;
+    while at < addr + len {
+        let mut info = MEMORY_BASIC_INFORMATION::default();
+        let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+        let write = PAGE_READWRITE.0 | PAGE_WRITECOPY.0 | PAGE_EXECUTE_READWRITE.0 | PAGE_EXECUTE_WRITECOPY.0;
+        if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & PAGE_GUARD.0 != 0 || info.Protect.0 & write == 0 {
+            return false;
+        }
+        at = info.BaseAddress as usize + info.RegionSize;
+    }
     true
 }
 
@@ -167,7 +216,7 @@ fn query(addr: usize) -> Option<(usize, usize)> {
 /// Asks the system again about every region the game threads use, so they don't have to:
 /// call about once a second from a thread of the agent's own, never a game thread.
 pub fn refresh() {
-    let found = FOUND.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default();
+    let found = FOUND.lock().map(|mut f| std::mem::replace(&mut *f, Vec::with_capacity(FOUND_ROOM))).unwrap_or_default();
     let known = CONFIRMED.read().map(|c| c.clone()).unwrap_or_default();
     let mut regions: Vec<(usize, usize)> = known.iter().chain(&found).filter_map(|&(start, _)| query(start)).collect();
     regions.sort_unstable();
@@ -222,12 +271,22 @@ mod tests {
     fn refreshed_regions_are_known_to_every_thread() {
         let value = Box::new([7u8; 64]);
         let at = value.as_ptr() as usize;
-        assert!(readable(at, 64));
+        let region = query(at).expect("the heap is readable");
+        // As a game thread hands it on (`readable` may find it cached and not).
+        FOUND.lock().unwrap().push(region);
         refresh();
         let now = now_ms();
         assert!(confirmed(at, at + 64, now).is_some());
         assert!(std::thread::spawn(move || confirmed(at, at + 64, now_ms()).is_some()).join().unwrap());
         assert_eq!(confirmed(0x10, 0x20, now), None);
+    }
+
+    #[test]
+    fn the_heap_is_writable_and_code_is_not() {
+        let value = Box::new([0u8; 16]);
+        assert!(writable(value.as_ptr() as usize, 16));
+        assert!(!writable(the_heap_is_writable_and_code_is_not as *const () as usize, 16));
+        assert!(!writable(0x10, 4));
     }
 
     #[test]

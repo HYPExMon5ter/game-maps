@@ -29,6 +29,8 @@ const RECORD: usize = 16;
 const MAX_ROWS: usize = 1 << 16;
 /// Most columns of each group (read, written) a query is read with.
 const MAX_COLUMNS: usize = 32;
+/// The record of an optional component a call has no column for.
+const NO_RECORD: u8 = u8::MAX;
 
 /// One component of a query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +42,9 @@ pub struct Column {
     pub written: bool,
     /// Its place among the read columns, or among the written ones.
     pub index: usize,
+    /// Not named by the system's reflection record: an optional component, which some
+    /// calls have no column for (it reads as missing then).
+    pub optional: bool,
 }
 
 /// How a system's query is laid out on this build (see [`crate::Keen::query`]).
@@ -93,7 +98,7 @@ impl SystemQuery {
             let group = || self.components.iter().enumerate().filter(move |(_, c)| c.written == is_written);
             // In their reflected order, when the strides there are theirs; otherwise each in
             // the one column with its stride.
-            let in_order = group().all(|(_, c)| strides[c.index] == c.size);
+            let in_order = group().all(|(_, c)| !c.optional && c.index < count && strides[c.index] == c.size);
             for (at, c) in group() {
                 let column = if in_order {
                     c.index
@@ -101,6 +106,10 @@ impl SystemQuery {
                     let mut matching = strides.iter().enumerate().filter(|(_, &s)| s == c.size).map(|(r, _)| r);
                     match (matching.next(), matching.next()) {
                         (Some(r), None) => r,
+                        (None, _) if c.optional => {
+                            records[at] = NO_RECORD;
+                            continue;
+                        }
                         _ => return None,
                     }
                 };
@@ -108,7 +117,7 @@ impl SystemQuery {
             }
         }
         let view = QueryView { q: self, desc, rows, lookups, columns, written, records };
-        let sizes_match = self.components.iter().enumerate().all(|(at, c)| stride(view.records[at] as usize).is_some_and(|s| s == c.size));
+        let sizes_match = self.components.iter().enumerate().all(|(at, c)| view.records[at] == NO_RECORD || stride(view.records[at] as usize).is_some_and(|s| s == c.size));
         (rows <= MAX_ROWS && sizes_match).then_some(view)
     }
 }
@@ -154,7 +163,11 @@ impl QueryView<'_> {
         if row >= self.rows {
             return None;
         }
-        self.cell(self.records[index] as usize, row).filter(|&p| mem::readable(p, c.size))
+        let record = self.records[index];
+        if record == NO_RECORD {
+            return None;
+        }
+        self.cell(record as usize, row).filter(|&p| mem::readable(p, c.size))
     }
 
     /// The address of component `index` in `row`, for writing: only a component the system
@@ -232,7 +245,7 @@ mod tests {
     }
 
     fn read(name: &str, size: usize, index: usize) -> Column {
-        Column { name: name.into(), size, written: false, index }
+        Column { name: name.into(), size, written: false, index, optional: false }
     }
 
     /// A descriptor with one row whose read columns have `strides`, each column's cell
@@ -293,7 +306,7 @@ mod tests {
 
     #[test]
     fn written_components_among_unnamed_ones_are_found_by_stride() {
-        let written = |name: &str, size: usize, index: usize| Column { name: name.into(), size, written: true, index };
+        let written = |name: &str, size: usize, index: usize| Column { name: name.into(), size, written: true, index, optional: false };
         let q = query(vec![written("CurrentTransform", 56, 0), written("LastTransform", 72, 1), written("Teleport", 80, 2), written("TeleportCount", 16, 3)]);
         let f = fake_with_written(&[0], &[56, 72, 272, 84, 32, 80, 16, 12]);
         let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
@@ -308,6 +321,19 @@ mod tests {
         let f = fake(&[40, 176]);
         let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
         assert_eq!(view.written_component(0, 0), None);
+    }
+
+    #[test]
+    fn an_optional_component_without_a_column_reads_as_missing() {
+        let mut visibility = read("MapMarkerVisibilityState", 24, 2);
+        visibility.optional = true;
+        let q = query(vec![read("MapMarker", 40, 0), read("RenderTransform", 176, 1), visibility]);
+        let with = fake(&[2, 40, 24, 8, 176, 56]);
+        let view = unsafe { q.view(&*with.ctx as *const usize as usize) }.unwrap();
+        assert_eq!(column_of(&view, 2), Some(2));
+        let without = fake(&[2, 40, 0, 8, 176, 56]);
+        let view = unsafe { q.view(&*without.ctx as *const usize as usize) }.expect("the named components still read");
+        assert_eq!((column_of(&view, 0), column_of(&view, 1), column_of(&view, 2)), (Some(1), Some(4), None));
     }
 
     #[test]

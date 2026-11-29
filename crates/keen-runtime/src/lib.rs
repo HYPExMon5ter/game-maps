@@ -57,9 +57,14 @@ impl Keen {
     pub fn load() -> Result<Self> {
         let image = Image::main().ok_or(Error::NoEngine("no main module"))?;
         let rdata = image.section(".rdata").ok_or(Error::NoEngine("no .rdata"))?.clone();
-        let text = image.sections.iter().filter(|s| s.executable).map(|s| s.start..s.end()).reduce(|a, b| a.start.min(b.start)..a.end.max(b.end)).ok_or(Error::NoEngine("no code"))?;
+        // Each executable section on its own: `.text` and Steam's `.bind` have the data
+        // sections between them.
+        let code: Vec<_> = image.sections.iter().filter(|s| s.executable).map(|s| s.start..s.end()).collect();
+        if code.is_empty() {
+            return Err(Error::NoEngine("no code"));
+        }
         let bytes = unsafe { mem::section_bytes(&rdata) };
-        let reflection = Reflection::scan(bytes, rdata.start, text);
+        let reflection = Reflection::scan(bytes, rdata.start, &code);
         if reflection.type_count() < MIN_TYPES {
             return Err(Error::NoEngine("too little reflection data"));
         }
@@ -81,6 +86,11 @@ impl Keen {
         }
     }
 
+    /// The value of member `member` of the enum `type_name`.
+    pub fn enum_value(&self, type_name: &str, member: &str) -> Result<u64> {
+        self.type_info(type_name)?.member(member).ok_or_else(|| Error::NotFound(format!("{type_name}::{member}")))
+    }
+
     pub fn system(&self, name: &str) -> Result<&System> {
         self.reflection.system(name).ok_or_else(|| Error::NotFound(format!("system {name}")))
     }
@@ -88,6 +98,13 @@ impl Keen {
     /// The layout of `system`'s query, from its entry's code: the iterator it walks, where
     /// rows keep their entities and components, and the local player check if it has one.
     pub fn query(&self, system: &str) -> Result<SystemQuery> {
+        self.query_with(system, &[])
+    }
+
+    /// [`Keen::query`], also reading `optional`: components the system's query reads that its
+    /// reflection record doesn't name. Each is found, every call, as the one read column with
+    /// its stride (see [`crate::ecs`]).
+    pub fn query_with(&self, system: &str, optional: &[&str]) -> Result<SystemQuery> {
         let sys = self.system(system)?;
         if !sys.triggers.is_empty() {
             return Err(Error::Layout(format!("{system} has trigger components, whose place in a row isn't known")));
@@ -100,10 +117,10 @@ impl Keen {
         let entities = targets.iter().find_map(|&t| code::entity_records(&code::decode(t, 24))).ok_or_else(|| Error::Layout(format!("{system}: no row entity read")))?;
         let column = |name: &str, written: bool, index: usize| -> Result<Column> {
             let size = self.type_info(&format!("keen::ecs::{name}"))?.size as usize;
-            Ok(Column { name: name.to_owned(), size, written, index })
+            Ok(Column { name: name.to_owned(), size, written, index, optional: optional.contains(&name) })
         };
         let mut components = Vec::new();
-        for (i, name) in sys.reads.iter().enumerate() {
+        for (i, name) in sys.reads.iter().map(String::as_str).chain(optional.iter().copied()).enumerate() {
             components.push(column(name, false, i)?);
         }
         for (i, name) in sys.writes.iter().enumerate() {
