@@ -35,9 +35,16 @@ static SAVES: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 /// Writes `capture` into `dir` in the background, then calls `done`.
 pub fn save(capture: WorldMapCapture, dir: String, done: impl FnOnce(Result<WorldMap, String>) + Send + 'static) {
     let handle = std::thread::spawn(move || done(write(capture, Path::new(&dir))));
-    // Kept until the agent goes, finished or not: a thread whose work is done may still be
-    // on its way out, through this module's code.
-    SAVES.lock().unwrap().push(handle);
+    let mut saves = SAVES.lock().unwrap();
+    // Earlier ones that are done are let go of here, or a long session would hold a thread
+    // handle for every map it read. Joined, not dropped: a thread whose work is done may
+    // still be on its way out through this module's code, and that takes no time to wait for.
+    let (done, running): (Vec<_>, Vec<_>) = std::mem::take(&mut *saves).into_iter().partition(JoinHandle::is_finished);
+    for save in done {
+        let _ = save.join();
+    }
+    *saves = running;
+    saves.push(handle);
 }
 
 fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {

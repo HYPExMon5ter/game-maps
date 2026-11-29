@@ -5,7 +5,7 @@
 //! Kelvin's locator follows his world-simulation actor, so he stays on the map even
 //! when he's far away and not spawned.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use game_maps_protocol::{Marker, MarkerKind};
 use unity_runtime::{Field, ListLayout, ManagedObject, Method, Runtime, Unity, Vector3};
@@ -60,6 +60,7 @@ impl GpsMarkers {
     pub unsafe fn read(&mut self, rt: &Runtime, unity: &Unity, players: &[*mut ManagedObject]) -> Result<Vec<Marker>, String> {
         let list: *mut ManagedObject = rt.static_value(self.active_locators);
         if list.is_null() {
+            self.icon_names.clear();
             return Ok(Vec::new());
         }
         let layout = match self.list_layout {
@@ -67,6 +68,10 @@ impl GpsMarkers {
             None => *self.list_layout.insert(ListLayout::of(rt, list).map_err(|e| format!("GPS locators are stored in an unsupported list: {e}"))?),
         };
         let locators = layout.elements(list, MAX_LOCATORS);
+        // Icons are remembered by locator, and only for the ones there are now: another
+        // save's locator can be made where one of this save's was, with the same icon id.
+        let current: HashSet<usize> = locators.iter().map(|&locator| locator as usize).collect();
+        self.icon_names.retain(|(locator, _), _| current.contains(locator));
 
         let (mut unnamed, mut carried_count) = (0, 0);
         let mut markers = Vec::with_capacity(locators.len());
@@ -105,10 +110,6 @@ impl GpsMarkers {
         if line != self.debug {
             crate::filelog::write(&line);
             self.debug = line.clone();
-        }
-        // Forget cached icons of locators that are gone.
-        if self.icon_names.len() > total * 4 + 64 {
-            self.icon_names.clear();
         }
         Ok(markers)
     }

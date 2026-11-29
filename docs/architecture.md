@@ -27,10 +27,10 @@ them. This page records the main design decisions and how the pieces fit togethe
 
 | Topic | Decision | Why |
 |---|---|---|
-| Overlay | Tauri v2 transparent, always-on-top window over the game. The game runs in borderless / "Fullscreen Window" mode. | Simplest way to get a full web UI (MapLibre). It costs the game almost nothing to render, unlike hooking the game's swap chain. |
+| Overlay | Tauri v2 transparent, always-on-top window over the game. The game runs in borderless / "Fullscreen Window" mode or in a window, which the overlay follows. | Simplest way to get a full web UI (MapLibre). It costs the game almost nothing to render, unlike hooking the game's swap chain. |
 | Game integration | Native agent DLL (Rust), injected by the app at runtime. It talks to the game by **name**: to Unity's scripting runtime through IL2CPP's or Mono's exported API (`crates/unity-runtime`), or to Unreal Engine through its reflection data, whose tables it finds by their shape (`crates/unreal-runtime`). | No mod loader, and the game folder is never modified. Works as a non-host client. Name-based lookups survive most game updates. The same agent core and provider style work for any Unity or Unreal Engine 5 game. |
 | Main-thread work | Unity: detours on a few per-frame methods (engine render loop, uGUI, plus game-specific ones). Unreal: the game thread's message pump, which runs once at the start of every frame, before the world ticks. Work runs once per frame and does almost nothing. | Engine APIs must be called on the main thread. One cheap call per frame keeps lag minimal. |
-| IPC | Named pipe `\\.\pipe\game-maps-agent-<pid>`, newline-delimited JSON, versioned protocol. Position is pushed only when it changes, capped at 30 Hz, or 2 Hz with nothing on screen. A whole `WorldSnapshot` goes out on entering a world or session; after that `SnapshotUpdate`s carry what moved, with the marker and creature lists only when they changed. | Local only, no firewall prompt, trivial cost at this message size. |
+| IPC | Named pipe `\\.\pipe\game-maps-agent-<pid>`, newline-delimited JSON, versioned protocol. Position is pushed only when it changes, capped at 30 Hz, or 2 Hz with nothing on screen. A whole `WorldSnapshot` goes out on entering a world or session; after that `SnapshotUpdate`s carry what moved, with the lists that can be long (markers, creatures, progress, discovered places) only when they changed. The app passes each on to the windows that show it: a window that's out of sight (the overlay hidden, the map window minimized) gets one every half second. | Local only, no firewall prompt, trivial cost at this message size. |
 | Map renderer | MapLibre GL JS. Raster tile pyramid. Game ↔ map conversion via a fitted affine transform in Web-Mercator space. | Proven, GPU-accelerated, handles 10k+ pins with clustering. |
 | Map data | Generated from the game's own files: tiles are rendered from the terrain data or, for worlds built from meshes, drawn top-down on the GPU (`tools/mapgen`); pins come from an in-game world export or straight from the scene files (`tools/pins`). User pins are stored locally. | Uses the game's own data, so live positions and pins share one coordinate system by construction. |
 | Distribution | Map data ships as per-game map packs on a `maps` GitHub release, separate from the app. The app ships only `game.json`. A pack downloads only when the player needs it (Play, Connect, opening the map, a download button, or a game set to connect automatically starting); packs they have stay up to date. Optional parts of a map (the 3D view's data, `3d/`) are packs of their own, downloaded only when the player turns them on. | Map fixes reach users without an app release, the installer stays small, and nobody downloads maps for games they don't play. |
@@ -62,6 +62,16 @@ in the folder is generated and published as a map pack.
   and a `projection` that maps world coordinates onto the tile grid.
 - `categories[]`: id, name, icon, color, default visibility. `split` lists a category by kind, going by pin names, with `mergeNames` for names that count as another kind.
 - `groups[]`: id, name and the categories the sidebar lists under it. Anything left out goes under My Pins.
+- `unitsPerMeter`: world units in a meter, for distances.
+- Optional, each for what one game does: `checklist` and `checklistName` (milestones the
+  agent reports, shown as a list), `bagName` (what the game drops where you die),
+  `sendCompanions` (companions can be sent to a spot), `gameMap` (pins and pings can go
+  on the game's own map), `iconAliases` (icons from the map pack swapped for ones that
+  read on a badge). On a category: `entrance` (a way between the surface and
+  underground), `linksByName` (portals that pair up by name), `placeInfo` (the game has
+  details on the place).
+- `engine`: the game's engine, for whoever reads the file. The agent works that out from
+  the process itself.
 
 A game whose worlds are generated sets `worldMaps`: no map pack can have them, so each
 world's map comes from the running game. The first time a world loads the agent draws it

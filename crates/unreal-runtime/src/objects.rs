@@ -80,6 +80,26 @@ impl Objects {
         let item = self.item(index)?;
         mem::try_read::<usize>(item + self.object_at).filter(|&o| o != 0)
     }
+
+    /// The objects in slots `from..to`, in order. For walks over many slots, on the game's
+    /// thread: the table is checked a chunk at a time, where [`Self::get`] asks about the
+    /// count, the chunk list, the chunk and the item again for every slot.
+    pub fn range(&self, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
+        let to = to.min(self.len());
+        let chunks = mem::try_read::<usize>(self.array).unwrap_or(0);
+        (from / CHUNK..ceil_div(to, CHUNK)).flat_map(move |c| {
+            let first = (c * CHUNK).max(from);
+            let last = ((c + 1) * CHUNK).min(to);
+            let chunk = (first < last)
+                .then(|| mem::try_read::<usize>(chunks + c * 8))
+                .flatten()
+                .filter(|&chunk| chunk != 0 && mem::readable(chunk + first % CHUNK * self.stride, (last - first) * self.stride));
+            chunk.into_iter().flat_map(move |chunk| {
+                // Checked as a whole just above.
+                (first..last).map(move |i| unsafe { mem::read::<usize>(chunk + i % CHUNK * self.stride + self.object_at) }).filter(|&o| o != 0)
+            })
+        })
+    }
 }
 
 /// Whether the objects in the first slots of `chunk` report those slots as their index.
@@ -131,6 +151,20 @@ mod tests {
             assert_eq!(found.get(0x1200), None);
             drop((items, chunks));
         }
+    }
+
+    #[test]
+    fn walks_a_range_of_slots_like_asking_for_each() {
+        let (objects, mut items, chunks, header) = table(0x1200, 24, 8);
+        // An empty slot in the middle.
+        items[0x800 * 24 + 8..0x800 * 24 + 16].fill(0);
+        let found = Objects::at(header.as_ptr() as usize).expect("table");
+        for (from, to) in [(0, 0x1200), (0x7F0, 0x810), (0x1100, 0x5000), (0x1200, 0x1300), (0x900, 0x800)] {
+            let one_by_one: Vec<usize> = (from..to).filter_map(|i| found.get(i)).collect();
+            assert_eq!(found.range(from, to).collect::<Vec<_>>(), one_by_one, "slots {from:#x}..{to:#x}");
+        }
+        assert_eq!(found.range(0x7FF, 0x802).collect::<Vec<_>>(), [objects[0x7FF].as_ptr() as usize, objects[0x801].as_ptr() as usize]);
+        drop(chunks);
     }
 
     #[test]

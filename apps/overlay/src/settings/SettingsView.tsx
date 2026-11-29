@@ -2,7 +2,7 @@
 // a search over every setting, and a game picker for the per-game ones.
 
 import { Search, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import { applicableSettings, CATEGORIES, categoryOf, GameIcon, type CategoryId, type SettingDef, type SettingsContext } from './registry'
 import { matchesQuery, queryWords } from './search'
 import { useSettings } from './store'
@@ -32,8 +32,17 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
   const shown = searching ? matches : all.filter((d) => d.category === category)
   const counts = (id: CategoryId) => (searching ? matches : all).filter((d) => d.category === id).length
 
+  // Esc from anywhere in the panel: first out of a search, then out of the panel. It stops
+  // here, or it would go on to close the whole map.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || (!query && !onClose)) return
+    e.stopPropagation()
+    if (query) setQuery('')
+    else onClose?.()
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
         <h2 className="font-display text-[16px] font-semibold">Settings</h2>
         <label className="ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-panel-raised px-2.5 py-1.5 focus-within:ring-1 focus-within:ring-accent/60">
@@ -43,19 +52,13 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && query) {
-                e.stopPropagation()
-                setQuery('')
-              }
-            }}
             placeholder="Search settings"
             aria-label="Search settings"
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-faint"
           />
         </label>
         {onClose && (
-          <button className="text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close settings">
+          <button className="text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close settings" title="Close settings">
             <X className="size-4" />
           </button>
         )}

@@ -80,6 +80,8 @@ export interface SettingDef {
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const live = (ctx: SettingsContext) => !!ctx.game?.liveFeatures
 const valheim = (ctx: SettingsContext) => ctx.game?.id === 'valheim'
+/** Only on the map: what it does needs the map in front of the player. */
+const onMap = (ctx: SettingsContext) => ctx.window === 'map'
 
 // Controls -------------------------------------------------------------------------
 
@@ -379,9 +381,24 @@ function PinFiles({ label, hint, ctx }: ControlProps) {
 
 /** Forgets the path walked so far. */
 function ClearTrail({ label, hint }: ControlProps) {
+  // Said on the button: with the trail hidden, or from the launcher, nothing else shows it.
+  const [cleared, setCleared] = useState(false)
+  useEffect(() => {
+    if (!cleared) return
+    const timer = setTimeout(() => setCleared(false), 2000)
+    return () => clearTimeout(timer)
+  }, [cleared])
   return (
     <Row label={label} hint={hint}>
-      <Button onClick={clearTrail}>Clear</Button>
+      <Button
+        disabled={cleared}
+        onClick={() => {
+          clearTrail()
+          setCleared(true)
+        }}
+      >
+        {cleared ? 'Cleared' : 'Clear'}
+      </Button>
     </Row>
   )
 }
@@ -625,7 +642,7 @@ function Diagnostics({ label }: ControlProps) {
         {status?.pid ? ` · pid ${status.pid}` : ''}
         {capabilities && ` · ${capabilities}`}
       </p>
-      <pre className="scroll-thin max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-2 font-mono text-[10.5px] leading-relaxed text-ink-dim">
+      <pre className="scroll-thin max-h-40 select-text overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-2 font-mono text-[10.5px] leading-relaxed text-ink-dim">
         {logs.length ? logs.map((l) => `[${l.level}] ${l.message}`).join('\n') : 'No agent messages yet.'}
       </pre>
     </div>
@@ -686,7 +703,7 @@ function ExportWorld({ label, hint }: ControlProps) {
           {state.busy ? 'Exporting…' : 'Export'}
         </Button>
       </Row>
-      {state.result && <p className="break-all text-[11px] text-ink-dim">{state.result}</p>}
+      {state.result && <p className="select-text break-all text-[11px] text-ink-dim">{state.result}</p>}
     </div>
   )
 }
@@ -717,13 +734,13 @@ export const SETTINGS: SettingDef[] = [
   // Full map
   { id: 'map-window', category: 'map', scope: 'all', label: 'Map window on another monitor', hint: 'Keeps the full map open on a second screen while you play; closing the window turns it off', keywords: 'second monitor screen display dual window always', Control: MapWindow },
   { id: 'map-opacity', category: 'map', scope: 'all', label: 'Opacity', hint: 'The game shows through below 100%', keywords: 'transparency see through', Control: uiSlider('opacity', { min: 0.4, max: 1, step: 0.02 }) },
-  { id: 'map-layout', category: 'map', scope: 'all', label: 'Position and size', hint: 'Drag the map and mini-map where you want them, and resize them by their edges', keywords: 'move resize scale panel screen drag layout edit corner', Control: EditLayout },
+  { id: 'map-layout', category: 'map', scope: 'all', label: 'Position and size', hint: 'Drag the map and mini-map where you want them, and resize them by their edges', keywords: 'move resize scale panel screen drag layout edit corner', applies: onMap, Control: EditLayout },
   { id: 'pin-size', category: 'map', scope: 'all', label: 'Pin size', keywords: 'icon marker bigger smaller', Control: uiSlider('pinSize', { min: 0.6, max: 1.6, step: 0.05 }) },
   { id: 'teleport', category: 'map', scope: 'all', label: 'Teleport', hint: 'Shows teleport buttons on the map, in games that support it', keywords: 'jump travel fast cheat', Control: uiToggle('teleport') },
   { id: 'fog-of-war', category: 'map', scope: 'all', label: 'Fog of war', hint: "Only what you've explored is revealed, so the map doesn't spoil anything (each world keeps its own)", keywords: 'explored unexplored discover reveal radius distance range reset spoiler spoil hide pins icons', Control: FogOfWar },
   { id: 'trail', category: 'map', scope: 'all', label: 'Path history', hint: "Draws where you've walked since the app started", keywords: 'trail breadcrumbs route walked history', Control: uiToggle('showTrail') },
   { id: 'trail-clear', category: 'map', scope: 'all', label: 'Clear path history', keywords: 'trail breadcrumbs reset', Control: ClearTrail },
-  { id: 'pin-files', category: 'map', scope: 'all', label: 'Pins in a file', hint: "Save this world's pins, or add pins someone sent you", keywords: 'import export share backup json', Control: PinFiles },
+  { id: 'pin-files', category: 'map', scope: 'all', label: 'Pins in a file', hint: "Save this world's pins, or add pins someone sent you", keywords: 'import export share backup json', applies: onMap, Control: PinFiles },
   { id: 'declutter', category: 'map', scope: 'all', label: 'Declutter pins', hint: 'Where pins overlap, the most important stay; the rest show as dots until you zoom in', keywords: 'overlap clutter icons', Control: uiToggle('declutter') },
 
   // Mini-map
@@ -731,7 +748,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'minimap-rotate', category: 'minimap', scope: 'all', label: 'Rotate with view', hint: 'The direction you face points up', keywords: 'minimap heading north compass', Control: hudToggle('rotateWithPlayer') },
   { id: 'minimap-auto-hide', category: 'minimap', scope: 'all', label: 'Hide for alerts', hint: 'Fades out while danger markers or pings are on or next to it, so nothing is hidden behind it', keywords: 'minimap auto hide fight enemies overlap danger', Control: hudToggle('autoHide') },
   { id: 'minimap-clock', category: 'minimap', scope: 'all', label: 'Time and weather', hint: 'The day, time, season and weather on the mini-map, in games that report them', keywords: 'clock day season', Control: hudToggle('clock') },
-  { id: 'minimap-layout', category: 'minimap', scope: 'game', label: 'Position and size', hint: 'Drag it anywhere on the screen, and resize it by its edges. Each game remembers its own', keywords: 'minimap move resize width height drag layout edit', Control: EditLayout },
+  { id: 'minimap-layout', category: 'minimap', scope: 'game', label: 'Position and size', hint: 'Drag it anywhere on the screen, and resize it by its edges. Each game remembers its own', keywords: 'minimap move resize width height drag layout edit', applies: onMap, Control: EditLayout },
   { id: 'minimap-corner', category: 'minimap', scope: 'game', label: 'Corner', keywords: 'minimap position place screen', Control: MinimapCorner },
   { id: 'minimap-opacity', category: 'minimap', scope: 'all', label: 'Opacity', keywords: 'minimap transparency see through', Control: MinimapOpacity },
 

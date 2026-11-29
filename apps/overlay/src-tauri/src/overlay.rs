@@ -369,7 +369,7 @@ fn apply_with(app: &AppHandle, next: OverlayMode, return_focus: bool) {
 /// only at full rate while something on screen shows it.
 pub fn stream_rate(app: &AppHandle) -> u32 {
     let shown = is_visible(app) && !*state(app).suspended.lock().unwrap();
-    if shown || map_window::is_open(app) {
+    if shown || map_window::is_shown(app) {
         SNAPSHOT_HZ
     } else {
         HIDDEN_SNAPSHOT_HZ

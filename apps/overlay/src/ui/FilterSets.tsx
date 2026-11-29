@@ -27,7 +27,13 @@ export function FilterSets() {
           <button className="max-w-[150px] truncate py-0.5 pl-2.5 pr-1" aria-pressed={set.id === active?.id} onClick={() => applyFilterSet(set)}>
             {set.name}
           </button>
-          <button className="pr-1.5 text-ink-faint hover:text-ink" aria-label={`Delete ${set.name}`} onClick={() => deleteFilterSet(set.id)}>
+          {/* Out of the way until the view is pointed at: it sits right beside the name. */}
+          <button
+            className="pr-1.5 text-ink-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+            aria-label={`Delete ${set.name}`}
+            title={`Delete ${set.name}`}
+            onClick={() => deleteFilterSet(set.id)}
+          >
             <X className="size-3" />
           </button>
         </span>

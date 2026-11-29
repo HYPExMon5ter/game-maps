@@ -2,7 +2,7 @@
 // details on demand), updates, and the settings. The map itself is the overlay.
 
 import { getVersion } from '@tauri-apps/api/app'
-import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIcon, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIcon, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events, type GameEntry, type PackStatus, type SetupChecks, type UpdateState } from '../lib/backend'
@@ -92,7 +92,14 @@ export function Launcher() {
       </header>
 
       <UpdateBanner update={data.update} autoUpdate={autoUpdate} onAction={run} />
-      {error && <p className="rounded-lg bg-danger/15 px-3 py-2 text-[13px] text-danger">{error}</p>}
+      {error && (
+        <div className="flex items-start gap-2 rounded-lg bg-danger/15 px-3 py-2 text-[13px] text-danger" role="alert">
+          <p className="min-w-0 flex-1 select-text break-words">{error}</p>
+          <button type="button" className="shrink-0 opacity-70 hover:opacity-100" onClick={() => setError(null)} aria-label="Dismiss" title="Dismiss">
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
 
       {settings ? (
         <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-panel-raised">
@@ -242,7 +249,7 @@ function GameRow({
               )}
             </span>
             {/* Wraps: this is where connection errors show, and they have to be readable. */}
-            <span className="block break-words text-[12px] text-ink-dim">{view.text}</span>
+            <span className="block select-text break-words text-[12px] text-ink-dim">{view.text}</span>
           </span>
         </div>
         {!view.running && game.steamAppId !== null && (

@@ -168,7 +168,9 @@ impl UnrealEngine {
         let m = self.members.as_ref()?;
         let mut engine = self.engine.lock().unwrap();
         if engine.is_none_or(|e| !self.ue.alive(e)) {
-            *engine = self.ue.instances_of(m.game_engine).into_iter().next();
+            // The first there is: there's only one, and listing them all would go through
+            // every object the game has, on its thread.
+            *engine = self.ue.find_instance_from(m.game_engine, 0, usize::MAX).0;
         }
         *engine
     }

@@ -14,7 +14,7 @@ import type { Vec3, WorldLayer } from '../protocol'
 import { IS_MAP_WINDOW } from '../view'
 import { gameSettings } from '../../settings/model'
 import { useGameSetting, useSettings } from '../../settings/store'
-import { currentFog, mergeFriendFog } from '../../state/fog'
+import { currentFog, fogLoadedFor, mergeFriendFog, useFogStore } from '../../state/fog'
 import { selectAllPins, useStore } from '../../state/store'
 import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type PeerFailure, type PeerProbe } from './connectionCheck'
 import { hostPins, sharedLocations } from '../worldExtras'
@@ -170,11 +170,14 @@ export const handlers: SyncHandlers = {
     }))
     room?.send({ type: 'hello', version: SYNC_VERSION, name: myName(), host: useStore.getState().snapshot?.world?.kind === 'hosted' }, peerId)
     room?.send({ type: 'pins', pins: mySharedPins() }, peerId)
+    // None yet (the world's map is still being read) says nothing: they follow once known.
     const locations = locationsToShare()
-    if (locations) room?.send({ type: 'locations', pins: locations }, peerId)
+    if (locations?.length) room?.send({ type: 'locations', pins: locations }, peerId)
   },
   onPeerLeave(peerId) {
     logUiInfo(`play together: peer ${peerId} left`)
+    // The host may come back as another peer (its app restarted).
+    if (locationsFrom === peerId) locationsFrom = null
     useSyncStore.setState((s) => {
       const { [peerId]: _gone, ...peers } = s.peers
       const { [peerId]: _pins, ...peerPins } = s.peerPins
@@ -222,21 +225,56 @@ export const handlers: SyncHandlers = {
         if (added.length > 0) announce(`${peerName(peerId)} shared ${added.length === 1 ? added[0].name : `${added.length} pins`}`, 'friends')
         break
       }
-      case 'found': {
-        if (!sharingProgress()) break
-        // Only this map's pins: what's kept is saved, and it comes from someone else.
-        const known = new Set(useStore.getState().gamePins.map((p) => p.id))
-        useStore.getState().markFound(message.ids.filter((id) => known.has(id)))
-        break
-      }
+      case 'found':
       case 'fog':
-        if (sharingProgress()) mergeFriendFog(message.fog)
+        if (!sharingProgress()) break
+        // Kept for when the map has switched: a friend sends everything once, on
+        // connecting, and only what's new after that.
+        if (canTake(message)) takeProgress(message)
+        else heldProgress = [...heldProgress, message].slice(-MAX_HELD_PROGRESS)
         break
       case 'locations':
         keepHostLocations(peerId, message.pins)
         break
     }
   },
+}
+
+/**
+ * Whether the map shows the world the game is in. While it's still switching, a friend's
+ * progress would be kept under the world being left.
+ */
+function inSharedWorld(): boolean {
+  const { snapshot, world } = useStore.getState()
+  return !snapshot?.world || snapshot.world.id === world.id
+}
+
+type ProgressMessage = Extract<SyncMessage, { type: 'found' | 'fog' }>
+
+/** Friends' progress that came while the map was between worlds (see `inSharedWorld`). */
+let heldProgress: ProgressMessage[] = []
+const MAX_HELD_PROGRESS = 16
+
+/** Whether a friend's progress can go in now: into the game's world, and for explored areas once that world's are loaded. */
+function canTake(message: ProgressMessage): boolean {
+  const { game, world } = useStore.getState()
+  return inSharedWorld() && (message.type !== 'fog' || (!!game && fogLoadedFor(game.id, world.id)))
+}
+
+/** Adds what a friend found or explored to this world's. */
+function takeProgress(message: ProgressMessage) {
+  if (message.type === 'fog') return mergeFriendFog(message.fog)
+  // Only this map's pins: what's kept is saved, and it comes from someone else.
+  const known = new Set(useStore.getState().gamePins.map((p) => p.id))
+  useStore.getState().markFound(message.ids.filter((id) => known.has(id)))
+}
+
+/** The map has caught up with the game: what friends sent meanwhile goes in. Exported for tests. */
+export function takeHeldProgress() {
+  if (heldProgress.length === 0) return
+  const held = heldProgress
+  heldProgress = held.filter((m) => !canTake(m))
+  if (sharingProgress()) held.filter(canTake).forEach(takeProgress)
 }
 
 function addPing(ping: Ping) {
@@ -247,6 +285,8 @@ function addPing(ping: Ping) {
 export function attachRoom(next: SyncRoom | null, session: string | null) {
   if (room) leaving = room.leave()
   room = next
+  locationsFrom = null
+  heldProgress = []
   // What's on screen stays through a reconnect, and runs out by itself.
   useSyncStore.setState((s) => ({ ...EMPTY, session, requests: s.requests, pings: s.pings, notices: s.notices, report: s.report }))
   updateFriendPins()
@@ -295,10 +335,12 @@ export async function runConnectionCheck() {
 function locationsToShare(): Location[] | null {
   const { game, gamePins, snapshot } = useStore.getState()
   if (!game?.worldMaps || snapshot?.world?.kind !== 'hosted' || !gameSettings(useSettings.getState().ui, game.id).shareLocations) return null
+  // The pins on the map are another world's until the map has switched to the hosted one.
+  if (!inSharedWorld()) return null
   return sharedLocations(gamePins, game.categories)
 }
 
-/** Who sent this session's locations: one host, once, or anyone in the room could send some. */
+/** Who sends this room's locations: one host, or anyone in the room could send some. */
 let locationsFrom: string | null = null
 
 /** Keeps what the world's host sent. Only a joining player needs it. */
@@ -403,14 +445,26 @@ export function useSync() {
       rejoin()
     }
     window.addEventListener('online', onOnline)
+    // The locations last sent to everyone: the pins change for other reasons too.
+    let sentLocations: string | null = null
     const unsubscribe = useStore.subscribe((s, prev) => {
+      if (s.world.id !== prev.world.id || s.snapshot?.world !== prev.snapshot?.world || s.gamePins !== prev.gamePins) takeHeldProgress()
       if (s.user.customPins !== prev.user.customPins) send({ type: 'pins', pins: mySharedPins() })
+      // A world's locations can be read after friends have connected.
+      if (s.gamePins !== prev.gamePins) {
+        const locations = locationsToShare()
+        const key = locations?.length ? JSON.stringify(locations) : null
+        if (key && key !== sentLocations && send({ type: 'locations', pins: locations ?? [] })) sentLocations = key
+      }
       // Not a world change: those are that world's finds, not new ones.
       if (s.user.found !== prev.user.found && s.world.id === prev.world.id && sharingProgress()) {
         const before = new Set(prev.user.found)
         const ids = s.user.found.filter((id) => !before.has(id))
         if (ids.length) send({ type: 'found', ids })
       }
+    })
+    const stopFog = useFogStore.subscribe((s, prev) => {
+      if (s.key !== prev.key) takeHeldProgress()
     })
     let sentFog: string | null = null
     const fogTimer = setInterval(() => {
@@ -424,6 +478,7 @@ export function useSync() {
       clearInterval(watchdog)
       window.removeEventListener('online', onOnline)
       unsubscribe()
+      stopFog()
       clearInterval(fogTimer)
       logUiInfo('play together: left the room')
       attachRoom(null, null)

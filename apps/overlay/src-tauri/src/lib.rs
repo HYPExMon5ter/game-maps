@@ -215,8 +215,7 @@ fn open_posthog_page(app: AppHandle) -> Result<(), String> {
     app.opener().open_url(POSTHOG_URL, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// Dev tooling: scans the loaded world and saves it as JSON under `exports/`.
-/// Returns the file path. `tools/pins` turns exports into a game's pin data.
+/// Puts the player's pins on the game's own map.
 #[tauri::command]
 fn set_game_pins(link: State<'_, Arc<AgentLink>>, pins: Vec<GamePin>) -> Result<(), String> {
     link.set_game_pins(pins)
@@ -227,6 +226,8 @@ fn set_game_options(link: State<'_, Arc<AgentLink>>, options: std::collections::
     link.set_game_options(options)
 }
 
+// On the main thread, like the rest: two lists sent close together are then written in
+// the order they came, and the fuller one stays.
 #[tauri::command]
 fn save_host_pins(app: AppHandle, link: State<'_, Arc<AgentLink>>, pins: Vec<game_maps_protocol::WorldPin>) -> Result<(), String> {
     let (game, world) = link.status().game_id.zip(link.world_id()).ok_or("not in a world")?;
@@ -238,6 +239,8 @@ fn game_ping(link: State<'_, Arc<AgentLink>>, position: Vec3) -> Result<(), Stri
     link.game_ping(position)
 }
 
+/// Dev tooling: scans the loaded world and saves it as JSON under `exports/`.
+/// Returns the file path. `tools/pins` turns exports into a game's pin data.
 #[tauri::command]
 async fn export_world(link: State<'_, Arc<AgentLink>>, paths: State<'_, Paths>) -> Result<String, String> {
     let export = link.inner().clone().export_world().await?;
@@ -280,7 +283,7 @@ fn list_games(registry: State<'_, Registry>) -> Vec<GameEntry> {
 }
 
 /// Stores a user-supplied pin icon and returns its asset path (`user/icons/<name>`).
-#[tauri::command]
+#[tauri::command(async)]
 fn save_user_icon(paths: State<'_, Paths>, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
     const MAX_ICON_BYTES: usize = 2 * 1024 * 1024;
     if bytes.len() > MAX_ICON_BYTES {
@@ -440,7 +443,8 @@ fn launch_game(app: AppHandle, registry: State<'_, Registry>, game_id: String) -
     app.opener().open_url(format!("steam://rungameid/{app_id}"), None::<&str>).map_err(|_| "Could not start Steam. Is it installed?".to_string())
 }
 
-#[tauri::command]
+/// Asked every couple of seconds while a game runs, and it reads files: not on the main thread.
+#[tauri::command(async)]
 fn get_setup_checks(app: AppHandle) -> checks::SetupChecks {
     checks::current(&app)
 }
@@ -510,7 +514,7 @@ fn resolve_paths(app: &AppHandle) -> (Paths, PathBuf) {
 fn serve_asset(app: &AppHandle, uri_path: &str) -> Response<Vec<u8>> {
     let paths = app.state::<Paths>();
     let packs = app.state::<MapPacks>();
-    let roots = AssetRoots { games: &paths.games, packs: packs.dir(), worlds: &paths.worlds, user: &paths.user };
+    let roots = AssetRoots { games: &paths.games, packs: packs.dir(), worlds: &paths.worlds, user: &paths.user, games_first: mappacks::local_data_first() };
     let decoded = percent_decode(uri_path);
     let found = games::resolve_asset(&decoded, &roots).into_iter().find_map(|f| std::fs::read(&f).ok().map(|b| (f, b)));
     // Map packs can be replaced while the app runs, so nothing is cached by the webview
@@ -527,15 +531,19 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(b);
+        // By bytes: what follows a `%` can be anything, part of a longer character included.
+        let escaped = (bytes[i] == b'%').then(|| bytes.get(i + 1..i + 3)).flatten();
+        let hex = escaped.and_then(|pair| std::str::from_utf8(pair).ok()).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match hex {
+            Some(byte) => {
+                out.push(byte);
                 i += 3;
-                continue;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
             }
         }
-        out.push(bytes[i]);
-        i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
 }
@@ -723,5 +731,10 @@ mod tests {
         assert_eq!(percent_decode("/games/a%20b/c.png"), "/games/a b/c.png");
         assert_eq!(percent_decode("/x%2"), "/x%2");
         assert_eq!(percent_decode("/plain"), "/plain");
+        assert_eq!(percent_decode("/end%20"), "/end ");
+        assert_eq!(percent_decode("caf%C3%A9"), "café");
+        // Not an escape, and what follows isn't a whole character's worth of bytes.
+        assert_eq!(percent_decode("%aé"), "%aé");
+        assert_eq!(percent_decode("%zz%"), "%zz%");
     }
 }

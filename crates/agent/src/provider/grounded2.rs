@@ -105,6 +105,8 @@ pub struct Grounded2 {
     others: Vec<RemotePlayer>,
     /// Their characters.
     other_pawns: Vec<Obj>,
+    /// The world everything below was read in.
+    world: Option<Obj>,
     /// The last snapshot with the player in it, for while they're dead.
     last: Option<WorldSnapshot>,
     notes: Vec<String>,
@@ -145,6 +147,7 @@ impl Grounded2 {
                     m,
                     others: Vec::new(),
                     other_pawns: Vec::new(),
+                    world: None,
                     last: None,
                     notes,
                     version_logged: false,
@@ -226,6 +229,17 @@ impl Grounded2 {
         self.let_go(cx);
     }
 
+    /// Starts over for `world` (`None`: no world): nothing read in the one before carries
+    /// into it. A landing is left to `every_frame`, which lets go of it properly.
+    fn forget_world(&mut self, world: Option<Obj>) {
+        self.world = world;
+        self.last = None;
+        self.slow = Slow::default();
+        self.others.clear();
+        self.other_pawns.clear();
+        self.creature_reader.forget();
+    }
+
     /// Ends a landing, wherever the player is: the character that was held walks again, if
     /// it's still there. Everything that gives a landing up goes through here, or the player
     /// would be left flying.
@@ -249,16 +263,21 @@ impl Grounded2 {
     }
 
 
-    /// Other players, with their characters.
-    unsafe fn read_others(&self, cx: &UeCx, world: Obj, local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
+    /// Everyone in the world, the local player included, as the game keeps them: whether
+    /// or not they have a character right now.
+    unsafe fn player_states(&self, cx: &UeCx, world: Obj) -> Vec<Obj> {
         let ue = &cx.ue;
         let Some(state) = ue.get_obj(world, &self.m.game_state) else { return Vec::new() };
         let states: TArray<Obj> = ue.get(state, &self.m.player_array);
+        states.to_vec().into_iter().filter(|&s| s != 0 && ue.alive(s)).collect()
+    }
+
+    /// Other players, with their characters.
+    unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
+        let ue = &cx.ue;
         states
-            .to_vec()
-            .into_iter()
-            .filter(|&s| s != 0 && ue.alive(s))
-            .filter_map(|s| {
+            .iter()
+            .filter_map(|&s| {
                 let pawn = ue.get_obj(s, &self.m.pawn_of_state).filter(|&p| Some(p) != local_pawn)?;
                 let position = cx.location(pawn)?;
                 let forward = cx.rotation(pawn).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
@@ -288,9 +307,14 @@ impl Provider<UnrealEngine> for Grounded2 {
             self.notes.push(format!("Unreal Engine {}", cx.version().unwrap_or_default()));
         }
         let Some(local) = cx.local() else {
-            self.last = None;
+            self.forget_world(None);
             return WorldSnapshot { frame, ..Default::default() };
         };
+        // Another world (a save loaded, the menu): what was read in the last one isn't in
+        // this one, the place the player died least of all.
+        if self.world != Some(local.world) {
+            self.forget_world(Some(local.world));
+        }
         // A dead player has no character until they respawn: they're still in the world,
         // where they last were.
         let Some(pawn) = local.pawn.filter(|&p| cx.location(p).is_some()) else {
@@ -301,7 +325,8 @@ impl Provider<UnrealEngine> for Grounded2 {
         };
         let Some(position) = cx.location(pawn) else { return WorldSnapshot { frame, ..Default::default() } };
         let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
-        let others = self.read_others(cx, local.world, Some(pawn));
+        let states = self.player_states(cx, local.world);
+        let others = self.read_others(cx, &states, Some(pawn));
         self.other_pawns = others.iter().map(|(_, p)| *p).collect();
         self.others = others.into_iter().map(|(o, _)| o).collect();
         let here = to_proto(position);
@@ -309,7 +334,9 @@ impl Provider<UnrealEngine> for Grounded2 {
         let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
         let player_name = player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy());
         let (world, session) = match (&self.m.world, game_state) {
-            (Some(w), Some(state)) => w.read(cx, state, pawn, self.others.len() + 1, player_name.clone()),
+            // Everyone in the world, not only those with a character: a friend who is dead
+            // or still loading hasn't left, and the world hasn't stopped being hosted.
+            (Some(w), Some(state)) => w.read(cx, state, pawn, states.len().max(1), player_name.clone()),
             _ => (None, None),
         };
         if self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH) {

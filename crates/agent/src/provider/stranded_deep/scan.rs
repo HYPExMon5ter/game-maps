@@ -85,6 +85,11 @@ impl Scanner {
         self.spawners.values().flatten()
     }
 
+    /// Whether it's time for the next step: asked before anything is gathered for one.
+    pub fn due(&self) -> bool {
+        self.last_step.is_none_or(|t| t.elapsed() >= STEP)
+    }
+
     /// One step of reading. `loaded` lists the zones the game has loaded now; the one
     /// nearest `around` that's due goes first.
     ///

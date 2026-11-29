@@ -48,7 +48,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
       <div className="grid h-full place-items-center">
         <div className="glass max-w-md rounded-2xl p-5 text-[13px]">
           <h2 className="font-display mb-2 text-[16px] font-semibold">Something went wrong</h2>
-          <p className="mb-3 break-words font-mono text-[12px] text-ink-dim">{this.state.error.message}</p>
+          <p className="mb-3 select-text break-words font-mono text-[12px] text-ink-dim">{this.state.error.message}</p>
           <div className="flex gap-2">
             <button
               className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-accent-ink"

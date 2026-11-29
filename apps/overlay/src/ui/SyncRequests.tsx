@@ -26,7 +26,7 @@ export function SyncRequests() {
             <p className="min-w-0 flex-1 text-[13px] leading-snug">
               <span className="font-semibold">{r.from}</span> wants you to track <span className="font-semibold">{r.target.name}</span>
             </p>
-            <button className="text-ink-faint hover:text-ink" onClick={() => dismissRequest(r.id)} aria-label="Dismiss">
+            <button className="text-ink-faint hover:text-ink" onClick={() => dismissRequest(r.id)} aria-label="Dismiss" title="Dismiss">
               <X className="size-4" />
             </button>
           </div>

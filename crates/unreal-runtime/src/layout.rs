@@ -66,8 +66,8 @@ impl Probe<'_> {
 
     /// The object named `name` whose class is named `class`, in package `package`.
     pub fn find(&self, package: &str, name: &str, class: &str) -> Result<usize> {
-        (0..self.objects.len())
-            .filter_map(|i| self.objects.get(i))
+        self.objects
+            .range(0, usize::MAX)
             .find(|&o| {
                 self.name_of(o).is_some_and(|n| &*n == name)
                     && self.class_name(o).is_some_and(|c| &*c == class)

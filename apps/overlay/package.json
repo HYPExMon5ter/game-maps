@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "lint": "oxlint",
+    "check": "bun run lint && bun run build && bun run test",
     "tauri": "tauri",
     "agent:build": "cargo build --release -p game-maps-agent",
     "app:dev": "bun run agent:build && tauri dev",

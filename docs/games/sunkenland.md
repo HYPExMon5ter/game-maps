@@ -63,6 +63,7 @@ companions. Pins below sea level note their depth.
 | Teleport | `FPSRigidBodyWalker.code.ResetParent()` (leave a boat deck), clearing `isFloating`, `isSwimming`, `isUnderWater` and `isInWater`, then `Transform.set_position` on `FPSPlayer.code.myTransform` and on `RPGCamera.code.cam`, as the game does for respawns, beds and teleport gates |
 | Teleport ground height | `Physics.Raycast` straight down (triggers ignored), never below `WorldScene.oceanObjectY` |
 | Teleport guards | `Global.code.player` (`PlayerCharacter`): `IsDead`, `drivingObject`, `seatObject`, `CurHelicopter` |
+| Death (for the death marker) | The same `IsDead`, read four times a second and reported as `dying`. Not yet seen working in the game: it depends on the player's transform staying readable while dead |
 | Other players | `WorldScene.code.allPlayerDummies` (includes the local player's `PlayerCharacter.playerDummy`), `PlayerDummy.myTransform`, `get_CharacterName()` / `cache_CharacterName` |
 | Companions | `WorldScene.code.Assistants`, `Assistant.TransformPosition`, `AssistantName` (Fusion `NetworkString`) / `DefaultName` |
 | Loaded world | `Mainframe.code.get_SaveManager()`: `get_IsCurrentWorldValid()`, `get_CurrentWorldGuid()`, `get_CurrentWorldName()`; when joining, `Mainframe.code.get_WorldManager()`: `get_WorldIdentifier()`, `get_WorldName()` |

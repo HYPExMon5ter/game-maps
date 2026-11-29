@@ -46,16 +46,19 @@ const MARKER_REFRESH: Duration = Duration::from_millis(250);
 const NAME_REFRESH: Duration = Duration::from_secs(5);
 /// How often the loaded world and session are read (they only change when loading another).
 const WORLD_REFRESH: Duration = Duration::from_secs(2);
+/// How often it's read while there's a player and no world yet.
+const WORLD_RETRY: Duration = Duration::from_millis(250);
 const CREATURE_REFRESH: Duration = Duration::from_millis(250);
 const COMPANION_REFRESH: Duration = Duration::from_secs(1);
 /// Discovering a place is rare, and the check goes through each one.
 const VISITED_REFRESH: Duration = Duration::from_secs(10);
-/// How often placed flags are searched for (an object search; they rarely change). A
-/// search over `SLOW_FLAG_SEARCH` stutters the game (50 ms or more in a late-game world),
-/// so those wait for the map to open, with this as the longest gap.
 /// How far a place's pin can be from where the game keeps it.
 const PLACE_REACH: f32 = 120.0;
+/// How often placed flags are searched for (an object search; they rarely change).
 const FLAG_REFRESH: Duration = Duration::from_secs(10);
+/// A search that took longer than `SLOW_FLAG_SEARCH` stutters the game (50 ms or more in a
+/// late-game world), so from then on they wait for the map to open, with this as the
+/// longest gap.
 const SLOW_FLAG_REFRESH: Duration = Duration::from_secs(3600);
 const SLOW_FLAG_SEARCH: Duration = Duration::from_millis(2);
 /// Creatures farther than this from the player are left out.
@@ -224,8 +227,13 @@ pub struct Sunkenland {
     visited: Vec<Vec3>,
     last_visited_refresh: Option<Instant>,
     wind: Option<Wind>,
-    /// Pins waiting to go on the game's map.
+    /// Pins waiting to go on the game's map, and when they're next tried after the world
+    /// wasn't ready for them.
     pending_pins: Option<Vec<GamePin>>,
+    pins_retry_at: Option<Instant>,
+    /// Whether the player is dead, as last looked at.
+    dead: bool,
+    last_death_check: Option<Instant>,
 }
 
 // Raw object pointers are only dereferenced on the main thread.
@@ -451,6 +459,9 @@ impl Sunkenland {
             last_visited_refresh: None,
             wind: None,
             pending_pins: None,
+            pins_retry_at: None,
+            dead: false,
+            last_death_check: None,
         })
     }
 
@@ -856,6 +867,14 @@ impl Provider for Sunkenland {
             self.names.clear();
             self.game_world = None;
             self.session = None;
+            // Read as soon as there's a player again: until then the app has no world to
+            // file what it records under, or files it under the one before.
+            self.last_world_refresh = None;
+            // Pins being tried again were meant for the world just left: the next one's
+            // map isn't brought in line with them. The app sends that world's pins itself.
+            if self.pins_retry_at.take().is_some() {
+                self.pending_pins = None;
+            }
             self.nearby.clear();
             self.map_marks.clear();
             self.flags.clear();
@@ -863,7 +882,10 @@ impl Provider for Sunkenland {
             self.companions.clear();
             self.visited.clear();
         } else {
-            if self.last_world_refresh.is_none_or(|t| now - t >= WORLD_REFRESH) {
+            // Sooner while there's none: a joined world's name comes from its host a moment
+            // after the player is in.
+            let world_refresh = if self.game_world.is_some() { WORLD_REFRESH } else { WORLD_RETRY };
+            if self.last_world_refresh.is_none_or(|t| now - t >= world_refresh) {
                 self.last_world_refresh = Some(now);
                 let state = self.session_members.as_mut().and_then(|m| m.read(cx.rt));
                 let joined = state.as_ref().is_some_and(|s| s.joined);
@@ -908,11 +930,26 @@ impl Provider for Sunkenland {
                 self.last_visited_refresh = Some(now);
                 self.refresh_visited(cx);
             }
-            if let (Some(pins), Some(marks), Some(g)) = (self.pending_pins.take(), &self.mark_members, &self.global) {
-                let global: *mut ManagedObject = cx.rt.static_value(g.instance);
-                if let Err(e) = marks.sync(cx.rt, cx.unity, global, &pins) {
-                    self.notes.push(format!("Pins not added to the game's map: {e}"));
+            if self.pins_retry_at.is_none_or(|t| now >= t) {
+                if let (Some(pins), Some(marks), Some(g)) = (self.pending_pins.take(), &self.mark_members, &self.global) {
+                    let global: *mut ManagedObject = cx.rt.static_value(g.instance);
+                    self.pins_retry_at = None;
+                    match marks.sync(cx.rt, cx.unity, global, &pins) {
+                        Ok(()) => {}
+                        // The player is in before the world's data is: the app only sends
+                        // pins again when they change, so these are kept for when it is.
+                        Err(e) if e == marks::WORLD_NOT_LOADED => {
+                            self.pending_pins = Some(pins);
+                            self.pins_retry_at = Some(now + WORLD_REFRESH);
+                        }
+                        Err(e) => self.notes.push(format!("Pins not added to the game's map: {e}")),
+                    }
                 }
+            }
+            if self.last_death_check.is_none_or(|t| now - t >= CREATURE_REFRESH) {
+                self.last_death_check = Some(now);
+                let player = self.player_character(cx);
+                self.dead = !player.is_null() && self.player.is_dead.as_ref().is_some_and(|m| cx.rt.invoke(m, player, &mut []).and_then(|b| cx.rt.unbox::<bool>(b)).unwrap_or(false));
             }
             if self.last_remote_refresh.is_none_or(|t| now - t >= REMOTE_REFRESH) {
                 self.last_remote_refresh = Some(now);
@@ -923,7 +960,20 @@ impl Provider for Sunkenland {
                 self.refresh_markers(cx);
             }
         }
-        WorldSnapshot { frame, local, others: self.others.clone(), markers: self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect(), creatures: self.nearby.clone(), session: self.session.clone(), world: self.game_world.clone(), companions: self.companions.clone(), environment: self.wind.map(|wind| Environment { day: None, hour: 0, minute: 0, season: None, weather: None, wind: Some(wind) }), visited: self.visited.clone(), ..Default::default() }
+        WorldSnapshot {
+            frame,
+            dying: local.is_some() && self.dead,
+            local,
+            others: self.others.clone(),
+            markers: self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect(),
+            creatures: self.nearby.clone(),
+            session: self.session.clone(),
+            world: self.game_world.clone(),
+            companions: self.companions.clone(),
+            environment: self.wind.map(|wind| Environment { day: None, hour: 0, minute: 0, season: None, weather: None, wind: Some(wind) }),
+            visited: self.visited.clone(),
+            ..Default::default()
+        }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
@@ -1015,6 +1065,7 @@ impl Provider for Sunkenland {
     unsafe fn set_game_pins(&mut self, _cx: &Cx, pins: Vec<GamePin>) {
         // Applied with the next snapshot, in a world.
         self.pending_pins = Some(pins);
+        self.pins_retry_at = None;
     }
 
     unsafe fn place_info(&mut self, cx: &Cx, at: Vec3) -> Result<PlaceInfo, String> {

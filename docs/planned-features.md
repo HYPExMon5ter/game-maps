@@ -2,8 +2,8 @@
 
 Ideas for Game Maps that aren't built yet, split into features for every game and
 features for one game. Notes on effort and approach are rough; anything that runs in
-the game is measured before it ships (see the frame-time budget in
-`docs/architecture.md`).
+the game is measured before it ships (each game's page under `docs/games/` records what
+its features cost per frame).
 
 Status: **Built** (in the next release), **Planned**, **Idea** (worth doing, not designed
 yet), **Deferred** (wanted, waiting on something).
@@ -22,7 +22,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Map on a second monitor | Built | An always-on, interactive map window on a chosen monitor that follows you live while you play on the main screen. |
 | 3D map | Built | A 3D toggle on the full map: tilted terrain on the surface (MapLibre terrain), and 3D models of caves and other underground areas with players, pins and the route at their real heights (three.js, loaded only when used, drawn only when something changes). The mini-map stays 2D. The 3D data is a separate download the player opts into the first time they pick 3D, so the regular map stays small. Sons of the Forest so far; any game that publishes `3d/` gets it (Valheim would need its terrain from the running world). |
 | Path history | Built | A trail of where you walked since the app started, on the map and mini-map. |
-| Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim it marks your grave. Death detection is per game (Sons of the Forest and Valheim so far); the pin is shared code. |
+| Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim it marks your grave, in Grounded 2 your backpack. Death detection is per game (every game with live features has it; Sunkenland's is the newest and least tested); the pin is shared code. |
 | Pin menu | Built | Right-click a pin, on the map or in a list, to track, edit or delete it, or mark it found. |
 | Distinct badges | Built | Every category has its own shape, color and symbol. Symbols ship with the app; a game's `iconAliases` replaces icons from its map pack that don't read on a badge. |
 | Nearest unfound | Built | A key that tracks the closest thing not found yet, in the categories shown on the map. |

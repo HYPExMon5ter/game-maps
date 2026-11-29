@@ -26,7 +26,7 @@ export function LinkProblem() {
   const message = failed ? (status.message ?? 'Connection error') : status?.state === 'connected' ? status.message : null
   if (!message) return null
   return (
-    <p className="glass mt-2 rounded-xl px-3 py-1.5 text-[12.5px] leading-snug break-words">
+    <p className="glass mt-2 select-text rounded-xl px-3 py-1.5 text-[12.5px] leading-snug break-words">
       {message}
       {failed && <span className="text-ink-dim"> The map still works, and live data comes back by itself.</span>}
     </p>
@@ -96,7 +96,7 @@ function PlayersList({ onClose }: { onClose: () => void }) {
   const peers = useSyncStore((s) => s.peers)
   const inRoom = useSyncStore((s) => s.session !== null)
   return (
-    <div data-menu className="glass absolute right-0 top-11 z-20 w-[280px] cursor-default rounded-xl p-1.5">
+    <div data-menu className="glass scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[280px] cursor-default overflow-y-auto rounded-xl p-1.5">
       {others.map((o) => {
         const r = local && map && game ? compassReading(map.projection, local, o.position, game.unitsPerMeter) : null
         const connection = o.kind === 'player' && inRoom ? connectionOf(o, Object.values(peers)) : null
@@ -175,11 +175,14 @@ export function TopBar({
       <StatusChip />
       <div className="flex-1" />
       {hasCaves && (
-        <div className="mr-1 flex items-center rounded-lg bg-black/30 p-0.5 text-[12px]" title={override ? 'Layer pinned' : 'Following your layer'}>
+        <div className="mr-1 flex items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="group" aria-label="Map layer">
           <Layers className="mx-1.5 size-3.5 text-ink-faint" />
           {(['surface', 'caves'] as const).map((l) => (
             <button
               key={l}
+              type="button"
+              aria-pressed={viewLayer === l}
+              title={override === l ? 'Click again to follow where you are' : `Show the ${LAYER_LABELS[l].toLowerCase()} map`}
               className={`rounded-md px-2 py-1 ${viewLayer === l ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => setViewLayer(override === l ? null : l)}
             >

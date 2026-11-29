@@ -1,7 +1,7 @@
 //! Raw memory access for finding the engine's tables: reads that check the memory is
 //! there first, and the game executable's sections.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::c_void;
 
 use windows::Win32::System::Diagnostics::Debug::{IMAGE_NT_HEADERS64, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_WRITE, IMAGE_SECTION_HEADER};
@@ -85,8 +85,14 @@ struct Region {
     seen_ms: u64,
 }
 
+/// The regions seen last, and which of them the next one replaces.
+struct Regions {
+    seen: [Region; CACHED_REGIONS],
+    next: usize,
+}
+
 thread_local! {
-    static REGIONS: Cell<([Region; CACHED_REGIONS], usize)> = const { Cell::new(([Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], 0)) };
+    static REGIONS: RefCell<Regions> = const { RefCell::new(Regions { seen: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0 }) };
 }
 
 fn now_ms() -> u64 {
@@ -100,24 +106,26 @@ pub fn readable(addr: usize, len: usize) -> bool {
     }
     let end = addr + len;
     let now = now_ms();
-    let (mut regions, mut next) = REGIONS.with(Cell::get);
-    if regions.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
-        return true;
-    }
-    let mut at = addr;
-    while at < end {
-        let mut info = MEMORY_BASIC_INFORMATION::default();
-        let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
-        if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) != 0 || info.Protect.0 == 0 {
-            return false;
+    // Looked at where it is: this runs for every pointer followed, thousands of times a
+    // walk, and the list is too big to copy out and back each time.
+    REGIONS.with_borrow_mut(|regions| {
+        if regions.seen.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
+            return true;
         }
-        let region_end = info.BaseAddress as usize + info.RegionSize;
-        regions[next] = Region { start: info.BaseAddress as usize, end: region_end, seen_ms: now };
-        next = (next + 1) % CACHED_REGIONS;
-        at = region_end;
-    }
-    REGIONS.with(|r| r.set((regions, next)));
-    true
+        let mut at = addr;
+        while at < end {
+            let mut info = MEMORY_BASIC_INFORMATION::default();
+            let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+            if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) != 0 || info.Protect.0 == 0 {
+                return false;
+            }
+            let region_end = info.BaseAddress as usize + info.RegionSize;
+            regions.seen[regions.next] = Region { start: info.BaseAddress as usize, end: region_end, seen_ms: now };
+            regions.next = (regions.next + 1) % CACHED_REGIONS;
+            at = region_end;
+        }
+        true
+    })
 }
 
 /// Reads a `T` at `addr` if the memory is there.

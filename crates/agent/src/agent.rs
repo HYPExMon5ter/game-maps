@@ -523,10 +523,8 @@ impl<E: Engine> Ticker for Main<E> {
         // World snapshot, rate-limited, sent only on meaningful change.
         let Some(provider) = st.provider.as_mut() else { return };
         let now = Instant::now();
-        if st.last_sample_at.is_some_and(|t| now - t < st.min_interval) {
-            return;
-        }
-        st.last_sample_at = Some(now);
+        let Some(sampled) = next_sample(st.last_sample_at, now, st.min_interval) else { return };
+        st.last_sample_at = Some(sampled);
         // Taken once per connection, before the provider is read: what it drops on
         // reconnecting is read again for this snapshot.
         if s.resend.swap(false, Ordering::SeqCst) {
@@ -539,6 +537,7 @@ impl<E: Engine> Ticker for Main<E> {
         if let Some(local) = snap.local.as_mut() {
             local.camera = unsafe { self.engine.camera() };
         }
+        snap.sanitize();
         let heartbeat = st.last_sent_at.is_none_or(|t| now - t >= HEARTBEAT);
         // Whether the app has (or is about to get) a whole snapshot of the world there is
         // now, and so knows which world what's read next belongs to.
@@ -550,7 +549,10 @@ impl<E: Engine> Ticker for Main<E> {
                 // has, so small moves add up instead of going unnoticed.
                 let markers = markers_changed(prev, &snap).then(|| std::mem::take(&mut snap.markers));
                 let creatures = creatures_changed(prev, &snap).then(|| std::mem::take(&mut snap.creatures));
-                if live || heartbeat || markers.is_some() || creatures.is_some() {
+                let progress = (prev.progress != snap.progress).then(|| std::mem::take(&mut snap.progress));
+                let visited = (prev.visited != snap.visited).then(|| std::mem::take(&mut snap.visited));
+                let lists = markers.is_some() || creatures.is_some() || progress.is_some() || visited.is_some();
+                if live || heartbeat || lists {
                     let update = SnapshotUpdate {
                         frame: snap.frame,
                         local: snap.local,
@@ -562,8 +564,8 @@ impl<E: Engine> Ticker for Main<E> {
                         dropped_bag: snap.dropped_bag,
                         dying: snap.dying,
                         indoors: snap.indoors,
-                        progress: snap.progress,
-                        visited: snap.visited,
+                        progress,
+                        visited,
                     };
                     if s.outbox.try_send(Outgoing { session, message: AgentMessage::SnapshotUpdate(Box::new(update.clone())) }).is_ok() {
                         st.last_sent_at = Some(now);
@@ -597,8 +599,22 @@ impl<E: Engine> Ticker for Main<E> {
     }
 }
 
-
-
+/// When the sample taken at `now` counts as taken, if one is due `interval` after the `last`.
+///
+/// Frames don't land on the interval: at 60 frames a second and 30 samples, every other
+/// frame is a hair early or late. Measured from the last sample, half of them would wait a
+/// third frame and the player's arrow would move in uneven steps. So a sample is due a
+/// quarter of an interval early, and the next is counted from when this one was due, which
+/// keeps the average rate at what was asked for.
+fn next_sample(last: Option<Instant>, now: Instant, interval: Duration) -> Option<Instant> {
+    let Some(last) = last else { return Some(now) };
+    let due = last + interval;
+    if now + interval / 4 < due {
+        return None;
+    }
+    // After a long gap (a loading screen), from now: no burst of samples to catch up.
+    Some(if now > due + interval { now } else { due })
+}
 
 fn game_has_focus() -> bool {
     unsafe {
@@ -619,6 +635,41 @@ mod tests {
     use game_maps_protocol::{CameraView, GameWorld, LocalPlayer, PathInfo, WorldKind, ZonePins};
 
     use super::*;
+
+    #[test]
+    fn samples_keep_an_even_pace_at_any_frame_rate() {
+        let interval = interval_for(30);
+        let start = Instant::now();
+        // Frames at 60, 120 and 144 a second, with the timer a little off either way.
+        for (frame, samples_per_second) in [(16_667, 30), (8_333, 30), (6_944, 29)] {
+            let mut last = None;
+            let mut taken = Vec::new();
+            for i in 0..600u64 {
+                let jitter = if i % 2 == 0 { 40 } else { 0 };
+                let now = start + Duration::from_micros(i * frame + jitter);
+                if let Some(at) = next_sample(last, now, interval) {
+                    last = Some(at);
+                    taken.push(i);
+                }
+            }
+            let gaps: Vec<u64> = taken.windows(2).map(|w| w[1] - w[0]).collect();
+            let (min, max) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
+            assert!(max - min <= 1, "uneven at {frame} µs a frame: {min} to {max} frames apart");
+            let seconds = (600 * frame) as f64 / 1e6;
+            let rate = taken.len() as f64 / seconds;
+            assert!((rate - samples_per_second as f64).abs() < 1.5, "{rate} samples a second at {frame} µs a frame");
+        }
+    }
+
+    #[test]
+    fn a_long_gap_is_not_made_up_for() {
+        let interval = interval_for(30);
+        let start = Instant::now();
+        let later = start + Duration::from_secs(5);
+        assert_eq!(next_sample(Some(start), later, interval), Some(later));
+        assert_eq!(next_sample(Some(later), later + interval / 2, interval), None);
+        assert_eq!(next_sample(None, start, interval), Some(start));
+    }
 
     /// An engine with nothing in it: the agent's own bookkeeping is what's tested.
     struct NoEngine;
