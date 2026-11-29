@@ -167,6 +167,18 @@ def inside(areas, p: list[float]) -> bool:
     return any(all(lo[i] <= p[i] <= hi[i] for i in range(3)) for lo, hi in areas)
 
 
+# Markers on a fast travel point's platform, where the player stands: their height is real.
+STANDING_MARKERS = {"spire", "fast-travel"}
+
+
+def marker_pin(category: str, name: str, key: str, position: list[float], standing: bool = True) -> dict:
+    """A pin at a map marker. A marker's height is where its icon floats, not the ground, so
+    the pin has none to teleport to (`snapToGround`): the app uses the pack's ground. Fast
+    travel platforms are where the player stands (`standing`, for their categories)."""
+    p = pin(category, name, key, position)
+    return p if standing and category in STANDING_MARKERS else {**p, "snapToGround": True}
+
+
 def marker_pins(world: dict, areas) -> list[dict]:
     icons = {t["id"]: (t.get("icons") or {}).get("icon") for t in world["markerTypes"]}
     pins = []
@@ -183,13 +195,14 @@ def marker_pins(world: dict, areas) -> list[dict]:
             if icon == "mapmarker_tower_locked":
                 spires_locked.append((name, p))
                 continue
-            pins.append(pin(category, name or UNNAMED[category], guid, p))
+            pins.append(marker_pin(category, name or UNNAMED[category], guid, p))
     # A climbed spire's marker is its fast travel point; the one before covers the same spire.
     spires = [p for p in pins if p["category"] == "spire"]
     for name, p in spires_locked:
         near = [s for s in spires if ((s["position"]["x"] - p[0]) ** 2 + (s["position"]["z"] - p[2]) ** 2) ** 0.5 <= SPIRE_RADIUS]
         if not near:
-            pins.append(pin("spire", name or "Ancient Spire", "spire-locked", p))
+            # Shown before it's climbed: at the spire's foot, not on its platform.
+            pins.append(marker_pin("spire", name or "Ancient Spire", "spire-locked", p, standing=False))
     return pins
 
 
@@ -225,24 +238,24 @@ def build(world: dict, ground: Ground | None = None) -> list[dict]:
 
 # The agent's table of fast travel destinations by marker type id: it fast travels to
 # these, and the archive is what says which types they are.
-AGENT_DESTINATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "agent", "src", "provider", "enshrouded", "destinations.rs")
+AGENT_DESTINATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "agent", "src", "provider", "enshrouded", "markers.rs")
 
 
 def agent_destination_types(source: str) -> set[int]:
     """The marker type ids in the agent's `TYPES` table."""
     table = re.search(r"const TYPES: \[\(u32, &str\); \d+\] = \[(.*?)\];", source, re.S)
     if not table:
-        raise SystemExit("destinations.rs has no TYPES table")
+        raise SystemExit("markers.rs has no TYPES table")
     return {int(n) for n in re.findall(r"\((\d+),", table.group(1))}
 
 
 def check_destinations(world: dict, source: str) -> None:
     """Stops when the archive's fast travel marker types aren't the agent's: after a game
-    patch, `TYPES` in destinations.rs needs the same change."""
+    patch, `TYPES` in markers.rs needs the same change."""
     archive = {t["id"] for t in world["markerTypes"] if t.get("isFastTravelDestination")}
     agent = agent_destination_types(source)
     if archive != agent:
-        raise SystemExit(f"fast travel marker types changed: the archive has {sorted(archive)}, the agent's destinations.rs {sorted(agent)}")
+        raise SystemExit(f"fast travel marker types changed: the archive has {sorted(archive)}, the agent's markers.rs {sorted(agent)}")
 
 
 def main() -> None:

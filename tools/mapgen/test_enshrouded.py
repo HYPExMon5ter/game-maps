@@ -106,16 +106,23 @@ class Ground(unittest.TestCase):
         self.assertEqual(g.dtype.str, "<u2")
         self.assertTrue((g == 800 * 16).all())
 
-    def test_water_void_and_cliffs_have_no_height(self):
+    def test_each_cell_has_the_lowest_ground_around_it(self):
+        height = np.full((6, 6), 800.0, dtype=np.float32)
+        height[0, 5] = 830.0  # a peak at the north-east corner
+        height[5, 0] = 790.0  # a hollow at the south-west corner
+        g = enshrouded.ground_grid(height, np.ones((6, 6), dtype=bool), np.zeros((6, 6), dtype=bool))
+        self.assertEqual(g[5, 5], 800 * 16, "the peak: the ground below it around")
+        self.assertEqual(g[1, 1], 790 * 16, "next to the hollow (row 0 south)")
+        self.assertEqual(g[3, 3], 800 * 16)
+
+    def test_water_and_the_void_have_no_height(self):
         height = np.full((8, 8), 800.0, dtype=np.float32)
-        height[0, 7] = 830.0  # a cliff at the north-east corner
         land = np.ones((8, 8), dtype=bool)
         land[0, 0] = False  # void at the south-west corner (row 0 south)
         water = np.zeros((8, 8), dtype=bool)
         water[4, 4] = True  # north up
         g = enshrouded.ground_grid(height, land, water)
         self.assertEqual(g[0, 0], 0)
-        self.assertEqual(g[7, 7], 0)  # the cliff, now row 0 south
         self.assertEqual(g[7 - 4, 4], 0)
         self.assertEqual(g[7 - 4, 5], 0, "water's edge")
         self.assertEqual(g[7 - 4, 6], 800 * 16)

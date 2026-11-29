@@ -50,13 +50,21 @@ export function teleportBack() {
 
 /** Height added above an item's exact position so the player lands on its floor, not in it. */
 const PIN_CLEARANCE_METERS = 0.5
+/**
+ * How far under the ground a teleport aims. Enshrouded lifts a player put up to 10 m under
+ * the ground onto it, and a fall of 14 m kills: aiming low leaves room for ground the
+ * pack's 8 m grid makes too high (a narrow gorge, a cliff's foot).
+ */
+const UNDER_GROUND_METERS = 5
 
 /**
  * A surface spot on the map pack's ground (`ground.bin`), for games whose agent can't find
- * the ground itself: there with its height when the pack has one for it, left to the agent
- * to snap otherwise. Undefined when the pack has no ground at all.
+ * the ground itself: aimed under the lowest ground around it, or under `below` (the height
+ * a map marker gives, which at a cliff's foot is lower than the grid) when that's lower,
+ * when the pack has a height for it; left to the agent otherwise (in Enshrouded, fast
+ * travel to the nearest destination). Undefined when the pack has no ground at all.
  */
-async function onPackGround(position: Vec3): Promise<TeleportTarget | undefined> {
+async function onPackGround(position: Vec3, below?: number): Promise<TeleportTarget | undefined> {
   const { game } = useStore.getState()
   if (!game) return undefined
   const p = projection()
@@ -65,7 +73,8 @@ async function onPackGround(position: Vec3): Promise<TeleportTarget | undefined>
   if (!grid) return undefined
   const ground = groundHeight(grid, position[p.east], position[p.north])
   if (ground === null) return { kind: 'position', position, snap_to_ground: true, layer: 'surface' }
-  return { kind: 'position', position: { ...position, [p.up]: ground + PIN_CLEARANCE_METERS * units }, snap_to_ground: false, layer: 'surface' }
+  const aim = Math.min(ground, below ?? ground) - UNDER_GROUND_METERS * units
+  return { kind: 'position', position: { ...position, [p.up]: aim }, snap_to_ground: false, layer: 'surface' }
 }
 
 export function teleportToPin(pin: Pin) {
@@ -74,8 +83,9 @@ export function teleportToPin(pin: Pin) {
   const up = projection().up
   const position = snap ? pin.position : { ...pin.position, [up]: pin.position[up] + PIN_CLEARANCE_METERS * (game?.unitsPerMeter ?? 1) }
   const own: TeleportTarget = { kind: 'position', position, snap_to_ground: snap, layer: pin.layer }
-  // A surface pin's height may be its marker's, above the ground: the pack's ground is safer.
-  const target = async () => (pin.layer === 'caves' ? own : ((await onPackGround(pin.position)) ?? own))
+  // A pin with a height (an item, or a pin made where the player stood) goes there; one
+  // without (a map marker, a spot picked on the map) goes on the pack's ground if it has one.
+  const target = async () => (snap && pin.layer !== 'caves' ? ((await onPackGround(pin.position, pin.custom ? undefined : pin.position[up])) ?? own) : own)
   return runTeleport(async () => backend.teleport(await target()), pin.name)
 }
 

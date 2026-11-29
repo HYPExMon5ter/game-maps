@@ -35,6 +35,12 @@ class Markers(unittest.TestCase):
         self.assertEqual((p["category"], p["name"]), ("location", "Longkeep"))
         self.assertEqual(p["position"], {"x": 3641.4, "y": 847.1, "z": 1407.3})
 
+    def test_a_markers_height_is_left_to_the_ground_but_a_platforms_is_kept(self):
+        w = world({"t": marker(1, "Longkeep"), "top": marker(2, "Revelwood")}, {"t": [[1, 2, 3]], "top": [[3806.5, 975.3, 3644.5]]})
+        pins = {p["category"]: p for p in enshrouded.build(w)}
+        self.assertTrue(pins["location"].get("snapToGround"))
+        self.assertNotIn("snapToGround", pins["spire"])
+
     def test_markers_the_game_map_does_not_show_are_left_out(self):
         w = world({"t": marker(4, "Goal"), "u": marker(99, "Hidden")}, {"t": [[1, 1, 1]], "u": [[2, 2, 2]]})
         self.assertEqual(enshrouded.build(w), [])

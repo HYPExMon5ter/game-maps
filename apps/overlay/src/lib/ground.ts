@@ -1,7 +1,8 @@
-// The ground's height where a teleport can land exactly, from a map pack's `ground.bin`: a
-// little-endian u16 per cell in 16ths of a metre, row 0 in the south, 0 where it can't
-// (water, cliffs, outside the world). For games whose agent can't find the ground itself, so
-// a spot picked on the map still gets a height.
+// Where a teleport to a spot on the map aims, from a map pack's `ground.bin`: the lowest
+// ground around each cell, a little-endian u16 per cell in 16ths of a metre, row 0 in the
+// south, 0 where a teleport can't land (water, outside the world). For games whose agent
+// can't find the ground itself: Enshrouded lifts a player put a little under the ground
+// onto it, and a fall kills, so a teleport aims under the ground, never above it.
 
 import { gameAssetUrl } from './map3d'
 import type { Projection } from './projection'
@@ -41,22 +42,15 @@ export function groundGrid(bytes: ArrayBuffer, p: Projection, unitsPerMeter: num
 }
 
 /**
- * The ground's height at a world point, in world units, between the four nearest cell
- * centres; null where any of them has no height, or off the map.
+ * The lowest ground around a world point, in world units: the lowest of the four nearest
+ * cells; null where any of them has none (water nearby), or off the map.
  */
 export function groundHeight(grid: GroundGrid, east: number, north: number): number | null {
   const { size, heights, cell } = grid
-  const fx = (east - grid.minEast) / cell - 0.5
-  const fy = (north - grid.minNorth) / cell - 0.5
-  const x0 = Math.floor(fx)
-  const y0 = Math.floor(fy)
+  const x0 = Math.floor((east - grid.minEast) / cell - 0.5)
+  const y0 = Math.floor((north - grid.minNorth) / cell - 0.5)
   if (x0 < 0 || y0 < 0 || x0 + 1 >= size || y0 + 1 >= size) return null
   const at = (x: number, y: number) => heights[y * size + x]
-  const corners = [at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1)]
-  if (corners.some((h) => h === 0)) return null
-  const tx = fx - x0
-  const ty = fy - y0
-  const south = corners[0] * (1 - tx) + corners[1] * tx
-  const north_ = corners[2] * (1 - tx) + corners[3] * tx
-  return ((south * (1 - ty) + north_ * ty) / STEPS_PER_METER) * grid.unitsPerMeter
+  const lowest = Math.min(at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1))
+  return lowest === 0 ? null : (lowest / STEPS_PER_METER) * grid.unitsPerMeter
 }

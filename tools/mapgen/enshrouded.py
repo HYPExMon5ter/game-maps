@@ -276,19 +276,16 @@ def write_biomes(d: dict, out: str) -> list[dict]:
     return [{"id": k, "name": names[k]} for k in sorted(outlines)]
 
 
-# Ground steeper than this across a cell's neighbours (metres) gets no teleport height:
-# between the 8 m cells the ground could be that much above or below the height given.
-GROUND_STEEP = 12.0
-
-
 def ground_grid(height: np.ndarray, land: np.ndarray, water: np.ndarray) -> np.ndarray:
-    """The ground's height where a teleport can land, in 16ths of a metre, row 0 south; 0
-    where it can't: water (the height is the bed), the void, and steep ground. `height` and
-    `water` are north up, `land` row 0 south."""
-    h = height[::-1]
-    steep = ndimage.maximum_filter(h, size=3) - ndimage.minimum_filter(h, size=3) > GROUND_STEEP
+    """The lowest ground around each cell (it and its eight neighbours), in 16ths of a
+    metre, row 0 south: where an exact teleport aims. The game lifts a player put up to 10 m
+    under the ground onto it, and a fall of 14 m kills (both seen in the game), so a
+    teleport aims below the ground, never above it. 0 where it can't land: water (the
+    height is the bed, and the player would be lifted onto it, under the water) and the
+    void. `height` and `water` are north up, `land` row 0 south."""
+    h = ndimage.minimum_filter(height[::-1], size=3)
     wet = ndimage.binary_dilation(water[::-1], iterations=1)
-    ok = land & ~wet & ~steep
+    ok = land & ~wet
     return np.where(ok, np.clip(np.round(h / HEIGHT_STEP), 1, 65535), 0).astype("<u2")
 
 

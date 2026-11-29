@@ -18,13 +18,20 @@ describe('groundHeight', () => {
     [100, 100, 100, 0],
   ])
 
-  it('is the cell height at a cell centre', () => {
-    expect(groundHeight(flat, 15, 15)).toBeCloseTo(110)
+  it('is the lowest of the four nearest cells', () => {
+    expect(groundHeight(flat, 12, 12)).toBeCloseTo(100)
     expect(groundHeight(flat, 5, 5)).toBeCloseTo(100)
   })
 
-  it('blends between cell centres', () => {
-    expect(groundHeight(flat, 10, 15)).toBeCloseTo(105)
+  it('takes the hollow beside a rise', () => {
+    const rise = grid([
+      [120, 120, 120, 120],
+      [120, 95, 120, 120],
+      [120, 120, 120, 120],
+      [120, 120, 120, 120],
+    ])
+    expect(groundHeight(rise, 20, 20)).toBeCloseTo(95)
+    expect(groundHeight(rise, 25, 25)).toBeCloseTo(120)
   })
 
   it('has no height next to a cell without one, or off the map', () => {
