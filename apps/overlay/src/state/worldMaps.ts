@@ -8,7 +8,7 @@ import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
 import { resolveTracked } from '../lib/tracking'
 import { mirrorWaypoint, type MirrorState } from '../lib/gameWaypoint'
-import { loadWorldPins, worldMapBase } from '../lib/game'
+import { loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
 import { mergeGameExplored, useFogStore } from './fog'
@@ -125,12 +125,19 @@ function useClearedDungeons() {
   }, [])
 }
 
-/** Marks places found when the game discovers them. */
+/**
+ * Marks places found when the game discovers them: whenever the places or the pins change,
+ * so places reported before the game's pins loaded aren't missed.
+ */
 function useDiscoveredPlaces() {
   useEffect(() => {
-    return useStore.subscribe((s, prev) => {
+    let seen: { places: string; pins: Pin[] } | null = null
+    return useStore.subscribe((s) => {
       const visited = s.snapshot?.visited
-      if (!visited?.length || !s.game || visited.length === prev.snapshot?.visited?.length) return
+      if (!visited?.length || !s.game) return
+      const places = visited.map((v) => `${Math.round(v.x)},${Math.round(v.z)}`).join(';')
+      if (seen && seen.places === places && seen.pins === s.gamePins) return
+      seen = { places, pins: s.gamePins }
       const categories = new Set(s.game.categories.filter((c) => c.visitInside).map((c) => c.id))
       const known = new Set(s.user.found)
       const pins = discoveredPins(s.gamePins.filter((p) => categories.has(p.category)), visited).filter((p) => !known.has(p.id))
