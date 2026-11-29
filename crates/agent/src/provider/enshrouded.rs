@@ -124,16 +124,24 @@ struct Players {
     /// The local player, its simulation tick, and when it was seen.
     local: Option<(u32, Pose, u32, Instant)>,
     others: Vec<(u32, Pose, Instant)>,
+    /// Tells a world loaded anew from the same world going on, as the system sees the
+    /// local player: in the system, so an app connecting later doesn't look like time away.
+    session: Session,
+    /// Worlds loaded since the agent started (counted up by `session`).
+    worlds: u32,
 }
 
 impl Players {
     fn with_room() -> Self {
-        Self { local: None, others: Vec::with_capacity(PLAYER_ROOM) }
+        Self { local: None, others: Vec::with_capacity(PLAYER_ROOM), session: Session::default(), worlds: 0 }
     }
 
     /// Notes `entity` at `pose`; the local player with its simulation tick `tick`.
     fn saw(&mut self, entity: u32, pose: Pose, local: Option<u32>, now: Instant) {
         if let Some(tick) = local {
+            if self.session.saw(tick, now) {
+                self.worlds += 1;
+            }
             self.local = Some((entity, pose, tick, now));
             return;
         }
@@ -147,7 +155,7 @@ impl Players {
     /// The players seen within [`FRESH`], or `None` while the local player isn't.
     fn fresh(&self) -> Option<Self> {
         let local = self.local.filter(|(_, _, _, at)| at.elapsed() <= FRESH)?;
-        Some(Self { local: Some(local), others: self.others.iter().filter(|(_, _, at)| at.elapsed() <= FRESH).copied().collect() })
+        Some(Self { local: Some(local), others: self.others.iter().filter(|(_, _, at)| at.elapsed() <= FRESH).copied().collect(), session: Session::default(), worlds: self.worlds })
     }
 }
 
@@ -177,7 +185,7 @@ impl Reads {
 }
 
 /// Tells a newly loaded world from the one before by the client's simulation tick.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Session {
     /// The tick the local player was last seen at, and when.
     last: Option<(u32, Instant)>,
@@ -220,11 +228,14 @@ pub struct Enshrouded {
     /// The Steam lobby when last looked at, and when that was.
     lobby: Option<(Instant, Option<Lobby>)>,
     player_name: Option<String>,
-    session: Session,
+    /// Worlds loaded as of the last snapshot (`Players::worlds`).
+    worlds: u32,
     /// Which of the player's own worlds is loaded (see `saves`).
     own_world: OwnWorld,
-    /// The discovered places, as of the marker pass numbered first.
+    /// The discovered places, the markers made in play and the grave, as of the marker pass
+    /// numbered first.
     visited: (u64, Vec<game_maps_protocol::Vec3>),
+    made: (Vec<Marker>, Option<game_maps_protocol::Vec3>),
 }
 
 /// A fast travel on its way: asked again until the player arrives.
@@ -279,9 +290,10 @@ impl Enshrouded {
             steam_looked: None,
             lobby: None,
             player_name: None,
-            session: Session::default(),
+            worlds: 0,
             own_world: OwnWorld::default(),
             visited: (0, Vec::new()),
+            made: (Vec::new(), None),
         };
         if provider.steam().is_none() {
             provider.reads.note("Steam isn't started yet: no multiplayer session until it is".into());
@@ -600,8 +612,9 @@ impl Provider<KeenEngine> for Enshrouded {
     unsafe fn snapshot(&mut self, _cx: &KeenCx<'_>, frame: u64) -> WorldSnapshot {
         let mut snap = WorldSnapshot { frame, ..Default::default() };
         let Some(players) = self.players() else { return snap };
-        let Some((local, pose, tick, _)) = players.local else { return snap };
-        if self.session.saw(tick, Instant::now()) {
+        let Some((local, pose, _, _)) = players.local else { return snap };
+        if players.worlds != self.worlds {
+            self.worlds = players.worlds;
             self.new_world();
         }
         self.follow_journey(pose.position);
@@ -611,8 +624,19 @@ impl Provider<KeenEngine> for Enshrouded {
             let passes = m.passes();
             if self.visited.0 != passes {
                 self.visited = (passes, m.discovered().into_iter().map(to_proto).collect());
+                let (made, grave) = m.made_in_play();
+                let markers = made
+                    .iter()
+                    .filter_map(|x| {
+                        let (icon, name) = markers::live(x.kind)?;
+                        Some(Marker { id: format!("marker:{}", x.entity), kind: MarkerKind::Locator, label: Some(name.to_owned()), icon: Some(icon.to_owned()), position: to_proto(x.position) })
+                    })
+                    .collect();
+                self.made = (markers, grave.map(to_proto));
             }
             snap.visited = self.visited.1.clone();
+            snap.markers.extend(self.made.0.iter().cloned());
+            snap.dropped_bag = self.made.1;
         }
         let lobby = self.lobby();
         // Entities don't say whose they are; with one other player in the lobby, it's them.
@@ -714,6 +738,17 @@ mod tests {
         let t0 = Instant::now();
         assert!(!s.saw(500, t0));
         assert!(s.saw(976, t0 + Duration::from_secs(40)), "higher, but after being away");
+    }
+
+    #[test]
+    fn a_new_world_is_counted_as_the_system_sees_it() {
+        let mut p = Players::with_room();
+        let t0 = Instant::now();
+        p.saw(1, pose(1), Some(30_000), t0);
+        p.saw(1, pose(1), Some(30_001), t0 + Duration::from_millis(15));
+        assert_eq!(p.worlds, 0);
+        p.saw(1, pose(1), Some(900), t0 + Duration::from_secs(40));
+        assert_eq!(p.worlds, 1);
     }
 
     #[test]

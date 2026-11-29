@@ -6,6 +6,7 @@
   "liveFeatures": true,
   "gameMap": true,
   "layerFromGround": true,
+  "bagName": "Your grave",
   "engine": "keen",
   "unitsPerMeter": 1,
   "defaultHotkeys": [

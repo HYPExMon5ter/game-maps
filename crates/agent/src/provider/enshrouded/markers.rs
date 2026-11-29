@@ -50,6 +50,36 @@ const TYPES: [(u32, &str); 6] = [
     (3450519378, "base"),
 ];
 
+/// The player's grave (`mapmarker_player_corpse`): where their dropped things are.
+pub const GRAVE: u32 = 450427246;
+
+/// Marker types shown in the app as live markers, with the game icon they're drawn with and
+/// a name: the ones the pin pack doesn't have, because they're made in play.
+const LIVE: [(u32, &str, &str); 17] = [
+    (2756168611, "mapmarker_flame_altar", "Flame Altar"),
+    (2167439548, "mapmarker_flame_altar", "Flame Altar"),
+    (1784071603, "mapmarker_spawn_flame_altar", "Visitor's spawn altar"),
+    (3450519378, "marker_home_base", "Base"),
+    (3308163813, "mapmarker_quest", "Quest"),
+    (2815089672, "mapmarker_questImportant", "Quest"),
+    (2202030728, "mapmarker_playerPing", "Ping"),
+    (1589260420, "icon_goal", "Marker"),
+    (980816720, "icon_chest", "Marker"),
+    (1896031902, "icon_glider", "Marker"),
+    (2714037481, "icon_loot", "Marker"),
+    (3652295404, "icon_plants", "Marker"),
+    (681966380, "icon_wildlife", "Marker"),
+    (498680621, "icon_water", "Marker"),
+    (4264546349, "icon_fish", "Marker"),
+    (4004551358, "icon_ore", "Marker"),
+    (241522943, "icon_combat", "Marker"),
+];
+
+/// The icon and name of a marker type shown live, if it's one.
+pub fn live(kind: u32) -> Option<(&'static str, &'static str)> {
+    LIVE.iter().find(|(id, _, _)| *id == kind).map(|&(_, icon, name)| (icon, name))
+}
+
 /// One map marker, as the list had it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MapMarker {
@@ -250,6 +280,13 @@ impl MapMarkers {
             Ok(s) => f(&s.known),
             Err(_) => f(&[]),
         }
+    }
+
+    /// The markers made in play (see [`live`]) and the grave, from the last pass.
+    pub fn made_in_play(&self) -> (Vec<MapMarker>, Option<[i64; 3]>) {
+        let Ok(s) = self.state.lock() else { return (Vec::new(), None) };
+        let grave = s.known.iter().find(|m| m.kind == GRAVE).map(|m| m.position);
+        (s.known.iter().filter(|m| live(m.kind).is_some()).copied().collect(), grave)
     }
 
     /// How many passes have been published: `known` changes only when this does.
