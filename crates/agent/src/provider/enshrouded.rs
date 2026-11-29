@@ -540,6 +540,7 @@ impl Provider<KeenEngine> for Enshrouded {
         }
         snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None });
         snap.markers = self.server_markers(Some(local));
+        snap.visited = self.markers.as_ref().map(|m| m.discovered().into_iter().map(to_proto).collect()).unwrap_or_default();
         let lobby = self.lobby();
         // Entities don't say whose they are; with one other player in the lobby, it's them.
         let only_other = lobby.as_ref().filter(|l| l.others.len() == 1 && players.others.len() == 1).map(|l| l.others[0].clone());

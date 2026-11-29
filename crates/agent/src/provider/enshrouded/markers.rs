@@ -11,6 +11,10 @@
 //! (a loading screen, leaving the world) starts over rather than publish a part of one
 //! world's list, and leaving a world drops the list ([`MapMarkers::reset`]).
 //!
+//! A marker's visibility says what the player knows of the place: Hidden, Hint (seen from
+//! afar), Visible (reached: the game says "new location charted") and Completed. Visible
+//! and Completed places are the discovered ones.
+//!
 //! Fast travel to a destination is the game's own request (`input`), which the server takes
 //! for any destination it has, whether or not the player has unlocked it (seen live).
 
@@ -72,6 +76,8 @@ pub struct Layout {
     transform: usize,
     position: usize,
     visibility: Option<(usize, usize)>,
+    /// The lowest `MapMarkerVisibilityType` of a discovered place (`Visible`).
+    discovered: u8,
 }
 
 impl Layout {
@@ -84,12 +90,18 @@ impl Layout {
             return Err("MapMarkerTypeReference isn't a GUID".into());
         }
         let visibility = query.index(VISIBILITY).map(|column| f("keen::ecs::MapMarkerVisibilityState", "visibility", "keen::ecs::MapMarkerVisibilityType").map(|at| (column, at))).transpose()?;
+        let level = |m: &str| keen.enum_value("keen::ecs::MapMarkerVisibilityType", m).map_err(|e| e.to_string()).and_then(|v| u8::try_from(v).map_err(|_| format!("MapMarkerVisibilityType::{m} isn't a byte")));
+        let discovered = level("Visible")?;
+        if level("Completed")? < discovered || level("Hint")? >= discovered {
+            return Err("MapMarkerVisibilityType's order changed".into());
+        }
         Ok(Self {
             marker,
             marker_type: f("keen::ecs::MapMarker", "markerType", "keen::MapMarkerTypeReference")?,
             transform,
             position: f("keen::ecs::RenderTransform", "transform", "keen::WorldTransform")? + f("keen::WorldTransform", "position", "keen::WorldPosition")?,
             visibility,
+            discovered,
         })
     }
 
@@ -138,6 +150,8 @@ impl Pass {
 }
 
 struct State {
+    /// `Layout::discovered`, once a pass has read with a layout.
+    discovered: Option<u8>,
     pass: Pass,
     found: Vec<MapMarker>,
     known: Vec<MapMarker>,
@@ -158,7 +172,7 @@ impl Default for MapMarkers {
             epoch: Instant::now(),
             collecting: AtomicBool::new(false),
             due_ms: AtomicU64::new(0),
-            state: Mutex::new(State { pass: Pass::default(), found: Vec::with_capacity(ROOM), known: Vec::with_capacity(ROOM) }),
+            state: Mutex::new(State { discovered: None, pass: Pass::default(), found: Vec::with_capacity(ROOM), known: Vec::with_capacity(ROOM) }),
         }
     }
 }
@@ -183,6 +197,7 @@ impl MapMarkers {
         if restart {
             s.found.clear();
         }
+        s.discovered = Some(layout.discovered);
         for row in 0..view.rows() {
             if s.found.len() == ROOM {
                 break;
@@ -218,6 +233,13 @@ impl MapMarkers {
             Ok(s) => f(&s.known),
             Err(_) => f(&[]),
         }
+    }
+
+    /// Where the places the player has discovered are (fixed point).
+    pub fn discovered(&self) -> Vec<[i64; 3]> {
+        let Ok(s) = self.state.lock() else { return Vec::new() };
+        let Some(level) = s.discovered else { return Vec::new() };
+        s.known.iter().filter(|m| m.visibility.is_some_and(|v| v >= level)).map(|m| m.position).collect()
     }
 
     /// The fast travel destination nearest `to` (fixed point), across the ground.
@@ -291,6 +313,19 @@ mod tests {
         assert_eq!(p.call(5_000), Some(true), "what was found before goes");
         assert!(!p.done(5_000), "and the pass is timed from here");
         assert!(p.done(5_250));
+    }
+
+    #[test]
+    fn discovered_places_are_the_visible_and_completed_ones() {
+        let markers = MapMarkers::default();
+        {
+            let mut s = markers.state.lock().unwrap();
+            s.discovered = Some(2);
+            for (entity, visibility) in [(1, Some(0)), (2, Some(1)), (3, Some(2)), (4, Some(3)), (5, None)] {
+                s.known.push(MapMarker { entity, kind: 1, position: [entity as i64, 0, 0], visibility });
+            }
+        }
+        assert_eq!(markers.discovered(), vec![[3, 0, 0], [4, 0, 0]]);
     }
 
     #[test]
