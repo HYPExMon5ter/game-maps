@@ -4,7 +4,7 @@ import { mapHandle, view3dHandle } from '../map/handle'
 import { isCategoryVisible, selectAllPins, useStore } from '../state/store'
 import { isPinVisible } from './filters'
 import { backend } from './backend'
-import { groundHeight, loadGround } from './ground'
+import { groundHeight, loadGround, packGroundAt } from './ground'
 import { load3d } from './map3d'
 import { terrainHeight } from './terrain'
 import type { Pin } from './game'
@@ -150,7 +150,16 @@ export function findPin(id: string): Pin | undefined {
 
 /** A new custom pin at a map point, or at an exact spot when the view knows its height. */
 export function newCustomPinAt(ll: LngLat, world?: Vec3): Pin {
-  const pos = world ?? toWorld(projection(), ll, 0)
+  const s = useStore.getState()
+  const p = projection()
+  const pos = world ?? toWorld(p, ll, 0)
+  if (!world) {
+    // No height from the map: the pack's ground where it has one, else the player's, so the
+    // compass and arrival don't measure from far under the ground. Teleports still treat
+    // it as unknown (`snapToGround`).
+    const local = s.snapshot?.local?.position
+    pos[p.up] = (s.game ? packGroundAt(s.game.id, pos[p.east], pos[p.north]) : null) ?? (local ? local[p.up] : 0)
+  }
   return {
     id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     category: 'custom',

@@ -45,11 +45,13 @@ function useBackendSync(windowed: boolean) {
     const cleanups: Promise<() => void>[] = [
       startSettings(),
       events.status(setStatus),
-      events.teleportBack((error) => {
+      events.teleportBack(({ error, note }) => {
         void refreshBackSteps()
-        // Pressed in the game, so the map's toasts wouldn't show.
-        if (useStore.getState().mode === 'pinned') announce(error ? `Teleport back failed: ${error}` : 'Teleported back', error ? 'failed' : 'done')
-        else if (useStore.getState().mode === 'open') notify(error ? `Teleport back failed: ${error}` : 'Teleported back', error ? 'error' : 'info')
+        // Pressed in the game, so the map's toasts wouldn't show. A game without an exact
+        // teleport says where it went instead.
+        const text = error ? `Teleport back failed: ${error}` : (note ?? 'Teleported back')
+        if (useStore.getState().mode === 'pinned') announce(text, error ? 'failed' : 'done')
+        else if (useStore.getState().mode === 'open') notify(text, error ? 'error' : 'info')
       }),
       events.snapshot((s) => setSnapshot(s.local || s.others.length ? s : null)),
       events.snapshotUpdate((u) => {

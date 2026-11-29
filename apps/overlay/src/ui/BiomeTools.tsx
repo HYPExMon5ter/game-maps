@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { logUiError } from '../lib/errors'
 import { exploredAt } from '../lib/fog'
 import { biomeAt, groundPoint, loadBiomes, nearestBiome, type BiomeGrid } from '../lib/biomes'
+import { packGroundAt } from '../lib/ground'
 import { toLngLat, toWorld } from '../lib/projection'
 import { mapHandle } from '../map/handle'
 import { useSettings } from '../settings/store'
@@ -67,6 +68,8 @@ export function BiomeTools() {
     setMissing(spot ? null : name)
     if (!spot) return
     const position = groundPoint(p, spot.east, spot.north)
+    // A height for the compass and arrival: the pack's ground, or the player's own.
+    position[p.up] = (s.game ? packGroundAt(s.game.id, spot.east, spot.north) : null) ?? (here ? here[p.up] : 0)
     s.setTracked({ kind: 'point', name, position })
     const ll = toLngLat(p, position)
     ml?.flyTo({ center: [ll.lng, ll.lat] })

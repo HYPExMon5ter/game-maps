@@ -48,6 +48,16 @@ export function loadGround(gameId: string, p: Projection, unitsPerMeter: number)
 }
 
 /**
+ * The pack's ground at a world point, in world units, if its grid has loaded and has one
+ * there: for giving a spot picked on the map a height (it's the lowest ground around, so
+ * within a few metres on a slope).
+ */
+export function packGroundAt(gameId: string, east: number, north: number): number | null {
+  const grid = loaded.get(gameId)
+  return grid ? groundHeight(grid, east, north) : null
+}
+
+/**
  * `snapshot` with the player's layer from the ground, for games whose agent can't tell
  * (`layerFromGround`): underground when the player is more than [`UNDERGROUND_METERS`]
  * under the lowest ground around them. Unchanged until the grid has loaded (it starts

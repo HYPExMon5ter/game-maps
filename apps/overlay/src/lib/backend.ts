@@ -223,7 +223,8 @@ export const events = {
   /** The launcher asked for this game's map. */
   showGame: (cb: (gameId: string) => void): Promise<UnlistenFn> => listen<string>('show-game', (e) => cb(e.payload)),
   /** The teleport back key was used in the game; the payload is the error, if any. */
-  teleportBack: (cb: (error: string | null) => void): Promise<UnlistenFn> => listen<string | null>('teleport-back', (e) => cb(e.payload)),
+  teleportBack: (cb: (result: { error: string | null; note: string | null }) => void): Promise<UnlistenFn> =>
+    listen<{ error: string | null; note: string | null }>('teleport-back', (e) => cb(e.payload)),
   /** A key for something the map does itself was pressed in the game. */
   hotkeyAction: (cb: (action: HotkeyAction) => void): Promise<UnlistenFn> => listen<HotkeyAction>('hotkey-action', (e) => cb(e.payload)),
   /** A zoom key was pressed in the game while the mini-map is shown; `steps` is +1 or -1. */
