@@ -9,6 +9,7 @@
 //! happens in the app, so the agent stays free of per-map knowledge.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -175,9 +176,10 @@ pub struct WorldSnapshot {
     /// Milestones reached in this world, as `game.json`'s checklist names them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub progress: Vec<String>,
-    /// Places the game counts as discovered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub visited: Vec<Vec3>,
+    /// Places the game counts as discovered. Shared, so a list that didn't change costs
+    /// nothing to pass on.
+    #[serde(default, skip_serializing_if = "no_places")]
+    pub visited: Arc<[Vec3]>,
 }
 
 /// What changed since the last [`WorldSnapshot`]. Sent in its place: looking around would
@@ -207,7 +209,11 @@ pub struct SnapshotUpdate {
     /// The places the game counts as discovered, only when they changed: a late-game world
     /// has hundreds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub visited: Option<Vec<Vec3>>,
+    pub visited: Option<Arc<[Vec3]>>,
+}
+
+fn no_places(places: &Arc<[Vec3]>) -> bool {
+    places.is_empty()
 }
 
 impl SnapshotUpdate {
@@ -696,7 +702,7 @@ mod tests {
                 dying: true,
                 indoors: false,
                 progress: vec![],
-                visited: vec![],
+                visited: Default::default(),
             })),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap },
             AgentMessage::HotkeyPressed { action: HotkeyAction::QuickMark },
@@ -772,7 +778,7 @@ mod tests {
 
     #[test]
     fn an_update_without_places_keeps_them() {
-        let mut snap = WorldSnapshot { visited: vec![Vec3::new(1.0, 2.0, 3.0)], ..Default::default() };
+        let mut snap = WorldSnapshot { visited: vec![Vec3::new(1.0, 2.0, 3.0)].into(), ..Default::default() };
         let update = SnapshotUpdate {
             frame: 2,
             local: None,

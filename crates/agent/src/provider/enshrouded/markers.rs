@@ -285,7 +285,9 @@ impl MapMarkers {
     /// The markers made in play (see [`live`]) and the grave, from the last pass.
     pub fn made_in_play(&self) -> (Vec<MapMarker>, Option<[i64; 3]>) {
         let Ok(s) = self.state.lock() else { return (Vec::new(), None) };
-        let grave = s.known.iter().find(|m| m.kind == GRAVE).map(|m| m.position);
+        // The game keeps a grave for each death that dropped something; the newest has the
+        // highest entity id (seen: two graves, the later one's id higher).
+        let grave = s.known.iter().filter(|m| m.kind == GRAVE).max_by_key(|m| m.entity).map(|m| m.position);
         (s.known.iter().filter(|m| live(m.kind).is_some()).copied().collect(), grave)
     }
 

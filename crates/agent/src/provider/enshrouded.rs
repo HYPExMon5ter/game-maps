@@ -123,6 +123,8 @@ fn fov_field(keen: &Keen) -> Result<usize, String> {
 struct Players {
     /// The local player, its simulation tick, and when it was seen.
     local: Option<(u32, Pose, u32, Instant)>,
+    /// The local player's health is 0: dying or dead.
+    dying: bool,
     others: Vec<(u32, Pose, Instant)>,
     /// Tells a world loaded anew from the same world going on, as the system sees the
     /// local player: in the system, so an app connecting later doesn't look like time away.
@@ -133,7 +135,7 @@ struct Players {
 
 impl Players {
     fn with_room() -> Self {
-        Self { local: None, others: Vec::with_capacity(PLAYER_ROOM), session: Session::default(), worlds: 0 }
+        Self { local: None, dying: false, others: Vec::with_capacity(PLAYER_ROOM), session: Session::default(), worlds: 0 }
     }
 
     /// Notes `entity` at `pose`; the local player with its simulation tick `tick`.
@@ -155,7 +157,7 @@ impl Players {
     /// The players seen within [`FRESH`], or `None` while the local player isn't.
     fn fresh(&self) -> Option<Self> {
         let local = self.local.filter(|(_, _, _, at)| at.elapsed() <= FRESH)?;
-        Some(Self { local: Some(local), others: self.others.iter().filter(|(_, _, at)| at.elapsed() <= FRESH).copied().collect(), session: Session::default(), worlds: self.worlds })
+        Some(Self { local: Some(local), dying: self.dying, others: self.others.iter().filter(|(_, _, at)| at.elapsed() <= FRESH).copied().collect(), session: Session::default(), worlds: self.worlds })
     }
 }
 
@@ -191,19 +193,23 @@ struct Session {
     last: Option<(u32, Instant)>,
 }
 
-/// The player not seen for this long has been out of the world (a menu, a pause, a load).
-const AWAY: Duration = Duration::from_secs(1);
-/// After being away, the same world goes on within this many ticks of where it was: its
-/// simulation stood still (a 12 s pause moved it by 1). A world loaded anew starts from
-/// zero and is first seen near a thousand.
-const SAME_WORLD_TICKS: u32 = 50;
+/// The simulation's ticks a second (measured: 59.96 to 60.15 over 10 s).
+const TICKS_PER_SECOND: f64 = 60.0;
+/// Slack on how far the tick can run in a time: a quarter more, and a second's worth.
+const TICK_SLACK: f64 = 1.25;
 
 impl Session {
     /// The local player was seen at simulation tick `tick`, at `now`: whether that's a new
-    /// world. The tick goes back when one is loaded in the place of the last, and jumps
-    /// when the last was left within its first seconds and the new one took longer to load.
+    /// world. Only what can't be the same world counts: the tick going back (a world loaded
+    /// in the place of the last starts again near zero), or moving on further than the
+    /// simulation can run in the time since it was last seen. A tick that stood still (an
+    /// offline pause) or ran on at its rate (a host's or a joined client's menus and loading
+    /// screens, where the game doesn't stop) is the same world.
     fn saw(&mut self, tick: u32, now: Instant) -> bool {
-        let new = self.last.is_some_and(|(last, at)| tick < last || (now.duration_since(at) >= AWAY && tick - last > SAME_WORLD_TICKS));
+        let new = self.last.is_some_and(|(last, at)| {
+            let most = now.duration_since(at).as_secs_f64() * TICKS_PER_SECOND * TICK_SLACK + TICKS_PER_SECOND;
+            tick < last || f64::from(tick - last) > most
+        });
         self.last = Some((tick, now));
         new
     }
@@ -234,7 +240,7 @@ pub struct Enshrouded {
     own_world: OwnWorld,
     /// The discovered places, the markers made in play and the grave, as of the marker pass
     /// numbered first.
-    visited: (u64, Vec<game_maps_protocol::Vec3>),
+    visited: (u64, std::sync::Arc<[game_maps_protocol::Vec3]>),
     made: (Vec<Marker>, Option<game_maps_protocol::Vec3>),
 }
 
@@ -292,7 +298,7 @@ impl Enshrouded {
             player_name: None,
             worlds: 0,
             own_world: OwnWorld::default(),
-            visited: (0, Vec::new()),
+            visited: (0, Default::default()),
             made: (Vec::new(), None),
         };
         if provider.steam().is_none() {
@@ -334,6 +340,12 @@ impl Enshrouded {
         let body = PoseFields::of(keen, "keen::WorldTransform", "position", "orientation", transform)?;
         let column = query.index("RenderTransform").ok_or_else(|| format!("{PLAYERS} doesn't read RenderTransform"))?;
         let input = query.index("ClientPlayerInput").zip(fov_field(keen).map_err(|e| self.reads.note(format!("the camera's field of view is unavailable: {e}"))).ok());
+        let health = query
+            .index("NetworkPlayerAttributes")
+            .ok_or_else(|| format!("{PLAYERS} doesn't read NetworkPlayerAttributes"))
+            .and_then(|column| Ok((column, keen.field("keen::ecs::NetworkPlayerAttributes", "health", Some("keen::uint16")).map_err(|e| e.to_string())?)))
+            .map_err(|e| self.reads.note(format!("dying is unavailable: {e}")))
+            .ok();
         let reads = self.reads.clone();
         let (seen_once, unreadable) = (AtomicBool::new(false), AtomicBool::new(false));
         engine.watch(query, move |q, ctx| {
@@ -355,6 +367,11 @@ impl Enshrouded {
                         continue;
                     }
                     p.saw(entity, pose, local_tick, now);
+                }
+            }
+            if let (Some((column, at)), Some(row)) = (health, view.local_row()) {
+                if let (Some(h), Ok(mut p)) = (view.component(row, column).and_then(|c| mem::try_read::<u16>(c + at)), reads.players.try_lock()) {
+                    p.dying = h == 0;
                 }
             }
             let (Some((column, fov_y)), Some(row)) = (input, view.local_row()) else { return };
@@ -618,12 +635,13 @@ impl Provider<KeenEngine> for Enshrouded {
             self.new_world();
         }
         self.follow_journey(pose.position);
+        snap.dying = players.dying;
         snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None });
         snap.markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
             let passes = m.passes();
             if self.visited.0 != passes {
-                self.visited = (passes, m.discovered().into_iter().map(to_proto).collect());
+                self.visited = (passes, m.discovered().into_iter().map(to_proto).collect::<Vec<_>>().into());
                 let (made, grave) = m.made_in_play();
                 let markers = made
                     .iter()
@@ -732,12 +750,47 @@ mod tests {
         assert!(!s.saw(1_000, at(60_500)));
     }
 
-    #[test]
-    fn a_world_left_early_and_one_loaded_later_is_new_too() {
+    /// What was seen in the game: (seconds since the last sighting, the tick then).
+    fn run(steps: &[(f64, u32)]) -> Vec<bool> {
         let mut s = Session::default();
-        let t0 = Instant::now();
-        assert!(!s.saw(500, t0));
-        assert!(s.saw(976, t0 + Duration::from_secs(40)), "higher, but after being away");
+        let mut now = Instant::now();
+        steps
+            .iter()
+            .map(|&(after, tick)| {
+                now += Duration::from_secs_f64(after);
+                s.saw(tick, now)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_stops_the_systems_offline_keeps_the_world() {
+        // Measured: frames 1/60 s apart, then a pause (12 s, the tick on by 1), minimising
+        // for 15 s (no gap; a 0.35 s one on restoring, +21), the backpack, crafting and map
+        // screens, a fast travel and dying (no gaps at all).
+        let steps = [(0.0, 33_000), (1.0 / 60.0, 33_001), (12.0, 33_002), (0.347, 33_023), (1.0 / 60.0, 33_024)];
+        assert_eq!(run(&steps), vec![false; 5]);
+    }
+
+    #[test]
+    fn a_hosts_menu_keeps_the_world_while_the_tick_runs_on() {
+        // Made up: away 20 s while the simulation ran on at its rate.
+        assert_eq!(run(&[(0.0, 50_000), (20.0, 51_200)]), vec![false, false]);
+    }
+
+    #[test]
+    fn a_tick_that_goes_back_or_runs_too_far_is_a_new_world() {
+        // Measured: quit to the menu and loaded again, 51 s later: 34 938, then 976.
+        assert_eq!(run(&[(0.0, 34_938), (51.0, 976)]), vec![false, true]);
+        // Further than 2 s can run.
+        assert_eq!(run(&[(0.0, 500), (2.0, 5_000)]), vec![false, true]);
+    }
+
+    #[test]
+    fn a_world_left_early_for_one_that_loaded_slower_isnt_told() {
+        // Left at tick 500, the next first seen at 976 after 40 s: within what 40 s allows,
+        // so it reads as the same world; the save folder corrects the id on the next save.
+        assert_eq!(run(&[(0.0, 500), (40.0, 976)]), vec![false, false]);
     }
 
     #[test]

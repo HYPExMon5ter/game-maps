@@ -58,7 +58,7 @@ pub fn creatures_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
 }
 
 pub fn visited_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
-    prev.visited != next.visited
+    !std::sync::Arc::ptr_eq(&prev.visited, &next.visited) && prev.visited != next.visited
 }
 
 pub fn markers_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {

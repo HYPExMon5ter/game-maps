@@ -923,7 +923,7 @@ impl Provider for Sunkenland {
                 self.refresh_markers(cx);
             }
         }
-        WorldSnapshot { frame, local, others: self.others.clone(), markers: self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect(), creatures: self.nearby.clone(), session: self.session.clone(), world: self.game_world.clone(), companions: self.companions.clone(), environment: self.wind.map(|wind| Environment { day: None, hour: 0, minute: 0, season: None, weather: None, wind: Some(wind) }), visited: self.visited.clone(), ..Default::default() }
+        WorldSnapshot { frame, local, others: self.others.clone(), markers: self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect(), creatures: self.nearby.clone(), session: self.session.clone(), world: self.game_world.clone(), companions: self.companions.clone(), environment: self.wind.map(|wind| Environment { day: None, hour: 0, minute: 0, season: None, weather: None, wind: Some(wind) }), visited: self.visited.clone().into(), ..Default::default() }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
