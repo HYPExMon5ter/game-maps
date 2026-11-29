@@ -78,7 +78,7 @@ export function BiomeTools() {
   return (
     <div className="mt-3 px-2">
       <div className="pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-        Nearest biome{under !== null && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.current.get(under)} under the cursor</span>}
+        Nearest biome{under !== null && names.current.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.current.get(under)} under the cursor</span>}
       </div>
       <div className="flex flex-wrap gap-1">
         {game.biomes.map((b) => (

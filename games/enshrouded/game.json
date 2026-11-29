@@ -78,14 +78,108 @@
     { "id": "balefire", "name": "Balefire Garrisons", "color": "#c62828", "icon": "builtin:skull", "shape": "shield", "visible": true },
     { "id": "shroud-root", "name": "Shroud Roots & Elixir Wells", "color": "#ab47bc", "icon": "builtin:leaf", "visible": true, "split": true },
     { "id": "shroud-lair", "name": "Shroud Lairs", "color": "#7b1fa2", "icon": "game:mapmarker_fognest", "shape": "shield", "visible": true },
-    { "id": "dungeon", "name": "Dungeons & Temples", "color": "#ffa726", "icon": "game:mapmarker_dungeon", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "dungeon", "name": "Dungeons & Temples", "color": "#ffa726", "icon": "game:mapmarker_dungeon", "shape": "square", "visible": true, "visitInside": true, "split": true },
     { "id": "vault", "name": "Ancient Vaults & Chambers", "color": "#ffca28", "icon": "builtin:lock", "shape": "square", "visible": true, "visitInside": true },
     { "id": "night-sanctum", "name": "Night Sanctums", "color": "#5c6bc0", "icon": "builtin:bunker", "shape": "square", "visible": true, "visitInside": true },
     { "id": "tomb", "name": "Hidden Tombs", "color": "#bcaaa4", "icon": "game:mapmarker_tomb", "shape": "square", "visible": true, "visitInside": true },
     { "id": "hollow-halls", "name": "Hollow Halls", "color": "#ff7043", "icon": "builtin:cave", "shape": "square", "visible": true, "visitInside": true },
     { "id": "collectible", "name": "Collectibles", "color": "#ce93d8", "icon": "builtin:crown", "shape": "diamond", "visible": true, "autoFound": true },
-    { "id": "gold-chest", "name": "Golden Chests", "color": "#ffd700", "icon": "game:icon_chest", "shape": "diamond", "visible": true },
+    { "id": "gold-chest", "name": "Golden Chests", "color": "#ffd700", "icon": "game:icon_chest", "shape": "diamond", "visible": false },
     { "id": "silver-chest", "name": "Silver Chests", "color": "#cfd8dc", "icon": "builtin:chest", "shape": "diamond", "visible": false },
     { "id": "search-area", "name": "Quest Search Areas", "color": "#fff176", "icon": "game:mapmarker_investigation", "visible": false }
+  ],
+  "checklistName": "Spires & vaults",
+  "checklist": [
+    {
+      "name": "Springlands spire",
+      "pins": [
+        "Springlands"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Revelwood spire",
+      "pins": [
+        "Revelwood"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Low Meadows spire",
+      "pins": [
+        "Low Meadows"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Nomad Highlands spire",
+      "pins": [
+        "Nomad Highlands"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Kindlewastes spire",
+      "pins": [
+        "Kindlewastes"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Veilwater Basin spire",
+      "pins": [
+        "Veilwater Basin"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Blackmire spire",
+      "pins": [
+        "Blackmire"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Albaneve Summits spire",
+      "pins": [
+        "Albaneve Summits"
+      ],
+      "note": "Climb it: a fast travel point and the land around it on the map"
+    },
+    {
+      "name": "Ancient Vault — Alchemist",
+      "pins": [
+        "Ancient Vault — Alchemist"
+      ],
+      "note": "The Alchemist waits inside: rescue them for their crafts"
+    },
+    {
+      "name": "Ancient Vault — Blacksmith",
+      "pins": [
+        "Ancient Vault — Blacksmith"
+      ],
+      "note": "The Blacksmith waits inside: rescue them for their crafts"
+    },
+    {
+      "name": "Ancient Vault — Carpenter",
+      "pins": [
+        "Ancient Vault — Carpenter"
+      ],
+      "note": "The Carpenter waits inside: rescue them for their crafts"
+    },
+    {
+      "name": "Ancient Vault — Farmer",
+      "pins": [
+        "Ancient Vault — Farmer"
+      ],
+      "note": "The Farmer waits inside: rescue them for their crafts"
+    },
+    {
+      "name": "Ancient Vault — Hunter",
+      "pins": [
+        "Ancient Vault — Hunter"
+      ],
+      "note": "The Hunter waits inside: rescue them for their crafts"
+    }
   ]
 }
