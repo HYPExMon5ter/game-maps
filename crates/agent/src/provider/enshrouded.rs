@@ -54,6 +54,9 @@ const SESSION_EVERY: Duration = Duration::from_secs(1);
 const STEAM_EVERY: Duration = Duration::from_secs(5);
 /// How often the save folder is looked at for the loaded world's save.
 const SAVE_LOOK_EVERY: Duration = Duration::from_secs(5);
+/// After a fast travel the game ignores another one for a while: 10 s later it was ignored,
+/// 30 s later taken (seen in the game).
+const TRAVEL_COOLDOWN: Duration = Duration::from_secs(30);
 /// Room for the players `player_ui` sees, kept so its callback doesn't allocate.
 const PLAYER_ROOM: usize = 16;
 
@@ -193,6 +196,8 @@ pub struct Enshrouded {
     server: Option<Arc<Server>>,
     /// The server's `teleport` system is watched: exact teleports can be placed.
     exact: bool,
+    /// When the last fast travel was asked for: the game ignores another for a while after.
+    last_travel: Option<Instant>,
     steam: Option<Steam>,
     /// When Steam was last looked for, while it's missing.
     steam_looked: Option<Instant>,
@@ -222,7 +227,12 @@ impl Enshrouded {
         // Enshrouded's own systems and types, which another Keen game wouldn't have.
         engine.keen.system(PLAYERS).ok()?;
         engine.keen.type_info("keen::ecs::PlayerWaypoint").ok()?;
-        let reads = Arc::new(Reads { players: Mutex::new(Players::with_room()), fov_y: AtomicU32::new(0), notes: Mutex::new(Vec::new()), camera: engine.camera.clone() });
+        let reads = Arc::new(Reads {
+            players: Mutex::new(Players::with_room()),
+            fov_y: AtomicU32::new(0),
+            notes: Mutex::new(Vec::new()),
+            camera: engine.camera.clone(),
+        });
         let mut provider = Self {
             reads,
             live: false,
@@ -230,6 +240,7 @@ impl Enshrouded {
             markers: None,
             server: None,
             exact: false,
+            last_travel: None,
             steam: None,
             steam_looked: None,
             lobby: None,
@@ -568,11 +579,11 @@ impl Provider<KeenEngine> for Enshrouded {
     }
 
     /// Fast travel to the destination nearest the spot, and where the server is here and the
-    /// spot is on the surface with a height (not one to snap to the ground), on to the spot
-    /// itself. Underground spots stay fast travel: the one exact teleport into a cave tried
-    /// in the game killed the player within seconds, so it isn't known to be safe.
+    /// spot has a height (not one to snap to the ground), on to the spot itself: on the
+    /// surface and underground (eleven cave, mine, dungeon, vault and tomb targets in a row
+    /// all landed on the floor at the spot).
     unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, target: &TeleportTarget) -> Result<Option<String>, String> {
-        let has_height = !matches!(target, TeleportTarget::Position { snap_to_ground: true, .. } | TeleportTarget::Position { layer: WorldLayer::Caves, .. });
+        let has_height = !matches!(target, TeleportTarget::Position { snap_to_ground: true, .. });
         let to = match target {
             TeleportTarget::Position { position, .. } => Self::fixed(*position),
             TeleportTarget::Player { id } => {
@@ -581,10 +592,14 @@ impl Provider<KeenEngine> for Enshrouded {
                 players.others.iter().find(|(e, _, _)| Some(*e) == entity).map(|(_, pose, _)| pose.position).ok_or("player not found")?
             }
         };
+        if let Some(wait) = self.last_travel.map(|at| TRAVEL_COOLDOWN.saturating_sub(at.elapsed())).filter(|w| !w.is_zero()) {
+            return Err(format!("the game doesn't fast travel again so soon: wait {} s", wait.as_secs() + 1));
+        }
         let markers = self.markers.as_ref().ok_or("fast travel destinations are unavailable")?;
         let d = markers.nearest_destination(to).ok_or("the game's fast travel destinations aren't known yet; try again in a few seconds")?;
         let requests = self.requests()?;
         let travel = requests.travel(d.entity);
+        self.last_travel = Some(Instant::now());
         let away = markers::ground_distance(d.position, to);
         if let Some(server) = self.server.as_ref().filter(|s| has_height && self.exact && s.here()) {
             server.place_next(travel, d.entity, d.position, to);
