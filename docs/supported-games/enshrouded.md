@@ -20,15 +20,17 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | **Map** | Embervale from the game's own height and relief data: coloured by height, shaded, with contour lines, water and the Shroud |
 | **Biomes** | Springlands, Revelwood, Nomad Highlands, Kindlewastes, Albaneve Summits, Veilwater Basin, Blackmire and Cinder's Cradle, tinted and outlined (turn off under Settings → Full map → Biomes) |
 | **Pins** | About 2,200: Ancient Spires, fast travel points, Flame shrines, obelisks, gem forges, locations, camps, farms, mines, caves, enemy camps, Balefire garrisons, Shroud roots, Shroud lairs, dungeons, vaults, night sanctums, hidden tombs, the Hollow Halls, collectibles and chests |
-| **Underground** | Chests and collectibles in caves, dungeons and vaults on their own layer |
+| **Underground** | Chests and collectibles in caves, dungeons and vaults on their own layer; the map switches to it when you go underground |
+| **Found by itself** | Places the game charts as you reach them (locations, caves, mines, dungeons, vaults, spires...) and collectibles you pick up are marked found |
 | **Live location** | You, with your facing, on the map and the mini-map |
 | **Waypoint** | What you track on Game Maps becomes the game's own waypoint, on its compass and map; in your own world, the waypoint you set in the game shows on Game Maps |
 | **Pings** | Pings from Game Maps go out the game's way, so friends without Game Maps get them too; in your own world, everyone's pings show on Game Maps |
-| **Teleport** | In your own world, right to the spot; in a friend's, fast travel to the nearest spire, fast travel point or altar |
+| **Teleport** | In your own world, right to the spot, above ground or below it (98% of the pins); in a friend's, fast travel to the nearest spire, fast travel point or altar |
 | **Your saves** | Each of your worlds keeps its own found items and pins |
 | **3D view** | Embervale's terrain in 3D, as a separate download |
 | **Playing together** | Turns on in a hosted or joined game (the Steam lobby) |
-| **Not yet** | Waypoints and pings in a friend's world, your own map markers, other players' names, nearby creatures |
+| **Hidden at first** | Silver chests and quest search areas: turn them on in the pin list |
+| **Not yet** | Waypoints and pings in a friend's world, your own map markers, your grave, other players' names, nearby creatures, time of day |
 
 ## The height of the land, at every zoom
 
@@ -54,9 +56,18 @@ game, so friends playing without Game Maps see them too.
 ## Teleport
 
 In your own world (offline or hosting), a teleport takes you right to the spot, by way of the
-game's own fast travel and its loading screen. Spots over water or on very steep ground, and
-any spot in a friend's world, take you to the Ancient Spire, fast travel point or flame altar
-nearest instead, and Game Maps says which and how far.
+game's own fast travel and its loading screen:
+
+- **Chests and collectibles**, above ground or deep in a cave, dungeon or vault: right next
+  to them.
+- **Spires and fast travel points**: on their platform.
+- **Places on the map** (locations, caves, camps...) and **spots you pick on the map**: on
+  the ground there.
+- **Pins you made where you stood**: back where you stood, even underground or upstairs.
+
+Spots over water, and any spot in a friend's world, take you to the Ancient Spire, fast
+travel point or flame altar nearest instead, and Game Maps says which and how far. The
+game doesn't fast travel twice within half a minute; Game Maps tells you how long to wait.
 
 <img src="../images/enshrouded/teleport.png" alt="Fast travelling from the map to the nearest Ancient Spire" width="900">
 
@@ -64,14 +75,44 @@ nearest instead, and Game Maps says which and how far.
 
 <img src="../images/enshrouded/3d.png" alt="Embervale's terrain in the 3D view" width="900">
 
+## Found by itself
+
+When the game charts a place you've reached ("new location charted"), Game Maps marks its
+pin found, and collectibles you pick up are marked too, above ground and below. Enemy camps,
+Shroud roots and the like stay as they are: being there isn't clearing them.
+
+## Fog of war
+
+Rather discover Embervale yourself? Turn on fog of war: clouds cover the map and clear
+where you go.
+
 ## Known limits
 
 - Teleport doesn't keep you out of danger: it will put you deep in the Shroud or among
   enemies if that's where you picked. It goes to fast travel destinations you haven't
   unlocked too.
+- Now and then the game ignores a teleport: ask again.
 - In a friend's world, teleport is fast travel to the nearest destination, and their
   waypoints and pings don't show on Game Maps.
 - Your own map markers from the game don't show on Game Maps.
 - Other players show on the map, but by name only when there's one other player.
 - Until the game first saves a world you've just made, its finds are kept as a new world
   and move over once it has saved.
+
+## Playing together
+
+Everyone in your world running Game Maps finds each other automatically, with no account
+or server. See [Playing together](../../README.md#playing-together).
+
+## Getting started
+
+1. Run the game in a window or a borderless window.
+2. [Install Game Maps](../../README.md#install) and start the game.
+3. Load a world, and press **M**.
+
+While Game Maps is connected, **M** opens this map and not the game's. The game's own map
+works as usual when Game Maps isn't running.
+
+---
+
+Technical notes for this game are in [docs/games/enshrouded.md](../games/enshrouded.md).

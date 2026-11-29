@@ -227,7 +227,7 @@ def biome_names(world: dict, biome: np.ndarray, cell: float) -> dict[int, str]:
 
 def biome_outlines(biome: np.ndarray, land: np.ndarray, cell: float) -> dict:
     """Smoothed outlines of each biome (world metres, east and north) with holes, and a
-    label spot in the widest part of its largest piece. `biome` and `land` have row 0
+    label spot at the widest point of any kept piece. `biome` and `land` have row 0
     at the south edge."""
     out = {}
     for biome_id in sorted(int(b) for b in np.unique(biome[land]) if b != 0):

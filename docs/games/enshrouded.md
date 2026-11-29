@@ -62,8 +62,8 @@ colour and the contours.
 `biomes.bin` is the biome grid, a byte per 8 m cell, row 0 south, with the void set to 0, as
 generated worlds have it, so the existing biome tools (under the cursor, nearest of each)
 work. `biomes.json` holds each biome's outline, traced with contourpy over the grid smoothed
-by 1.5 cells, pieces under 400 cells dropped, and a label spot in the widest part of its
-largest piece (the distance transform's peak). The app draws them as their own layer (a
+by 1.5 cells, pieces under 400 cells dropped, and a label spot at the widest point of any
+of its kept pieces (the distance transform's peak). The app draws them as their own layer (a
 light tint, a dashed border and the name) under the fog and the pins, on by default with
 **Settings → Full map → Biomes** to turn them off.
 
@@ -71,19 +71,23 @@ The names are the game's own text. The enum's names are internal (`Grassland`,
 `Deepforest`...), so each biome takes the region name (from a short list of the game's region
 names, `REGION_NAMES`) that most of the labelled map markers standing in it carry: Springlands,
 Kindlewastes, Veilwater Basin, Nomad Highlands, Revelwood, Albaneve Summits, Blackmire and
-Cinder's Cradle. The generator stops if a biome gets no name, which is what a renamed region
-looks like.
+Cinder's Cradle. The generator stops if a biome that got an outline gets no name, which is
+what a renamed region looks like.
 
 ### Ground
 
-`ground.bin` is the ground's height where a teleport can land exactly: a little-endian u16
-per 8 m cell in 16ths of a metre, row 0 south, from the base height map. Cells are 0 over
-water and a cell next to it (the height there is the bed), outside the world, and where the
-ground rises more than 12 m across a cell's neighbours (between cells it could be that far
-off). That leaves about 40% of the dry land. The app takes the height between the four
-nearest cells, plus half a metre, for a spot picked on the map or a surface pin, and leaves
-the rest to the agent, which then fast travels to the nearest destination (see
-[Teleport](#teleport)).
+`ground.bin` is where a teleport to a spot on the map aims: for each 8 m cell, the lowest
+ground of it and its eight neighbours (from the base height map), a little-endian u16 in
+16ths of a metre, row 0 south. It's 0 over water and a cell next to it (the height there is
+the bed) and outside the world, so a teleport there fast travels instead (see
+[Teleport](#teleport)). 97% of the land has a height.
+
+The app aims 5 m under the lowest of the four cells nearest the spot (or under a map
+marker's own height where that's lower, as at a cliff's foot). The game lifts a player put
+up to 10 m under the ground onto it, and a fall of 14 m kills (measured with the default
+player health), so aiming low is what lands safely on uneven ground. With `layerFromGround`
+in `game.json`, the app also uses it to tell when the player is underground: more than 8 m
+under that lowest ground.
 
 ### Pins
 
@@ -100,14 +104,20 @@ point per axis in the chunk records).
   golden and silver chests by their template name.
 - The Hollow Halls interiors live in an area of their own outside the map
   (`resetPlayersOutOfBounds.playableAreas` with the `BigDungeon` flag); nothing there gets a pin.
-- Chests and collectibles more than 8 m under the ground are on the underground layer. Map
-  markers stay on the surface, where the game's own map shows them.
+- Chests and collectibles more than 8 m under the lowest ground around them (as the app
+  reads `ground.bin`) are on the underground layer: 521 pins. The lowest ground, not the
+  chest's own 8 m cell, so a chest at a cliff's foot isn't underground because its cell is
+  the cliff top. Map markers stay on the surface, where the game's own map shows them.
+- Map markers are `snapToGround`: their height is where the icon floats, so a teleport uses
+  the pack's ground. Fast travel points and climbed spires keep theirs: the platform is
+  where the player stands. Chests and collectibles stand on the ground or a floor and keep
+  their own height.
 
 About 2 200 pins: 8 spires, 2 fast travel points, 63 flame shrines and sanctums, 14
 obelisks, 21 gem forges, 67 locations, 44 camps, 37 farms, 21 mines, 55 caves, 92 enemy
 camps, 9 Balefire garrisons, 76 Shroud roots and elixir wells, 15 Shroud lairs, 37 dungeons,
-26 vaults, 30 night sanctums, 4 hidden tombs, 6 Hollow Halls, 74 collectibles, 394 golden and
-991 silver chests (hidden by default), and 111 quest search areas (hidden by default).
+26 vaults, 30 night sanctums, 4 hidden tombs, 6 Hollow Halls, 74 collectibles, 394 golden
+chests, 991 silver chests (hidden by default) and 111 quest search areas (hidden by default).
 
 Framed game icons (a solid diamond behind the symbol) turn into a white diamond on the app's
 one-colour badges, so those categories use the app's own symbols; the others use the game's.
@@ -156,21 +166,30 @@ ECS systems run on worker threads. The agent detours the entry of reflected syst
 declares the system's signature) and copies values out before the system runs:
 
 - `player_ui`: every player's `RenderTransform` (position and orientation, 32.32 fixed-point
-  metres, Y up, east = +x, north = +z), the local player by the system's own check, and the
-  camera's field of view from the local `ClientPlayerInput.data.camera.fovY`.
+  metres, Y up, east = +x, north = +z), the local player by the system's own check, its
+  simulation tick (`interpolationNewestTick`, see [Session and world](#session-and-world)),
+  and the camera's field of view from the local `ClientPlayerInput.data.camera.fovY`.
 - `player_camera_transform`: the camera's `WorldTransform`.
-- `replicate_map_markers_for_ui`: every map marker the client has, a few dozen rows per call
-  and about 2 000 calls a second. Only the fast travel destinations are kept (see
-  [Teleport](#teleport)), in one 250 ms pass every 5 s; in between the callback returns at once.
+- `replicate_map_markers_for_ui`: every map marker the client has, with its visibility (an
+  optional `MapMarkerVisibilityState` column its reflection record doesn't name, found by
+  stride), a few dozen rows per call and about 2 000 calls a second. Read in one 250 ms pass
+  every 2 s; between passes the callback returns before building a view. A pass whose calls
+  stop for 200 ms (a loading screen) starts over, and a new world drops the list, so a pass
+  never mixes two worlds.
 - Offline and hosting, two of the server's systems, which run in this process then
   (`server.rs`): `player_waypoint_selection` for every player's waypoint and pings, and
   `teleport` for exact teleports (see [Requests to the server](#requests-to-the-server)).
+  The `teleport` callback returns at once unless an exact teleport is waiting.
 
 The engine fills a query's rows before calling the system and keeps them still while it
 runs, and component readers don't run alongside writers, so these reads are consistent.
-Nothing is kept past the call: the values are copied into the provider, and the agent's tick
-(on the game window's thread, from its message pump) only looks at the copies, which count
-as current for 0.75 s (so the player is reported in no world in menus and loading screens).
+A system may be entered several times a frame with part of its rows, so players and
+waypoints are kept per entity with when they were seen, never replaced wholesale by one
+call (offline, every system above saw its rows in one call). Nothing is kept past the call:
+the values are copied into the provider, and the agent's tick (on the game window's thread,
+from its message pump) only looks at the copies. The local player counts as present for
+0.75 s after it was last seen. The game's own fast travel loading screen doesn't stop
+`player_ui`, so the player stays in the world through it.
 
 The client's systems read the same in single player, hosting, and joined to someone
 else's server; the server's run only offline and while hosting.
@@ -180,18 +199,26 @@ else's server; the server's run only offline and while hosting.
 The session id is the Steam lobby (`lobby:<id>`), from the flat API of the game's own
 `steam_api64.dll` (`GetFriendGamePlayed` on the player's own id; versioned interface
 accessors found by export-name prefix). Hosted and dedicated sessions both have a lobby;
-offline worlds have none. Owning the lobby means hosting.
+offline worlds have none. Owning the lobby means hosting. If the agent is injected before
+the game has started Steamworks, it looks again every 5 s.
 
-Nothing in the running game names the loaded save, but the game writes it while it's
-played: `world<N>.ksd` in the Steam Cloud folder (`userdata/<account>/1203620/remote`, the
-account from `ISteamUser::GetSteamID`, Steam's folder from the registry), and every save's
-header holds the world's GUID (`SV2C`, GUID at bytes 0x0C to 0x1C, after enshwick's
-`world_folders.rs`). So the loaded world is the one whose save was written after the player
-entered it (the folder is looked at every 5 s until then; only headers are read):
-`save:<guid>`, named "World in slot N". Until the game first writes it, it's
-`unsaved:<pid>-<n>`, which the app moves to the save once it's known, as it does for
-other games. The game wrote the loaded world on entering it and every 4.5 to 6 minutes
-after. Someone else's world is `host:<owner steam id>`, named after the host's Steam name.
+**Which world.** The local player's simulation tick counts on through fast travel, death,
+respawn and a pause, and starts again near zero in a world just loaded (seen: 34 938, then
+976 after quitting to the menu and loading MapTest World again). A tick lower than the last
+seen is a new world: the agent forgets the old world's save, map markers, server reads and
+waiting requests. A pause or a loading screen keeps the world.
+
+**Which save.** Nothing in the running game names the loaded save, but the game writes it
+while it's played: `world<N>.ksd` in the Steam Cloud folder (`userdata/<account>/1203620/
+remote`, the account from `ISteamUser::GetSteamID`, Steam's folder from the registry), and
+every save's header holds the world's GUID (`SV2C`, GUID at bytes 0x0C to 0x1C, after
+enshwick's `world_folders.rs`). The loaded world is the one whose save was last written
+since the player entered it (the folder is looked at every 5 s while the world is played;
+only headers are read): `save:<guid>`, named "World in slot N". Until the game first writes
+it, it's `unsaved:<pid>-<n>`, which the app moves to the save once it's known, keeping
+"teleport back" across the change. Offline, the game wrote the world on pausing, on fast
+travel, on quitting, and every 4.5 to 6 minutes. Someone else's world is
+`host:<owner steam id>`, named after the host's Steam name.
 
 Other players' positions come from the same `player_ui` rows. Entities carry no name and no
 reflected type holds one; a name is given only when the lobby has exactly one other member,
@@ -199,30 +226,29 @@ otherwise "Player".
 
 ### Cost
 
-Each watched system logs what its read costs over its first 2000 calls. Measured in the
-game with the release agent (one player, standing in the Cinder Vault):
+Each watched system logs what its read costs over its first 2000 calls, then stops timing.
+Measured in the game with the release agent (one player, offline):
 
-| System | Median | 99th percentile | Worst |
-|---|---|---|---|
-| `player_ui` | 2.4 µs | 5.0 µs | 0.7 ms |
-| `player_camera_transform` | 3.5 µs | 5.4 µs | 8 ms |
-| `replicate_map_markers_for_ui` (per call, about 2 000 a second) | 0.4 µs | 9.7 µs | 0.1 ms |
-| `player_waypoint_selection` (server, about 50 calls a second) | 2.8 µs | 6.1 µs | 9 ms |
+| System | Calls | Median | 99th percentile | Worst |
+|---|---|---|---|---|
+| `player_ui` | ~70 a second | 3.4 µs | 6.0 µs | 0.2 ms |
+| `player_camera_transform` | a frame | 3.2 µs | 5.2 µs | 11 ms |
+| `replicate_map_markers_for_ui` | ~2 000 a second | 0.1 µs | 58 µs | 0.2 ms |
+| `player_waypoint_selection` (server) | ~50 a second | 3.1 µs | 6.1 µs | 9 ms |
+| `teleport` (server) | a frame | returns at once unless a teleport waits | | |
+| The input builder | twice a step | returns at once unless a request waits | | |
 
-The marker list's cost is mostly the passes: about 0.1 ms a second averaged out. The input
-builder's callback does nothing but read the mode unless a request is waiting, and the
-`teleport` system's only looks at its rows while an exact teleport waits.
+The marker list's 99th percentile is its pass calls, about one call in eight while a pass
+runs; averaged out it costs about 0.1 ms a second.
 
 Reads check that memory is there first, and asking the system (`VirtualQuery`) waits on the
-address space lock while other threads stream: with every game thread asking every few
-seconds, `player_waypoint_selection` (which moves between worker threads, missing each
-one's cache) spent 4.3 ms at its 99th percentile. So the agent's own pipe thread
-re-confirms every region in use once a second (`keen_runtime::mem::refresh`), and game
-threads look regions up in that shared list, asking the system only about one that's new
-to them; a region is trusted for at most 3 s after its last confirmation. The worst calls
-left are in the first moments after injection, when every region is new (inferred, not
-measured apart). The hook paths don't allocate. The reflection scan at injection takes about
-0.3 s on the agent's own thread.
+address space lock while other threads stream. The agent's own pipe thread re-confirms every
+region in use once a second (`keen_runtime::mem::refresh`), and game threads look regions up
+in that shared, sorted list, asking the system only about one new to them; a region is
+trusted for at most 3 s after its last confirmation. The worst calls left (milliseconds,
+one in thousands) are most likely those first questions about a new region; they weren't
+measured apart. The hook paths don't allocate or wait. The reflection scan at injection
+takes about 0.04 s on the agent's own thread.
 
 ### After a game patch
 
@@ -233,9 +259,9 @@ measured apart). The hook paths don't allocate. The reflection scan at injection
 3. If a system was renamed, list the systems with their components to find its successor:
    `keen_runtime::Reflection::scan` works on any copy of `.rdata`, and the agent's log names
    every lookup that failed.
-4. The fast travel marker types are listed by id in `destinations.rs` (`TYPES`); the ids are
-   hashes of the types' GUIDs in the archive, and `world.json`'s `markerTypes` lists them
-   with `isFastTravelDestination`.
+4. The fast travel marker types are listed by id in `markers.rs` (`TYPES`); the ids are
+   hashes of the types' GUIDs in the archive. The pin generator stops when the archive's
+   `isFastTravelDestination` types aren't that list.
 
 ### Input
 
@@ -256,39 +282,51 @@ its requests the same way (`crates/agent/src/provider/enshrouded/input.rs`):
 
 - It hooks the [client input builder](#what-is-found-how), which runs once a step (mode 0)
   and once a frame (mode 1) on the interface's thread, with the argument-agnostic callback
-  thunk: the mode is read from the eighth argument's stack slot, and a request is written
+  thunk: the mode is read from the eighth argument's stack slot, and requests are written
   just before a step pass. The builder rewrites a request only when the map raises an
-  event, so the request survives the pass and the step sends it as a change (seen live for
-  the waypoint, pings and fast travel). The agent never calls the builder itself, so a patch
-  that changed its arguments can't make the agent pass wrong ones. Written at `player_ui`'s
-  entry instead, requests were never sent.
+  event, so the request survives the pass and the step sends it (seen for the waypoint,
+  pings and fast travel). The agent never calls the builder itself, so a patch that changed
+  its arguments can't make the agent pass wrong ones.
 - The version is the old one plus one, with the high bit set (`1 << 31`, enshwick's scheme):
   a plain `+ 1` wasn't acted on.
-- One request at a time, on the builder's thread, only while the player is in a world, only
-  into a record that reads as one (all of it readable, a camera field of view a camera has),
-  and dropped if no step came within 2 s. Offsets are from reflection, with their types
-  checked.
+- A fast travel and a waypoint or ping wait in slots of their own (they're separate fields),
+  so a waypoint sent right after a teleport doesn't drop it; pings and the waypoint share a
+  field and go one a step. Requests are written only on the builder's thread, while the
+  player is in a world, into a record that reads as one (all of it readable and writable, a
+  camera field of view a camera has), and dropped if no step came within 2 s. Offsets,
+  sizes and `TeleporterType::Normal` come from reflection, with their types checked.
 
 ### Waypoint and pings
 
 `Capabilities::game_waypoint` and the protocol's `SetGameWaypoint` let the app set and clear
 the game's own waypoint: it mirrors what the player tracks in the app (a pin, a place, a
-friend), and clears only a waypoint it set. Seen in the game: the waypoint shows on the
-compass with its distance and on the game's map, and clears.
+friend) while the shown world is the game's, follows the target as it moves, clears only a
+waypoint it set and only in the world it set it in, clears it when the setting goes off,
+and leaves the game's waypoint alone while that's what's tracked (`lib/gameWaypoint.ts`).
+Seen in the game: the waypoint shows on the compass with its distance and on the game's
+map, and clears.
 
 A ping from the app is the same request with `isPing`. The server takes it and sends other
-players the ping event; the game doesn't show a player their own ping, so with no second
-player it was seen arriving at the server, not on another screen.
+players the ping event; the game doesn't show a player their own ping.
 
 Offline and hosting, `player_waypoint_selection` also gives the app every player's
 waypoint (`PlayerWaypoint`) and every ping, as live markers: a request it hasn't taken yet
 (a version other than `ServerConsumedPlayerInput.consumedWaypointAction`) with `isPing` set
-is a ping, counted once per version (the system sees a request on several calls before it
-takes it). Pings show for 30 s with the app's ping icon (`builtin:radio`), so the app knows
-its own when they come back; waypoints have a flag, and the player's own is left out when
-the app set it. Seen live: the waypoint set earlier, and each ping from the app once. As a
-joined client none of this is read (the server isn't here); see
-[planned features](../planned-features.md#enshrouded).
+is a ping, counted once per version and player. Pings show for 30 s with the app's ping
+icon (`builtin:radio`), so the app knows its own when they come back; waypoints have a flag.
+Seen live: the waypoint, and each ping from the app once. As a joined client none of this
+is read (the server isn't here); see [planned features](../planned-features.md#enshrouded).
+
+### Discovered places
+
+Each map marker's visibility is Hidden, Hint (seen from afar), Visible or Completed. A
+place turns Visible when the player reaches it and the game says "new location charted"
+(seen at a vault and a temple). The agent sends the Visible and Completed markers as the
+snapshot's `visited` places, and the app marks their pins found: the categories with
+`visitInside` in `game.json`, the places a player reaches (locations, camps, farms, mines,
+caves, dungeons, vaults, tombs, night sanctums, spires, fast travel points, the Hollow
+Halls). Seen: after the teleport tests, exactly the 15 places MapTest had been to. Enemy
+camps, Shroud roots and the like aren't marked: seen isn't done.
 
 ### Teleport
 
@@ -301,76 +339,85 @@ toast (the protocol's `TeleportResult.note`).
 **Exactly, offline and hosting.** The server gives a player that fast travels a `Teleport`
 component (`targetTransform`, `targetEntityId`, `applied`, `searchBestSpawnPosition`, which
 it sets) until its `teleport` system applies it, a few frames later. When the server runs
-here and the target has a height (a pin, a map spot on the pack's [ground](#ground), another
-player), the agent waits in that system for the row whose `Teleport` names the destination
-it asked for, still at that destination's position and not applied, within 10 s, and puts
-the exact spot in its place. That's the first write through a query column: only into a
-column the system declares as written, inside the system. The toast says "Teleporting by way
-of the Ancient Spire 1027 m away; with no room at the spot, you stay there".
+here and the target has a height, the agent waits in that system for the local player's row
+(the server entity whose fast travel request carries the version the agent wrote), whose
+`Teleport` still names the destination asked for, at its position and not applied, and puts
+the exact spot in its place. It stops waiting after 10 s, or after 2 s if its fast travel
+was never written (dropped or replaced), so a fast travel from the game's own map isn't
+redirected. Only a column the system declares as written is written, inside the system.
 
-What the server did with the spot, in MapTest World (offline):
+Which targets go exactly, for the pack's 2 197 pins:
+
+- Chests and collectibles (on the surface and underground), climbed spires and fast travel
+  points, and pins the player made where they stood: at their own height, 1 469 pins.
+- Map markers (locations, caves, camps...) and spots picked on the map: aimed under the
+  pack's ground (see [Ground](#ground)), 683 pins and 97% of the land.
+- Over water and outside the land mask: fast travel to the nearest destination, 45 pins.
+- Everything as a joined client: fast travel (the server isn't here).
+
+What the server did, in MapTest World (offline, enemies pacified for the underground series
+so a death would be about the landing):
 
 | Target | Height given | Where the player ended |
 |---|---|---|
-| Forest floor 180 m from a spire | ground + 1 m | On the ground, 1.8 m below the spot |
-| Valley floor 1 km away, mountain top 1.5 km away, far east 5 km away | ground (pack) + 0.5 to 1 m | On the ground, within 1.2 m of the height |
-| Ground just under the steepness limit | ground (pack) + 0.5 m | On the ground |
-| Deep in the Shroud | ground (pack) + 0.5 m | On the ground; the Shroud killed the low-level character in seconds |
-| A collectible in a cave, 45 m underground | the pin's + 0.5 m | On the cave floor; died within seconds, most likely to the enemies there |
-| Any spot | 0 (inside rock) | Refused: at the spire instead |
-| Any spot | 660 m above the ground | Accepted: fell to death |
-| A lake | the bed + 1 m (before `ground.bin` left water out) | Under water: drowned |
+| Valley floor, 2.5 m / 5 m / 10 m above the ground | as given | Fell; unhurt at 5 and 10 m with the default health. 14 m and 20 m killed |
+| Valley floor, 1.5 m / 4 m / 10 m under the ground | as given | Lifted onto the ground, unhurt |
+| Valley floor, 20 m under the ground | as given | Fell into the void under the ground, then the game put them back at the spire |
+| Inside rock | 0 | Refused: at the destination instead |
+| A golden chest on a slope, another by a river | the chest's | At the chest |
+| Ruins, a vault entrance and a cave passage at the foot of cliffs (the steepest pins in the pack), a crater in the far north-east | the pack's ground, 5 m under | On the ground, unhurt. The cave passage, aimed under the grid's lowest ground (1 070 m), fell 30 m and died; aimed under the marker's own height (892 m), it landed: why a marker's height counts where it's lower |
+| Inside the Shroud | the pack's ground | On the ground; the deadly Shroud then kills an unprotected character |
+| 11 chests and collectibles underground: 3 caves, 3 mines, 3 dungeons, a vault, a tomb | the pin's + 0.5 m | All on the floor at the spot. The 4 deaths after were the deadly Shroud |
+| A lake | the bed + 1 m (before water was left out) | Under water: drowned |
 
-So the game's spawn search makes room near the height given but doesn't search down: the
-height has to be right. That's why map spots take the pack's ground and get none over water
-or steep ground, why surface pins use the ground and not their own height, and why a spot
-without a height is plain fast travel. Underground pins are plain fast travel too: the one
-exact teleport into a cave killed the character within seconds and the cause wasn't
-confirmed, so it stays off until cave and dungeon teleports have been tested enough to
-trust. A joined client fast travels only: the server isn't here.
+**The fast travel cooldown.** The game ignores a fast travel asked for too soon after the
+last: 10 s after, dropped; 30 s after, taken. The agent refuses one within 30 s of the last
+and says how long to wait. Separately, the server once ignored a fast travel six minutes
+after the last one; asking again worked. The cause wasn't found.
 
 The destinations are the map markers whose type the game data marks as a fast travel
 destination: Ancient Spires, fast travel points, flame altars (the player's, and visitors'
-spawn altars) and the base marker. A marker's `markerType` is its type's GUID, and the FNV-1a
-hash of the GUID is the id `world.json` lists (`destinations.rs`).
-
-Seen in the game, offline as the host of MapTest World: fast travel to a spire 1.3 km away
-and to a fast travel point inside the Shroud, both landing on the destination's pad, and
-from the app's map with the toast. **The server doesn't check that the player has unlocked
-the destination:** neither had been reached, and the game greeted the first with "new
-location". Whether a dedicated server or another host checks it isn't known (no second
-machine here). Fast travel points can be deep in the Shroud.
+spawn altars) and the base marker. **The server doesn't check that the player has unlocked
+the destination** (seen offline). Whether a dedicated server or another host checks it
+isn't known. Fast travel works from inside the Shroud.
 
 ## Not done
 
 - **Waypoints and pings as a joined client.** No client system's query has them:
-  `PlayerWaypoint` is the server's (the client's copy wasn't found in any reflected query),
-  pings reach the client only as `UiPingEvent`s, and the interface's marker list
-  (`replicate_map_markers_for_ui`) holds the world's markers, not the waypoint, pings or the
-  player's own markers (checked by setting and pinging while reading it). Reading them needs
-  the engine's event queues or entity lookups, which aren't mapped.
-- **The player's own map markers** (the game's custom markers): not in any query found.
+  `PlayerWaypoint` is the server's, pings reach the client only as `UiPingEvent`s, and the
+  interface's marker list holds the world's markers, not the waypoint or pings. Reading them
+  needs the engine's event queues or entity lookups, which aren't mapped.
+- **The player's own map markers, the grave, quest markers, bases.** Not seen in the
+  marker list: MapTest has no custom markers, carries nothing to drop on death (no grave
+  marker appeared after a dozen deaths), has no quest markers and no base.
+- **Dungeon zones (`indoors`).** `PlayerState.dungeonZoneMapMarkerId` stayed 0 inside a
+  hidden temple, a tomb and a vault: it doesn't mark ordinary dungeons. The layer from the
+  ground covers caves and dungeons instead.
+- **Dying.** Not read.
 - **Other players' names** beyond the one-other-player case: nothing found names a player
   entity.
-- **Underground.** Nothing read says whether the player is in a cave or dungeon; the player
-  is always on the surface layer, and the underground layer is for browsing.
-- **Hosting.** The game hosts only Friends Only or Public (no invite-only mode). Hosting
-  MapTest World as Friends Only with a password was set up and then not started (it would
-  show the session to the owner's Steam friends), so the lobby, the Hosted world kind, sync
-  with a friend and the server reads while hosting weren't seen live. Offline, the server
-  runs in the same process as it would hosting, which is what was tested.
+- **Nearby creatures, time of day.** Not started; see
+  [planned features](../planned-features.md#enshrouded).
+- **Hosting.** Hosting MapTest World as Friends Only (even with a password) shows the
+  session to the owner's Steam friends, so it wasn't started: the lobby, the Hosted world
+  kind, sync with a friend and the server reads while hosting weren't seen live. Offline,
+  the server runs in the same process as it would hosting, which is what was tested.
 
 ## Testing
 
 - Saves are in `C:\Program Files (x86)\Steam\userdata\<id>\1203620\remote\`. The owner's
   real character and world are slot 1 (`character0.ksd`, `world0.ksd`): never load them.
   The throwaway character **MapTest** (`character1.ksd`) and world **MapTest World**
-  (`world1.ksd`, Relaxed, started Offline) are for testing.
+  (`world1.ksd`, started Offline) are for testing. Its difficulty is Custom: the Default
+  values with **Pacify Enemies** on (set from the world list's Edit, slot 2).
 - Synthetic clicks and keys work in the game's menus, on the left 1080p monitor too. The
   main menu shows the last character: use **Change** to pick MapTest, and in **Start a
   session** the owner's world is slot 1: click slot 2 first. The session modes are Offline,
   Friends Only and Public.
-- The game opens windowed at (-1900, 20), 1880 x 992, on the left monitor.
+- The game opened windowed at (-1900, 20), 1880 x 992, on the left monitor, and later
+  full screen on the main one: check before clicking.
+- The session mode screen opens on whatever was used last (the owner hosts Friends Only):
+  move to **Offline** before **Start**.
 - A research harness that injects the agent and talks to it over its pipe (hello, snapshots,
   teleport, detach) is quicker than the app for agent work; the app holds the pipe while it
   runs.
@@ -378,4 +425,4 @@ machine here). Fast travel points can be deep in the Shroud.
   focus. `PrintWindow` captures the game's own window without capturing whatever is in
   front of it.
 - Teleport tests kill a low-level character: in the air, under water, in the deadly Shroud
-  and among enemies. Respawn holds E.
+  and among enemies. Respawn holds E. Leave 30 s between fast travels.
