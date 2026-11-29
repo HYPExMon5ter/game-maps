@@ -87,6 +87,18 @@ class Placed(unittest.TestCase):
         layers = {p["position"]["y"]: p.get("layer") for p in enshrouded.build(w, ground)}
         self.assertEqual(layers, {795: None, 700: "caves"})
 
+    def test_a_chest_at_a_cliffs_foot_is_on_the_surface(self):
+        side = 8
+        heights = array.array("H", [int(800 * 16)] * side * side)
+        # The chest's own cell is a cliff top 40 m up (row 0 north; cells 1280 m): by that
+        # cell alone the chest would be 42 m under the ground.
+        heights[int((10240 - 2600) // 1280) * side + int(2600 // 1280)] = int(840 * 16)
+        self.assertEqual(enshrouded.Ground(heights.tobytes()).at(2600, 2600), 840)
+        ground = enshrouded.Ground(heights.tobytes())
+        w = world(placements={"a": [[2600, 798, 2600]]}, names={"a": "LootChest_Random_gold"})
+        [p] = enshrouded.build(w, ground)
+        self.assertNotIn("layer", p, "2 m under the foot of the cliff, not 42 m under its top")
+
 
 class Ground(unittest.TestCase):
     def test_row_zero_is_north(self):

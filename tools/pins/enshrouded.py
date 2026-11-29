@@ -141,13 +141,29 @@ class Ground:
         row = min(max(int((WORLD - z) // cell), 0), self.side - 1)
         return self.heights[row * self.side + col] * HEIGHT_STEP
 
+    def lowest(self, x: float, z: float) -> float:
+        """The lowest ground around (x, z): of the four cells nearest it and each one's
+        neighbours, as the app's `groundHeight` reads `ground.bin`. On a slope or at a
+        cliff's foot, a place is underground only when it's under all of that."""
+        cell = WORLD / self.side
+        x0 = int((x / cell - 0.5) // 1)
+        # Rows of this grid count from the north; the app's from the south.
+        y0 = int((z / cell - 0.5) // 1)
+        cells = []
+        for dx in range(-1, 3):
+            for dy in range(-1, 3):
+                col = min(max(x0 + dx, 0), self.side - 1)
+                row = min(max(self.side - 1 - (y0 + dy), 0), self.side - 1)
+                cells.append(self.heights[row * self.side + col])
+        return min(cells) * HEIGHT_STEP
+
 
 def with_layer(pins: list[dict], ground: Ground | None) -> list[dict]:
     if ground is None:
         return pins
     for p in pins:
         at = p["position"]
-        if at["y"] < ground.at(at["x"], at["z"]) - UNDERGROUND:
+        if at["y"] < ground.lowest(at["x"], at["z"]) - UNDERGROUND:
             p["layer"] = "caves"
     return pins
 

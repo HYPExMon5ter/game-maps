@@ -6,6 +6,7 @@
 
 import { gameAssetUrl } from './map3d'
 import type { Projection } from './projection'
+import type { WorldSnapshot } from './protocol'
 
 export interface GroundGrid {
   size: number
@@ -20,6 +21,14 @@ export interface GroundGrid {
 const STEPS_PER_METER = 16
 
 const grids = new Map<string, Promise<GroundGrid | null>>()
+/** The grids loaded so far, by game, for use without waiting. */
+const loaded = new Map<string, GroundGrid | null>()
+
+/**
+ * How far under the ground a place counts as underground, in metres: the pin generator's
+ * rule for chests and collectibles too (`tools/pins/enshrouded.py`).
+ */
+export const UNDERGROUND_METERS = 8
 
 /** The game's ground, or null if its map pack has none. Loaded once per game and page (a new
  * map pack reloads the page). */
@@ -29,9 +38,34 @@ export function loadGround(gameId: string, p: Projection, unitsPerMeter: number)
     grid = fetch(gameAssetUrl(gameId, 'ground.bin'))
       .then(async (res) => (res.ok ? groundGrid(await res.arrayBuffer(), p, unitsPerMeter) : null))
       .catch(() => null)
+      .then((g) => {
+        loaded.set(gameId, g)
+        return g
+      })
     grids.set(gameId, grid)
   }
   return grid
+}
+
+/**
+ * `snapshot` with the player's layer from the ground, for games whose agent can't tell
+ * (`layerFromGround`): underground when the player is more than [`UNDERGROUND_METERS`]
+ * under the lowest ground around them. Unchanged until the grid has loaded (it starts
+ * loading here), and where the pack has no ground (water, outside the world).
+ */
+export function withGroundLayer(snapshot: WorldSnapshot | null, gameId: string, p: Projection, unitsPerMeter: number): WorldSnapshot | null {
+  const local = snapshot?.local
+  if (!local) return snapshot
+  const grid = loaded.get(gameId)
+  if (grid === undefined) {
+    void loadGround(gameId, p, unitsPerMeter)
+    return snapshot
+  }
+  if (!grid) return snapshot
+  const ground = groundHeight(grid, local.position[p.east], local.position[p.north])
+  if (ground === null) return snapshot
+  const layer = local.position[p.up] < ground - UNDERGROUND_METERS * unitsPerMeter ? 'caves' : 'surface'
+  return layer === local.layer ? snapshot : { ...snapshot, local: { ...local, layer } }
 }
 
 export function groundGrid(bytes: ArrayBuffer, p: Projection, unitsPerMeter: number): GroundGrid | null {

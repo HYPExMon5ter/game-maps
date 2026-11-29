@@ -5,6 +5,7 @@
   "steamAppId": 1203620,
   "liveFeatures": true,
   "gameMap": true,
+  "layerFromGround": true,
   "engine": "keen",
   "unitsPerMeter": 1,
   "defaultHotkeys": [
@@ -53,7 +54,6 @@
     { "id": 7, "name": "Blackmire", "color": "#6d4c41" },
     { "id": 8, "name": "Cinder's Cradle", "color": "#ef5350" }
   ],
-  "biomeLayer": true,
   "groups": [
     { "id": "travel", "name": "Travel & Flame", "categories": ["spire", "fast-travel", "flame-shrine", "obelisk", "gem-forge"] },
     { "id": "places", "name": "Places", "categories": ["location", "camp", "farm", "mine", "cave"] },

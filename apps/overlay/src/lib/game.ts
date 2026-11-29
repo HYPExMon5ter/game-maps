@@ -79,6 +79,11 @@ export interface GameDefinition {
   /** The biomes in `biomes.bin` (a generated world's, or the map pack's), with the colour
    * the biome layer tints each with. */
   biomes?: { id: number; name: string; color?: string }[]
+  /**
+   * The agent can't tell when the player is underground: the app does, from the map pack's
+   * ground (`ground.bin`, see `lib/ground.ts`).
+   */
+  layerFromGround?: boolean
   /** Worlds are generated: each world's map and pins come from the running game. */
   worldMaps?: boolean
   /** Pins and pings can go on the game's own map (see `Capabilities.game_map`). */
