@@ -57,7 +57,7 @@ function useBackendSync(windowed: boolean) {
       events.snapshotUpdate((u) => {
         const { snapshot } = useStore.getState()
         // Lists stay the same arrays: whatever draws them can tell nothing changed.
-        if (snapshot) setSnapshot(u.local || u.others.length ? { ...snapshot, companions: undefined, environment: undefined, dropped_bag: undefined, dying: false, indoors: false, progress: undefined, visited: undefined, ...u } : null)
+        if (snapshot) setSnapshot(u.local || u.others.length ? { ...snapshot, companions: undefined, environment: undefined, dropped_bag: undefined, dying: false, indoors: false, progress: undefined, ...u } : null)
         else if (u.local) void backend.lastSnapshot().then(setSnapshot)
       }),
       events.overlayMode(async (mode) => {

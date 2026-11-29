@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GetForegroundWindow, GetWindowThreadProcessId, ASFW_ANY};
 
-use crate::diff::{creatures_changed, live_changed, markers_changed, world_changed};
+use crate::diff::{creatures_changed, live_changed, markers_changed, world_changed, visited_changed};
 use crate::hotkeys::{Hotkeys, KeyState};
 use crate::engine::Engine;
 use crate::provider::{to_unity, Provider};
@@ -561,7 +561,8 @@ impl<E: Engine> Ticker for Main<E> {
                 // has, so small moves add up instead of going unnoticed.
                 let markers = markers_changed(prev, &snap).then(|| std::mem::take(&mut snap.markers));
                 let creatures = creatures_changed(prev, &snap).then(|| std::mem::take(&mut snap.creatures));
-                if live || heartbeat || markers.is_some() || creatures.is_some() {
+                let visited = visited_changed(prev, &snap).then(|| std::mem::take(&mut snap.visited));
+                if live || heartbeat || markers.is_some() || creatures.is_some() || visited.is_some() {
                     let update = SnapshotUpdate {
                         frame: snap.frame,
                         local: snap.local,
@@ -574,7 +575,7 @@ impl<E: Engine> Ticker for Main<E> {
                         dying: snap.dying,
                         indoors: snap.indoors,
                         progress: snap.progress,
-                        visited: snap.visited,
+                        visited,
                     };
                     if s.outbox.try_send(Outgoing { session, message: AgentMessage::SnapshotUpdate(Box::new(update.clone())) }).is_ok() {
                         st.last_sent_at = Some(now);

@@ -18,6 +18,7 @@
 //! Fast travel to a destination is the game's own request (`input`), which the server takes
 //! for any destination it has, whether or not the player has unlocked it (seen live).
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -154,7 +155,12 @@ struct State {
     discovered: Option<u8>,
     pass: Pass,
     found: Vec<MapMarker>,
+    /// The entities in `found`, for a repeat to be skipped in constant time (its room is
+    /// reserved, so inserting never allocates).
+    seen: HashSet<u32>,
     known: Vec<MapMarker>,
+    /// Complete passes published (and resets), so readers know when `known` changed.
+    passes: u64,
 }
 
 /// The map's markers, as the last complete pass found them.
@@ -172,7 +178,14 @@ impl Default for MapMarkers {
             epoch: Instant::now(),
             collecting: AtomicBool::new(false),
             due_ms: AtomicU64::new(0),
-            state: Mutex::new(State { discovered: None, pass: Pass::default(), found: Vec::with_capacity(ROOM), known: Vec::with_capacity(ROOM) }),
+            state: Mutex::new(State {
+                discovered: None,
+                pass: Pass::default(),
+                found: Vec::with_capacity(ROOM),
+                seen: HashSet::with_capacity(ROOM),
+                known: Vec::with_capacity(ROOM),
+                passes: 0,
+            }),
         }
     }
 }
@@ -196,6 +209,7 @@ impl MapMarkers {
         self.collecting.store(true, Ordering::Relaxed);
         if restart {
             s.found.clear();
+            s.seen.clear();
         }
         s.discovered = Some(layout.discovered);
         for row in 0..view.rows() {
@@ -203,7 +217,7 @@ impl MapMarkers {
                 break;
             }
             if let Some(m) = layout.read(view, row) {
-                if !s.found.iter().any(|f| f.entity == m.entity) {
+                if s.seen.insert(m.entity) {
                     s.found.push(m);
                 }
             }
@@ -211,6 +225,7 @@ impl MapMarkers {
         if s.pass.done(now) {
             let s = &mut *s;
             std::mem::swap(&mut s.found, &mut s.known);
+            s.passes += 1;
             self.due_ms.store(s.pass.due, Ordering::Relaxed);
             self.collecting.store(false, Ordering::Relaxed);
         }
@@ -221,7 +236,9 @@ impl MapMarkers {
         if let Ok(mut s) = self.state.lock() {
             s.pass = Pass::default();
             s.found.clear();
+            s.seen.clear();
             s.known.clear();
+            s.passes += 1;
             self.due_ms.store(0, Ordering::Relaxed);
             self.collecting.store(false, Ordering::Relaxed);
         }
@@ -235,11 +252,19 @@ impl MapMarkers {
         }
     }
 
-    /// Where the places the player has discovered are (fixed point).
+    /// How many passes have been published: `known` changes only when this does.
+    pub fn passes(&self) -> u64 {
+        self.state.lock().map(|s| s.passes).unwrap_or(0)
+    }
+
+    /// Where the places the player has discovered are (fixed point), sorted, so the same
+    /// places compare equal from one pass to the next.
     pub fn discovered(&self) -> Vec<[i64; 3]> {
         let Ok(s) = self.state.lock() else { return Vec::new() };
         let Some(level) = s.discovered else { return Vec::new() };
-        s.known.iter().filter(|m| m.visibility.is_some_and(|v| v >= level)).map(|m| m.position).collect()
+        let mut places: Vec<[i64; 3]> = s.known.iter().filter(|m| m.visibility.is_some_and(|v| v >= level)).map(|m| m.position).collect();
+        places.sort_unstable();
+        places
     }
 
     /// The fast travel destination nearest `to` (fixed point), across the ground.

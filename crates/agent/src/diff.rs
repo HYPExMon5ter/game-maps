@@ -57,6 +57,10 @@ pub fn creatures_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
             .any(|(a, b)| a.id != b.id || a.kind != b.kind || a.position.distance_sq(b.position) > CREATURE_MOVE_EPSILON * CREATURE_MOVE_EPSILON)
 }
 
+pub fn visited_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
+    prev.visited != next.visited
+}
+
 pub fn markers_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
     prev.markers.len() != next.markers.len()
         || prev.markers.iter().zip(&next.markers).any(|(a, b)| {

@@ -204,8 +204,10 @@ pub struct SnapshotUpdate {
     pub indoors: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub progress: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub visited: Vec<Vec3>,
+    /// The places the game counts as discovered, only when they changed: a late-game world
+    /// has hundreds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visited: Option<Vec<Vec3>>,
 }
 
 impl SnapshotUpdate {
@@ -220,7 +222,9 @@ impl SnapshotUpdate {
         snapshot.dying = self.dying;
         snapshot.indoors = self.indoors;
         snapshot.progress = self.progress;
-        snapshot.visited = self.visited;
+        if let Some(visited) = self.visited {
+            snapshot.visited = visited;
+        }
         if let Some(markers) = self.markers {
             snapshot.markers = markers;
         }
@@ -764,6 +768,28 @@ mod tests {
             let back: AppMessage = decode_line(&encode_line(&msg)).unwrap();
             assert_eq!(back, msg);
         }
+    }
+
+    #[test]
+    fn an_update_without_places_keeps_them() {
+        let mut snap = WorldSnapshot { visited: vec![Vec3::new(1.0, 2.0, 3.0)], ..Default::default() };
+        let update = SnapshotUpdate {
+            frame: 2,
+            local: None,
+            others: vec![],
+            markers: None,
+            creatures: None,
+            companions: vec![],
+            environment: None,
+            dropped_bag: None,
+            dying: false,
+            indoors: false,
+            progress: vec![],
+            visited: None,
+        };
+        assert!(!String::from_utf8_lossy(&encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())))).contains("visited"));
+        update.apply(&mut snap);
+        assert_eq!(snap.visited.len(), 1);
     }
 
     #[test]

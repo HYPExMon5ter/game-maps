@@ -7,7 +7,7 @@ import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
 import { resolveTracked } from '../lib/tracking'
-import { mirrorWaypoint, type MirrorState } from '../lib/gameWaypoint'
+import { mirrorWaypoint, type MirrorInput, type MirrorState } from '../lib/gameWaypoint'
 import { loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
@@ -131,13 +131,14 @@ function useClearedDungeons() {
  */
 function useDiscoveredPlaces() {
   useEffect(() => {
-    let seen: { places: string; pins: Pin[] } | null = null
+    // The agent sends the places only when they change, so the list keeps its identity
+    // until then.
+    let seen: { places: Vec3[]; pins: Pin[] } | null = null
     return useStore.subscribe((s) => {
       const visited = s.snapshot?.visited
       if (!visited?.length || !s.game) return
-      const places = visited.map((v) => `${Math.round(v.x)},${Math.round(v.z)}`).join(';')
-      if (seen && seen.places === places && seen.pins === s.gamePins) return
-      seen = { places, pins: s.gamePins }
+      if (seen && seen.places === visited && seen.pins === s.gamePins) return
+      seen = { places: visited, pins: s.gamePins }
       const categories = new Set(s.game.categories.filter((c) => c.visitInside).map((c) => c.id))
       const known = new Set(s.user.found)
       const pins = discoveredPins(s.gamePins.filter((p) => categories.has(p.category)), visited).filter((p) => !known.has(p.id))
@@ -173,24 +174,45 @@ export function useGameWaypoint() {
     return p ? `${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}` : null
   })
   const state = useRef<MirrorState>({ world: null, set: null })
+  // One request at a time: a change while one is on its way is looked at when it's done,
+  // with the state it left.
+  const busy = useRef(false)
+  const latest = useRef<Omit<MirrorInput, 'now'> | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
     const position = target === null ? undefined : (() => {
       const [x, y, z] = target.split(',').map(Number)
       return { x, y, z }
     })()
     const targetIsGameWaypoint = tracked?.kind === 'live' && tracked.id.startsWith(GAME_WAYPOINT_MARKER)
-    const { action, next } = mirrorWaypoint(state.current, { enabled, world, target: position, targetIsGameWaypoint })
-    if (action === undefined) {
-      state.current = next
-      return
-    }
-    backend
-      .setGameWaypoint(action)
-      .then(() => {
+    const key = tracked ? (tracked.kind === 'point' ? `point:${tracked.name}` : `${tracked.kind}:${tracked.id}`) : undefined
+    latest.current = { enabled, world, target: position, targetIsGameWaypoint, key }
+    const step = () => {
+      clearTimeout(timer.current)
+      if (busy.current || !latest.current) return
+      const { action, next, wait } = mirrorWaypoint(state.current, { ...latest.current, now: Date.now() })
+      if (wait !== undefined) timer.current = setTimeout(step, wait)
+      if (action === undefined) {
         state.current = next
-      })
-      .catch((e: unknown) => logUiError(`could not ${action ? 'set' : 'clear'} the game's waypoint: ${String(e)}`))
+        return
+      }
+      busy.current = true
+      backend.setGameWaypoint(action).then(
+        () => {
+          state.current = next
+          busy.current = false
+          // What changed meanwhile; a failure waits for the next change instead.
+          step()
+        },
+        (e: unknown) => {
+          busy.current = false
+          logUiError(`could not ${action ? 'set' : 'clear'} the game's waypoint: ${String(e)}`)
+        },
+      )
+    }
+    step()
   }, [enabled, world, target, tracked])
+  useEffect(() => () => clearTimeout(timer.current), [])
 }
 
 /** Keeps the game's own map in line with the player's pins in the world they're in. */

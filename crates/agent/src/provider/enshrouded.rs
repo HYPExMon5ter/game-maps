@@ -207,6 +207,8 @@ pub struct Enshrouded {
     session: Session,
     /// Which of the player's own worlds is loaded (see `saves`).
     own_world: OwnWorld,
+    /// The discovered places, as of the marker pass numbered first.
+    visited: (u64, Vec<game_maps_protocol::Vec3>),
 }
 
 /// What's known of the loaded world when it's the player's own.
@@ -247,6 +249,7 @@ impl Enshrouded {
             player_name: None,
             session: Session::default(),
             own_world: OwnWorld::default(),
+            visited: (0, Vec::new()),
         };
         if provider.steam().is_none() {
             provider.reads.note("Steam isn't started yet: no multiplayer session until it is".into());
@@ -540,7 +543,13 @@ impl Provider<KeenEngine> for Enshrouded {
         }
         snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None });
         snap.markers = self.server_markers(Some(local));
-        snap.visited = self.markers.as_ref().map(|m| m.discovered().into_iter().map(to_proto).collect()).unwrap_or_default();
+        if let Some(m) = &self.markers {
+            let passes = m.passes();
+            if self.visited.0 != passes {
+                self.visited = (passes, m.discovered().into_iter().map(to_proto).collect());
+            }
+            snap.visited = self.visited.1.clone();
+        }
         let lobby = self.lobby();
         // Entities don't say whose they are; with one other player in the lobby, it's them.
         let only_other = lobby.as_ref().filter(|l| l.others.len() == 1 && players.others.len() == 1).map(|l| l.others[0].clone());
