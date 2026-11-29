@@ -10,6 +10,7 @@
 //! Positions come in 32.32 fixed-point metres with Y up, east = +X and north = +Z, which is
 //! the agent's convention already once converted to metres ([`to_proto`]).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -93,8 +94,14 @@ impl KeenEngine {
     pub fn watch(&self, query: Arc<SystemQuery>, read: impl Fn(&SystemQuery, usize) + Send + Sync + 'static) -> Result<(), String> {
         let q = query.clone();
         let cost = Mutex::new(Vec::with_capacity(COST_SAMPLE));
+        // Timed until the sample is taken; after that a call costs only the read.
+        let sampling = AtomicBool::new(true);
         let callback = move |call: crate::hook::Call| {
             let ctx = call.first;
+            if !sampling.load(Ordering::Relaxed) {
+                read(&q, ctx);
+                return;
+            }
             let started = Instant::now();
             read(&q, ctx);
             let took = started.elapsed();
@@ -102,6 +109,7 @@ impl KeenEngine {
             if c.len() < COST_SAMPLE {
                 c.push(took);
                 if c.len() == COST_SAMPLE {
+                    sampling.store(false, Ordering::Relaxed);
                     c.sort_unstable();
                     let us = |d: Duration| d.as_secs_f64() * 1e6;
                     // The worst calls are mostly the worker thread being preempted mid-read.

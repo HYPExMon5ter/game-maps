@@ -1,29 +1,37 @@
-//! The game's fast travel destinations (Ancient Spires, fast travel points and flame
-//! altars), from the map's own marker list: `replicate_map_markers_for_ui` goes through
-//! every map marker the client has, every frame, with its entity, its `MapMarker` and where
-//! it is. A marker's type is the GUID of its `MapMarkerType`, whose FNV-1a hash is the id the
-//! game data gives the type (`markerId`).
+//! The game's map markers, from the map's own marker list: `replicate_map_markers_for_ui`
+//! goes through every map marker the client has, every frame, with its entity, its
+//! `MapMarker`, where it is and (an optional column its reflection record doesn't name) its
+//! `MapMarkerVisibilityState`. A marker's type is the GUID of its `MapMarkerType`, whose
+//! FNV-1a hash is the id the game data gives the type (`markerId`).
 //!
-//! The system runs a couple of thousand times a second, a few dozen markers each time, and
-//! destinations rarely change, so the list is read in one short pass every few seconds and
-//! the system is left alone in between.
+//! The system is entered about 2 000 times a second, with a few dozen of the markers each
+//! time, so the list is read in passes: every [`REFRESH`], the calls of [`PASS`] (many
+//! frames, so every marker comes by) are collected and then published whole. Between
+//! passes the callback returns before building a view. A pass whose calls stop for [`GAP`]
+//! (a loading screen, leaving the world) starts over rather than publish a part of one
+//! world's list, and leaving a world drops the list ([`MapMarkers::reset`]).
 //!
 //! Fast travel to a destination is the game's own request (`input`), which the server takes
 //! for any destination it has, whether or not the player has unlocked it (seen live).
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use keen_runtime::{fnv1a32, mem, Keen, QueryView, SystemQuery};
 
 pub const SYSTEM: &str = "replicate_map_markers_for_ui";
+/// The optional column read: each marker's visibility.
+pub const VISIBILITY: &str = "MapMarkerVisibilityState";
 
-/// How often the destinations are read again.
-const REFRESH: Duration = Duration::from_secs(5);
+/// How often the list is read again.
+const REFRESH: Duration = Duration::from_secs(2);
 /// How long a pass lasts: several frames, so every marker has come by.
 const PASS: Duration = Duration::from_millis(250);
-/// Room for the destinations, kept so a pass doesn't allocate inside the game's system.
-const ROOM: usize = 512;
+/// Calls further apart than this end a pass unfinished.
+const GAP: Duration = Duration::from_millis(200);
+/// Room for the markers, kept so a pass doesn't allocate inside the game's system.
+const ROOM: usize = 4096;
 
 /// The marker types players can fast travel to (`isFastTravelDestination` in the game
 /// data), by id, with what the game calls them. `tools/pins/enshrouded.py` stops when the
@@ -36,6 +44,17 @@ const TYPES: [(u32, &str); 6] = [
     (1784071603, "Visitor's spawn altar"),
     (3450519378, "base"),
 ];
+
+/// One map marker, as the list had it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MapMarker {
+    pub entity: u32,
+    /// Its type's id (`markerId` in the game data).
+    pub kind: u32,
+    pub position: [i64; 3],
+    /// `keen::ecs::MapMarkerVisibilityType`, when its column reads.
+    pub visibility: Option<u8>,
+}
 
 /// A place the player can fast travel to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,6 +71,7 @@ pub struct Layout {
     marker_type: usize,
     transform: usize,
     position: usize,
+    visibility: Option<(usize, usize)>,
 }
 
 impl Layout {
@@ -63,75 +83,156 @@ impl Layout {
         if keen.type_info("keen::MapMarkerTypeReference").map_err(|e| e.to_string())?.size != 16 {
             return Err("MapMarkerTypeReference isn't a GUID".into());
         }
+        let visibility = query.index(VISIBILITY).map(|column| f("keen::ecs::MapMarkerVisibilityState", "visibility", "keen::ecs::MapMarkerVisibilityType").map(|at| (column, at))).transpose()?;
         Ok(Self {
             marker,
             marker_type: f("keen::ecs::MapMarker", "markerType", "keen::MapMarkerTypeReference")?,
             transform,
             position: f("keen::ecs::RenderTransform", "transform", "keen::WorldTransform")? + f("keen::WorldTransform", "position", "keen::WorldPosition")?,
+            visibility,
         })
+    }
+
+    fn read(&self, view: &QueryView, row: usize) -> Option<MapMarker> {
+        let marker = view.component(row, self.marker)?;
+        let kind = fnv1a32(mem::try_bytes(marker + self.marker_type, 16)?);
+        let position = mem::try_read::<[i64; 3]>(view.component(row, self.transform)? + self.position)?;
+        let visibility = self.visibility.and_then(|(column, at)| mem::try_read::<u8>(view.component(row, column)? + at));
+        Some(MapMarker { entity: view.entity(row)?, kind, position, visibility })
     }
 }
 
-/// What the passes found.
-pub struct Destinations {
-    state: Mutex<State>,
+/// When to collect, as times in ms since the markers were made.
+#[derive(Debug, Default)]
+struct Pass {
+    /// The next pass starts at this time.
+    due: u64,
+    /// When the pass going on started, and when its last call was.
+    started: Option<(u64, u64)>,
+}
+
+impl Pass {
+    /// At a call at `now`: whether to collect it, and whether what was collected so far must
+    /// go (a new pass).
+    fn call(&mut self, now: u64) -> Option<bool> {
+        let restart = match self.started {
+            Some((_, last)) if now.saturating_sub(last) > GAP.as_millis() as u64 => true,
+            Some(_) => false,
+            None if now >= self.due => true,
+            None => return None,
+        };
+        let start = if restart { now } else { self.started.map_or(now, |(s, _)| s) };
+        self.started = Some((start, now));
+        Some(restart)
+    }
+
+    /// After a collected call at `now`: whether the pass is complete.
+    fn done(&mut self, now: u64) -> bool {
+        let done = self.started.is_some_and(|(start, _)| now.saturating_sub(start) >= PASS.as_millis() as u64);
+        if done {
+            self.started = None;
+            self.due = now + REFRESH.as_millis() as u64;
+        }
+        done
+    }
 }
 
 struct State {
-    /// When the last pass ended, and when the one going on started.
-    last: Option<Instant>,
-    pass: Option<Instant>,
-    found: Vec<Destination>,
-    known: Vec<Destination>,
+    pass: Pass,
+    found: Vec<MapMarker>,
+    known: Vec<MapMarker>,
 }
 
-impl Default for Destinations {
+/// The map's markers, as the last complete pass found them.
+pub struct MapMarkers {
+    epoch: Instant,
+    /// A pass is going on, or due at `due_ms`: the fast check before a view is built.
+    collecting: AtomicBool,
+    due_ms: AtomicU64,
+    state: Mutex<State>,
+}
+
+impl Default for MapMarkers {
     fn default() -> Self {
-        Self { state: Mutex::new(State { last: None, pass: None, found: Vec::with_capacity(ROOM), known: Vec::with_capacity(ROOM) }) }
+        Self {
+            epoch: Instant::now(),
+            collecting: AtomicBool::new(false),
+            due_ms: AtomicU64::new(0),
+            state: Mutex::new(State { pass: Pass::default(), found: Vec::with_capacity(ROOM), known: Vec::with_capacity(ROOM) }),
+        }
     }
 }
 
-impl Destinations {
-    /// Inside the system: adds this call's destinations to a pass, if one is going on or
-    /// due. Never waits.
+impl MapMarkers {
+    fn now(&self) -> u64 {
+        self.epoch.elapsed().as_millis() as u64
+    }
+
+    /// Whether this call of the system is wanted: a pass is going on or due. Cheap: checked
+    /// before the call's view is built.
+    pub fn wanted(&self) -> bool {
+        self.collecting.load(Ordering::Relaxed) || self.now() >= self.due_ms.load(Ordering::Relaxed)
+    }
+
+    /// Inside the system: adds this call's markers to the pass. Never waits or allocates.
     pub fn read(&self, layout: &Layout, view: &QueryView) {
         let Ok(mut s) = self.state.try_lock() else { return };
-        let now = Instant::now();
-        let started = match s.pass {
-            Some(started) => started,
-            None if s.last.is_none_or(|at| now.duration_since(at) >= REFRESH) => {
-                s.found.clear();
-                s.pass = Some(now);
-                now
-            }
-            None => return,
-        };
+        let now = self.now();
+        let Some(restart) = s.pass.call(now) else { return };
+        self.collecting.store(true, Ordering::Relaxed);
+        if restart {
+            s.found.clear();
+        }
         for row in 0..view.rows() {
-            let Some(marker) = view.component(row, layout.marker) else { continue };
-            let Some(guid) = mem::try_bytes(marker + layout.marker_type, 16) else { continue };
-            let Some(name) = name_of(fnv1a32(guid)) else { continue };
-            let (Some(entity), Some(position)) = (view.entity(row), view.component(row, layout.transform).and_then(|t| mem::try_read::<[i64; 3]>(t + layout.position))) else { continue };
-            if s.found.len() < ROOM && !s.found.iter().any(|d| d.entity == entity) {
-                s.found.push(Destination { entity, name, position });
+            if s.found.len() == ROOM {
+                break;
+            }
+            if let Some(m) = layout.read(view, row) {
+                if !s.found.iter().any(|f| f.entity == m.entity) {
+                    s.found.push(m);
+                }
             }
         }
-        if now.duration_since(started) >= PASS {
+        if s.pass.done(now) {
             let s = &mut *s;
             std::mem::swap(&mut s.found, &mut s.known);
-            s.pass = None;
-            s.last = Some(now);
+            self.due_ms.store(s.pass.due, Ordering::Relaxed);
+            self.collecting.store(false, Ordering::Relaxed);
         }
     }
 
-    /// The destination nearest `to` (fixed point), across the ground.
-    pub fn nearest(&self, to: [i64; 3]) -> Option<Destination> {
-        let s = self.state.lock().ok()?;
-        nearest(&s.known, to)
+    /// Forgets the list: the player left the world. The next call starts a pass.
+    pub fn reset(&self) {
+        if let Ok(mut s) = self.state.lock() {
+            s.pass = Pass::default();
+            s.found.clear();
+            s.known.clear();
+            self.due_ms.store(0, Ordering::Relaxed);
+            self.collecting.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// Runs `f` on the markers of the last complete pass.
+    pub fn with<T>(&self, f: impl FnOnce(&[MapMarker]) -> T) -> T {
+        match self.state.lock() {
+            Ok(s) => f(&s.known),
+            Err(_) => f(&[]),
+        }
+    }
+
+    /// The fast travel destination nearest `to` (fixed point), across the ground.
+    pub fn nearest_destination(&self, to: [i64; 3]) -> Option<Destination> {
+        self.with(|known| nearest(&destinations(known), to))
     }
 }
 
 fn name_of(type_id: u32) -> Option<&'static str> {
     TYPES.iter().find(|(id, _)| *id == type_id).map(|(_, name)| *name)
+}
+
+/// The fast travel destinations among `markers`.
+fn destinations(markers: &[MapMarker]) -> Vec<Destination> {
+    markers.iter().filter_map(|m| Some(Destination { entity: m.entity, name: name_of(m.kind)?, position: m.position })).collect()
 }
 
 /// Distance across the ground between two fixed-point positions, in metres.
@@ -164,8 +265,41 @@ mod tests {
     }
 
     #[test]
-    fn fast_travel_types_are_known_by_their_ids() {
-        assert_eq!(name_of(2708501182), Some("Ancient Spire"));
-        assert_eq!(name_of(2949516383), None);
+    fn destinations_are_the_fast_travel_types() {
+        let marker = |entity, kind| MapMarker { entity, kind, position: at(0.0, 0.0), visibility: Some(2) };
+        let found = destinations(&[marker(1, 2708501182), marker(2, 2949516383)]);
+        assert_eq!(found.iter().map(|d| (d.entity, d.name)).collect::<Vec<_>>(), vec![(1, "Ancient Spire")]);
+    }
+
+    #[test]
+    fn a_pass_collects_its_calls_and_waits_for_the_next() {
+        let mut p = Pass::default();
+        assert_eq!(p.call(0), Some(true), "the first pass is due at once");
+        assert!(!p.done(0));
+        assert_eq!(p.call(100), Some(false));
+        assert!(p.done(260), "complete after PASS");
+        assert_eq!(p.call(300), None, "nothing until the next is due");
+        assert_eq!(p.call(260 + REFRESH.as_millis() as u64), Some(true));
+    }
+
+    #[test]
+    fn a_pass_whose_calls_stop_starts_over() {
+        let mut p = Pass::default();
+        assert_eq!(p.call(0), Some(true));
+        assert!(!p.done(100));
+        // A loading screen: the next call comes much later, maybe in another world.
+        assert_eq!(p.call(5_000), Some(true), "what was found before goes");
+        assert!(!p.done(5_000), "and the pass is timed from here");
+        assert!(p.done(5_250));
+    }
+
+    #[test]
+    fn leaving_the_world_drops_the_list() {
+        let markers = MapMarkers::default();
+        markers.state.lock().unwrap().known.push(MapMarker { entity: 9, kind: 2708501182, position: at(1.0, 1.0), visibility: None });
+        assert!(markers.nearest_destination(at(0.0, 0.0)).is_some());
+        markers.reset();
+        assert!(markers.nearest_destination(at(0.0, 0.0)).is_none());
+        assert!(markers.wanted());
     }
 }
