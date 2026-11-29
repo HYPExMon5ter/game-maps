@@ -271,6 +271,15 @@ impl MapMarkers {
     pub fn nearest_destination(&self, to: [i64; 3]) -> Option<Destination> {
         self.with(|known| nearest(&destinations(known), to))
     }
+
+    /// The destination nearest `to` the player has unlocked (discovered, as the game's map
+    /// shows it): what the game's own map lets a player fast travel to.
+    pub fn nearest_unlocked(&self, to: [i64; 3]) -> Option<Destination> {
+        let Ok(s) = self.state.lock() else { return None };
+        let level = s.discovered?;
+        let unlocked: Vec<MapMarker> = s.known.iter().filter(|m| m.visibility.is_some_and(|v| v >= level)).copied().collect();
+        nearest(&destinations(&unlocked), to)
+    }
 }
 
 fn name_of(type_id: u32) -> Option<&'static str> {

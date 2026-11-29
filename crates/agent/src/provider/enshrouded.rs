@@ -179,14 +179,24 @@ impl Reads {
 /// Tells a newly loaded world from the one before by the client's simulation tick.
 #[derive(Debug, Default)]
 struct Session {
-    last_tick: Option<u32>,
+    /// The tick the local player was last seen at, and when.
+    last: Option<(u32, Instant)>,
 }
 
+/// The player not seen for this long has been out of the world (a menu, a pause, a load).
+const AWAY: Duration = Duration::from_secs(1);
+/// After being away, the same world goes on within this many ticks of where it was: its
+/// simulation stood still (a 12 s pause moved it by 1). A world loaded anew starts from
+/// zero and is first seen near a thousand.
+const SAME_WORLD_TICKS: u32 = 50;
+
 impl Session {
-    /// The local player was seen at simulation tick `tick`: whether that's a new world.
-    fn saw(&mut self, tick: u32) -> bool {
-        let new = self.last_tick.is_some_and(|last| tick < last);
-        self.last_tick = Some(tick);
+    /// The local player was seen at simulation tick `tick`, at `now`: whether that's a new
+    /// world. The tick goes back when one is loaded in the place of the last, and jumps
+    /// when the last was left within its first seconds and the new one took longer to load.
+    fn saw(&mut self, tick: u32, now: Instant) -> bool {
+        let new = self.last.is_some_and(|(last, at)| tick < last || (now.duration_since(at) >= AWAY && tick - last > SAME_WORLD_TICKS));
+        self.last = Some((tick, now));
         new
     }
 }
@@ -591,7 +601,7 @@ impl Provider<KeenEngine> for Enshrouded {
         let mut snap = WorldSnapshot { frame, ..Default::default() };
         let Some(players) = self.players() else { return snap };
         let Some((local, pose, tick, _)) = players.local else { return snap };
-        if self.session.saw(tick) {
+        if self.session.saw(tick, Instant::now()) {
             self.new_world();
         }
         self.follow_journey(pose.position);
@@ -656,8 +666,12 @@ impl Provider<KeenEngine> for Enshrouded {
                 players.others.iter().find(|(e, _, _)| Some(*e) == entity).map(|(_, pose, _)| pose.position).ok_or("player not found")?
             }
         };
+        let joined = self.lobby().is_some_and(|l| !l.owned);
         let markers = self.markers.as_ref().ok_or("fast travel destinations are unavailable")?;
-        let d = markers.nearest_destination(to).ok_or("the game's fast travel destinations aren't known yet; try again in a few seconds")?;
+        let nearest = markers.nearest_destination(to).ok_or("the game's fast travel destinations aren't known yet; try again in a few seconds")?;
+        // In someone else's world, only what the game's own map allows: unlocked destinations.
+        let d = if joined { markers.nearest_unlocked(to).ok_or("you haven't unlocked a fast travel destination in this world yet")? } else { nearest };
+        let unlocked_only = joined && d.entity != nearest.entity;
         let exact = has_height && self.exact && self.server.as_ref().is_some_and(|s| s.here());
         let away = markers::ground_distance(d.position, to);
         let now = Instant::now();
@@ -666,6 +680,9 @@ impl Provider<KeenEngine> for Enshrouded {
         self.journey = Some(journey);
         if exact {
             return Ok(Some(format!("Teleporting by way of the {} {away:.0} m away; with no room at the spot, you stay there", d.name)));
+        }
+        if unlocked_only {
+            return Ok(Some(format!("Fast travelling to the nearest {} you've unlocked, {away:.0} m from there: in someone else's world, only those", d.name)));
         }
         Ok(Some(format!("Fast travelling to the nearest {}, {away:.0} m from there", d.name)))
     }
@@ -682,11 +699,21 @@ mod tests {
     #[test]
     fn a_world_loaded_again_starts_its_tick_over() {
         let mut s = Session::default();
-        assert!(!s.saw(33_039), "the first world seen");
-        assert!(!s.saw(33_870));
-        assert!(!s.saw(33_871), "a pause: on from where it was");
-        assert!(s.saw(976), "quit and loaded again");
-        assert!(!s.saw(1_200));
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        assert!(!s.saw(33_039, at(0)), "the first world seen");
+        assert!(!s.saw(33_060, at(500)), "played on, seen all along");
+        assert!(!s.saw(33_061, at(12_500)), "a pause: on from where it was");
+        assert!(s.saw(976, at(60_000)), "quit and loaded again");
+        assert!(!s.saw(1_000, at(60_500)));
+    }
+
+    #[test]
+    fn a_world_left_early_and_one_loaded_later_is_new_too() {
+        let mut s = Session::default();
+        let t0 = Instant::now();
+        assert!(!s.saw(500, t0));
+        assert!(s.saw(976, t0 + Duration::from_secs(40)), "higher, but after being away");
     }
 
     #[test]
