@@ -129,6 +129,17 @@ class Ground(unittest.TestCase):
         self.assertEqual(g[0, 4], 800 * 16)
 
 
+class Shroud(unittest.TestCase):
+    def test_a_cell_takes_the_highest_zone_in_it_and_the_void_is_none(self):
+        fog = np.zeros((8, 8, 2), dtype=np.uint8)
+        fog[0, 0, 1] = 3  # north-west corner: zone 3 in one texel
+        fog[7, 7, 1] = enshrouded.OUTSIDE  # south-east corner: the void
+        fog[0, 7, 0] = 40  # north-east corner: the Shroud's edge, depth only
+        fog[7, 7, 0] = 255
+        g = enshrouded.shroud_grid(fog, 2)
+        self.assertEqual(g.tolist(), [[0, 0], [3, 1]])
+
+
 class Projection(unittest.TestCase):
     def test_world_square(self):
         p = enshrouded.projection()

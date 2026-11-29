@@ -297,6 +297,28 @@ def write_ground(d: dict, out: str) -> int:
     return int(np.count_nonzero(grid))
 
 
+def shroud_grid(fog: np.ndarray, side: int) -> np.ndarray:
+    """The Shroud's zone (1 to 10, 1 at its edges; 0 for none) of each cell of a `side` grid, row 0 south:
+    the highest in the cell, so a cell the Shroud touches counts. `fog` is the north-up
+    FogZone mosaic, its G channel the zone (16 outside the world). Whether a zone kills
+    depends on the player's flame level, which the map doesn't know."""
+    zone = fog[..., 1]
+    step = zone.shape[0] // side
+    # The zone channel misses the Shroud's edges, where only R (how deep inside) is set: a
+    # player died to the deadly Shroud at such a spot. Those count as zone 1.
+    zone = np.where(zone == OUTSIDE, 0, np.where((zone == 0) & (fog[..., 0] > 0), 1, zone))[: side * step, : side * step]
+    cells = zone.reshape(side, step, side, step).max(axis=(1, 3))
+    return cells[::-1].astype(np.uint8)
+
+
+def write_shroud(d: dict, out: str) -> int:
+    """`shroud.bin` (see `shroud_grid`), at the ground grid's 8 m; returns the Shroud's cells."""
+    grid = shroud_grid(d["fog"], d["height"].shape[0])
+    with open(os.path.join(out, "shroud.bin"), "wb") as f:
+        f.write(grid.tobytes())
+    return int(np.count_nonzero(grid))
+
+
 def write_icons(data: str, out: str) -> None:
     src = os.path.join(data, "icons")
     dst = os.path.join(out, "icons", "game")
@@ -338,10 +360,11 @@ def main() -> None:
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     biomes = write_biomes(d, args.out)
     ground = write_ground(d, args.out)
+    shroud = write_shroud(d, args.out)
     write_icons(args.data, args.out)
     terrain = write_terrain(d, args.out)
     mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
-    print(f"ground heights for {ground} cells")
+    print(f"ground heights for {ground} cells, the Shroud in {shroud}")
     print(f"tiles z{zooms[0]}..{zooms[1]}, biomes {[b['name'] for b in biomes]}, terrain z{terrain['minNativeZoom']}..{terrain['maxNativeZoom']}")
     print("projection:", json.dumps(projection()))
     print("biomes:", json.dumps(biomes))

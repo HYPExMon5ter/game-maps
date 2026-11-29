@@ -16,6 +16,7 @@ games/*/icons/game/
 games/*/preview*.png
 games/*/biomes.bin
 games/*/ground.bin
+games/*/shroud.bin
 games/*/biomes.json
 
 # .NET build output of the map tools.
