@@ -54,9 +54,15 @@ const SESSION_EVERY: Duration = Duration::from_secs(1);
 const STEAM_EVERY: Duration = Duration::from_secs(5);
 /// How often the save folder is looked at for the loaded world's save.
 const SAVE_LOOK_EVERY: Duration = Duration::from_secs(5);
-/// After a fast travel the game ignores another one for a while: 10 s later it was ignored,
-/// 30 s later taken (seen in the game).
-const TRAVEL_COOLDOWN: Duration = Duration::from_secs(30);
+/// The server takes every fast travel request but ignores one asked for within about 10 s of
+/// the last (5 s and 10 s after were ignored, 13 s after was taken), and once ignored one
+/// six minutes after; nothing readable says so. So the agent watches for the player to
+/// arrive, and asks again this often until then.
+const TRAVEL_AGAIN: Duration = Duration::from_secs(6);
+/// A fast travel the player hasn't arrived from after this long is given up.
+const TRAVEL_GIVE_UP: Duration = Duration::from_secs(30);
+/// Within this of the destination (or the exact spot) the player has arrived, in metres.
+const ARRIVED_METRES: f64 = 50.0;
 /// Room for the players `player_ui` sees, kept so its callback doesn't allocate.
 const PLAYER_ROOM: usize = 16;
 
@@ -196,8 +202,8 @@ pub struct Enshrouded {
     server: Option<Arc<Server>>,
     /// The server's `teleport` system is watched: exact teleports can be placed.
     exact: bool,
-    /// When the last fast travel was asked for: the game ignores another for a while after.
-    last_travel: Option<Instant>,
+    /// The fast travel the player hasn't arrived from yet.
+    journey: Option<Journey>,
     steam: Option<Steam>,
     /// When Steam was last looked for, while it's missing.
     steam_looked: Option<Instant>,
@@ -209,6 +215,22 @@ pub struct Enshrouded {
     own_world: OwnWorld,
     /// The discovered places, as of the marker pass numbered first.
     visited: (u64, Vec<game_maps_protocol::Vec3>),
+}
+
+/// A fast travel on its way: asked again until the player arrives.
+#[derive(Debug, Clone, Copy)]
+struct Journey {
+    destination: markers::Destination,
+    /// The exact spot, when the server places the player there.
+    to: Option<[i64; 3]>,
+    started: Instant,
+    asked: Instant,
+}
+
+impl Journey {
+    fn arrived(&self, here: [i64; 3]) -> bool {
+        markers::ground_distance(here, self.destination.position) < ARRIVED_METRES || self.to.is_some_and(|to| markers::ground_distance(here, to) < ARRIVED_METRES)
+    }
 }
 
 /// What's known of the loaded world when it's the player's own.
@@ -242,7 +264,7 @@ impl Enshrouded {
             markers: None,
             server: None,
             exact: false,
-            last_travel: None,
+            journey: None,
             steam: None,
             steam_looked: None,
             lobby: None,
@@ -473,6 +495,36 @@ impl Enshrouded {
         self.lobby.as_ref().and_then(|(_, l)| l.clone())
     }
 
+    /// Asks the server for `journey`'s fast travel, and for the exact spot if it has one.
+    fn travel(&self, journey: &Journey) -> Result<(), String> {
+        let number = self.requests()?.travel(journey.destination.entity);
+        if let (Some(to), Some(server)) = (journey.to, &self.server) {
+            server.place_next(number, journey.destination.entity, journey.destination.position, to);
+        }
+        Ok(())
+    }
+
+    /// Asks again for a fast travel the server ignored, until the player arrives.
+    fn follow_journey(&mut self, here: [i64; 3]) {
+        let Some(mut journey) = self.journey else { return };
+        if journey.arrived(here) {
+            self.journey = None;
+            return;
+        }
+        if journey.started.elapsed() >= TRAVEL_GIVE_UP {
+            self.journey = None;
+            self.reads.note(format!("the game didn't fast travel to the {} in {} s", journey.destination.name, TRAVEL_GIVE_UP.as_secs()));
+            return;
+        }
+        if journey.asked.elapsed() >= TRAVEL_AGAIN {
+            journey.asked = Instant::now();
+            self.journey = Some(journey);
+            if self.travel(&journey).is_ok() {
+                self.reads.note(format!("asked the game again to fast travel to the {}", journey.destination.name));
+            }
+        }
+    }
+
     /// A world was loaded in the place of the one before: forget what was read from it.
     fn new_world(&mut self) {
         self.own_world = OwnWorld { count: self.own_world.count, ..Default::default() };
@@ -485,6 +537,7 @@ impl Enshrouded {
         if let Some(r) = &self.requests {
             r.clear();
         }
+        self.journey = None;
         self.reads.note("a new world was loaded".into());
     }
 
@@ -541,6 +594,7 @@ impl Provider<KeenEngine> for Enshrouded {
         if self.session.saw(tick) {
             self.new_world();
         }
+        self.follow_journey(pose.position);
         snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None });
         snap.markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
@@ -602,17 +656,15 @@ impl Provider<KeenEngine> for Enshrouded {
                 players.others.iter().find(|(e, _, _)| Some(*e) == entity).map(|(_, pose, _)| pose.position).ok_or("player not found")?
             }
         };
-        if let Some(wait) = self.last_travel.map(|at| TRAVEL_COOLDOWN.saturating_sub(at.elapsed())).filter(|w| !w.is_zero()) {
-            return Err(format!("the game doesn't fast travel again so soon: wait {} s", wait.as_secs() + 1));
-        }
         let markers = self.markers.as_ref().ok_or("fast travel destinations are unavailable")?;
         let d = markers.nearest_destination(to).ok_or("the game's fast travel destinations aren't known yet; try again in a few seconds")?;
-        let requests = self.requests()?;
-        let travel = requests.travel(d.entity);
-        self.last_travel = Some(Instant::now());
+        let exact = has_height && self.exact && self.server.as_ref().is_some_and(|s| s.here());
         let away = markers::ground_distance(d.position, to);
-        if let Some(server) = self.server.as_ref().filter(|s| has_height && self.exact && s.here()) {
-            server.place_next(travel, d.entity, d.position, to);
+        let now = Instant::now();
+        let journey = Journey { destination: d, to: exact.then_some(to), started: now, asked: now };
+        self.travel(&journey)?;
+        self.journey = Some(journey);
+        if exact {
             return Ok(Some(format!("Teleporting by way of the {} {away:.0} m away; with no room at the spot, you stay there", d.name)));
         }
         Ok(Some(format!("Fast travelling to the nearest {}, {away:.0} m from there", d.name)))

@@ -165,6 +165,15 @@ impl InputLayout {
     }
 }
 
+/// A fast travel the builder wrote: its number (`Requests::travel`), the version it went
+/// with, and the destination entity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WrittenTravel {
+    pub number: u32,
+    pub version: u32,
+    pub target: u32,
+}
+
 /// A fast travel waiting for the builder.
 #[derive(Debug, Clone, Copy)]
 struct Travel {
@@ -183,8 +192,10 @@ pub struct Requests {
     travel: Mutex<Option<Travel>>,
     /// Counts fast travels sent.
     travels: AtomicU32,
-    /// The last fast travel written: its number (high half) and version (low half).
+    /// The last fast travel written: its number (high half) and version (low half), and its
+    /// target (stored first).
     written_travel: AtomicU64,
+    written_target: AtomicU32,
     /// The requests written since the log last took them (room kept: never grows on the
     /// builder's thread).
     written: Mutex<Vec<Written>>,
@@ -221,10 +232,10 @@ impl Requests {
         number
     }
 
-    /// The last fast travel the builder wrote: its number and the version it went with.
-    pub fn written_travel(&self) -> Option<(u32, u32)> {
+    /// The last fast travel the builder wrote.
+    pub fn written_travel(&self) -> Option<WrittenTravel> {
         let v = self.written_travel.load(Ordering::Acquire);
-        (v != 0).then_some(((v >> 32) as u32, v as u32))
+        (v != 0).then(|| WrittenTravel { number: (v >> 32) as u32, version: v as u32, target: self.written_target.load(Ordering::Relaxed) })
     }
 
     /// Drops whatever is waiting: the player left the world.
@@ -275,6 +286,7 @@ impl Requests {
         if let Some(t) = travel.take() {
             // SAFETY: as above.
             let version = unsafe { layout.write_travel(input, t.target) };
+            self.written_target.store(t.target, Ordering::Relaxed);
             self.written_travel.store(((t.number as u64) << 32) | version as u64, Ordering::Release);
             note(Written::Travel { target: t.target, version });
         }
@@ -332,7 +344,7 @@ mod tests {
         assert_eq!(r[36], 1);
         assert_eq!(r[24], 1, "the waypoint went too");
         let version = u32_at(&r[..], 40);
-        assert_eq!(requests.written_travel(), Some((n, version)));
+        assert_eq!(requests.written_travel(), Some(WrittenTravel { number: n, version, target: 77 }));
         assert_ne!(version & AGENT_VERSION, 0);
         assert_eq!(requests.take_written().len(), 2);
     }

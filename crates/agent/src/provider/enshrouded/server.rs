@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use keen_runtime::{mem, Keen, QueryView, SystemQuery};
 
 use super::markers::ground_distance;
-use super::input::STALE;
+use super::input::{WrittenTravel, STALE};
 
 pub const WAYPOINTS: &str = "player_waypoint_selection";
 pub const TELEPORT: &str = "teleport";
@@ -56,11 +56,13 @@ pub struct Layout {
     action_ping: usize,
     action_version: usize,
     travel_version: usize,
+    travel_target: usize,
     /// In `PlayerWaypoint`.
     enabled: usize,
     waypoint_position: usize,
     /// In `ServerConsumedPlayerInput`.
     consumed_version: usize,
+    consumed_travel: usize,
 }
 
 impl Layout {
@@ -79,9 +81,11 @@ impl Layout {
             action_ping: action + f("keen::ecs::WaypointAction", "isPing", "keen::bool")?,
             action_version: action + f("keen::ecs::WaypointAction", "versionData", "keen::VersionedData")? + version,
             travel_version: travel + f("keen::ecs::TeleportAction", "versionData", "keen::VersionedData")? + version,
+            travel_target: travel + f("keen::ecs::TeleportAction", "target", "keen::ecs::EntityId")? + f("keen::ecs::EntityId", "id", "keen::uint32")?,
             enabled: f("keen::ecs::PlayerWaypoint", "enabled", "keen::bool")?,
             waypoint_position: f("keen::ecs::PlayerWaypoint", "waypointPosition", "keen::WorldPosition")?,
             consumed_version: f("keen::ecs::ServerConsumedPlayerInput", "consumedWaypointAction", "keen::VersionedData")? + version,
+            consumed_travel: f("keen::ecs::ServerConsumedPlayerInput", "consumedTeleportAction", "keen::VersionedData")? + version,
         })
     }
 }
@@ -136,9 +140,9 @@ impl Place {
     /// Whether to stop waiting: too long ago, or its fast travel never went out (dropped
     /// unsent, or replaced by another), so a fast travel of the player's own from the game's
     /// map isn't redirected. `written` is the last fast travel the builder wrote.
-    fn given_up(&self, written: Option<(u32, u32)>) -> bool {
+    fn given_up(&self, written: Option<WrittenTravel>) -> bool {
         let waited = self.asked.elapsed();
-        waited > PLACE_WITHIN || (waited > STALE && written.is_none_or(|(n, _)| n != self.travel))
+        waited > PLACE_WITHIN || (waited > STALE && written.is_none_or(|w| w.number != self.travel))
     }
 
     /// Whether a `Teleport` (target entity, applied, target position) in the local player's
@@ -192,7 +196,7 @@ impl Server {
     /// Inside `player_waypoint_selection`: every player's waypoint, the pings it's about to
     /// take, and which row sent our last fast travel (`written`: its number and version).
     /// Never waits or allocates.
-    pub fn read_waypoints(&self, layout: &Layout, view: &QueryView, written: Option<(u32, u32)>) {
+    pub fn read_waypoints(&self, layout: &Layout, view: &QueryView, written: Option<WrittenTravel>) {
         self.seen_ms.store((self.epoch.elapsed().as_millis() as u64).max(1), Ordering::Relaxed);
         let Ok(mut s) = self.state.try_lock() else { return };
         let now = Instant::now();
@@ -209,12 +213,15 @@ impl Server {
                 _ => {}
             }
             let Some(input) = view.component(row, layout.input) else { continue };
-            if let Some((number, version)) = written {
-                if mem::try_read::<u32>(input + layout.travel_version) == Some(version) {
-                    s.traveller = Some((number, player));
+            let Some(consumed) = view.component(row, layout.consumed) else { continue };
+            // The player whose request is ours: the version and destination written, not
+            // taken yet (two players with the app can write the same version).
+            if let Some(w) = written {
+                let request = (mem::try_read::<u32>(input + layout.travel_version), mem::try_read::<u32>(input + layout.travel_target), mem::try_read::<u32>(consumed + layout.consumed_travel));
+                if is_our_travel(w, request) {
+                    s.traveller = Some((w.number, player));
                 }
             }
-            let Some(consumed) = view.component(row, layout.consumed) else { continue };
             let Some(version) = mem::try_read::<u32>(input + layout.action_version) else { continue };
             let untaken = mem::try_read::<u32>(consumed + layout.consumed_version).is_some_and(|c| c != version);
             if !untaken || mem::try_read::<u8>(input + layout.action_ping) != Some(1) || s.ping_versions.iter().any(|&(p, v, _)| p == player && v == version) {
@@ -239,7 +246,7 @@ impl Server {
     /// Inside `teleport`: puts the exact spot into the local player's `Teleport`, if it's
     /// there (see the module docs). `written` is the last fast travel the builder wrote.
     /// Never waits.
-    pub fn place(&self, layout: &TeleportLayout, view: &QueryView, written: Option<(u32, u32)>) {
+    pub fn place(&self, layout: &TeleportLayout, view: &QueryView, written: Option<WrittenTravel>) {
         let Ok(mut place) = self.place.try_lock() else { return };
         let Some(p) = *place else { return };
         if p.given_up(written) {
@@ -332,6 +339,12 @@ impl State {
     }
 }
 
+/// Whether a player's fast travel request (version, target, the version the server took
+/// last) is the one written, not taken yet.
+fn is_our_travel(w: WrittenTravel, (version, target, consumed): (Option<u32>, Option<u32>, Option<u32>)) -> bool {
+    version == Some(w.version) && target == Some(w.target) && consumed.is_some_and(|c| c != w.version)
+}
+
 fn distance(a: [i64; 3], b: [i64; 3]) -> f64 {
     let dy = keen_runtime::fixed_to_metres(a[1].saturating_sub(b[1]));
     ground_distance(a, b).hypot(dy)
@@ -366,9 +379,18 @@ mod tests {
         assert!(!fresh.given_up(None), "the builder hasn't had a step yet");
         let late = place(3, STALE * 2);
         assert!(late.given_up(None), "never written");
-        assert!(late.given_up(Some((2, 0x8000_0001))), "another fast travel was written instead");
-        assert!(!late.given_up(Some((3, 0x8000_0002))), "written: waiting for the server");
-        assert!(place(3, PLACE_WITHIN * 2).given_up(Some((3, 0x8000_0002))));
+        let written = |number| Some(WrittenTravel { number, version: 0x8000_0002, target: 10 });
+        assert!(late.given_up(written(2)), "another fast travel was written instead");
+        assert!(!late.given_up(written(3)), "written: waiting for the server");
+        assert!(place(3, PLACE_WITHIN * 2).given_up(written(3)));
+    }
+
+    #[test]
+    fn our_travel_is_the_untaken_request_to_our_destination() {
+        let w = WrittenTravel { number: 1, version: 0x8000_0001, target: 10 };
+        assert!(is_our_travel(w, (Some(0x8000_0001), Some(10), Some(0x8000_0000))));
+        assert!(!is_our_travel(w, (Some(0x8000_0001), Some(10), Some(0x8000_0001))), "already taken");
+        assert!(!is_our_travel(w, (Some(0x8000_0001), Some(11), Some(0x8000_0000))), "another player's, same version");
     }
 
     #[test]
