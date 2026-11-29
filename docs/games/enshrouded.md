@@ -217,14 +217,19 @@ the game has started Steamworks, it looks again every 5 s.
 **Which world.** The local player's simulation tick counts on through fast travel, death,
 respawn and a pause, and starts again near zero in a world just loaded (seen: 34 938, then
 976 after quitting to the menu and loading MapTest World again). While the player is out of
-the world it stands still (a 12 s pause moved it by 1). So `player_ui`'s callback, which
-runs whenever the player is in a world, counts a new world when the tick goes back, or when
-after a second away it goes on by more than 50 (a world left in its first seconds and one
-that took longer to load). The agent then forgets the old world's save, map markers, server
-reads, waiting requests and fast travel. Seen: pauses, fast travels and an app
-reconnecting kept the world; quits and reloads were new worlds, matched back to the save
-within 25 s. (The check was first in the snapshot, which only runs while an app is
-connected, so a reconnect looked like a new world.)
+the world it stands still offline (a 12 s pause moved it by 1); hosting or joined, menus
+and loading screens don't stop the simulation. The tick runs at 60 a second (measured). So
+`player_ui`'s callback, which runs whenever the player is in a world, counts a new world
+only when the tick can't be the same world's: when it goes back, or moves on further than
+the simulation can run in the time since it was last seen (60 a second, a quarter more and
+a second's worth of slack). The agent then forgets the old world's save, map markers,
+server reads, waiting requests and fast travel. Measured offline, none of these stop
+`player_ui` at all: the backpack, crafting and map screens, a fast travel, dying and
+respawning, the window unfocused, and minimised for 15 s (a 0.35 s gap on restoring, the
+tick on by 21). Seen: pauses, a minimise and an app reconnecting kept the world; quits and
+reloads were new worlds, matched back to the save within 25 s. Left uncovered: a world quit
+within its first seconds for one that loaded more slowly reads as the same world; the save
+folder (looked at all along) moves the id to the new world's save on its first save.
 
 **Which save.** Nothing in the running game names the loaded save, but the game writes it
 while it's played: `world<N>.ksd` in the Steam Cloud folder (`userdata/<account>/1203620/
@@ -354,12 +359,19 @@ camps, Shroud roots and the like aren't marked: seen isn't done. The progress ch
 
 The same marker list has the player's grave (`mapmarker_player_corpse`), which goes out as
 `dropped_bag`, and flame altars, bases, quest markers, other players' pings and the custom
-marker types, which go out as live markers with the game's icons. Seen: the grave, after the
-character drowned by a spire (at the spire, as the game shows it), and the Cinder Vault's
-flame altar. Not seen: the grave going away once collected (it stood on the spire's lift
-pad, whose prompt took priority), a base or quest marker (MapTest has neither), and the
-player's own custom markers, which don't come through this list (two placed on the game's
-map, none in it).
+marker types, which go out as live markers with the game's icons. The game keeps a grave for each death that dropped
+something, at the last safe spot before the death (seen: a drowning's at the spire above
+the lake, a fall's in the vault the player had stood in); the newest, with the highest
+entity id, is the one reported. Seen: both graves, and the Cinder Vault's flame altar. Not
+seen: a grave going away once collected (neither showed a prompt to collect it: one on a
+spire's lift pad, one behind a chest), a base or quest marker (MapTest has neither), and
+the player's own custom markers, which don't come through this list (two placed on the
+game's map, none in it).
+
+`dying` comes from the local player's `NetworkPlayerAttributes.health` (a u16), which
+`player_ui` reads: seen true while dead and false after respawning; the app drops its
+"where you died" pin from it. The same component has the Shroud timer
+(`fogResistance`/`fogResistanceMax`, seen 300/300 s) and `oxygen`/`oxygenMax` (30/30).
 
 ### Teleport
 
@@ -407,6 +419,9 @@ so a death would be about the landing):
 | 11 chests and collectibles underground: 3 caves, 3 mines, 3 dungeons, a vault, a tomb | the pin's + 0.5 m | All on the floor at the spot. The 4 deaths after were the deadly Shroud |
 | A lake | the bed + 1 m (before water was left out) | Under water: drowned |
 
+A fast travel the game never took ends with a line in the agent's log only: the protocol
+has no way to tell the player later, so the app's last word stays "Teleporting".
+
 **Ignored fast travels.** The server takes every request (its consumed version moves on)
 but ignores a fast travel asked for within about 10 s of the last (seen at 5 s; taken at
 13 s), and once ignored one six minutes after; nothing readable says which. So the agent
@@ -446,7 +461,6 @@ travel works from inside the Shroud.
   record's type index (the u16 after the stride) would tell the columns apart once mapped to
   component names. Unnamed creatures without hostile or not would add dots with no meaning,
   so they aren't shown.
-- **Dying.** Not found: the player's health isn't in `player_ui`'s columns.
 - **Dungeon zones (`indoors`).** `PlayerState.dungeonZoneMapMarkerId` stayed 0 inside a
   hidden temple, a tomb and a vault. The layer from the ground covers caves and dungeons.
 - **Other players' names** beyond the one-other-player case: nothing found names a player

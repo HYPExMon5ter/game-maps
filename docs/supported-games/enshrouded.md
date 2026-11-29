@@ -29,7 +29,7 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | **Your saves** | Each of your worlds keeps its own found items and pins |
 | **3D view** | Embervale's terrain in 3D, as a separate download |
 | **Playing together** | Turns on in a hosted or joined game (the Steam lobby) |
-| **Your grave** | Where your dropped things are, after dying |
+| **Your grave** | Where your dropped things are, after dying, and a pin where you died |
 | **Progress** | The eight Ancient Spires and the five craftspeople's vaults, ticked as you reach them |
 | **Hidden at first** | Golden and silver chests and quest search areas: turn them on in the pin list |
 | **Not yet** | Waypoints and pings in a friend's world, your own map markers, other players' names, nearby creatures, time of day |
