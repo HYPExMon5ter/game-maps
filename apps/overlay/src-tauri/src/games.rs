@@ -298,6 +298,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_subnautica2_game_json() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
+        let games = load_registry(&path);
+        let game = games.iter().find(|g| g.id == "subnautica-2").expect("subnautica-2 registered");
+        assert_eq!(game.process, "Subnautica2-Win64-Shipping.exe");
+        assert_eq!(game.steam_app_id, Some(1962700));
+        // A fixed world with no map of its own to put pins on.
+        assert!(game.live_features && !game.world_maps && !game.game_map);
+    }
+
+    #[test]
     fn parses_sunkenland_game_json() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
         let games = load_registry(&path);

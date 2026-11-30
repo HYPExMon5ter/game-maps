@@ -1,0 +1,296 @@
+//! Subnautica 2 (Unreal Engine 5).
+
+mod signals;
+mod world;
+
+use std::time::{Duration, Instant};
+
+use game_maps_protocol::{Capabilities, Environment, LocalPlayer, Marker, RemotePlayer, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use unreal_runtime::{Args, FRotator, FString, Function, Obj, Property, TArray, Unreal};
+
+use super::Provider;
+use crate::unreal::{dir_to_proto, from_proto, set_north, to_proto, North, UeCx, UnrealEngine};
+use signals::{SignalMembers, Signals};
+use world::{World, WorldMembers};
+
+/// The sea's surface, meters: where a teleport to a spot on the map with no depth goes.
+const SEA_LEVEL: f32 = 0.0;
+/// Teleports to a spot with no depth look for land from this high (meters).
+const LAND_SEARCH_TOP: f32 = 600.0;
+/// Heights (meters) tried above a teleport's destination when the game finds no room at
+/// it: things to find sit on the seabed and against walls.
+const ROOM_ABOVE: [f32; 4] = [0.5, 2.0, 5.0, 10.0];
+/// How often what changes slowly is read again: signals, the clock.
+const SLOW_REFRESH: Duration = Duration::from_millis(500);
+
+/// Members the provider uses, resolved once.
+struct Members {
+    game_state: Property,
+    player_array: Property,
+    pawn_of_state: Property,
+    player_name: Property,
+    player_state: Property,
+    teleport: std::sync::Arc<Function>,
+    /// `UWEGameplayPlayerState.MainPlayerCharacter`: the player's own body, which isn't
+    /// their pawn while they pilot a vehicle.
+    character: Option<Property>,
+    player_color: Option<std::sync::Arc<Function>>,
+    /// `SN2PlayerCharacter.HealthSetComponent` and its `IsAlive`.
+    health: Option<Property>,
+    is_alive: Option<std::sync::Arc<Function>>,
+    world: Option<WorldMembers>,
+    signals: Option<SignalMembers>,
+}
+
+impl Members {
+    fn resolve(ue: &Unreal) -> unreal_runtime::Result<Self> {
+        let state = ue.find_struct("/Script/Engine.PlayerState")?;
+        let own_state = ue.find_struct("UWEGameplayPlayerState").ok();
+        Ok(Self {
+            game_state: ue.property_of(ue.find_struct("/Script/Engine.World")?, "GameState", "Object<GameStateBase>")?,
+            player_array: ue.property_of(ue.find_struct("/Script/Engine.GameStateBase")?, "PlayerArray", "Array<Object<PlayerState>>")?,
+            pawn_of_state: ue.property_of(state, "PawnPrivate", "Object<Pawn>")?,
+            player_name: ue.property_of(state, "PlayerNamePrivate", "Str")?,
+            player_state: ue.property_of(ue.find_struct("/Script/Engine.Controller")?, "PlayerState", "Object<PlayerState>")?,
+            teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
+            character: own_state.and_then(|s| ue.property_of(s, "MainPlayerCharacter", "Object<Character>").ok()),
+            player_color: own_state.and_then(|s| ue.function(s, "GetPlayerColor").ok()),
+            health: ue.find_struct("SN2PlayerCharacter").ok().and_then(|c| ue.property_of(c, "HealthSetComponent", "Object<UWEHealthSetComponent>").ok()),
+            is_alive: ue.find_struct("UWEHealthSetComponent").ok().and_then(|c| ue.function(c, "IsAlive").ok()),
+            world: None,
+            signals: None,
+        })
+    }
+
+    /// Resolves each feature's members on its own, so a game update costs only the
+    /// features whose members moved.
+    fn resolve_features(&mut self, ue: &Unreal, notes: &mut Vec<String>) {
+        let mut feature = |name: &str, r: unreal_runtime::Result<()>| {
+            if let Err(e) = r {
+                notes.push(format!("Subnautica 2 {name} unavailable: {e}"));
+            }
+        };
+        feature("world detection", WorldMembers::resolve(ue).map(|w| self.world = Some(w)));
+        feature("signals", SignalMembers::resolve(ue).map(|s| self.signals = Some(s)));
+    }
+}
+
+/// What's read every `SLOW_REFRESH` rather than every tick.
+#[derive(Default)]
+struct Slow {
+    at: Option<Instant>,
+    markers: Vec<Marker>,
+    black_box: Option<Vec3>,
+    environment: Option<Environment>,
+}
+
+pub struct Subnautica2 {
+    m: Members,
+    /// Other players as last read, for teleporting to them.
+    others: Vec<RemotePlayer>,
+    /// The world everything below was read in.
+    world: Option<Obj>,
+    /// The last snapshot with the player in it, for while they're dead.
+    last: Option<WorldSnapshot>,
+    notes: Vec<String>,
+    version_logged: bool,
+    slow: Slow,
+    world_reader: World,
+    signal_reader: Signals,
+}
+
+impl Subnautica2 {
+    pub fn detect(engine: &UnrealEngine) -> Option<Self> {
+        let exe = std::env::current_exe().ok()?;
+        let name = exe.file_name()?.to_string_lossy().to_ascii_lowercase();
+        if !name.starts_with("subnautica2") {
+            return None;
+        }
+        // The game's compass has north at -Y.
+        set_north(North::MinusY);
+        let mut notes: Vec<String> = std::mem::take(&mut *engine.notes.lock().unwrap());
+        match Members::resolve(&engine.ue) {
+            Ok(mut m) => {
+                m.resolve_features(&engine.ue, &mut notes);
+                Some(Self { m, others: Vec::new(), world: None, last: None, notes, version_logged: false, slow: Slow::default(), world_reader: World::default(), signal_reader: Signals::default() })
+            }
+            Err(e) => {
+                notes.push(format!("Subnautica 2: {e}"));
+                crate::filelog::write(&format!("Subnautica 2 provider unavailable: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Starts over for `world` (`None`: no world): nothing read in the one before carries
+    /// into it.
+    fn forget_world(&mut self, world: Option<Obj>) {
+        self.world = world;
+        self.last = None;
+        self.slow = Slow::default();
+        self.others.clear();
+        self.signal_reader.forget();
+    }
+
+    /// Everyone in the world, the local player included, whether or not they have a
+    /// character right now.
+    unsafe fn player_states(&self, cx: &UeCx, world: Obj) -> Vec<Obj> {
+        let ue = &cx.ue;
+        let Some(state) = ue.get_obj(world, &self.m.game_state) else { return Vec::new() };
+        let states: TArray<Obj> = ue.get(state, &self.m.player_array);
+        states.to_vec().into_iter().filter(|&s| s != 0 && ue.alive(s)).collect()
+    }
+
+    /// Other players, where their pawn is: their body, or the vehicle they pilot.
+    unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Obj) -> Vec<RemotePlayer> {
+        let ue = &cx.ue;
+        states
+            .iter()
+            .filter_map(|&s| {
+                let pawn = ue.get_obj(s, &self.m.pawn_of_state).filter(|&p| p != local_pawn)?;
+                let position = cx.location(pawn)?;
+                let forward = cx.rotation(pawn).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
+                let name = ue.get::<FString>(s, &self.m.player_name).to_string_lossy();
+                // `FColor`: blue, green, red, alpha.
+                let color = self.m.player_color.as_ref().and_then(|f| cx.call_get::<[u8; 4]>(s, f)).map(|[b, g, r, _]| [r, g, b]);
+                Some(RemotePlayer { id: format!("{s:x}"), name, color, position: to_proto(position), forward })
+            })
+            .collect()
+    }
+
+    /// Whether the player's body is alive: it's there, dead, until they respawn.
+    unsafe fn dead(&self, cx: &UeCx, character: Obj) -> bool {
+        let (Some(health), Some(is_alive)) = (&self.m.health, &self.m.is_alive) else { return false };
+        cx.ue.get_obj(character, health).and_then(|h| cx.call_get::<bool>(h, is_alive)) == Some(false)
+    }
+
+    unsafe fn move_pawn(&self, cx: &UeCx, pawn: Obj, position: Vec3) -> Result<(), String> {
+        if !position.is_finite() {
+            return Err("invalid destination".into());
+        }
+        let rotation = cx.rotation(pawn).unwrap_or_default();
+        // The game moves the player to the nearest free spot, and refuses when there's none:
+        // right on the seabed or against a wall there often isn't.
+        for above in ROOM_ABOVE {
+            let mut args = Args::new(&self.m.teleport);
+            args.set("DestLocation", from_proto(Vec3::new(position.x, position.y + above, position.z))).map_err(|e| e.to_string())?;
+            args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
+            cx.ue.call(pawn, &mut args).map_err(|e| e.to_string())?;
+            if args.get_bool("ReturnValue").unwrap_or(false) {
+                return Ok(());
+            }
+        }
+        Err("there's no room for the player there".into())
+    }
+}
+
+impl Provider<UnrealEngine> for Subnautica2 {
+    fn game_id(&self) -> &'static str {
+        "subnautica-2"
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            live_location: true,
+            teleport: true,
+            other_players: true,
+            hotkeys: true,
+            game_map: false,
+            game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
+            game_waypoint: false,
+        }
+    }
+
+    fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
+    unsafe fn snapshot(&mut self, cx: &UeCx, frame: u64) -> WorldSnapshot {
+        if !self.version_logged {
+            self.version_logged = true;
+            self.notes.push(format!("Unreal Engine {}", cx.version().unwrap_or_default()));
+        }
+        let Some(local) = cx.local() else {
+            self.forget_world(None);
+            return WorldSnapshot { frame, ..Default::default() };
+        };
+        // Another world (a save loaded, the menu): what was read in the last one isn't in
+        // this one.
+        if self.world != Some(local.world) {
+            self.forget_world(Some(local.world));
+        }
+        let Some((pawn, position)) = local.pawn.and_then(|p| Some((p, cx.location(p)?))) else {
+            return match &self.last {
+                Some(last) => WorldSnapshot { frame, dying: true, ..last.clone() },
+                None => WorldSnapshot { frame, ..Default::default() },
+            };
+        };
+        let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
+        let states = self.player_states(cx, local.world);
+        self.others = self.read_others(cx, &states, pawn);
+        let here = to_proto(position);
+        let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
+        let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
+        let player_name = player_state.map(|s| cx.ue.get::<FString>(s, &self.m.player_name).to_string_lossy());
+        let character = player_state.zip(self.m.character.as_ref()).and_then(|(s, p)| cx.ue.get_obj(s, p)).unwrap_or(pawn);
+        let (world, session) = match (&self.m.world, game_state) {
+            // Everyone in the world, not only those with a character: a friend who is dead
+            // or still loading hasn't left, and the world hasn't stopped being hosted.
+            (Some(w), Some(state)) => self.world_reader.read(cx, w, state, pawn, states.len().max(1), player_name),
+            _ => (None, None),
+        };
+        if self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH) {
+            self.slow.at = Some(Instant::now());
+            if let Some(state) = game_state {
+                if let Some(m) = &self.m.signals {
+                    let mine: Vec<Obj> = [Some(pawn), Some(character), player_state, Some(local.controller)].into_iter().flatten().collect();
+                    let read = self.signal_reader.read(cx, m, state, player_state, &mine);
+                    self.slow.markers = read.markers;
+                    self.slow.black_box = read.black_box;
+                }
+                self.slow.environment = self.m.world.as_ref().and_then(|w| World::environment(cx, w, state));
+            }
+        }
+        let snapshot = WorldSnapshot {
+            frame,
+            local: Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None }),
+            others: self.others.clone(),
+            markers: self.slow.markers.clone(),
+            session,
+            world,
+            environment: self.slow.environment.clone(),
+            dropped_bag: self.slow.black_box,
+            dying: self.dead(cx, character),
+            ..Default::default()
+        };
+        self.last = Some(snapshot.clone());
+        snapshot
+    }
+
+    unsafe fn game_ping(&mut self, cx: &UeCx, position: Vec3) -> Result<(), String> {
+        let m = self.m.signals.as_ref().ok_or("this game version has no pings")?;
+        let controller = cx.local().map(|l| l.controller).ok_or("not in a world")?;
+        self.signal_reader.ping(cx, m, controller, position)
+    }
+
+    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<String>, String> {
+        let local = cx.local().ok_or("not in a world")?;
+        let pawn = local.pawn.ok_or("not in a world")?;
+        match target {
+            // A spot on the map with no depth: land that stands out of the sea there, or
+            // the surface, where there's air, rather than somewhere down a water column
+            // that could be a kilometer deep.
+            TeleportTarget::Position { position, snap_to_ground: true, .. } => {
+                let top = Vec3::new(position.x, (LAND_SEARCH_TOP + SEA_LEVEL) / 2.0, position.z);
+                let land = cx.ground_below(top, (LAND_SEARCH_TOP - SEA_LEVEL) / 2.0);
+                self.move_pawn(cx, pawn, Vec3::new(position.x, land.unwrap_or(SEA_LEVEL), position.z))?;
+                Ok(land.is_none().then(|| "At the surface over that spot: a place on the map has no depth of its own".to_owned()))
+            }
+            TeleportTarget::Position { position, .. } => self.move_pawn(cx, pawn, *position).map(|()| None),
+            TeleportTarget::Player { id } => {
+                let p = self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?;
+                self.move_pawn(cx, pawn, Vec3::new(p.x + 1.5, p.y, p.z)).map(|()| None)
+            }
+        }
+    }
+}

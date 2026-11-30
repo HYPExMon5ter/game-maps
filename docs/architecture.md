@@ -67,7 +67,8 @@ in the folder is generated and published as a map pack.
   agent reports, shown as a list), `bagName` (what the game drops where you die),
   `sendCompanions` (companions can be sent to a spot), `gameMap` (pins and pings can go
   on the game's own map), `iconAliases` (icons from the map pack swapped for ones that
-  read on a badge). On a category: `entrance` (a way between the surface and
+  read on a badge), `seaLevel` (the game is played under the sea: the HUD and pins show
+  depths). On a category: `entrance` (a way between the surface and
   underground), `linksByName` (portals that pair up by name), `placeInfo` (the game has
   details on the place).
 - `engine`: the game's engine, for whoever reads the file. The agent works that out from

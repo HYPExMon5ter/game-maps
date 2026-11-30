@@ -71,8 +71,8 @@ turn off format-on-save for it: it would rewrite whole files.
 | `crates/keen-runtime` | Name-based access to a Keen engine game's reflection and ECS queries from inside the process |
 | `crates/protocol` | Messages between the app and the agent (versioned) |
 | `games/<id>` | Per-game definition (`game.json`), pins, and generated tiles and icons |
-| `tools/mapgen` | Builds map tiles and icons from game files (`grounded2-extract` is a .NET tool for Unreal games' files, `enshrouded-extract` a Rust tool for Keen's archive) |
-| `tools/pins` | Builds `pins.json` from in-game world exports |
+| `tools/mapgen` | Builds map tiles and icons from game files (`grounded2-extract` and `subnautica2-extract` are .NET tools for Unreal games' files, `enshrouded-extract` a Rust tool for Keen's archive) |
+| `tools/pins` | Builds `pins.json` from in-game world exports or the map tools' extracts |
 | `tools/mappack` | Publishes a game's map data, and lists the maps a game update left behind |
 | `tools/release.py`, `tools/version.py` | App releases (see [Releasing](releasing.md)) |
 
@@ -157,6 +157,24 @@ python -I tools/pins/enshrouded.py --out games/enshrouded <data dir>/world.json
 ```
 
 See [Enshrouded](games/enshrouded.md#map-data).
+
+### Subnautica 2
+
+Everything comes from the game's files (Unreal Engine 5.6 packages, read with CUE4Parse
+like Grounded 2's, with the same type mappings and Oodle library); no in-game step. The
+game has no map of its own: the tools draw the seabed from above on the GPU (moderngl),
+from its height fields and the meshes standing on it.
+
+```sh
+dotnet run -c Release --project tools/mapgen/subnautica2-extract -- --game "D:/SteamLibrary/steamapps/common/Subnautica2" --mappings "%TEMP%/game-maps-unreal.usmap" --oodle <oo2core_9_win64.dll> --out <data dir>
+.venv/Scripts/python -I tools/mapgen/subnautica2.py --data <data dir> --out games/subnautica-2
+python -I tools/pins/subnautica2.py --out games/subnautica-2 <data dir>/world.json
+```
+
+The extract takes about ten minutes. Add `--preview-only` to the map step for a quick
+`preview.png`. After a game update that changes the engine version, pass it to the extract
+as `--engine` (see [Subnautica 2](games/subnautica-2.md#map-data)), and put the projection
+and biomes the map step prints into `game.json` if they changed.
 
 ### Valheim
 

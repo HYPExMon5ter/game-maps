@@ -1,0 +1,96 @@
+{
+  "id": "subnautica-2",
+  "name": "Subnautica 2",
+  "process": "Subnautica2-Win64-Shipping.exe",
+  "steamAppId": 1962700,
+  "liveFeatures": true,
+  "bagName": "Your black box",
+  "seaLevel": 0,
+  "engine": "unreal",
+  "unitsPerMeter": 1,
+  "defaultHotkeys": [
+    {
+      "action": "toggle_map",
+      "vk": 77
+    }
+  ],
+  "maps": [
+    {
+      "id": "world",
+      "name": "World",
+      "layers": [
+        "surface"
+      ],
+      "background": "#050a1c",
+      "tiles": {
+        "url": "tiles/surface/{z}/{x}/{y}.webp",
+        "tileSize": 256,
+        "minNativeZoom": 3,
+        "maxNativeZoom": 8,
+        "maxZoom": 11
+      },
+      "projection": {
+        "east": "x",
+        "north": "z",
+        "up": "y",
+        "minEast": -4095.0,
+        "maxEast": -695.0,
+        "minNorth": -5700.0,
+        "maxNorth": -2300.0,
+        "tileZoom": 3,
+        "tileX": 3,
+        "tileY": 3
+      }
+    }
+  ],
+  "biomes": [
+    { "id": 1, "name": "Shallows", "color": "#7fd6c8" },
+    { "id": 2, "name": "Plateaus", "color": "#f2b56b" },
+    { "id": 3, "name": "Graveyard", "color": "#b9a7d6" },
+    { "id": 4, "name": "Lead Zone", "color": "#8fa3ad" },
+    { "id": 5, "name": "Dolerite Spires", "color": "#d98a6a" },
+    { "id": 6, "name": "Necrolei Hills", "color": "#e58fb1" },
+    { "id": 7, "name": "North Raceway", "color": "#6fb7e8" },
+    { "id": 8, "name": "South Raceway", "color": "#5a9bd8" },
+    { "id": 9, "name": "Blighted Coral", "color": "#9ccc65" },
+    { "id": 10, "name": "Metal Farms", "color": "#e0c060" },
+    { "id": 11, "name": "Overgrown Ruins", "color": "#66bb6a" },
+    { "id": 12, "name": "Root Canyon", "color": "#a1887f" }
+  ],
+  "groups": [
+    { "id": "places", "name": "Places", "categories": ["lifepod", "base", "wreck", "bunker", "biolab", "tech-site", "tailings", "anomaly", "cave"] },
+    { "id": "story", "name": "Story", "categories": ["signal", "black-box", "terminal", "glyph", "angel-comb", "blight"] },
+    { "id": "blueprints", "name": "Blueprints & Upgrades", "categories": ["fragment", "data-card", "upgrade", "biobed"] },
+    { "id": "survival", "name": "Survival", "categories": ["oxygen", "crate", "locker", "vent", "leviathan"] },
+    { "id": "resources", "name": "Resources", "categories": ["deposit", "node", "loose"] }
+  ],
+  "categories": [
+    { "id": "lifepod", "name": "Lifepod", "color": "#ffca28", "icon": "builtin:anchor", "shape": "hexagon", "visible": true },
+    { "id": "base", "name": "Abandoned Bases", "color": "#4dd0e1", "icon": "builtin:bunker", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "wreck", "name": "Cicada Wrecks", "color": "#ffa726", "icon": "builtin:sailboat", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "bunker", "name": "Colonist Bunkers", "color": "#a1887f", "icon": "builtin:tent", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "biolab", "name": "Biolabs", "color": "#66bb6a", "icon": "builtin:research", "shape": "square", "visible": true },
+    { "id": "tech-site", "name": "Tech Sites", "color": "#90a4ae", "icon": "builtin:wrench", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "tailings", "name": "Tailings Sites", "color": "#bcaaa4", "icon": "builtin:trade", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "anomaly", "name": "Anomalies", "color": "#ba68c8", "icon": "builtin:hazard", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "cave", "name": "Caves", "color": "#8d6e63", "icon": "builtin:cave", "visible": false, "visitInside": true },
+    { "id": "signal", "name": "Story Signals", "color": "#fff176", "icon": "builtin:radio", "shape": "hexagon", "visible": true },
+    { "id": "black-box", "name": "Black Boxes", "color": "#ff7043", "icon": "builtin:box", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "terminal", "name": "Terminals", "color": "#80cbc4", "icon": "builtin:book", "visible": true },
+    { "id": "glyph", "name": "Axum Glyphs", "color": "#ce93d8", "icon": "builtin:film", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "angel-comb", "name": "Angel Combs", "color": "#f48fb1", "icon": "builtin:crown", "shape": "hexagon", "visible": true },
+    { "id": "blight", "name": "Bloom Nodes & Cores", "color": "#9ccc65", "icon": "builtin:skull", "shape": "shield", "visible": true },
+    { "id": "fragment", "name": "Blueprint Fragments", "color": "#4fc3f7", "icon": "builtin:blueprint", "shape": "diamond", "visible": true, "split": true },
+    { "id": "data-card", "name": "Data Cards", "color": "#ffd54f", "icon": "builtin:key", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "upgrade", "name": "Biohacking Chambers", "color": "#aed581", "icon": "builtin:mod", "shape": "hexagon", "visible": true },
+    { "id": "biobed", "name": "Biobeds", "color": "#81d4fa", "icon": "builtin:bed", "visible": false },
+    { "id": "oxygen", "name": "Oxygen Sources", "color": "#b3e5fc", "icon": "builtin:leaf", "visible": false, "split": true },
+    { "id": "crate", "name": "Supply Crates", "color": "#ffb74d", "icon": "builtin:crate", "visible": true, "autoFound": true },
+    { "id": "locker", "name": "Supply Lockers", "color": "#d4a373", "icon": "builtin:chest", "visible": true },
+    { "id": "vent", "name": "Heat Vents", "color": "#e57373", "icon": "builtin:hazard", "shape": "shield", "visible": false },
+    { "id": "leviathan", "name": "Leviathan Spots", "color": "#c62828", "icon": "builtin:fish", "shape": "shield", "visible": true },
+    { "id": "deposit", "name": "Resource Deposits", "color": "#b0bec5", "icon": "builtin:pickaxe", "visible": false, "split": true },
+    { "id": "node", "name": "Resource Nodes", "color": "#9e9e9e", "icon": "builtin:hammer", "visible": false, "split": true },
+    { "id": "loose", "name": "Loose Resources", "color": "#78909c", "icon": "builtin:gem", "visible": false, "split": true }
+  ]
+}

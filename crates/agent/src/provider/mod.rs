@@ -5,6 +5,7 @@ mod enshrouded;
 mod grounded2;
 mod sotf;
 mod stranded_deep;
+mod subnautica2;
 mod sunkenland;
 mod valheim;
 
@@ -196,7 +197,9 @@ pub fn detect(rt: &Runtime) -> Option<Box<dyn Provider<UnityEngine>>> {
 
 /// Picks the provider for the running Unreal game, if one exists.
 pub fn detect_unreal(engine: &UnrealEngine) -> Option<Box<dyn Provider<UnrealEngine>>> {
-    grounded2::Grounded2::detect(engine).map(|p| Box::new(p) as Box<dyn Provider<UnrealEngine>>)
+    grounded2::Grounded2::detect(engine)
+        .map(|p| Box::new(p) as Box<dyn Provider<UnrealEngine>>)
+        .or_else(|| subnautica2::Subnautica2::detect(engine).map(|p| Box::new(p) as Box<dyn Provider<UnrealEngine>>))
 }
 
 /// Picks the provider for the running Keen engine game, if one exists.
