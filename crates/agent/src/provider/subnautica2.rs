@@ -161,7 +161,7 @@ impl Subnautica2 {
     /// Whether the player's body is alive: it's there, dead, until they respawn.
     unsafe fn dead(&self, cx: &UeCx, character: Obj) -> bool {
         let (Some(health), Some(is_alive)) = (&self.m.health, &self.m.is_alive) else { return false };
-        cx.ue.get_obj(character, health).and_then(|h| cx.call_get::<bool>(h, is_alive)) == Some(false)
+        cx.ue.get_obj(character, health).and_then(|h| cx.call_bool(h, is_alive)) == Some(false)
     }
 
     unsafe fn move_pawn(&self, cx: &UeCx, pawn: Obj, position: Vec3) -> Result<(), String> {

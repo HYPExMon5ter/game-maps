@@ -165,6 +165,6 @@ impl Markers {
             self.chat_cursor = next;
             self.chat_pause = (found.is_none() && next == 0).then(std::time::Instant::now);
         }
-        self.chat.is_some_and(|c| cx.call_get::<bool>(c, f).unwrap_or(false))
+        self.chat.is_some_and(|c| cx.call_bool(c, f).unwrap_or(false))
     }
 }

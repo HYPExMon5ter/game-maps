@@ -366,7 +366,7 @@ impl Provider<UnrealEngine> for Grounded2 {
                 self.slow.environment = self.m.world.as_ref().and_then(|w| w.environment(cx, state));
             }
         }
-        let dying = self.m.is_dead.as_ref().and_then(|f| cx.call_get::<bool>(pawn, f)).unwrap_or(false);
+        let dying = self.m.is_dead.as_ref().and_then(|f| cx.call_bool(pawn, f)).unwrap_or(false);
         // The app selects companions by their marker, and finds their card by its name.
         let mut markers = self.slow.markers.clone();
         markers.extend(self.slow.buggy.as_ref().and_then(|b| {

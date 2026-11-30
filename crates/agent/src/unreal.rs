@@ -277,7 +277,8 @@ impl UnrealEngine {
         args.get::<FRotator>("ReturnValue").ok()
     }
 
-    /// Calls `f`, which takes no parameters, on `obj` for its return value.
+    /// Calls `f`, which takes no parameters, on `obj` for its return value (not a bool:
+    /// see [`UnrealEngine::call_bool`]).
     ///
     /// # Safety
     /// Game thread only; `obj` must be a live instance of `f`'s class, and `T` its return type.
@@ -285,6 +286,17 @@ impl UnrealEngine {
         let mut args = Args::new(f);
         self.ue.call(obj, &mut args).ok()?;
         args.get::<T>("ReturnValue").ok()
+    }
+
+    /// Calls `f`, which takes no parameters, on `obj` for the bool it returns. A bool is a
+    /// bit of a byte, which [`UnrealEngine::call_get`] doesn't read.
+    ///
+    /// # Safety
+    /// Game thread only; `obj` must be a live instance of `f`'s class.
+    pub unsafe fn call_bool(&self, obj: Obj, f: &Function) -> Option<bool> {
+        let mut args = Args::new(f);
+        self.ue.call(obj, &mut args).ok()?;
+        args.get_bool("ReturnValue").ok()
     }
 
     /// The component of `actor` that is a `class`, if it has one.
