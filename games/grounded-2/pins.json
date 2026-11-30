@@ -31711,7 +31711,7 @@
    "description": "Drops Spew Spore Chunk"
   },
   {
-   "id": "resource-a09655ff7b",
+   "id": "resource-a09655ff7b#2",
    "category": "resource",
    "name": "Spew Spore Chunk",
    "position": {
@@ -36980,7 +36980,7 @@
    "description": "Drops Web Fiber"
   },
   {
-   "id": "resource-c12d7a4aea",
+   "id": "resource-c12d7a4aea#2",
    "category": "resource",
    "name": "Web Fiber",
    "position": {
@@ -43783,7 +43783,7 @@
    }
   },
   {
-   "id": "upgrade-0dcb1a72f0",
+   "id": "upgrade-0dcb1a72f0#2",
    "category": "upgrade",
    "name": "Brittle Marble Shard",
    "position": {
@@ -43823,7 +43823,7 @@
    }
   },
   {
-   "id": "upgrade-9e23d7b682",
+   "id": "upgrade-9e23d7b682#2",
    "category": "upgrade",
    "name": "Brittle Marble Shard",
    "position": {
@@ -43903,7 +43903,7 @@
    }
   },
   {
-   "id": "upgrade-bf7544a7ff",
+   "id": "upgrade-bf7544a7ff#2",
    "category": "upgrade",
    "name": "Brittle Quartzite Shard",
    "position": {
@@ -43943,7 +43943,7 @@
    }
   },
   {
-   "id": "upgrade-cd5dbcd2ff",
+   "id": "upgrade-cd5dbcd2ff#2",
    "category": "upgrade",
    "name": "Brittle Quartzite Shard",
    "position": {

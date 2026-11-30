@@ -22,6 +22,7 @@ Coordinate contract (must match `projection` in game.json): the image covers
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import os
@@ -100,7 +101,9 @@ SHALLOW_WATER = np.array([48, 150, 160], dtype=np.float32)
 EMPTY_DEPTH = 300.0  # treated as open ocean where nothing was drawn
 
 
+@functools.cache
 def load_assets(game: str) -> tuple[Assets, str]:
+    """The game's files, read once: a normal run needs them for the icons and for the map."""
     data = os.path.join(game, "Sunkenland_Data")
     aa = os.path.join(data, "StreamingAssets", "aa")
     assets = Assets()

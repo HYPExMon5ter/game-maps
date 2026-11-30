@@ -128,12 +128,17 @@ pub struct SonsOfTheForest {
     astar: Option<astar::AStar>,
     /// Route timings reported so far (the first few go to the log).
     routes_logged: u32,
+    /// The layers that count as solid, on the surface and underground (see `solid`).
+    solid_masks: [Option<i32>; 2],
     /// `List<T>` field layout, resolved from the first list instance we see.
     list_layout: Option<ListLayout>,
     notes: Vec<String>,
 
     last_layer_check: Option<Instant>,
     layer: WorldLayer,
+    /// Whether the player is dying or dead, as of the last layer check: asking the game
+    /// takes two calls into it, too many for every snapshot.
+    dying: bool,
     last_remote_refresh: Option<Instant>,
     others: Vec<RemotePlayer>,
     logged_player_shape: bool,
@@ -283,10 +288,12 @@ impl SonsOfTheForest {
             world_members,
             astar,
             routes_logged: 0,
+            solid_masks: [None; 2],
             list_layout: None,
             notes,
             last_layer_check: None,
             layer: WorldLayer::Surface,
+            dying: false,
             last_remote_refresh: None,
             others: Vec::new(),
             logged_player_shape: false,
@@ -345,6 +352,7 @@ impl SonsOfTheForest {
             });
             let below_ground = self.ground_height(cx, pos).is_some_and(|g| g - pos.y > UNDERGROUND_DEPTH);
             self.layer = if in_caves || below_ground { WorldLayer::Caves } else { WorldLayer::Surface };
+            self.dying = self.is_dying(cx);
         }
 
         Some(LocalPlayer { position, forward, layer: self.layer, camera: None })
@@ -438,6 +446,18 @@ impl SonsOfTheForest {
     }
 
     unsafe fn refresh_session(&mut self, cx: &Cx) {
+        // Before the world: whether a new game is hosted depends on there being a session.
+        if let Some(members) = &self.session_members {
+            let session = members.id(cx.rt).map(|id| MultiplayerSession { id, player_name: members.player_name(cx.rt) });
+            if session != self.session {
+                self.notes.push(match &session {
+                    // Never the id: it's the room's password, and logs get shared.
+                    Some(s) => format!("Multiplayer session joined as {:?}", s.player_name),
+                    None => "Not in a multiplayer session".into(),
+                });
+                self.session = session;
+            }
+        }
         if let Some(w) = &self.world_members {
             let world = match w.read(cx.rt) {
                 Some(world) => Some(world),
@@ -472,16 +492,6 @@ impl SonsOfTheForest {
                 self.world = world;
             }
         }
-        let Some(members) = &self.session_members else { return };
-        let session = members.id(cx.rt).map(|id| MultiplayerSession { id, player_name: members.player_name(cx.rt) });
-        if session != self.session {
-            self.notes.push(match &session {
-                // Never the id: it's the room's password, and logs get shared.
-                Some(s) => format!("Multiplayer session joined as {:?}", s.player_name),
-                None => "Not in a multiplayer session".into(),
-            });
-            self.session = session;
-        }
     }
 
     unsafe fn is_dying(&self, cx: &Cx) -> bool {
@@ -497,9 +507,9 @@ impl SonsOfTheForest {
     unsafe fn refresh_status(&mut self, cx: &Cx) {
         self.world_status = self.environment.as_ref().and_then(|e| e.read(cx.rt, cx.unity));
         if let (Some(c), Some(creatures)) = (self.companions.as_mut(), self.creatures.as_ref()) {
-            self.companion_status = c.read(cx.rt, cx.unity, creatures.kelvin, creatures.virginia);
+            self.companion_status = c.read(cx.rt, cx.unity, creatures.kelvin(), creatures.virginia());
         }
-        let dying = self.is_dying(cx);
+        let dying = self.dying;
         if let Some(bag) = self.bag.as_mut() {
             let dropped = bag.read(cx.rt, cx.unity, dying);
             if dropped != self.dropped_bag {
@@ -600,7 +610,7 @@ impl Provider for SonsOfTheForest {
         if companion != companions::KELVIN {
             return Err(format!("{companion} doesn't take orders"));
         }
-        let kelvin = self.creatures.as_ref().map(|c| c.kelvin).unwrap_or(std::ptr::null_mut());
+        let kelvin = self.creatures.as_ref().map_or(std::ptr::null_mut(), |c| c.kelvin());
         self.companions.as_mut().ok_or("companions aren't available")?.orders(cx.rt, cx.unity, kelvin)
     }
 
@@ -608,7 +618,7 @@ impl Provider for SonsOfTheForest {
         if companion != companions::KELVIN {
             return Err(format!("{companion} doesn't take orders"));
         }
-        let kelvin = self.creatures.as_ref().map(|c| c.kelvin).unwrap_or(std::ptr::null_mut());
+        let kelvin = self.creatures.as_ref().map_or(std::ptr::null_mut(), |c| c.kelvin());
         let client = self.world.as_ref().is_some_and(|w| w.kind == WorldKind::Joined);
         let player = self.local_transform(cx);
         self.companions.as_mut().ok_or("companions aren't available")?.give_order(cx.rt, cx.unity, kelvin, player, order, client)
@@ -623,6 +633,9 @@ impl Provider for SonsOfTheForest {
             self.nearby.clear();
             self.session = None;
             self.world = None;
+            // Read as soon as there's a player again: until then the app has no world to
+            // file what it records under.
+            self.last_session_refresh = None;
             // A new game keeps its id through a moment without a player: a new id tells
             // the app it's another game, and it drops the old one's data.
             if now - *self.no_player_since.get_or_insert(now) >= LEFT_WORLD {
@@ -631,6 +644,9 @@ impl Provider for SonsOfTheForest {
             self.companion_status = Default::default();
             self.world_status = None;
             self.dropped_bag = None;
+            // Read again as soon as there's a player: this one says nothing about them.
+            self.dying = false;
+            self.last_layer_check = None;
             if let Some(creatures) = self.creatures.as_mut() {
                 creatures.forget_companions();
             }
@@ -675,7 +691,7 @@ impl Provider for SonsOfTheForest {
             companions: self.companion_status.clone(),
             environment: self.world_status.clone(),
             dropped_bag: self.dropped_bag,
-            dying: self.is_dying(cx),
+            dying: self.dying,
             indoors,
             ..Default::default()
         }
@@ -805,6 +821,11 @@ impl Provider for SonsOfTheForest {
     }
 
     unsafe fn solid(&mut self, cx: &Cx, underground: bool) -> Result<i32, String> {
+        // Layers keep their numbers, and looking each up by name is a call into the game:
+        // a teleport underground asks every frame until the floor has loaded.
+        if let Some(mask) = self.solid_masks[usize::from(underground)] {
+            return Ok(mask);
+        }
         let physics = cx.unity.physics().ok_or("this game has no physics queries")?;
         // The world's static geometry only: players, characters, held items and pickups
         // have layers of their own, and would block every route next to the player. In
@@ -814,7 +835,9 @@ impl Provider for SonsOfTheForest {
         if !underground {
             layers.push("Terrain");
         }
-        Ok(physics.mask_of(cx.rt, &layers))
+        let mask = physics.mask_of(cx.rt, &layers);
+        self.solid_masks[usize::from(underground)] = Some(mask);
+        Ok(mask)
     }
 
     unsafe fn find_path(&mut self, cx: &Cx, from: Vec3, to: Vec3) -> Result<PathInfo, String> {

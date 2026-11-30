@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { companionAlerts } from './lib/companions'
-import { pinsReached } from './lib/autoFound'
+import { pinsReached, reachInputs, sameInputs } from './lib/autoFound'
 import { resolveTracked } from './lib/tracking'
 import { bagMoved, clearDeathPin, findPin, markBag, markDeath, quickMark, refreshBackSteps, trackNearestUnfound } from './lib/actions'
 import { caveAt, caveIndex, caveRoute } from './lib/caveNav'
+import { foundSet } from './lib/lookup'
 import { nearestEntrance, routeDestination } from './lib/route'
 import type { LocalPlayer, Vec3 } from './lib/protocol'
 import { dueTimers } from './lib/timers'
@@ -15,6 +16,7 @@ import { matchesHotkey } from './lib/keys'
 import { steppedZoom } from './lib/zoom'
 import { mapHandle, view3dHandle } from './map/handle'
 import { reset3d } from './lib/map3d'
+import { applyUpdate } from './lib/snapshot'
 import { useView3D } from './state/view3d'
 import { acceptLatestRequest, announce, useSync, useSyncMirror } from './lib/sync/sync'
 import { startPersisting } from './state/persist'
@@ -41,6 +43,24 @@ let reloadWhenClosed = false
 function useBackendSync(windowed: boolean) {
   useEffect(() => {
     const { setStatus, setMode, setSnapshot, notify } = useStore.getState()
+    // What the backend sends by itself counts for more than what was asked for: an answer
+    // comes back a moment later, and by then the stream may have shown something newer
+    // (or that the game has gone), which the answer would put the old world back over.
+    let streamed = 0
+    let asking = false
+    const catchUp = async () => {
+      if (asking) return
+      asking = true
+      const before = streamed
+      try {
+        const latest = await backend.lastSnapshot()
+        if (streamed === before) setSnapshot(latest)
+      } catch (e) {
+        logUiError(`could not get the world: ${String(e)}`)
+      } finally {
+        asking = false
+      }
+    }
     const cleanups: Promise<() => void>[] = [
       startSettings(),
       events.status(setStatus),
@@ -50,19 +70,26 @@ function useBackendSync(windowed: boolean) {
         if (useStore.getState().mode === 'pinned') announce(error ? `Teleport back failed: ${error}` : 'Teleported back', error ? 'failed' : 'done')
         else if (useStore.getState().mode === 'open') notify(error ? `Teleport back failed: ${error}` : 'Teleported back', error ? 'error' : 'info')
       }),
-      events.snapshot((s) => setSnapshot(s.local || s.others.length ? s : null)),
+      events.snapshot((s) => {
+        streamed++
+        setSnapshot(s.local || s.others.length ? s : null)
+      }),
       events.snapshotUpdate((u) => {
         const { snapshot } = useStore.getState()
-        // Lists stay the same arrays: whatever draws them can tell nothing changed.
-        if (snapshot) setSnapshot(u.local || u.others.length ? { ...snapshot, companions: undefined, environment: undefined, dropped_bag: undefined, dying: false, indoors: false, progress: undefined, visited: undefined, ...u } : null)
-        else if (u.local) void backend.lastSnapshot().then(setSnapshot)
+        if (snapshot) {
+          streamed++
+          setSnapshot(applyUpdate(snapshot, u))
+        } else if (u.local) {
+          // Nothing to add it to: the whole world, once, however many updates come meanwhile.
+          void catchUp()
+        }
       }),
       events.overlayMode(async (mode) => {
         if (windowed) return
         setMode(mode)
         if (mode !== 'open' && reloadWhenClosed) return window.location.reload()
         // Snapshots are only streamed while visible; catch up immediately.
-        if (mode !== 'hidden') setSnapshot(await backend.lastSnapshot())
+        if (mode !== 'hidden') await catchUp()
         if (mode === 'open') void refreshBackSteps()
         if (mode === 'open') requestAnimationFrame(() => mapHandle.current?.resize())
       }),
@@ -83,9 +110,11 @@ function useBackendSync(windowed: boolean) {
     ]
     const stopPersist = startPersisting()
     void (async () => {
+      // Listening first: what's asked for below can't then be older than something missed.
+      await Promise.all(cleanups)
       setStatus(await backend.status())
       setMode(windowed ? 'open' : await backend.overlayMode())
-      setSnapshot(await backend.lastSnapshot())
+      await catchUp()
     })()
     return () => {
       stopPersist()
@@ -118,7 +147,9 @@ function useRoute() {
       return
     }
     let cancelled = false
-    let asked: { from: Vec3; to: Vec3; at: number } | null = null
+    // What the game was last asked, and whether it found no way: asking again from the same
+    // spot gets the same answer, route or none.
+    let asked: { from: Vec3; to: Vec3; at: number; none: boolean } | null = null
     const update = async () => {
       const s = useStore.getState()
       let target = resolveTracked(tracked, s.snapshot).position
@@ -126,8 +157,9 @@ function useRoute() {
       const game = s.game
       if (!target || !local || !game) return
       const moved = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) >= ROUTE_MOVED_METERS * game.unitsPerMeter
-      if (s.route && asked && Date.now() - asked.at < ROUTE_MAX_AGE_MS && !moved(asked.from, local.position) && !moved(asked.to, target)) return
-      asked = { from: local.position, to: target, at: Date.now() }
+      if (asked && (s.route || asked.none) && Date.now() - asked.at < ROUTE_MAX_AGE_MS && !moved(asked.from, local.position) && !moved(asked.to, target)) return
+      const asking = { from: local.position, to: target, at: Date.now(), none: false }
+      asked = asking
       // Underground: route on the cave's floor grid (the game's pathfinding doesn't
       // cover caves), to the target if it's in this cave, else to the way out.
       if (local.layer === 'caves') {
@@ -153,7 +185,8 @@ function useRoute() {
         const route = await backend.findPath(target)
         if (!cancelled) setRoute(route)
       } catch {
-        if (!cancelled) setRoute(null) // no navigation mesh here, or no way there
+        asking.none = true // no navigation mesh here, or no way there
+        if (!cancelled) setRoute(null)
       }
     }
     // Rerouting around blocks can outlast the interval: skip ticks while one runs.
@@ -178,20 +211,24 @@ function useRoute() {
 
 /** Marks collectibles found as the player passes them (see `lib/autoFound`). */
 function useAutoFound() {
-  useEffect(
-    () =>
-      useStore.subscribe((s, prev) => {
-        const local = s.snapshot?.local
-        if (s.snapshot === prev.snapshot || !local || !s.game || !s.map || !gameSettings(useSettings.getState().ui, s.game.id).autoFound) return
-        // The game is in a world the map hasn't switched to yet: this isn't a find in this one.
-        if (s.snapshot?.world && s.snapshot.world.id !== s.world.id) return
-        const reached = pinsReached(s.gamePins, s.game.categories, new Set(s.user.found), local, s.map.projection, s.game.unitsPerMeter)
-        if (reached.length === 0) return
-        s.markFound(reached.map((p) => p.id))
-        if (s.mode !== 'hidden') s.notify(`Found: ${reached.map((p) => p.name).join(', ')}`)
-      }),
-    [],
-  )
+  useEffect(() => {
+    // What the last check looked at: snapshots arrive many times a second, most of them
+    // with the player where they were, and a check goes through every pin.
+    let checked: unknown[] = []
+    return useStore.subscribe((s, prev) => {
+      const local = s.snapshot?.local
+      if (s.snapshot === prev.snapshot || !local || !s.game || !s.map || !gameSettings(useSettings.getState().ui, s.game.id).autoFound) return
+      // The game is in a world the map hasn't switched to yet: this isn't a find in this one.
+      if (s.snapshot?.world && s.snapshot.world.id !== s.world.id) return
+      const inputs = reachInputs(s.gamePins, s.game.categories, s.user.found, s.world.id, local, s.map.projection, s.game.unitsPerMeter)
+      if (sameInputs(inputs, checked)) return
+      checked = inputs
+      const reached = pinsReached(s.gamePins, s.game.categories, foundSet(s.user.found), local, s.map.projection, s.game.unitsPerMeter)
+      if (reached.length === 0) return
+      s.markFound(reached.map((p) => p.id))
+      if (s.mode !== 'hidden') s.notify(`Found: ${reached.map((p) => p.name).join(', ')}`)
+    })
+  }, [])
 }
 
 /** Says when a companion needs looking after. Nothing is said, or used up, with nothing on screen. */
@@ -354,10 +391,11 @@ function zoomKeySteps(e: KeyboardEvent): number {
 }
 
 /**
- * While the full map has focus: M (or the configured key) and Esc close it, and the
- * zoom keys zoom it (the agent only sees keys while the game has focus).
+ * While the full map has focus: `/` and Ctrl+F go to the search, the zoom keys zoom it
+ * (the agent only sees keys while the game has focus), and over the game (`closes`) M (or
+ * the configured key) and Esc close it. The map window is closed like any window.
  */
-function useOverlayKeys() {
+function useOverlayKeys(closes: boolean) {
   const mode = useStore((s) => s.mode)
   useEffect(() => {
     if (mode !== 'open') return
@@ -370,7 +408,7 @@ function useOverlayKeys() {
         return
       }
       const hotkey = mapHotkey(useSettings.getState().app, useStore.getState().game)
-      if (e.key === 'Escape' || (hotkey && matchesHotkey(e, hotkey))) {
+      if (closes && (e.key === 'Escape' || (hotkey && matchesHotkey(e, hotkey)))) {
         e.preventDefault()
         void backend.closeOverlay()
         return
@@ -388,7 +426,7 @@ function useOverlayKeys() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mode])
+  }, [mode, closes])
 }
 
 export default function App() {
@@ -407,6 +445,7 @@ function MapWindowApp() {
   useWorldMaps(false)
   useSyncMirror()
   useTrail()
+  useOverlayKeys(false)
   const hasGame = useStore((s) => s.game !== null)
   if (!hasGame) return null
   return (
@@ -436,7 +475,7 @@ function OverlayApp() {
   useWorldExtras()
   useHudSync()
   useTrackedCount()
-  useOverlayKeys()
+  useOverlayKeys(true)
   const mode = useStore((s) => s.mode)
   const hasGame = useStore((s) => s.game !== null)
   // Mount the full map on first open, then keep it (laid out but invisible) so

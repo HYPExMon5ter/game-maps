@@ -12,6 +12,8 @@ use unity_runtime::{read_string, Class, Field, ManagedObject, Method, Runtime, U
 
 use crate::provider::to_proto;
 
+/// Error of [`MapMarks::sync`] while the world's data isn't there yet: worth trying again.
+pub const WORLD_NOT_LOADED: &str = "the world isn't loaded";
 const MARK_ICON: &str = "icon flag";
 const MAX_MARKS: usize = 256;
 /// `MarkerType`s with a marker of their own elsewhere.
@@ -157,7 +159,7 @@ impl MapMarks {
         let frame: *mut ManagedObject = rt.static_value(w.mainframe);
         let data = rt.invoke(&w.global_data, frame, &mut []).map_err(text)?;
         if !unity.is_alive(data) {
-            return Err("the world isn't loaded".into());
+            return Err(WORLD_NOT_LOADED.into());
         }
         let map = rt.invoke(&w.ui_map, global, &mut []).map_err(text)?;
         let limit: i32 = rt.unbox(rt.invoke(&w.limit, map, &mut []).map_err(text)?).map_err(text)?;
@@ -169,11 +171,14 @@ impl MapMarks {
             rt.invoke(&w.remove, data, &mut args).map_err(text)?;
         }
         let mut count = keys.iter().filter(|k| !is_app_mark(**k) || wanted.contains(k)).count() as i32;
+        // Two pins on the same spot share a key: one mark for both.
+        let mut added = Vec::new();
         for pin in pins {
             let mut key = mark_key(pin);
-            if keys.contains(&key) || count >= limit {
+            if keys.contains(&key) || added.contains(&key) || count >= limit {
                 continue;
             }
+            added.push(key);
             let mark = rt.new_value(w.mark).map_err(text)?;
             let mut at = Vector2 { x: pin.position.x, y: pin.position.z };
             let mut args = [&mut at as *mut Vector2 as *mut c_void];

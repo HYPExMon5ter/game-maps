@@ -175,8 +175,8 @@ the app and your maps up to date. To run it from source instead, see
 ## Quick start
 
 1. In the game's display settings, set the display mode to **Fullscreen Window**
-   (borderless). The map is drawn over the game and can't appear over exclusive
-   fullscreen.
+   (borderless) or a regular window. The map is drawn over the game and can't appear
+   over exclusive fullscreen.
 2. Open **Game Maps** and choose how you want to play: discover the map as you go, see
    all of it, or see all of it with teleport. You can change this in the settings at any
    time.
@@ -223,7 +223,8 @@ icon.
 | Switch between surface and caves | **Surface / Underground** in the top bar (follows you automatically) |
 | Find other players and companions | **Players** in the top bar |
 | Mini-map while playing | **Picture-in-picture** in the top bar |
-| Move and resize the map and mini-map | **Four arrows** in the top bar |
+| Move and resize the map | Drag its top bar; drag its edges and corners; double-click the bar to fill the screen |
+| Move and resize the mini-map | **Four arrows** in the top bar |
 | Switch world | World name in the top bar |
 | See what's left to find | **Progress** tab in the sidebar |
 | Show or hide a category | The **eye** next to it, or next to a group for all of it |
@@ -364,9 +365,11 @@ To check right now, use **Check for updates** under Settings → General. The ar
 game in the Game Maps window shows its map's state, and a button to download it if it
 doesn't arrive on its own.
 
-Your pins, found items and settings stay through updates. They're in
-`%APPDATA%\com.gamemaps.overlay`, with a backup of each file from the last start. Map
-data, logs and exports are in `%LOCALAPPDATA%\com.gamemaps.overlay`.
+Your pins, found items, explored areas and settings stay through updates. Pins, found
+items and settings are in `%APPDATA%\com.gamemaps.overlay`, with a backup of each file
+from the last start. Explored areas (the `fog` folder, a file per world), map data, logs
+and exports are in `%LOCALAPPDATA%\com.gamemaps.overlay`. To back up or move everything,
+copy both folders.
 
 Publishing new map data, after a game update moves things, is covered in
 [Map data](docs/development.md#map-data) and [Releasing](docs/releasing.md#map-updates).
@@ -384,8 +387,8 @@ map still opens by itself. This can also happen if a game adds anti-cheat in an 
 <details>
 <summary><b>The map doesn't appear when I press M</b></summary>
 
-- Check that the game uses **Fullscreen Window** (borderless). The Game Maps window
-  warns you if it detects exclusive fullscreen.
+- Check that the game uses **Fullscreen Window** (borderless) or a regular window. The
+  Game Maps window warns you if it detects exclusive fullscreen.
 - Check the game's status in the Game Maps window. It should say **Connected**. If
   hooking is set to *Manually*, click **Connect**.
 - If you changed the key, use the one under Settings → Keys → *Open / close map*.

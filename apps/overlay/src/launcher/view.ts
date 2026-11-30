@@ -39,7 +39,7 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
         ...running,
         tone: 'ok',
         text: status.message ?? 'Connected',
-        hint: mapKey ? `Press ${hotkeyLabel(mapKey)} in the game to open the map.` : 'Set a key below to open the map in game.',
+        hint: mapKey ? `Press ${hotkeyLabel(mapKey)} in the game to open the map.` : 'Set a key in Settings, under Keys, to open the map in the game.',
         canDisconnect: true,
       }
     case 'error':

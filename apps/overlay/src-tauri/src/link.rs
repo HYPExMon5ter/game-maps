@@ -71,17 +71,67 @@ const AGENT_UNLOAD_TIMEOUT: Duration = Duration::from_secs(15);
 /// A connected agent ticks from the menus on: this long without data means it can't.
 const NO_DATA_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The world as it is now, and what changed in it since: to the windows that show it (see
+/// `deliveries`), each of which listens for its own.
+const SNAPSHOT_EVENT: &str = "world-snapshot";
+const UPDATE_EVENT: &str = "world-update";
+
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const ERROR_PIPE_BUSY: i32 = 231;
 
-/// Whether the UI should hear about this snapshot. Hidden map: a slow trickle keeps
-/// background features (marking collectibles found) working without busy-updating it.
-fn ui_wants_update(app: &AppHandle, inner: &mut Inner) -> bool {
-    let wanted = overlay::is_visible(app) || map_window::is_open(app) || inner.hidden_sent_at.is_none_or(|t| t.elapsed() >= HIDDEN_SNAPSHOT_INTERVAL);
-    if wanted {
-        inner.hidden_sent_at = Some(Instant::now());
+/// What one window has been sent of the world. Each window is told only what it shows: the
+/// overlay's page would otherwise keep up with every sample while the map is open on
+/// another monitor and nothing of the overlay is on screen.
+#[derive(Debug, Default)]
+struct Feed {
+    /// It missed something, so what it gets next has to be a whole snapshot: an update
+    /// only means something on top of the one before.
+    behind: bool,
+    sent_at: Option<Instant>,
+}
+
+/// How a window gets what the agent just sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    /// As it came.
+    AsSent,
+    /// The whole snapshot as it is now.
+    Whole,
+}
+
+impl Feed {
+    /// Whether the window gets what just arrived. `shown`: it's on screen, and gets
+    /// everything. Otherwise it gets something every `trickle`, if at all.
+    fn next(&mut self, shown: bool, trickle: Option<Duration>, now: Instant) -> Option<Delivery> {
+        let due = trickle.is_some_and(|every| self.sent_at.is_none_or(|t| now.duration_since(t) >= every));
+        if !shown && !due {
+            self.behind = true;
+            return None;
+        }
+        self.sent_at = Some(now);
+        Some(if std::mem::take(&mut self.behind) { Delivery::Whole } else { Delivery::AsSent })
     }
-    wanted
+}
+
+/// The windows that hear about what the agent just sent, and how.
+fn deliveries(app: &AppHandle, inner: &mut Inner) -> Vec<(&'static str, Delivery)> {
+    let now = Instant::now();
+    // Out of sight, a slow trickle keeps the overlay's background features (marking
+    // collectibles found, recording explored areas) working without busy-updating it.
+    let overlay = inner.overlay_feed.next(overlay::is_visible(app), Some(HIDDEN_SNAPSHOT_INTERVAL), now);
+    // The same for the map window while it's minimized: it records the path walked, and
+    // comes back showing where the player is even if the game says nothing more just then.
+    let map_window = inner.map_window_feed.next(map_window::is_shown(app), map_window::is_open(app).then_some(HIDDEN_SNAPSHOT_INTERVAL), now);
+    [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)].into_iter().filter_map(|(label, how)| Some((label, how?))).collect()
+}
+
+/// The world the game has loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedWorld {
+    /// What the map knows it by (see `keep_joined_world`).
+    pub id: String,
+    /// What the agent calls it: its `GameWorld::id` as reported, for asking the agent about it.
+    pub agent_id: String,
 }
 
 /// The save of someone else's game the player joined.
@@ -152,16 +202,18 @@ struct Inner {
     sender: Option<mpsc::UnboundedSender<AppMessage>>,
     /// Where the player was before each teleport this session (most recent last).
     teleported_from: Vec<(Vec3, WorldLayer)>,
-    /// Last snapshot sent to the UI while the map was hidden.
-    hidden_sent_at: Option<Instant>,
+    /// Counts the times `teleported_from` started over (another world, another session):
+    /// a teleport that began before one doesn't add to the history after it.
+    history_of: u64,
+    /// What the overlay and the map window have been sent of `snapshot`.
+    overlay_feed: Feed,
+    map_window_feed: Feed,
     /// Last message from the agent.
     last_message: Option<Instant>,
-    /// The world last reported, for telling when the player is in another one.
-    world_id: Option<String>,
+    /// The world the player is in, for telling when they're in another one.
+    world: Option<LoadedWorld>,
     /// Outlives the agent connection (see `keep_joined_world`).
     joined_world: Option<JoinedWorld>,
-    /// A whole snapshot was held back from the UI, so it can't take updates yet.
-    ui_behind: bool,
     /// The last route found: every window showing the map asks for it.
     route: Option<(Vec3, Instant, PathInfo)>,
 }
@@ -187,6 +239,8 @@ enum ConnectError {
     NotLoaded,
     /// The game is still starting: too early to inject.
     Starting,
+    /// The game closed while connecting: nothing failed, and there's nothing to say.
+    GameExited,
     /// What to show the player, and what to count (`None`: nothing went wrong with the app).
     Failed(String, Option<HookFailure>),
 }
@@ -260,11 +314,12 @@ impl AgentLink {
                 snapshot: None,
                 sender: None,
                 teleported_from: Vec::new(),
-                hidden_sent_at: None,
+                history_of: 0,
+                overlay_feed: Feed::default(),
+                map_window_feed: Feed::default(),
                 last_message: None,
-                world_id: None,
+                world: None,
                 joined_world: None,
-                ui_behind: false,
                 route: None,
             }),
             control: Mutex::new(Control::default()),
@@ -377,15 +432,21 @@ impl AgentLink {
 
     /// Teleports the player, remembering where they were for [`AgentLink::teleport_back`].
     pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<(), String> {
-        let from = self.inner.lock().unwrap().snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer));
+        let (from, world) = {
+            let inner = self.inner.lock().unwrap();
+            (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer)), inner.history_of)
+        };
         self.send_teleport(target).await?;
         analytics::count(app, Feature::Teleport);
         if let Some(from) = from {
             let mut inner = self.inner.lock().unwrap();
-            if inner.teleported_from.len() == TELEPORT_HISTORY {
-                inner.teleported_from.remove(0);
+            // Where they were is somewhere in the world they were in then.
+            if inner.history_of == world {
+                if inner.teleported_from.len() == TELEPORT_HISTORY {
+                    inner.teleported_from.remove(0);
+                }
+                inner.teleported_from.push(from);
             }
-            inner.teleported_from.push(from);
         }
         Ok(())
     }
@@ -393,11 +454,18 @@ impl AgentLink {
     /// Returns the player to where they were before their last teleport. Each call goes
     /// one teleport further back.
     pub async fn teleport_back(&self) -> Result<(), String> {
-        let from = self.inner.lock().unwrap().teleported_from.pop().ok_or("no teleport to go back from")?;
+        let (from, world) = {
+            let mut inner = self.inner.lock().unwrap();
+            (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
+        };
         let (position, layer) = from;
         let result = self.send_teleport(TeleportTarget::Position { position, snap_to_ground: false, layer }).await;
         if result.is_err() {
-            self.inner.lock().unwrap().teleported_from.push(from);
+            let mut inner = self.inner.lock().unwrap();
+            // Still somewhere to go back to, unless the history has started over since.
+            if inner.history_of == world {
+                inner.teleported_from.push(from);
+            }
         }
         result
     }
@@ -419,14 +487,20 @@ impl AgentLink {
         self.request(&self.exports, EXPORT_TIMEOUT, |request_id| AppMessage::ExportWorld { request_id }).await
     }
 
-    /// The world the game last reported.
-    pub fn world_id(&self) -> Option<String> {
-        self.inner.lock().unwrap().world_id.clone()
+    /// The world the player is in.
+    pub fn world(&self) -> Option<LoadedWorld> {
+        self.inner.lock().unwrap().world.clone()
     }
 
-    /// Asks the agent to read the loaded world's map into `dir` (see `worldmaps`).
-    pub async fn read_world_map(&self, dir: String, terrain: bool) -> Result<WorldMap, String> {
-        self.request(&self.world_maps, WORLD_MAP_TIMEOUT, |request_id| AppMessage::ReadWorldMap { request_id, dir, terrain }).await
+    /// The world the player is in, as the map knows it.
+    pub fn world_id(&self) -> Option<String> {
+        self.world().map(|w| w.id)
+    }
+
+    /// Asks the agent to read the map of `world` (its `LoadedWorld::agent_id`) into `dir`
+    /// (see `worldmaps`). Fails if the game is in another world by then.
+    pub async fn read_world_map(&self, dir: String, world: String, terrain: bool) -> Result<WorldMap, String> {
+        self.request(&self.world_maps, WORLD_MAP_TIMEOUT, |request_id| AppMessage::ReadWorldMap { request_id, dir, world, terrain }).await
     }
 
     /// Puts the player's pins on the game's own map.
@@ -471,11 +545,12 @@ impl AgentLink {
         self.request(&self.ground_probes, PROBE_TIMEOUT, |request_id| AppMessage::ProbeGround { request_id, points }).await
     }
 
-    /// What `companion` can be told to do right now.
+    /// What the game says about the place at `position`.
     pub async fn place_info(&self, position: Vec3) -> Result<PlaceInfo, String> {
         self.request(&self.places, PROBE_TIMEOUT, |request_id| AppMessage::PlaceInfo { request_id, position }).await
     }
 
+    /// What `companion` can be told to do right now.
     pub async fn companion_orders(&self, companion: String) -> Result<Vec<CompanionOrderOption>, String> {
         self.request(&self.companion_orders, PROBE_TIMEOUT, |request_id| AppMessage::CompanionOrders { request_id, companion }).await
     }
@@ -541,6 +616,8 @@ impl AgentLink {
             let found = injector::find_first(&names).map(|(index, pid)| (&config.games[index], pid));
             let Some((game, pid)) = found else {
                 analytics::game_closed(&app);
+                // The next game starts with a clean slate, not this one's long waits.
+                failures = 0;
                 *self.control.lock().unwrap() = Control::default();
                 // Places from a game that's gone mean nothing in the next one.
                 self.inner.lock().unwrap().teleported_from.clear();
@@ -550,7 +627,7 @@ impl AgentLink {
             };
             overlay::set_game_window(&app, pid);
             if protection.is_none_or(|(p, _)| p != pid) {
-                let found = injector::exe_path(pid).and_then(|exe| games::anti_cheat_in(exe.parent()?));
+                let found = injector::exe_path(pid).and_then(|exe| games::anti_cheat_for(&exe));
                 protection = Some((pid, found));
             }
             if let Some((_, Some(product))) = protection {
@@ -622,6 +699,8 @@ impl AgentLink {
                     self.idle(Duration::from_secs(1)).await;
                     continue;
                 }
+                // The next pass finds no game (or the next one) and says so.
+                Err(ConnectError::GameExited) => continue,
                 Err(ConnectError::Failed(message, failure)) => {
                     log::warn!("cannot connect to {}: {message}", game.id);
                     if let Some(failure) = failure {
@@ -710,7 +789,7 @@ impl AgentLink {
             }
             // First: a game that closed while this waited isn't a failed agent.
             if !injector::is_alive(pid) {
-                return Err(ConnectError::Failed("the game exited".into(), None));
+                return Err(ConnectError::GameExited);
             }
             if Instant::now() > deadline {
                 return Err(ConnectError::Failed("the game is running but the agent did not start; is it still loading?".into(), Some(HookFailure::AgentTimeout)));
@@ -788,6 +867,10 @@ impl AgentLink {
             let mut inner = self.inner.lock().unwrap();
             inner.sender = None;
             inner.snapshot = None;
+            // Whatever the next agent reports first, it isn't in this world until it says so.
+            inner.world = None;
+            inner.teleported_from.clear();
+            inner.history_of += 1;
         }
         self.teleports.fail_all("connection closed");
         self.exports.fail_all("connection closed");
@@ -798,7 +881,7 @@ impl AgentLink {
         self.companion_orders.fail_all("connection closed");
         self.places.fail_all("connection closed");
         self.companion_results.fail_all("connection closed");
-        let _ = app.emit("world-snapshot", WorldSnapshot::default());
+        let _ = app.emit(SNAPSHOT_EVENT, WorldSnapshot::default());
         if end == SessionEnd::AgentReplaced {
             // Inject the new agent only once the old one has unhooked and unloaded: a copy
             // injected earlier sees the old one still loaded and exits.
@@ -841,38 +924,49 @@ impl AgentLink {
             }
             AgentMessage::Snapshot(mut snap) => {
                 let mut inner = self.inner.lock().unwrap();
+                let agent_id = snap.world.as_ref().map(|w| w.id.clone());
                 keep_joined_world(&mut inner.joined_world, pid, &mut snap);
-                if let Some(world) = snap.world.as_ref().filter(|w| Some(&w.id) != inner.world_id.as_ref()) {
-                    // "Teleport back" has nowhere to go in another world.
-                    inner.world_id = Some(world.id.clone());
-                    inner.teleported_from.clear();
-                    if game.world_maps {
-                        worldmaps::refresh_soon(app, &game.id, &world.id);
+                let world = snap.world.as_ref().zip(agent_id).map(|(w, agent_id)| LoadedWorld { id: w.id.clone(), agent_id });
+                if world != inner.world {
+                    // "Teleport back" has nowhere to go in another world, or in none.
+                    if world.as_ref().map(|w| &w.id) != inner.world.as_ref().map(|w| &w.id) {
+                        inner.teleported_from.clear();
+                        inner.history_of += 1;
+                    }
+                    inner.world = world.clone();
+                    if let Some(world) = world.filter(|_| game.world_maps) {
+                        worldmaps::refresh_soon(app, &game.id, &world);
                     }
                 }
-                inner.snapshot = Some((*snap).clone());
-                if ui_wants_update(app, &mut inner) {
-                    inner.ui_behind = false;
-                    drop(inner);
-                    let _ = app.emit("world-snapshot", snap);
+                // Copied only for a window that gets it. A whole snapshot is whole either way.
+                let windows = deliveries(app, &mut inner);
+                if windows.is_empty() {
+                    inner.snapshot = Some(*snap);
                 } else {
-                    inner.ui_behind = true;
+                    inner.snapshot = Some((*snap).clone());
+                    drop(inner);
+                    for (window, _) in windows {
+                        let _ = app.emit_to(window, SNAPSHOT_EVENT, &snap);
+                    }
                 }
             }
             AgentMessage::SnapshotUpdate(update) => {
                 let mut inner = self.inner.lock().unwrap();
+                if inner.snapshot.is_none() {
+                    return;
+                }
+                let windows = deliveries(app, &mut inner);
                 let Some(snapshot) = inner.snapshot.as_mut() else { return };
-                (*update).clone().apply(snapshot);
-                if ui_wants_update(app, &mut inner) {
-                    // An update only means something on top of the last whole snapshot.
-                    if std::mem::take(&mut inner.ui_behind) {
-                        let whole = inner.snapshot.clone();
-                        drop(inner);
-                        let _ = app.emit("world-snapshot", whole);
-                    } else {
-                        drop(inner);
-                        let _ = app.emit("world-update", update);
-                    }
+                let wanted = |how: Delivery| windows.iter().any(|(_, h)| *h == how);
+                let as_sent = wanted(Delivery::AsSent).then(|| update.clone());
+                update.apply(snapshot);
+                let whole = wanted(Delivery::Whole).then(|| snapshot.clone());
+                drop(inner);
+                for (window, how) in windows {
+                    let _ = match how {
+                        Delivery::AsSent => app.emit_to(window, UPDATE_EVENT, &as_sent),
+                        Delivery::Whole => app.emit_to(window, SNAPSHOT_EVENT, &whole),
+                    };
                 }
             }
             AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap } => overlay::toggle(app),
@@ -938,6 +1032,41 @@ mod tests {
     fn world_after(joined: &mut Option<JoinedWorld>, pid: u32, mut snap: WorldSnapshot) -> String {
         keep_joined_world(joined, pid, &mut snap);
         snap.world.unwrap().id
+    }
+
+    #[test]
+    fn a_window_on_screen_gets_everything_as_it_comes() {
+        let mut feed = Feed::default();
+        let start = Instant::now();
+        for i in 0..5 {
+            assert_eq!(feed.next(true, None, start + Duration::from_millis(i * 33)), Some(Delivery::AsSent));
+        }
+    }
+
+    #[test]
+    fn a_window_that_missed_something_gets_the_whole_world_next() {
+        let mut feed = Feed::default();
+        let start = Instant::now();
+        assert_eq!(feed.next(true, None, start), Some(Delivery::AsSent));
+        assert_eq!(feed.next(false, None, start + Duration::from_millis(33)), None);
+        assert_eq!(feed.next(false, None, start + Duration::from_millis(66)), None);
+        // Back on screen: once whole, then updates again.
+        assert_eq!(feed.next(true, None, start + Duration::from_millis(99)), Some(Delivery::Whole));
+        assert_eq!(feed.next(true, None, start + Duration::from_millis(132)), Some(Delivery::AsSent));
+    }
+
+    #[test]
+    fn a_hidden_overlay_still_hears_now_and_then() {
+        let mut feed = Feed::default();
+        let start = Instant::now();
+        let trickle = Some(Duration::from_millis(500));
+        // The first thing there is, then nothing until the trickle is due again.
+        assert_eq!(feed.next(false, trickle, start), Some(Delivery::AsSent));
+        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(33)), None);
+        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(499)), None);
+        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(500)), Some(Delivery::Whole));
+        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(600)), None);
+        assert_eq!(feed.next(true, trickle, start + Duration::from_millis(633)), Some(Delivery::Whole));
     }
 
     #[test]

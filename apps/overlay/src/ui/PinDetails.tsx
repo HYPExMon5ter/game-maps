@@ -3,12 +3,13 @@ import { useEffect, useState } from 'react'
 import { findPin, teleportToPin } from '../lib/actions'
 import { compassReading, formatDistance } from '../lib/compass'
 import { LAYER_LABELS, type Pin } from '../lib/game'
+import { foundSet } from '../lib/lookup'
 import { readyPeers, shareTrack, targetOfPin, useSyncStore } from '../lib/sync/sync'
 import { formatRemaining } from '../lib/timers'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { linkedPortals } from '../lib/worldExtras'
 import { useStore } from '../state/store'
-import { Button, ButtonGrid } from './controls'
+import { Button, ButtonGrid, ConfirmButton } from './controls'
 import { PlaceDetails } from './PlaceDetails'
 import { CategoryIcon } from './Sidebar'
 import { useSettings } from '../settings/store'
@@ -86,7 +87,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const map = useStore((s) => s.map)
   // Re-render when pins change (edits, found state).
   useStore((s) => s.user)
-  const found = useStore((s) => (id ? s.user.found.includes(id) : false))
+  const found = useStore((s) => (id ? foundSet(s.user.found).has(id) : false))
   const tracked = useStore((s) => s.tracked)
   const units = useSettings((s) => s.ui.units)
   const local = useStore((s) => s.snapshot?.local ?? null)
@@ -104,7 +105,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const reading = local ? compassReading(map.projection, local, pin.position, game.unitsPerMeter) : null
 
   return (
-    <div className="glass pointer-events-auto w-[340px] rounded-2xl p-4">
+    <div className="glass scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
       <div className="flex items-start gap-3">
         <CategoryIcon gameId={game.id} category={category} icon={pin.icon} color={pin.color} size={36} />
         <div className="min-w-0 flex-1">
@@ -115,7 +116,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
             {reading ? ` · ${formatDistance(reading.distance, units)} away` : ''}
           </p>
         </div>
-        <button className="text-ink-faint hover:text-ink" onClick={() => selectPin(null)} aria-label="Close">
+        <button className="text-ink-faint hover:text-ink" onClick={() => selectPin(null)} aria-label="Close" title="Close">
           <X className="size-4" />
         </button>
       </div>
@@ -151,13 +152,13 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
             <Button onClick={() => onEdit(pin)}>
               <Pencil className="size-4" /> Edit
             </Button>
-            <Button tone="danger" onClick={() => deleteCustomPin(pin.id)}>
+            <ConfirmButton key={pin.id} confirm="Delete for good?" onConfirm={() => deleteCustomPin(pin.id)}>
               <Trash2 className="size-4" /> Delete
-            </Button>
+            </ConfirmButton>
           </>
         )}
       </ButtonGrid>
-      <p className="mt-3 font-mono text-[11px] text-ink-faint">
+      <p className="mt-3 select-text font-mono text-[11px] text-ink-faint">
         {pin.position.x.toFixed(1)}, {pin.snapToGround ? '—' : pin.position.y.toFixed(1)}, {pin.position.z.toFixed(1)}
       </p>
     </div>

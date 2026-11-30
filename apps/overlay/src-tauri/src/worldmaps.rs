@@ -5,6 +5,7 @@
 //! the map opens: a game can drop locations as the world fills in (Valheim keeps one of
 //! the spots a trader could be at once it's placed).
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -16,7 +17,8 @@ use image::{ImageBuffer, RgbImage};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::link::AgentLink;
+use crate::files::write_atomic;
+use crate::link::{AgentLink, LoadedWorld};
 use crate::{Paths, Registry};
 
 /// Tells the windows a world's map files changed.
@@ -68,8 +70,10 @@ impl Remembered {
             pin.hidden &= before.is_none_or(|p| p.hidden);
             pin.respawn_at = pin.respawn_seconds.map(|s| before.and_then(|p| p.respawn_at).unwrap_or(now_ms + u64::from(s) * 1000));
         }
+        // Every remembered pin is looked up here, each time an area is read.
+        let ids: HashSet<&str> = pins.iter().map(|p| p.id.as_str()).collect();
         for others in self.zones.values_mut() {
-            others.retain(|p| !pins.iter().any(|n| n.id == p.id));
+            others.retain(|p| !ids.contains(p.id.as_str()));
         }
         self.zones.retain(|_, pins| !pins.is_empty());
         if !pins.is_empty() {
@@ -80,18 +84,49 @@ impl Remembered {
 
 /// By world folder.
 static REMEMBERED: LazyLock<Mutex<HashMap<PathBuf, Remembered>>> = LazyLock::new(Mutex::default);
+/// Areas seen in a world whose record couldn't be read yet, by world folder. Only locked
+/// with `REMEMBERED` held.
+static UNREAD: LazyLock<Mutex<HashMap<PathBuf, Vec<ZonePins>>>> = LazyLock::new(Mutex::default);
 
 /// New things are saved and shown in batches: pins are slow to rebuild for a few more.
 const REMEMBER_DELAY: Duration = Duration::from_secs(10);
 const REMEMBERED_FILE: &str = "resources.json";
 const HOST_PINS_FILE: &str = "host-pins.json";
 
+/// What's on record for a world; nothing when it has no record yet. A file that's there and
+/// can't be read (another program has it open) is an error, not an empty record.
+fn read_remembered(file: &Path) -> std::io::Result<Remembered> {
+    match std::fs::read(file) {
+        // Written whole or not at all, so one that doesn't parse was made by something else.
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Remembered::default()),
+        Err(e) => Err(e),
+    }
+}
+
 /// The agent saw what's in an area of `world`.
 pub fn remember(app: &AppHandle, game: &str, world: &str, zone: ZonePins) {
     let Some(dir) = world_dir(&app.state::<Paths>().worlds, game, world) else { return };
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let mut worlds = REMEMBERED.lock().unwrap();
-    let known = worlds.entry(dir.clone()).or_insert_with(|| std::fs::read(dir.join(REMEMBERED_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    let mut waiting = UNREAD.lock().unwrap();
+    let known = match worlds.entry(dir.clone()) {
+        Entry::Occupied(known) => known.into_mut(),
+        Entry::Vacant(unread) => match read_remembered(&dir.join(REMEMBERED_FILE)) {
+            Ok(known) => unread.insert(known),
+            // Not taken for a world nothing was seen in: the next save would replace
+            // everything the player has seen there with this area alone. The area is kept
+            // for when the record can be read (with the next one): the agent has told of
+            // it, and won't again while nothing in it changes.
+            Err(e) => {
+                waiting.entry(dir).or_default().push(zone);
+                return log::warn!("could not read what was seen in {world}: {e}");
+            }
+        },
+    };
+    for earlier in waiting.remove(&dir).unwrap_or_default() {
+        known.merge(earlier, now_ms);
+    }
     known.merge(zone, now_ms);
     if std::mem::replace(&mut known.flush_pending, true) {
         return;
@@ -99,19 +134,18 @@ pub fn remember(app: &AppHandle, game: &str, world: &str, zone: ZonePins) {
     let (app, game, world) = (app.clone(), game.to_owned(), world.to_owned());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(REMEMBER_DELAY).await;
+        // One at a time, from taking what's known to having it on disk: a slow write
+        // finishing after the next one would put older contents back.
+        static WRITING: Mutex<()> = Mutex::new(());
+        let _writing = WRITING.lock().unwrap();
         let bytes = {
             let mut worlds = REMEMBERED.lock().unwrap();
             let Some(known) = worlds.get_mut(&dir) else { return };
             known.flush_pending = false;
             serde_json::to_vec(known)
         };
-        let saved = bytes.map_err(|e| e.to_string()).and_then(|b| {
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            // Whole or not at all: it's a record of everywhere the player has been.
-            let partial = dir.join(format!("{REMEMBERED_FILE}.tmp"));
-            std::fs::write(&partial, b).map_err(|e| e.to_string())?;
-            std::fs::rename(&partial, dir.join(REMEMBERED_FILE)).map_err(|e| e.to_string())
-        });
+        // Whole or not at all: it's a record of everywhere the player has been.
+        let saved = bytes.map_err(|e| e.to_string()).and_then(|b| write_atomic(&dir.join(REMEMBERED_FILE), &b).map_err(|e| e.to_string()));
         match saved {
             Ok(()) => {
                 let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world, tiles: false, explored: false });
@@ -125,8 +159,7 @@ pub fn remember(app: &AppHandle, game: &str, world: &str, zone: ZonePins) {
 pub fn save_host_pins(app: &AppHandle, game: &str, world: &str, pins: &[WorldPin]) -> Result<(), String> {
     let dir = world_dir(&app.state::<Paths>().worlds, game, world).ok_or("unusable world id")?;
     let bytes = serde_json::to_vec(&PinFile { version: 1, pins }).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(HOST_PINS_FILE), bytes).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join(HOST_PINS_FILE), &bytes).map_err(|e| e.to_string())?;
     let _ = app.emit(READY_EVENT, Ready { game_id: game.to_owned(), world_id: world.to_owned(), tiles: false, explored: false });
     Ok(())
 }
@@ -146,24 +179,26 @@ fn world_dir(root: &Path, game: &str, world: &str) -> Option<PathBuf> {
     plain.then(|| root.join(game).join(world))
 }
 
-/// Reads the loaded world's map, in the background.
-pub fn refresh_soon(app: &AppHandle, game: &str, world: &str) {
-    let Some(dir) = world_dir(&app.state::<Paths>().worlds, game, world) else {
-        log::warn!("world map: unusable world id {world:?}");
+/// Reads the map of `world`, the loaded one, in the background. Its folder and what the
+/// agent calls it stay together from here on: by the time the game has built the map, the
+/// player may be in another world, whose map must not end up in this one's folder.
+pub fn refresh_soon(app: &AppHandle, game: &str, world: &LoadedWorld) {
+    let Some(dir) = world_dir(&app.state::<Paths>().worlds, game, &world.id) else {
+        log::warn!("world map: unusable world id {:?}", world.id);
         return;
     };
     if !REFRESHING.lock().unwrap().insert(dir.clone()) {
         return;
     }
-    let (app, game, world) = (app.clone(), game.to_owned(), world.to_owned());
+    let (app, game, world) = (app.clone(), game.to_owned(), world.clone());
     tauri::async_runtime::spawn(async move {
-        let result = refresh(&app, &dir).await;
+        let result = refresh(&app, &dir, &world.agent_id).await;
         REFRESHING.lock().unwrap().remove(&dir);
         match result {
             Ok(tiles) => {
-                let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world, tiles, explored: true });
+                let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world.id, tiles, explored: true });
             }
-            Err(e) => log::warn!("world map {world}: {e}"),
+            Err(e) => log::warn!("world map {}: {e}", world.id),
         }
     });
 }
@@ -172,7 +207,7 @@ pub fn refresh_soon(app: &AppHandle, game: &str, world: &str) {
 pub fn map_opened(app: &AppHandle) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let link = app.state::<Arc<AgentLink>>();
-    let Some((game, world)) = link.status().game_id.zip(link.world_id()) else { return };
+    let Some((game, world)) = link.status().game_id.zip(link.world()) else { return };
     if !app.state::<Registry>().0.iter().any(|g| g.id == game && g.world_maps) {
         return;
     }
@@ -183,14 +218,16 @@ pub fn map_opened(app: &AppHandle) {
     }
 }
 
-/// Returns whether the tiles were made.
-async fn refresh(app: &AppHandle, dir: &Path) -> Result<bool, String> {
+/// Reads the map of the world the agent calls `agent_world` into `dir`. Returns whether
+/// the tiles were made.
+async fn refresh(app: &AppHandle, dir: &Path, agent_world: &str) -> Result<bool, String> {
     let link = app.state::<Arc<AgentLink>>().inner().clone();
     let needs_terrain = !dir.join("tiles").join(DONE_FILE).is_file();
     let mut tries = 0;
     let map = loop {
-        match link.read_world_map(dir.to_string_lossy().into_owned(), needs_terrain).await {
+        match link.read_world_map(dir.to_string_lossy().into_owned(), agent_world.to_owned(), needs_terrain).await {
             Ok(map) => break map,
+            // Anything else won't change by asking again: least of all another world loaded.
             Err(e) if e != WORLD_MAP_NOT_READY || tries + 1 >= READ_TRIES => return Err(e),
             Err(_) => {
                 tries += 1;
@@ -198,11 +235,16 @@ async fn refresh(app: &AppHandle, dir: &Path) -> Result<bool, String> {
             }
         }
     };
-    log::info!("world map: {} pins read into {}", map.pins.len(), dir.display());
+    match &map.pins {
+        Some(pins) => log::info!("world map: {} pins read into {}", pins.len(), dir.display()),
+        None => log::warn!("world map: the pins could not be read; keeping the ones in {}", dir.display()),
+    }
     let dir = dir.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        let pins = serde_json::to_vec(&PinFile { version: 1, pins: &map.pins }).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("pins.json"), pins).map_err(|e| e.to_string())?;
+        if let Some(pins) = &map.pins {
+            let pins = serde_json::to_vec(&PinFile { version: 1, pins }).map_err(|e| e.to_string())?;
+            write_atomic(&dir.join("pins.json"), &pins).map_err(|e| e.to_string())?;
+        }
         if needs_terrain {
             build_tiles(&dir, map.size)?;
         }

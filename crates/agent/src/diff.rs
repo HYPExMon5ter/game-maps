@@ -29,6 +29,7 @@ pub fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
     };
     local_changed
         || prev.dying != next.dying
+        || prev.indoors != next.indoors
         || prev.companions != next.companions
         || prev.environment != next.environment
         || prev.dropped_bag != next.dropped_bag

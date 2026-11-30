@@ -7,6 +7,7 @@
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use windows::core::{s, w};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_TIMEOUT};
@@ -65,11 +66,23 @@ pub fn find_first(exe_names: &[&str]) -> Option<(usize, u32)> {
     }
 }
 
+/// How often a process's module list is asked for before giving up, and how long between.
+const MODULE_LIST_TRIES: u32 = 5;
+const MODULE_LIST_RETRY: Duration = Duration::from_millis(20);
+
 /// Whether process `pid` has a module (DLL) with this file name loaded. `None` if the
 /// module list can't be read.
 pub fn module_loaded(pid: u32, file_name: &str) -> Option<bool> {
     unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid).ok()?;
+        // Windows says to ask again when the list changed while it was being read
+        // (`ERROR_BAD_LENGTH`), which a game still loading its DLLs does all the time. An
+        // answer matters here: taking "can't tell" for "not loaded" loads the agent twice.
+        let snap = (0..MODULE_LIST_TRIES).find_map(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(MODULE_LIST_RETRY);
+            }
+            CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid).ok()
+        })?;
         let _snap = HandleGuard(snap);
         let mut entry = MODULEENTRY32W { dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32, ..Default::default() };
         if Module32FirstW(snap, &mut entry).is_err() {
@@ -87,7 +100,6 @@ pub fn module_loaded(pid: u32, file_name: &str) -> Option<bool> {
     }
 }
 
-/// Whether a process is still running.
 /// The game's executable.
 pub fn exe_path(pid: u32) -> Option<PathBuf> {
     use windows::core::PWSTR;

@@ -9,7 +9,8 @@
   --color-line: rgb(255 255 255 / 0.09);
   --color-ink: #e8edf2;
   --color-ink-dim: rgb(232 237 242 / 0.62);
-  --color-ink-faint: rgb(232 237 242 / 0.38);
+  /* Hints and counts, in small text: no fainter, or they can't be read over a bright game. */
+  --color-ink-faint: rgb(232 237 242 / 0.5);
   --color-accent: #9d4edd;
   --color-accent-ink: #ffffff;
   /* Connected and live-feature indicators. */
@@ -126,7 +127,15 @@ body.launcher #root {
   transition: opacity 0.2s;
 }
 
+/* For players who turned animations off in Windows: nothing pulses, slides or fades. */
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
   .crumb {
     animation: none;
   }

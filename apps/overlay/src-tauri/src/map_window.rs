@@ -2,6 +2,8 @@
 //! monitor of the user's choice (typically a second screen) while they play. It runs the
 //! same UI as the overlay in its "window" view (`index.html?view=window`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::Serialize;
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
@@ -31,8 +33,17 @@ pub fn monitors(app: &AppHandle) -> Vec<MonitorInfo> {
         .collect()
 }
 
+/// Whether the window is minimized, kept from its events: asking the window itself means a
+/// trip to the main thread, and this is asked with every sample of the game.
+static MINIMIZED: AtomicBool = AtomicBool::new(false);
+
 pub fn is_open(app: &AppHandle) -> bool {
     app.get_webview_window(WINDOW_LABEL).is_some()
+}
+
+/// Whether the map is there to be looked at. Minimized, nothing needs keeping current for it.
+pub fn is_shown(app: &AppHandle) -> bool {
+    is_open(app) && !MINIMIZED.load(Ordering::Relaxed)
 }
 
 /// Opens the map window on `monitor` (by name; another one if it's gone), moves it
@@ -63,7 +74,8 @@ pub fn apply(app: &AppHandle, monitor: Option<&str>) -> Result<(), String> {
         None => WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("index.html?view=window".into()))
             .title("Game Maps")
             .inner_size(1280.0, 800.0)
-            .min_inner_size(480.0, 360.0)
+            // What the map's panels need at their smallest scale (see `minMapPanel` in the UI).
+            .min_inner_size(560.0, 380.0)
             .background_color(tauri::window::Color(14, 18, 22, 255))
             .focused(false)
             .visible(false)
@@ -95,7 +107,15 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             log::warn!("map window: {e}");
         }
     }
+    // Minimizing and restoring both resize the window.
+    if let WindowEvent::Resized(_) = event {
+        let minimized = window.is_minimized().unwrap_or(false);
+        if MINIMIZED.swap(minimized, Ordering::Relaxed) != minimized {
+            crate::overlay::update_stream_rate(window.app_handle());
+        }
+    }
     if let WindowEvent::Destroyed = event {
+        MINIMIZED.store(false, Ordering::Relaxed);
         crate::overlay::update_stream_rate(window.app_handle());
     }
 }

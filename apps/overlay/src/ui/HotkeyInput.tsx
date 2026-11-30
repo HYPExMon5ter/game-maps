@@ -1,7 +1,7 @@
 // Click-to-rebind key field, shared by the launcher and the map's settings.
 
 import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { hotkeyLabel, vkFromCode } from '../lib/keys'
 import type { Hotkey, HotkeyAction } from '../lib/protocol'
 import { Button } from './controls'
@@ -28,6 +28,7 @@ export function HotkeyInput({
   label?: string
 }) {
   const [capturing, setCapturing] = useState(false)
+  const field = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!capturing) return
@@ -40,18 +41,24 @@ export function HotkeyInput({
       onChange({ action, vk, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
       setCapturing(false)
     }
-    // Clicking elsewhere cancels.
-    const onBlur = () => setCapturing(false)
+    // Clicking elsewhere cancels, in this window or another: the next key typed is meant
+    // for whatever was clicked.
+    const cancel = () => setCapturing(false)
+    const onPointer = (e: PointerEvent) => {
+      if (!field.current?.contains(e.target as Node)) cancel()
+    }
     window.addEventListener('keydown', onKey, { capture: true })
-    window.addEventListener('blur', onBlur)
+    window.addEventListener('blur', cancel)
+    document.addEventListener('pointerdown', onPointer, { capture: true })
     return () => {
       window.removeEventListener('keydown', onKey, { capture: true })
-      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('blur', cancel)
+      document.removeEventListener('pointerdown', onPointer, { capture: true })
     }
   }, [capturing, onChange, action])
 
   return (
-    <div className="flex gap-1.5">
+    <div className="flex gap-1.5" ref={field}>
       <Button
         tone={capturing ? 'primary' : 'default'}
         className="min-w-24"

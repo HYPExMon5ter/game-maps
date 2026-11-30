@@ -16,8 +16,21 @@ bun install
 bun run app:dev      # builds the agent DLL, then starts the app with hot reload
 ```
 
-In development builds, map data is read from `games/<id>/` in the repository instead
-of downloaded map packs, the app never updates itself, and no usage counts are sent.
+In development builds, map data is read from `games/<id>/` in the repository before
+any downloaded map pack (a pack still fills in what the repository doesn't have, such as
+tiles you haven't generated), the app never updates itself, and no usage counts are sent.
+
+Two things to know before the first run:
+
+- **The dev build uses the installed app's data.** Both keep pins, found items, explored
+  areas and settings in the same folders (see the README, "Updates"), and a newer build
+  may save them in a form the installed version can't read. Copy
+  `%APPDATA%\com.gamemaps.overlay` and `%LOCALAPPDATA%\com.gamemaps.overlay\fog`
+  somewhere first if you play on the installed app too.
+- **`tauri dev` doesn't rebuild the agent.** After changing `crates/agent`,
+  `crates/protocol` or an engine runtime, run `bun run agent:build` and start the app
+  again: it loads the newest agent DLL it finds once, when it starts, and replaces an
+  older one in a running game.
 
 To try playing together without a multiplayer game, set a room in the overlay's dev
 tools console (focus the open map, **Ctrl+Shift+I**):
@@ -36,8 +49,15 @@ cargo test --workspace
 python -I -m unittest discover -s tools/pins
 python -I -m unittest discover -s tools/mappack
 .venv/Scripts/python -I -m unittest discover -s tools/mapgen   # see "Map data" for the venv
-cd apps/overlay && bun run lint && bun run build && bun run test
+cd apps/overlay && bun run check                               # lint, type-check and build, tests
 ```
+
+The Rust checks need `target/release/game_maps_agent.dll` to exist, because the app's
+build script looks for every file it bundles: run `bun run agent:build` once on a fresh
+clone (CI puts an empty file there instead).
+
+The Rust code isn't formatted with `rustfmt` (its lines run longer than the default), so
+turn off format-on-save for it: it would rewrite whole files.
 
 ## Repository layout
 
@@ -60,8 +80,9 @@ The [architecture notes](architecture.md) explain the main design decisions, and
 
 ## Map data
 
-Tiles, icons and pins are generated from your own game install. They're excluded
-from git and published as map packs (see [Releasing](releasing.md)).
+Tiles, icons and pins are generated from your own game install, and published as map
+packs (see [Releasing](releasing.md)). `pins.json` is committed; tiles, icons,
+navigation grids and 3D data are too big for git and stay out of it.
 
 ```sh
 python -m venv .venv

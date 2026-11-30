@@ -91,13 +91,38 @@ def build_pack(game_dir: str, out_path: str, extra: str | None = None) -> dict:
 # A category that loses more than this share of its pins stops the publish.
 MAX_PIN_DROP = 0.3
 STEAM_LIBRARIES = (r"D:\SteamLibrary\steamapps", r"C:\Program Files (x86)\Steam\steamapps")
+# Where Steam lists every library it has, wherever the games were installed.
+STEAM_LIBRARY_LIST = r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf"
+
+
+def listed_libraries(vdf: str) -> list[str]:
+    """The `steamapps` folders of the libraries in a `libraryfolders.vdf`."""
+    folders = []
+    for line in vdf.splitlines():
+        parts = [p for p in line.split('"') if p.strip()]
+        if len(parts) >= 2 and parts[0] == "path":
+            folders.append(os.path.join(parts[1].replace("\\\\", "\\"), "steamapps"))
+    return folders
+
+
+def steam_libraries() -> list[str]:
+    """Where to look for installed games: `STEAM_LIBRARIES` if set, else the usual places and what Steam lists."""
+    if os.environ.get("STEAM_LIBRARIES"):
+        return os.environ["STEAM_LIBRARIES"].split(os.pathsep)
+    libraries = list(STEAM_LIBRARIES)
+    try:
+        with open(STEAM_LIBRARY_LIST, encoding="utf-8") as f:
+            libraries += [folder for folder in listed_libraries(f.read()) if folder not in libraries]
+    except OSError:
+        pass
+    return libraries
 
 
 def game_build(game_dir: str) -> str | None:
-    """The installed Steam build of a game, from its appmanifest."""
+    """The installed Steam build of a game, from its appmanifest. None if it isn't installed here."""
     with open(os.path.join(game_dir, "game.json"), encoding="utf-8") as f:
         app_id = json.load(f).get("steamAppId")
-    for library in os.environ.get("STEAM_LIBRARIES", os.pathsep.join(STEAM_LIBRARIES)).split(os.pathsep):
+    for library in steam_libraries():
         path = os.path.join(library, f"appmanifest_{app_id}.acf")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
@@ -127,17 +152,35 @@ def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(["gh", *args], check=check, capture_output=True, text=True)
 
 
+def parse_manifest(text: str) -> dict:
+    """maps.json as published. Anything else stops the run: publishing on top of a manifest
+    that couldn't be read would drop every other game from it."""
+    try:
+        manifest = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"the published {MANIFEST} is not valid JSON ({e}); nothing was uploaded")
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("packs"), dict):
+        raise SystemExit(f"the published {MANIFEST} has no list of packs; nothing was uploaded")
+    return manifest
+
+
 def fetch_manifest(repo: str) -> dict:
-    """Current maps.json, creating the `maps` release on first use."""
-    if gh("release", "view", RELEASE_TAG, "--repo", repo, check=False).returncode != 0:
+    """Current maps.json, creating the `maps` release on first use. Empty only when there
+    is none yet: a manifest that's there but can't be fetched stops the run."""
+    assets = gh("release", "view", RELEASE_TAG, "--repo", repo, "--json", "assets", "--jq", ".assets[].name", check=False)
+    if assets.returncode != 0:
+        if "release not found" not in assets.stderr.lower():
+            raise SystemExit(f"could not look up the '{RELEASE_TAG}' release on {repo}: {assets.stderr.strip()}")
         print(f"creating release '{RELEASE_TAG}' on {repo}")
         gh("release", "create", RELEASE_TAG, "--repo", repo, "--prerelease", "--title", "Map data",
            "--notes", "Map data downloaded automatically by the Game Maps app. Managed by tools/mappack/publish.py.")
         return {"packs": {}}
-    res = gh("release", "download", RELEASE_TAG, "--repo", repo, "--pattern", MANIFEST, "--output", "-", check=False)
-    if res.returncode != 0 or not res.stdout.strip():
+    if MANIFEST not in assets.stdout.split():
         return {"packs": {}}
-    return json.loads(res.stdout)
+    res = gh("release", "download", RELEASE_TAG, "--repo", repo, "--pattern", MANIFEST, "--output", "-", check=False)
+    if res.returncode != 0:
+        raise SystemExit(f"could not download the published {MANIFEST}: {res.stderr.strip()}; nothing was uploaded")
+    return parse_manifest(res.stdout)
 
 
 def upload_manifest(repo: str, manifest: dict) -> None:
@@ -212,7 +255,7 @@ def main() -> None:
             for path in [zip_path] + [p for p, _ in extras.values()]:
                 print(f"  built {path}")
             continue
-        current = manifest.setdefault("packs", {}).get(game)
+        current = manifest["packs"].get(game)
         counts = pin_counts(game_dir)
         lost = lost_pins((current or {}).get("pinCounts", {}), counts)
         if lost and not args.force:
@@ -221,7 +264,12 @@ def main() -> None:
         entry = dict(current or {})
         changed = False
         if not current or current.get("sha256") != info["sha256"] or args.force:
-            entry.update(version=version, **published(args.repo, zip_path, info), gameBuild=game_build(game_dir), pinCounts=counts)
+            build = game_build(game_dir)
+            if build is None:
+                # Published all the same (the map may be right), but it has to be seen:
+                # without a build the app can't warn that the game has updated since.
+                print(f"  WARNING: {game} isn't installed in a Steam library that was found, so its pack says nothing about the game version it was made from. Set STEAM_LIBRARIES to its steamapps folder.", file=sys.stderr)
+            entry.update(version=version, **published(args.repo, zip_path, info), gameBuild=build, pinCounts=counts)
             changed = True
             print(f"  map: published version {version}")
         else:

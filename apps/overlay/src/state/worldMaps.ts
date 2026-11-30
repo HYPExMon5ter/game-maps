@@ -1,7 +1,7 @@
 // Generated worlds (`GameDefinition.worldMaps`): their maps are made from the running game
 // (`src-tauri/src/worldmaps.rs`), and the game's map can carry the player's pins.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { DEATH_PIN } from '../lib/actions'
 import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
@@ -39,7 +39,10 @@ async function showWorldMap({ game_id: gameId, world_id: worldId, tiles, explore
   const key = keys.fog(gameId, worldId)
   if (!(await waitFor(() => useFogStore.getState().key === key && !!useFogStore.getState().fog))) return
   const res = await fetch(`${worldMapBase(gameId, worldId)}/explored.bin`)
-  if (res.ok) mergeGameExplored(new Uint8Array(await res.arrayBuffer()))
+  if (!res.ok) return
+  const bits = new Uint8Array(await res.arrayBuffer())
+  // The map may have moved on to another world while this was read.
+  if (useFogStore.getState().key === key) mergeGameExplored(bits)
 }
 
 /** Shows a world's map when it's ready. Only the overlay (`record`) saves what's explored. */
@@ -59,8 +62,18 @@ function useHiddenPins() {
   const gameId = useStore((s) => s.game?.id)
   const worldId = useStore((s) => s.world.id)
   const showSilver = useGameSetting(gameId, 'showSilver')
+  // A world arrives with its pins already (see `loadWorldView`), so they're only read
+  // again for the option. `atWorld` is what the option was when the world before this one
+  // arrived: if it has changed since, this world's pins may have been read with the old
+  // one, while it was still on its way.
+  const last = useRef({ gameId, worldId, showSilver, atWorld: showSilver })
   useEffect(() => {
-    if (!worldMaps || !gameId) return
+    const before = last.current
+    const sameGame = before.gameId === gameId
+    const arrived = !sameGame || before.worldId !== worldId
+    last.current = { gameId, worldId, showSilver, atWorld: arrived ? showSilver : before.atWorld }
+    const stale = arrived ? sameGame && before.atWorld !== showSilver : before.showSilver !== showSilver
+    if (!worldMaps || !gameId || !stale) return
     let current = true
     loadWorldPins(gameId, worldId, showSilver)
       .then((pins) => {

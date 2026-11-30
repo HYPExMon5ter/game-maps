@@ -5,7 +5,7 @@ import { EMPTY_USER_DATA, useStore } from '../../state/store'
 import type { GameDefinition, Pin } from '../game'
 import type { SyncMessage } from './messages'
 import type { SyncRoom } from './room'
-import { acceptLatestRequest, acceptRequest, announce, attachRoom, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, shareTrack, useSyncStore } from './sync'
+import { acceptLatestRequest, acceptRequest, announce, attachRoom, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, shareTrack, takeHeldProgress, useSyncStore } from './sync'
 
 const at = { x: 1, y: 2, z: 3 }
 
@@ -133,6 +133,24 @@ describe('sync', () => {
     handlers.onMessage('p1', { type: 'found', ids: ['a', 'b', 'not-on-this-map'] })
     expect(useStore.getState().user.found).toEqual(['a', 'b'])
     useStore.setState({ gamePins: [] })
+    useSettings.setState({ ui: withGameSettings(useSettings.getState().ui, 'g', { shareProgress: false }) })
+  })
+
+  it('keeps friends’ progress out of a world the map is still leaving', () => {
+    const inGame = (id: string) => ({ frame: 0, local: null, others: [], world: { id, name: null, kind: 'joined' as const } })
+    useStore.setState({ game: { id: 'g' } as GameDefinition, gamePins: [{ id: 'a' }] as Pin[], snapshot: inGame('the-next-world') })
+    useSettings.setState({ ui: withGameSettings(useSettings.getState().ui, 'g', { shareProgress: true }) })
+    ready('p1', 'Ana')
+    handlers.onMessage('p1', { type: 'found', ids: ['a'] })
+    expect(useStore.getState().user.found).toEqual([])
+    takeHeldProgress()
+    expect(useStore.getState().user.found).toEqual([])
+    // The map has caught up with the game: what the friend sent meanwhile isn't lost
+    // (they only send it all once).
+    useStore.setState({ snapshot: inGame(useStore.getState().world.id) })
+    takeHeldProgress()
+    expect(useStore.getState().user.found).toEqual(['a'])
+    useStore.setState({ gamePins: [], snapshot: null })
     useSettings.setState({ ui: withGameSettings(useSettings.getState().ui, 'g', { shareProgress: false }) })
   })
 

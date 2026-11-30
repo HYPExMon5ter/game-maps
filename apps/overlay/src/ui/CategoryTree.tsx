@@ -43,12 +43,13 @@ function Item({ item, gameId }: { item: FilterItem; gameId: string }) {
       <button
         className={`px-1.5 text-[11px] text-ink-dim hover:text-ink hover:underline focus:opacity-100 group-hover/item:opacity-100 ${solo ? '' : 'opacity-0'}`}
         onClick={() => (solo ? showAllAgain() : showOnly(item))}
-        aria-label={`Only show ${item.label}`}
+        aria-label={solo ? 'Show everything again' : `Only show ${item.label}`}
+        title={solo ? 'Show everything again' : `Only show ${item.label}`}
       >
         Only
       </button>
       <span className="text-[11px] tabular-nums text-ink-faint">{counted(item)}</span>
-      <button className="ml-2 text-ink-faint hover:text-ink" onClick={() => toggleItem(item)} aria-label={`${visible ? 'Hide' : 'Show'} ${item.label}`}>
+      <button className="ml-2 text-ink-faint hover:text-ink" onClick={() => toggleItem(item)} aria-label={`${visible ? 'Hide' : 'Show'} ${item.label}`} title={`${visible ? 'Hide' : 'Show'} ${item.label}`}>
         {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
       </button>
     </li>
@@ -75,6 +76,7 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
           className="ml-2 text-ink-faint hover:text-ink"
           onClick={() => setCategoriesVisible(group.categories.map((c) => c.id), shown === 0)}
           aria-label={`${shown > 0 ? 'Hide' : 'Show'} ${group.name}`}
+          title={`${shown > 0 ? 'Hide' : 'Show'} ${group.name}`}
         >
           {shown > 0 ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
         </button>

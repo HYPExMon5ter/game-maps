@@ -1,6 +1,6 @@
 """Render the Sons of the Forest underground map layer from in-game cave scans.
 
-The agent's world export (overlay app: Settings -> Diagnostics -> Export world data)
+The agent's world export (overlay app: Settings -> Advanced -> Export world data)
 includes a floor-height scan of every cave and bunker. This draws them, top-down and
 aligned with the surface map, into `games/sons-of-the-forest/tiles/caves`: walkable
 floors colored by height within their cave (warm at the top, cool at the bottom) with

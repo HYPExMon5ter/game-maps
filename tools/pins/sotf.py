@@ -1,7 +1,7 @@
 """Build Sons of the Forest pin data from in-game world exports.
 
 The game spawns pickups from runtime data, so positions come from the agent's world
-export (overlay app: Settings -> Diagnostics -> Export world data, best done right
+export (overlay app: Settings -> Advanced -> Export world data, best done right
 after starting a new game, before anything is picked up). This script turns one or
 more exports into `games/sons-of-the-forest/pins.json`. Standard library only.
 

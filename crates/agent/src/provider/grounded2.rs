@@ -105,6 +105,8 @@ pub struct Grounded2 {
     others: Vec<RemotePlayer>,
     /// Their characters.
     other_pawns: Vec<Obj>,
+    /// The world everything below was read in.
+    world: Option<Obj>,
     /// The last snapshot with the player in it, for while they're dead.
     last: Option<WorldSnapshot>,
     notes: Vec<String>,
@@ -120,6 +122,10 @@ pub struct Grounded2 {
 
 /// The player held in the air over a teleport destination until the ground is there.
 struct Landing {
+    /// The character that's held, and the world it's in: it flies until it's let go. Only
+    /// good for as long as the player is that character in that world (see `Grounded2::held`).
+    pawn: Obj,
+    world: Obj,
     at: Vec3,
     /// Where the player was, to go back to if the ground never loads.
     from: Vec3,
@@ -141,6 +147,7 @@ impl Grounded2 {
                     m,
                     others: Vec::new(),
                     other_pawns: Vec::new(),
+                    world: None,
                     last: None,
                     notes,
                     version_logged: false,
@@ -199,13 +206,16 @@ impl Grounded2 {
 
     /// Sets a held player down once the ground under them has loaded, or lets go.
     unsafe fn land(&mut self, cx: &UeCx, pawn: Obj) {
+        // Another character or world (the player died, or left): nothing to set down any more.
+        if self.held(cx) != Some(pawn) {
+            return self.let_go(cx);
+        }
         let Some(landing) = &self.landing else { return };
         let (at, from) = (landing.at, landing.from);
         let ground = Self::ground(cx, at);
         if ground.is_none() && Instant::now() < landing.until {
             return;
         }
-        self.landing = None;
         if let Some(y) = ground {
             if let Err(e) = self.move_pawn(cx, pawn, Vec3::new(at.x, y + GROUND_CLEARANCE, at.z)) {
                 self.notes.push(format!("teleport landing failed: {e}"));
@@ -216,22 +226,58 @@ impl Grounded2 {
                 self.notes.push(format!("teleport: going back failed: {e}"));
             }
         }
+        self.let_go(cx);
+    }
+
+    /// Starts over for `world` (`None`: no world): nothing read in the one before carries
+    /// into it. A landing is left to `every_frame`, which lets go of it properly.
+    fn forget_world(&mut self, world: Option<Obj>) {
+        self.world = world;
+        self.last = None;
+        self.slow = Slow::default();
+        self.others.clear();
+        self.other_pawns.clear();
+        self.creature_reader.forget();
+    }
+
+    /// Ends a landing, wherever the player is: the character that was held walks again, if
+    /// it's still there. Everything that gives a landing up goes through here, or the player
+    /// would be left flying.
+    unsafe fn let_go(&mut self, cx: &UeCx) {
+        let held = self.held(cx);
+        self.landing = None;
+        // Gone with its world or its life: nothing is left flying, and its address may be
+        // something else's by now.
+        let Some(pawn) = held else { return };
         if let Err(e) = self.set_movement_mode(cx, pawn, MOVE_WALKING) {
             self.notes.push(format!("teleport: could not restore walking: {e}"));
         }
     }
 
+    /// The character a landing holds in the air, while the player still is that character,
+    /// in the world the landing was started in.
+    unsafe fn held(&self, cx: &UeCx) -> Option<Obj> {
+        let landing = self.landing.as_ref()?;
+        let local = cx.local()?;
+        (local.world == landing.world && local.pawn == Some(landing.pawn)).then_some(landing.pawn)
+    }
 
-    /// Other players, with their characters.
-    unsafe fn read_others(&self, cx: &UeCx, world: Obj, local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
+
+    /// Everyone in the world, the local player included, as the game keeps them: whether
+    /// or not they have a character right now.
+    unsafe fn player_states(&self, cx: &UeCx, world: Obj) -> Vec<Obj> {
         let ue = &cx.ue;
         let Some(state) = ue.get_obj(world, &self.m.game_state) else { return Vec::new() };
         let states: TArray<Obj> = ue.get(state, &self.m.player_array);
+        states.to_vec().into_iter().filter(|&s| s != 0 && ue.alive(s)).collect()
+    }
+
+    /// Other players, with their characters.
+    unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
+        let ue = &cx.ue;
         states
-            .to_vec()
-            .into_iter()
-            .filter(|&s| s != 0 && ue.alive(s))
-            .filter_map(|s| {
+            .iter()
+            .filter_map(|&s| {
                 let pawn = ue.get_obj(s, &self.m.pawn_of_state).filter(|&p| Some(p) != local_pawn)?;
                 let position = cx.location(pawn)?;
                 let forward = cx.rotation(pawn).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
@@ -261,9 +307,14 @@ impl Provider<UnrealEngine> for Grounded2 {
             self.notes.push(format!("Unreal Engine {}", cx.version().unwrap_or_default()));
         }
         let Some(local) = cx.local() else {
-            self.last = None;
+            self.forget_world(None);
             return WorldSnapshot { frame, ..Default::default() };
         };
+        // Another world (a save loaded, the menu): what was read in the last one isn't in
+        // this one, the place the player died least of all.
+        if self.world != Some(local.world) {
+            self.forget_world(Some(local.world));
+        }
         // A dead player has no character until they respawn: they're still in the world,
         // where they last were.
         let Some(pawn) = local.pawn.filter(|&p| cx.location(p).is_some()) else {
@@ -274,8 +325,8 @@ impl Provider<UnrealEngine> for Grounded2 {
         };
         let Some(position) = cx.location(pawn) else { return WorldSnapshot { frame, ..Default::default() } };
         let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
-        self.land(cx, pawn);
-        let others = self.read_others(cx, local.world, Some(pawn));
+        let states = self.player_states(cx, local.world);
+        let others = self.read_others(cx, &states, Some(pawn));
         self.other_pawns = others.iter().map(|(_, p)| *p).collect();
         self.others = others.into_iter().map(|(o, _)| o).collect();
         let here = to_proto(position);
@@ -283,7 +334,9 @@ impl Provider<UnrealEngine> for Grounded2 {
         let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
         let player_name = player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy());
         let (world, session) = match (&self.m.world, game_state) {
-            (Some(w), Some(state)) => w.read(cx, state, pawn, self.others.len() + 1, player_name.clone()),
+            // Everyone in the world, not only those with a character: a friend who is dead
+            // or still loading hasn't left, and the world hasn't stopped being hosted.
+            (Some(w), Some(state)) => w.read(cx, state, pawn, states.len().max(1), player_name.clone()),
             _ => (None, None),
         };
         if self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH) {
@@ -337,6 +390,19 @@ impl Provider<UnrealEngine> for Grounded2 {
         snapshot
     }
 
+    /// A landing is seen through whether or not the app is still there: the player it holds
+    /// in the air can't be left there.
+    unsafe fn every_frame(&mut self, cx: &UeCx) {
+        if self.landing.is_none() {
+            return;
+        }
+        match cx.local().and_then(|l| l.pawn).filter(|&p| cx.location(p).is_some()) {
+            Some(pawn) => self.land(cx, pawn),
+            // Left the world, or died: there's no one to set down.
+            None => self.let_go(cx),
+        }
+    }
+
     unsafe fn find_path(&mut self, cx: &UeCx, from: Vec3, to: Vec3) -> Result<PathInfo, String> {
         // Pins and map clicks can be a little above or below the ground, off the navigation
         // mesh: try again from the ground there.
@@ -381,30 +447,35 @@ impl Provider<UnrealEngine> for Grounded2 {
     }
 
     unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<(), String> {
-        let pawn = cx.local().and_then(|l| l.pawn).ok_or("not in a world")?;
+        let local = cx.local().ok_or("not in a world")?;
+        let pawn = local.pawn.ok_or("not in a world")?;
         match target {
             TeleportTarget::Position { position, snap_to_ground: true, .. } => {
                 if let Some(y) = Self::ground(cx, *position) {
-                    self.landing = None;
+                    self.let_go(cx);
                     return self.move_pawn(cx, pawn, Vec3::new(position.x, y + GROUND_CLEARANCE, position.z));
                 }
                 // That part of the world isn't loaded: wait there, held in the air, until it is.
                 let here = cx.location(pawn).map(to_proto).ok_or("the player has no position")?;
+                // Already held over somewhere else: where they came from is still the ground
+                // they left, not that spot in the air.
+                let from = self.landing.as_ref().filter(|_| self.held(cx) == Some(pawn)).map_or(here, |l| l.from);
+                self.let_go(cx);
                 self.set_movement_mode(cx, pawn, MOVE_FLYING)?;
                 if let Err(e) = self.move_pawn(cx, pawn, Vec3::new(position.x, here.y, position.z)) {
                     let _ = self.set_movement_mode(cx, pawn, MOVE_WALKING);
                     return Err(e);
                 }
-                self.landing = Some(Landing { at: *position, from: here, until: Instant::now() + LANDING_WAIT });
+                self.landing = Some(Landing { pawn, world: local.world, at: *position, from, until: Instant::now() + LANDING_WAIT });
                 Ok(())
             }
             TeleportTarget::Position { position, .. } => {
-                self.landing = None;
+                self.let_go(cx);
                 self.move_pawn(cx, pawn, Vec3::new(position.x, position.y + GROUND_CLEARANCE, position.z))
             }
             TeleportTarget::Player { id } => {
                 let p = self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?;
-                self.landing = None;
+                self.let_go(cx);
                 self.move_pawn(cx, pawn, Vec3::new(p.x + 1.0, p.y + GROUND_CLEARANCE, p.z))
             }
         }

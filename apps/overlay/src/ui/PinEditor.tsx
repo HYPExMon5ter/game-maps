@@ -51,19 +51,24 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35" onMouseDown={onClose}>
+      {/* Focusable, so a click on its background keeps the keys here: on the page behind,
+          Esc would close the whole map with this still open. */}
       <div
-        className="glass w-[420px] rounded-2xl p-5"
+        tabIndex={-1}
+        className="glass scroll-thin max-h-[calc(100%-24px)] w-[420px] max-w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-5 outline-none"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === 'Escape') onClose()
-          if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA') save()
+          // Only from a text field: on a button, a swatch or the list, Enter means that control.
+          const field = e.target as HTMLInputElement
+          if (e.key === 'Enter' && field.tagName === 'INPUT' && field.type !== 'color' && field.type !== 'file') save()
         }}
       >
         <div className="mb-4 flex items-center gap-3">
           <CategoryIcon gameId={game.id} category={category} icon={draft.icon} color={draft.color} size={40} />
           <h2 className="font-display flex-1 text-[17px] font-semibold">{pin.custom && pin.name !== 'New pin' ? 'Edit pin' : 'New pin'}</h2>
-          <button className="text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close">
+          <button className="text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close" title="Close">
             <X className="size-4" />
           </button>
         </div>

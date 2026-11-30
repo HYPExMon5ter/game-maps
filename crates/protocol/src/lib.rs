@@ -13,10 +13,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change. Both sides refuse to talk across versions.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// Error of `ReadWorldMap` while the game is still building the map: worth asking again.
 pub const WORLD_MAP_NOT_READY: &str = "the game hasn't built its map yet";
+/// Error of `ReadWorldMap` when the game is in another world than the one asked for: that
+/// world's map can't be read any more.
+pub const WORLD_MAP_OTHER_WORLD: &str = "the game has loaded another world";
 
 /// Name of the pipe an agent serves for a given game process id.
 pub fn pipe_name(pid: u32) -> String {
@@ -96,6 +99,12 @@ pub struct CameraView {
     pub aspect: f32,
 }
 
+impl CameraView {
+    pub fn is_finite(&self) -> bool {
+        self.position.is_finite() && self.forward.is_finite() && self.up.is_finite() && self.fov_y.is_finite() && self.aspect.is_finite()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemotePlayer {
     /// Stable id for the session (network entity id or similar).
@@ -173,9 +182,37 @@ pub struct WorldSnapshot {
     pub visited: Vec<Vec3>,
 }
 
+impl WorldSnapshot {
+    /// Drops what has a position that isn't a number. Games hand those out now and then (an
+    /// object being torn down, a player still spawning), and JSON has no way to write one:
+    /// the app would refuse the whole message.
+    pub fn sanitize(&mut self) {
+        if let Some(local) = &mut self.local {
+            if !local.position.is_finite() {
+                self.local = None;
+            } else {
+                local.forward = local.forward.filter(|f| f.is_finite());
+                local.camera = local.camera.filter(CameraView::is_finite);
+            }
+        }
+        self.others.retain(|p| p.position.is_finite());
+        for other in &mut self.others {
+            other.forward = other.forward.filter(|f| f.is_finite());
+        }
+        self.markers.retain(|m| m.position.is_finite());
+        self.creatures.retain(|c| c.position.is_finite());
+        for companion in &mut self.companions {
+            companion.position = companion.position.filter(|p| p.is_finite());
+            companion.stats.retain(|s| s.value.is_finite() && s.max.is_finite());
+        }
+        self.dropped_bag = self.dropped_bag.filter(|p| p.is_finite());
+        self.visited.retain(|p| p.is_finite());
+    }
+}
+
 /// What changed since the last [`WorldSnapshot`]. Sent in its place: looking around would
-/// otherwise send every marker 30 times a second. The two big lists only come when they
-/// changed; the rest is small.
+/// otherwise send every marker 30 times a second. The lists that can be long (`Option`s)
+/// only come when they changed; the rest is small.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnapshotUpdate {
     pub frame: u64,
@@ -195,10 +232,10 @@ pub struct SnapshotUpdate {
     pub dying: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub indoors: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub progress: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub visited: Vec<Vec3>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visited: Option<Vec<Vec3>>,
 }
 
 impl SnapshotUpdate {
@@ -212,8 +249,12 @@ impl SnapshotUpdate {
         snapshot.dropped_bag = self.dropped_bag;
         snapshot.dying = self.dying;
         snapshot.indoors = self.indoors;
-        snapshot.progress = self.progress;
-        snapshot.visited = self.visited;
+        if let Some(progress) = self.progress {
+            snapshot.progress = progress;
+        }
+        if let Some(visited) = self.visited {
+            snapshot.visited = visited;
+        }
         if let Some(markers) = self.markers {
             snapshot.markers = markers;
         }
@@ -511,7 +552,9 @@ pub struct ZonePins {
 pub struct WorldMap {
     /// Pixels per side of `terrain.rgb` (8-bit RGB, row 0 is the map's north edge).
     pub size: u32,
-    pub pins: Vec<WorldPin>,
+    /// The world's places; `None` when they couldn't be read this time (the ones read
+    /// before still stand).
+    pub pins: Option<Vec<WorldPin>>,
 }
 
 /// A pin the player placed in the app, to show on the game's own map.
@@ -593,9 +636,10 @@ pub enum AppMessage {
     PlaceInfo { request_id: u32, position: Vec3 },
     /// Tells `companion` to do `order` (an id from `CompanionOrders`).
     CompanionOrder { request_id: u32, companion: String, order: String },
-    /// Reads the loaded world's map into `dir`: where it's explored, always, and the
-    /// terrain if `terrain` is set (it's the same every time, so it's read once).
-    ReadWorldMap { request_id: u32, dir: String, terrain: bool },
+    /// Reads the map of `world` (its `GameWorld::id`, as the agent reported it) into `dir`,
+    /// if that's still the loaded world: where it's explored, always, and the terrain if
+    /// `terrain` is set (it's the same every time, so it's read once).
+    ReadWorldMap { request_id: u32, dir: String, world: String, terrain: bool },
     /// The player's pins in this world, all of them: the game's map is brought in line.
     SetGamePins { pins: Vec<GamePin> },
     /// Pings `position` the way the game does, for everyone in the world.
@@ -714,6 +758,69 @@ mod tests {
             let back: AgentMessage = decode_line(&line).unwrap();
             assert_eq!(back, msg);
         }
+    }
+
+    #[test]
+    fn positions_that_are_not_numbers_never_reach_the_wire() {
+        let nan = Vec3::new(f32::NAN, 0.0, 0.0);
+        let at = Vec3::new(1.0, 2.0, 3.0);
+        let mut snapshot = WorldSnapshot {
+            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None }),
+            others: vec![
+                RemotePlayer { id: "1".into(), name: "A".into(), color: None, position: nan, forward: None },
+                RemotePlayer { id: "2".into(), name: "B".into(), color: None, position: at, forward: Some(Vec3::new(f32::INFINITY, 0.0, 0.0)) },
+            ],
+            markers: vec![Marker { id: "m".into(), kind: MarkerKind::Locator, label: None, icon: None, position: nan }],
+            creatures: vec![Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), position: nan }],
+            companions: vec![CompanionStatus {
+                id: "k".into(),
+                name: "Kelvin".into(),
+                position: Some(nan),
+                alive: true,
+                stats: vec![CompanionStat { name: "Health".into(), value: f32::NAN, max: 100.0 }],
+                ..Default::default()
+            }],
+            dropped_bag: Some(nan),
+            visited: vec![nan, at],
+            ..Default::default()
+        };
+        snapshot.sanitize();
+        let message = AgentMessage::Snapshot(Box::new(snapshot));
+        let back: AgentMessage = decode_line(&encode_line(&message)).expect("what was sent can be read");
+        let AgentMessage::Snapshot(back) = back else { panic!("a snapshot") };
+        assert_eq!(back.local.as_ref().and_then(|l| l.forward), None);
+        assert_eq!(back.others.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["2"]);
+        assert_eq!(back.others[0].forward, None);
+        assert!(back.markers.is_empty() && back.creatures.is_empty());
+        assert_eq!((back.companions[0].position, back.companions[0].stats.len()), (None, 0));
+        assert_eq!((back.dropped_bag, back.visited.as_slice()), (None, [at].as_slice()));
+
+        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None }), ..Default::default() };
+        lost.sanitize();
+        assert_eq!(lost.local, None);
+    }
+
+    #[test]
+    fn an_update_leaves_the_lists_it_does_not_carry() {
+        let mut snapshot = WorldSnapshot { progress: vec!["boss".into()], visited: vec![Vec3::ZERO], indoors: true, ..Default::default() };
+        let update = SnapshotUpdate {
+            frame: 9,
+            local: None,
+            others: vec![],
+            markers: None,
+            creatures: None,
+            companions: vec![],
+            environment: None,
+            dropped_bag: None,
+            dying: false,
+            indoors: false,
+            progress: None,
+            visited: Some(vec![]),
+        };
+        update.apply(&mut snapshot);
+        assert_eq!((snapshot.frame, snapshot.indoors), (9, false));
+        assert_eq!(snapshot.progress, ["boss"]);
+        assert!(snapshot.visited.is_empty());
     }
 
     #[test]

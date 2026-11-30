@@ -1,6 +1,6 @@
 // Small shared UI primitives.
 
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export function IconButton({
   label,
@@ -44,6 +44,33 @@ export function Button({
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * A button for something that can't be undone: the first click asks (`confirm` replaces
+ * its label), the second does it. Looking away (its focus moving on) takes the question back.
+ */
+export function ConfirmButton({
+  confirm,
+  onConfirm,
+  children,
+  ...rest
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'onBlur'> & { confirm: ReactNode; onConfirm: () => void; children: ReactNode }) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <Button
+      tone="danger"
+      {...rest}
+      onBlur={() => setAsking(false)}
+      onClick={() => {
+        if (!asking) return setAsking(true)
+        setAsking(false)
+        onConfirm()
+      }}
+    >
+      {asking ? confirm : children}
+    </Button>
   )
 }
 

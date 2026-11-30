@@ -112,7 +112,7 @@ export function DangerAlert() {
   const nearest = threats[0].distance / game.unitsPerMeter
   return (
     <>
-      <div className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-danger/85 px-3 py-0.5 text-[12.5px] font-semibold text-white shadow-lg">
+      <div className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-red-600/90 px-3 py-0.5 text-[12.5px] font-semibold text-white shadow-lg">
         {threats.length === 1 ? '1 hostile' : `${threats.length} hostiles`} nearby · {formatDistance(nearest, units)}
       </div>
       {threats.map((t: Threat) => {

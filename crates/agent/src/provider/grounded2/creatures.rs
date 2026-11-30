@@ -167,6 +167,13 @@ impl Creatures {
         out
     }
 
+    /// Forgets the names read so far: they're kept by object, and another world's objects
+    /// can be where these were.
+    pub fn forget(&mut self) {
+        self.names.clear();
+        self.pet_names.clear();
+    }
+
     /// The player's buggy, while one is out, and its character.
     ///
     /// # Safety

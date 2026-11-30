@@ -236,7 +236,7 @@ impl Unreal {
         }
         let by_path = name.starts_with('/');
         let short = name.rsplit(['.', ':']).next().unwrap_or(name);
-        let found = (0..self.objects.len()).filter_map(|i| self.objects.get(i)).find(|&o| unsafe {
+        let found = self.objects.range(0, usize::MAX).find(|&o| unsafe {
             self.name_is(o, short) && self.derives(self.class_of(o), self.struct_class) && !self.derives(self.class_of(o), self.function_class()) && (!by_path || self.path(o) == name)
         });
         let found = found.ok_or_else(|| Error::NotFound(format!("class {name}")))?;
@@ -250,20 +250,32 @@ impl Unreal {
         if let Some(f) = known {
             return f;
         }
-        let f = (0..self.objects.len())
-            .filter_map(|i| self.objects.get(i))
-            .find(|&o| unsafe { self.name_is(o, "Function") && self.path(o) == "/Script/CoreUObject.Function" })
-            .unwrap_or(0);
+        let f = self.objects.range(0, usize::MAX).find(|&o| unsafe { self.name_is(o, "Function") && self.path(o) == "/Script/CoreUObject.Function" }).unwrap_or(0);
         self.structs.lock().unwrap().insert("\0Function".into(), f);
         f
     }
 
     /// Every live object that is a `class` (not class defaults or templates).
     pub fn instances_of(&self, class: Obj) -> Vec<Obj> {
-        (0..self.objects.len())
-            .filter_map(|i| self.objects.get(i))
-            .filter(|&o| unsafe { self.flags(o) & (RF_CLASS_DEFAULT_OBJECT | RF_ARCHETYPE_OBJECT | RF_BEGIN_DESTROYED) == 0 && self.is_a(o, class) })
-            .collect()
+        self.live_instances(class, 0, usize::MAX).collect()
+    }
+
+    /// The live objects in slots `from..to` that are a `class` (not class defaults or
+    /// templates), in order.
+    fn live_instances(&self, class: Obj, from: usize, to: usize) -> impl Iterator<Item = Obj> + '_ {
+        // Neighbours in the table are mostly of one class: whether it's a `class` is
+        // remembered from one object to the next, not worked out up the chain for each.
+        let mut last = (0, false);
+        self.objects.range(from, to).filter(move |&o| unsafe {
+            if self.flags(o) & (RF_CLASS_DEFAULT_OBJECT | RF_ARCHETYPE_OBJECT | RF_BEGIN_DESTROYED) != 0 {
+                return false;
+            }
+            let of = self.class_of(o);
+            if of != last.0 {
+                last = (of, self.derives(of, class));
+            }
+            last.1
+        })
     }
 
     /// Looks through `count` object slots from `from` for a live `class` (not a default
@@ -271,10 +283,8 @@ impl Unreal {
     /// next search should start (back to 0 after the last slot).
     pub fn find_instance_from(&self, class: Obj, from: usize, count: usize) -> (Option<Obj>, usize) {
         let len = self.objects.len();
-        let end = (from + count).min(len);
-        let found = (from..end)
-            .filter_map(|i| self.objects.get(i))
-            .find(|&o| unsafe { self.flags(o) & (RF_CLASS_DEFAULT_OBJECT | RF_ARCHETYPE_OBJECT | RF_BEGIN_DESTROYED) == 0 && self.is_a(o, class) });
+        let end = from.saturating_add(count).min(len);
+        let found = self.live_instances(class, from, end).next();
         (found, if end >= len { 0 } else { end })
     }
 

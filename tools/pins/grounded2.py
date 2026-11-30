@@ -109,13 +109,26 @@ def resource_name(rows: list[str], items: dict) -> str | None:
 class Pins:
     def __init__(self) -> None:
         self.pins: list[dict] = []
+        self.ids: set[str] = set()
+        # The positions of the pins with each category and name: only those are looked
+        # through for a duplicate, not every pin there is.
+        self.by_name: dict[tuple[str, str], list[dict]] = {}
 
     def add(self, category: str, name: str, pos: dict, **extra) -> None:
-        for p in self.pins:
-            q = p["position"]
-            if p["category"] == category and p["name"] == name and abs(q["x"] - pos["x"]) + abs(q["y"] - pos["y"]) + abs(q["z"] - pos["z"]) < DUPLICATE_RADIUS:
-                return
-        self.pins.append({"id": pin_id(category, name, pos), "category": category, "name": name, "position": pos, **extra})
+        same = self.by_name.setdefault((category, name), [])
+        if any(abs(q["x"] - pos["x"]) + abs(q["y"] - pos["y"]) + abs(q["z"] - pos["z"]) < DUPLICATE_RADIUS for q in same):
+            return
+        same.append(pos)
+        # Ids are by the meter, duplicates by the half meter: two of a kind within a meter
+        # of each other are two pins, and each needs an id of its own (found state and
+        # selection go by it). The first keeps the plain id, so marks made on it stand.
+        base = pin_id(category, name, pos)
+        unique, n = base, 2
+        while unique in self.ids:
+            unique = f"{base}#{n}"
+            n += 1
+        self.ids.add(unique)
+        self.pins.append({"id": unique, "category": category, "name": name, "position": pos, **extra})
 
 
 def add_level(pins: Pins, data: dict) -> None:

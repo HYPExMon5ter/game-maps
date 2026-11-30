@@ -101,6 +101,8 @@ const ZOOM_STEP = 1.4
 /** Route tube radius (meters) and lift above the floor. */
 const ROUTE_RADIUS = 0.35
 const ROUTE_LIFT = 0.6
+/** Squared distance (5 cm) a marker has to move before the scene is drawn again. */
+const MOVED_SQ = 0.05 ** 2
 
 const vertexShader = /* glsl */ `
   varying vec3 vWorld;
@@ -228,7 +230,7 @@ export class Cave3D {
   #textures = new Map<string, Texture>()
   #pins = new Map<string, { sprite: Sprite; key: string; px: number }>()
   #players = new Map<string, { dot: Sprite; label: Sprite; key: string }>()
-  #local: { arrow: Sprite; heading: number | null } | null = null
+  #local: { arrow: Sprite; heading: number | null; drawn: boolean } | null = null
   #target: Sprite | null = null
   #route: Mesh[] = []
   #routeKey = ''
@@ -553,9 +555,16 @@ export class Cave3D {
       arrow.userData = { kind: 'local' }
       this.#scaleSprite(arrow, PLAYER_PX)
       this.#scene.add(arrow)
-      this.#local = { arrow, heading: null }
+      this.#local = { arrow, heading: null, drawn: false }
     }
-    this.#local.arrow.position.copy(this.toScene(local.position)).y += 1
+    // Snapshots come many times a second, most with the player where they were: drawing
+    // the whole cave again for each would keep the graphics card busy for nothing.
+    const at = this.toScene(local.position)
+    at.y += 1
+    const arrow = this.#local.arrow
+    if (arrow.position.distanceToSquared(at) < MOVED_SQ && this.#local.heading === local.heading && this.#local.drawn) return
+    this.#local.drawn = true
+    arrow.position.copy(at)
     this.#local.heading = local.heading
     this.requestRender()
   }
@@ -586,6 +595,7 @@ export class Cave3D {
 
   setPlayers(players: PlayerMarker[]) {
     const seen = new Set<string>()
+    let changed = false
     for (const p of players) {
       seen.add(p.id)
       const key = `${p.name}|${p.color}`
@@ -608,14 +618,21 @@ export class Cave3D {
         this.#scene.add(dot, label)
         e = { dot, label, key }
         this.#players.set(p.id, e)
+        changed = true
       }
       const at = this.toScene(p.position)
       at.y += 1
+      if (e.dot.position.distanceToSquared(at) < MOVED_SQ) continue
       e.dot.position.copy(at)
       e.label.position.copy(at)
+      changed = true
     }
-    for (const id of [...this.#players.keys()]) if (!seen.has(id)) this.#removePlayer(id)
-    this.requestRender()
+    for (const id of [...this.#players.keys()]) {
+      if (seen.has(id)) continue
+      this.#removePlayer(id)
+      changed = true
+    }
+    if (changed) this.requestRender()
   }
 
   #removePlayer(id: string) {
@@ -636,7 +653,8 @@ export class Cave3D {
   setRoute(route: TrackPath | null) {
     const points = route?.points ?? []
     const walkable = route?.walkable ?? 0
-    const key = `${walkable}|${route?.moves.join() ?? ''}|${points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`).join('|')}`
+    // Whole units, as on the 2D map: finer, and every step walked would rebuild the tubes.
+    const key = `${walkable}|${route?.moves.join() ?? ''}|${points.map((p) => `${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`).join('|')}`
     if (key === this.#routeKey) return
     this.#routeKey = key
     for (const tube of this.#route) {
