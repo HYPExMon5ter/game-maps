@@ -138,6 +138,18 @@ export function decodeFog(file: Uint8Array | null | undefined, blank: Fog): Fog 
   return fits ? { ...blank, bits: file.slice(FILE_HEADER) } : blank
 }
 
+/**
+ * Two fog files of one world as one: what either has explored. Files that don't fit each
+ * other (the map's extent changed between them) can't be joined, and `file` stays as it is.
+ */
+export function joinFogFiles(file: Uint8Array<ArrayBuffer>, other: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (other.length !== file.length || file.length < FILE_HEADER) return file
+  for (let i = 0; i < FILE_HEADER; i++) if (file[i] !== other[i]) return file
+  const out = file.slice()
+  for (let i = FILE_HEADER; i < out.length; i++) out[i] |= other[i]
+  return out
+}
+
 /** Adds what `other` has explored to `fog`; true if that revealed anything. */
 export function mergeFog(fog: Fog, other: Fog): boolean {
   if (other.bits.length !== fog.bits.length) return false

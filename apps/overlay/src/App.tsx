@@ -24,7 +24,7 @@ import { useTrail } from './state/trail'
 import { loadWorldView, useWorldTracking } from './state/useWorlds'
 import { useGamePins, useGameWaypoint, useWorldExtras, useWorldMaps } from './state/worldMaps'
 import { useFog } from './state/fog'
-import { selectAllPins, useStore } from './state/store'
+import { selectAllPins, selectInShownWorld, useStore } from './state/store'
 import type { Hotkey } from './lib/protocol'
 import { FullMap } from './ui/FullMap'
 import { HUD_MARGIN, hudSize } from './lib/hudLayout'
@@ -221,7 +221,7 @@ function useAutoFound() {
       const local = s.snapshot?.local
       if (s.snapshot === prev.snapshot || !local || !s.game || !s.map || !gameSettings(useSettings.getState().ui, s.game.id).autoFound) return
       // The game is in a world the map hasn't switched to yet: this isn't a find in this one.
-      if (s.snapshot?.world && s.snapshot.world.id !== s.world.id) return
+      if (!selectInShownWorld(s)) return
       const inputs = reachInputs(s.gamePins, s.game.categories, s.user.found, s.world.id, local, s.map.projection, s.game.unitsPerMeter)
       if (sameInputs(inputs, checked)) return
       checked = inputs

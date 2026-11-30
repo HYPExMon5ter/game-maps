@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changedParts, DEFAULT_WORLD, DEFAULT_WORLD_INFO, EMPTY_INDEX, EMPTY_PREFS, EMPTY_WORLD_DATA, hasData, isUnsaved, keys, mergeWorldData, pickerWorlds, recordPlayed, worldLabel } from './worlds'
+import { changedParts, DEFAULT_WORLD, DEFAULT_WORLD_INFO, EMPTY_INDEX, EMPTY_PREFS, EMPTY_WORLD_DATA, hasData, isUnsaved, keys, mergeWorldData, pickerWorlds, recordPlayed, reportedWorld, worldLabel } from './worlds'
 
 describe('worlds', () => {
   it('keeps the default world where data lived before worlds', () => {
@@ -61,6 +61,21 @@ describe('worlds', () => {
     expect(both.data).toEqual({ ...EMPTY_WORLD_DATA, found: ['a'], notes: { a: 'here' } })
     // A part whose last write failed goes out with the next change, whichever part that's in.
     expect(changedParts({ ...user, hiddenCategories: [] }, user, { data: true })).toEqual({ prefs: EMPTY_PREFS, data: { ...EMPTY_WORLD_DATA, found: ['a'] } })
+  })
+
+  it('reports a world when the game loads it, and again once the map shows its game', () => {
+    const world = { id: 'save:ab', name: null, kind: 'single_player' as const }
+    const [sotf, enshrouded] = [{ id: 'sotf' }, { id: 'enshrouded' }]
+    const status = { game_id: 'enshrouded' }
+    const playing = { snapshot: { world }, game: enshrouded, status }
+    expect(reportedWorld(playing, { ...playing, snapshot: null })).toBe(world)
+    expect(reportedWorld(playing, playing)).toBeNull()
+    // Reported while the map still showed another game, or none: not that game's world.
+    expect(reportedWorld({ ...playing, game: sotf }, { ...playing, game: sotf, snapshot: null })).toBeNull()
+    expect(reportedWorld({ ...playing, game: null }, { ...playing, game: null, snapshot: null })).toBeNull()
+    // The map got there: the world it was told about meanwhile is news now.
+    expect(reportedWorld(playing, { ...playing, game: sotf })).toBe(world)
+    expect(reportedWorld(playing, { ...playing, game: null })).toBe(world)
   })
 
   it('tells unsaved new games apart', () => {

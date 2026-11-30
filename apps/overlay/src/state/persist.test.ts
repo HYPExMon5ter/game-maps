@@ -29,9 +29,9 @@ vi.mock('../lib/backend', () => ({
   },
 }))
 
-import { emptyFog, encodeFog, reveal, saveFog } from '../lib/fog'
+import { decodeFog, emptyFog, encodeFog, exploredAt, reveal, saveFog } from '../lib/fog'
 import type { Projection } from '../lib/projection'
-import { discardUnsavedWorlds, enterWorld, loadFogFile } from './persist'
+import { adoptUnsaved, discardUnsavedWorlds, enterWorld, loadFogFile } from './persist'
 import { EMPTY_INDEX, EMPTY_WORLD_DATA, keys } from './worlds'
 
 const p: Projection = { east: 'x', north: 'z', up: 'y', minEast: -400, maxEast: 400, minNorth: -400, maxNorth: 400 }
@@ -98,6 +98,61 @@ describe('enterWorld', () => {
     saved.fog.set('sotf/default', encodeFog(exploredFog()))
     await enterWorld('sotf', WORLD, { ...EMPTY_INDEX, claimed: true })
     expect(saved.fog.has('sotf/sp:1')).toBe(false)
+  })
+})
+
+describe('adoptUnsaved', () => {
+  const pin = (id: string) => ({ id, name: id, category: 'custom', position: { x: 0, y: 0, z: 0 } })
+  const UNSAVED = 'unsaved:1-1'
+  const SAVE = 'save:ab'
+
+  function played() {
+    const here = emptyFog(p, 1)
+    reveal(here, 200, 0, 50)
+    saved.store.set(keys.data('enshrouded', UNSAVED), { ...EMPTY_WORLD_DATA, customPins: [pin('today')], found: ['b'] })
+    saved.store.set(keys.session('enshrouded', UNSAVED), { layer: 'caves' })
+    saved.fog.set(`enshrouded/${UNSAVED}`, encodeFog(here))
+  }
+
+  it('joins what was recorded with what the same world already has', async () => {
+    played()
+    saved.store.set(keys.data('enshrouded', SAVE), { ...EMPTY_WORLD_DATA, customPins: [pin('before')], found: ['a'] })
+    saved.store.set(keys.session('enshrouded', SAVE), { layer: 'surface' })
+    saved.fog.set(`enshrouded/${SAVE}`, encodeFog(exploredFog()))
+
+    await adoptUnsaved('enshrouded', UNSAVED, SAVE, null, true)
+
+    const data = saved.store.get(keys.data('enshrouded', SAVE)) as typeof EMPTY_WORLD_DATA
+    expect(data.customPins.map((c) => c.id)).toEqual(['before', 'today'])
+    expect(data.found).toEqual(['a', 'b'])
+    expect(saved.store.get(keys.session('enshrouded', SAVE))).toEqual({ layer: 'surface' })
+    const fog = decodeFog(saved.fog.get(`enshrouded/${SAVE}`), emptyFog(p, 1))
+    expect([exploredAt(fog, 0, 0), exploredAt(fog, 200, 0)]).toEqual([true, true])
+    expect(saved.store.has(keys.data('enshrouded', UNSAVED))).toBe(false)
+    expect(saved.fog.has(`enshrouded/${UNSAVED}`)).toBe(false)
+  })
+
+  it('gives a first save everything that was recorded', async () => {
+    played()
+
+    await adoptUnsaved('enshrouded', UNSAVED, SAVE)
+
+    expect((saved.store.get(keys.data('enshrouded', SAVE)) as typeof EMPTY_WORLD_DATA).found).toEqual(['b'])
+    expect(saved.store.get(keys.session('enshrouded', SAVE))).toEqual({ layer: 'caves' })
+    expect(saved.fog.has(`enshrouded/${SAVE}`)).toBe(true)
+  })
+
+  it("drops a new game's data when another world with its own was loaded instead", async () => {
+    played()
+    const own = encodeFog(exploredFog())
+    saved.store.set(keys.data('enshrouded', SAVE), { ...EMPTY_WORLD_DATA, found: ['a'] })
+    saved.fog.set(`enshrouded/${SAVE}`, own)
+
+    await adoptUnsaved('enshrouded', UNSAVED, SAVE)
+
+    expect((saved.store.get(keys.data('enshrouded', SAVE)) as typeof EMPTY_WORLD_DATA).found).toEqual(['a'])
+    expect(saved.fog.get(`enshrouded/${SAVE}`)).toEqual(own)
+    expect(saved.store.has(keys.data('enshrouded', UNSAVED))).toBe(false)
   })
 })
 

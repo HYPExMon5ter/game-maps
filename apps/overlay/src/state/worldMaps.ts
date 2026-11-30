@@ -12,7 +12,7 @@ import { loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
 import { mergeGameExplored, useFogStore } from './fog'
-import { useStore } from './store'
+import { selectInShownWorld, useStore } from './store'
 import { keys } from './worlds'
 import { discoveredPins, enteredDungeon, regrowthTimers } from '../lib/worldExtras'
 import type { Vec3 } from '../lib/protocol'
@@ -135,20 +135,30 @@ function useClearedDungeons() {
   }, [])
 }
 
+/** Whether two lists of places say the same: a whole snapshot brings the list anew, unchanged. */
+function samePlaces(a: Vec3[], b: Vec3[]): boolean {
+  return a === b || (a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y && p.z === b[i].z))
+}
+
 /**
- * Marks places found when the game discovers them: whenever the places or the pins change,
- * so places reported before the game's pins loaded aren't missed.
+ * Marks places found when the game discovers them: whenever the places, the pins or the
+ * world change, so places reported before the game's pins loaded, or before the map had
+ * switched to the game's world, aren't missed.
  */
 function useDiscoveredPlaces() {
   useEffect(() => {
-    // The agent sends the places only when they change, so the list keeps its identity
-    // until then.
-    let seen: { places: Vec3[]; pins: Pin[] } | null = null
+    let seen: { places: Vec3[]; pins: Pin[]; world: string } | null = null
     return useStore.subscribe((s) => {
       const visited = s.snapshot?.visited
       if (!visited?.length || !s.game) return
-      if (seen && seen.places === visited && seen.pins === s.gamePins) return
-      seen = { places: visited, pins: s.gamePins }
+      // The game is in a world the map hasn't switched to yet: these aren't this one's places.
+      if (!selectInShownWorld(s)) return
+      if (seen && seen.pins === s.gamePins && seen.world === s.world.id && samePlaces(seen.places, visited)) {
+        // The list as it is now: the next look at it is then by identity alone.
+        seen.places = visited
+        return
+      }
+      seen = { places: visited, pins: s.gamePins, world: s.world.id }
       const categories = new Set(s.game.categories.filter((c) => c.visitInside).map((c) => c.id))
       const known = new Set(s.user.found)
       const pins = discoveredPins(s.gamePins.filter((p) => categories.has(p.category)), visited).filter((p) => !known.has(p.id))
