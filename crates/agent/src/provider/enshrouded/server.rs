@@ -163,6 +163,9 @@ struct State {
     /// The server entity whose fast travel request carries our fast travel's version, with
     /// that fast travel's number.
     traveller: Option<(u32, u32)>,
+    /// The fast travel (by number) that more than one player's request matches: none of
+    /// them is known to be ours.
+    contested: Option<u32>,
 }
 
 /// What the server's systems showed, and the exact teleport waiting.
@@ -198,25 +201,23 @@ impl Server {
         self.seen_ms.store((self.epoch.elapsed().as_millis() as u64).max(1), Ordering::Relaxed);
         let Ok(mut s) = self.state.try_lock() else { return };
         let now = Instant::now();
-        // Rows whose fast travel request is the one written; ours only if it's the only one.
-        let mut travellers = (0u32, 0u32);
         for row in 0..view.rows() {
             let Some(player) = view.entity(row) else { continue };
             let waypoint = view.component(row, layout.waypoint).filter(|&w| mem::try_read::<u8>(w + layout.enabled) == Some(1)).and_then(|w| mem::try_read::<[i64; 3]>(w + layout.waypoint_position));
             let known = s.waypoints.iter().position(|&(p, _, _)| p == player);
             match (waypoint, known) {
                 (Some(p), Some(i)) => s.waypoints[i] = (player, p, now),
-                (Some(p), None) if s.waypoints.len() < ROOM => s.waypoints.push((player, p, now)),
+                (Some(p), None) => s.remember_waypoint(player, p, now),
                 (None, Some(i)) => {
                     s.waypoints.swap_remove(i);
                 }
-                _ => {}
+                (None, None) => {}
             }
             let Some(input) = view.component(row, layout.input) else { continue };
             if let Some(w) = written {
                 let request = (mem::try_read::<u32>(input + layout.travel_version), mem::try_read::<u32>(input + layout.travel_target));
                 if is_our_travel(w, request) {
-                    travellers = (travellers.0 + 1, player);
+                    s.saw_traveller(w.number, player);
                 }
             }
             let Some(consumed) = view.component(row, layout.consumed) else { continue };
@@ -233,11 +234,6 @@ impl Server {
             s.pings_made += 1;
             let number = s.pings_made;
             s.pings.push(Ping { player, position, at: now, number });
-        }
-        // Two players with the app can write the same version to the same destination at
-        // once: then neither is known to be ours, and the teleport stays a fast travel.
-        if let (Some(w), (1, player)) = (written, travellers) {
-            s.traveller = Some((w.number, player));
         }
     }
 
@@ -317,6 +313,7 @@ impl Server {
             s.pings.clear();
             s.ping_versions.clear();
             s.traveller = None;
+            s.contested = None;
         }
         if let Ok(mut p) = self.place.lock() {
             *p = None;
@@ -326,6 +323,35 @@ impl Server {
 }
 
 impl State {
+    /// Remembers a waypoint of a player not known yet. With the room full, players who left
+    /// with their waypoint set give up their place first.
+    fn remember_waypoint(&mut self, player: u32, position: [i64; 3], now: Instant) {
+        if self.waypoints.len() == ROOM {
+            self.waypoints.retain(|&(_, _, at)| now.saturating_duration_since(at) <= SEEN);
+        }
+        if self.waypoints.len() < ROOM {
+            self.waypoints.push((player, position, now));
+        }
+    }
+
+    /// `player`'s fast travel request is the one written as fast travel `number`. It's ours
+    /// only while it's the only one: two players with the app can write the same version to
+    /// the same destination, and the system may see them in different calls, so a second
+    /// player matching at any time leaves neither known to be ours, and the teleport stays
+    /// a fast travel.
+    fn saw_traveller(&mut self, number: u32, player: u32) {
+        if self.contested == Some(number) {
+            return;
+        }
+        match self.traveller {
+            Some((n, p)) if n == number && p != player => {
+                self.traveller = None;
+                self.contested = Some(number);
+            }
+            _ => self.traveller = Some((number, player)),
+        }
+    }
+
     /// Remembers `player`'s ping request `version`, in the place of their last one, or of
     /// the one seen longest ago when the room is full.
     fn remember_ping_version(&mut self, player: u32, version: u32, now: Instant) {
@@ -371,6 +397,35 @@ mod tests {
         assert!(!s.ping_versions.iter().any(|&(p, _, _)| p == 0), "the oldest went");
         s.remember_ping_version(5, 9, start + Duration::from_secs(2));
         assert_eq!(s.ping_versions.iter().filter(|&&(p, _, _)| p == 5).count(), 1);
+    }
+
+    #[test]
+    fn a_fast_travel_two_players_match_is_nobodys() {
+        let mut s = State::default();
+        s.saw_traveller(1, 40);
+        s.saw_traveller(1, 40);
+        assert_eq!(s.traveller, Some((1, 40)), "seen again on every call");
+        // Another player's request matches too, in a later call of the system.
+        s.saw_traveller(1, 41);
+        assert_eq!(s.traveller, None);
+        s.saw_traveller(1, 40);
+        assert_eq!(s.traveller, None, "and stays nobody's");
+        // The next fast travel is looked at afresh.
+        s.saw_traveller(2, 40);
+        assert_eq!(s.traveller, Some((2, 40)));
+    }
+
+    #[test]
+    fn waypoints_of_players_who_left_make_room() {
+        let mut s = State::default();
+        let start = Instant::now();
+        for p in 0..ROOM as u32 {
+            s.remember_waypoint(p, [0; 3], start);
+        }
+        s.remember_waypoint(100, [1; 3], start + SEEN / 2);
+        assert!(!s.waypoints.iter().any(|&(p, _, _)| p == 100), "everyone is still here");
+        s.remember_waypoint(100, [1; 3], start + SEEN * 2);
+        assert_eq!(s.waypoints.iter().map(|&(p, _, _)| p).collect::<Vec<_>>(), vec![100]);
     }
 
     fn place(travel: u32, asked: Duration) -> Place {

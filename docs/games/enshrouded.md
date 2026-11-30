@@ -238,14 +238,18 @@ every save's header holds the world's GUID (`SV2C`, GUID at bytes 0x0C to 0x1C, 
 enshwick's `world_folders.rs`). The loaded world is the one whose save was last written
 since the player entered it (the folder is looked at every 5 s while the world is played;
 only headers are read): `save:<guid>`, named "World in slot N". Until the game first writes
-it, it's `unsaved:<pid>-<n>`, which the app moves to the save once it's known, keeping
+it, it's `unsaved:<pid>-<n>`, a world played for months as much as a new one. When the id
+then turns into the save's without the player leaving, the app joins what it recorded
+meanwhile (pins, finds, explored areas) with what that save already has, and keeps
 "teleport back" across the change. Offline, the game wrote the world on pausing, on fast
 travel, on quitting, and every 4.5 to 6 minutes. Someone else's world is
 `host:<owner steam id>`, named after the host's Steam name.
 
 Other players' positions come from the same `player_ui` rows. Entities carry no name and no
 reflected type holds one; a name is given only when the lobby has exactly one other member,
-otherwise "Player".
+otherwise "Player". Room is kept for 16 at a time (and 32 waypoints on the server's side),
+so the callbacks never allocate; players who left give theirs up, and a new world starts
+with none.
 
 ### Cost
 
@@ -389,8 +393,10 @@ here and the target has a height, the agent waits in that system for the local p
 `Teleport` still names the destination asked for, at its position and not applied, and puts
 the exact spot in its place. The row is the one whose fast travel request carries the
 version and destination written; two players with the app on one host who write the same
-version to the same destination at once leave it ambiguous, and the teleport stays a fast
-travel. (Requiring the request not yet taken missed it: the server sometimes takes it
+version to the same destination leave it ambiguous, and the teleport stays a fast travel:
+a second player's request matching at any time, in the same call of the system or a later
+one (it's entered with part of its rows each time), settles that for that fast travel.
+(Requiring the request not yet taken missed it: the server sometimes takes it
 before this system sees it.) It stops waiting after 10 s, or after 2 s if its fast travel
 was never written (dropped or replaced), so a fast travel from the game's own map isn't
 redirected. Only a column the system declares as written is written, inside the system.

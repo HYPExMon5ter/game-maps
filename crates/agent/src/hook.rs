@@ -499,8 +499,12 @@ mod tests {
         a + b + c + d + e
     }
 
+    /// Held by each test: they read what the thunks last noted, which is one for all slots.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn the_thunk_passes_the_first_argument_and_the_stack() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let f: extern "C" fn(u64, u64, u64, u64, u64) -> u64 = std::hint::black_box(five);
         unsafe { hook(SLOTS - 2, f as usize).expect("hook") };
         assert_eq!(f(7, 2, 3, 4, 55), 71);
@@ -512,6 +516,7 @@ mod tests {
 
     #[test]
     fn thunk_runs_entry_and_preserves_arguments() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let f: extern "C" fn(u64, f64, u64, f32, u64, f64) -> f64 = std::hint::black_box(sample);
         let expected = f(1, 2.0, 3, 4.0, 5, 6.0);
         unsafe { hook(SLOTS - 1, f as usize).expect("hook") };

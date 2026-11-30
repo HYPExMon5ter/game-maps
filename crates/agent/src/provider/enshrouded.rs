@@ -143,14 +143,25 @@ impl Players {
         if let Some(tick) = local {
             if self.session.saw(tick, now) {
                 self.worlds += 1;
+                // The players of the world before aren't in this one.
+                self.others.clear();
             }
             self.local = Some((entity, pose, tick, now));
             return;
         }
         match self.others.iter().position(|(e, _, _)| *e == entity) {
             Some(i) => self.others[i] = (entity, pose, now),
-            None if self.others.len() < self.others.capacity() => self.others.push((entity, pose, now)),
-            None => {}
+            None => {
+                // Players who left give up their place: entities come and go for as long as
+                // the game runs, and the room (kept, so nothing allocates here) isn't for
+                // everyone ever seen.
+                if self.others.len() >= PLAYER_ROOM {
+                    self.others.retain(|(_, _, at)| now.saturating_duration_since(*at) <= FRESH);
+                }
+                if self.others.len() < PLAYER_ROOM {
+                    self.others.push((entity, pose, now));
+                }
+            }
         }
     }
 
@@ -816,6 +827,32 @@ mod tests {
         let fresh = p.fresh().expect("the local player was seen");
         assert_eq!(fresh.local.map(|(e, _, t, _)| (e, t)), Some((1, 100)));
         assert_eq!(fresh.others.iter().map(|(e, p, _)| (*e, p.position[0])).collect::<Vec<_>>(), vec![(2, 20), (3, 3)]);
+    }
+
+    #[test]
+    fn players_who_left_make_room_for_new_ones() {
+        let mut p = Players::with_room();
+        let start = Instant::now();
+        for entity in 0..PLAYER_ROOM as u32 {
+            p.saw(100 + entity, pose(1), None, start);
+        }
+        // Still here: no room for one more.
+        p.saw(7, pose(7), None, start + FRESH / 2);
+        assert!(!p.others.iter().any(|(e, _, _)| *e == 7));
+        // They've all gone since: the newcomer takes a place.
+        p.saw(7, pose(7), None, start + FRESH * 2);
+        assert_eq!(p.others.iter().map(|(e, _, _)| *e).collect::<Vec<_>>(), vec![7]);
+        assert!(p.others.capacity() >= PLAYER_ROOM, "the room is kept");
+    }
+
+    #[test]
+    fn a_new_world_starts_without_the_last_ones_players() {
+        let mut p = Players::with_room();
+        let t0 = Instant::now();
+        p.saw(1, pose(1), Some(30_000), t0);
+        p.saw(2, pose(2), None, t0);
+        p.saw(1, pose(1), Some(900), t0 + Duration::from_millis(100));
+        assert!(p.others.is_empty());
     }
 
     #[test]
