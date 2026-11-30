@@ -4,13 +4,15 @@
 //!
 //! Unreal positions are centimeters with Z up; the agent works in Unity's convention
 //! (meters, Y up, both left-handed). [`to_proto`] and [`from_proto`] convert between the
-//! two: Unreal's forward (X), right (Y) and up (Z) become Z, X and Y.
+//! two: Unreal's up (Z) becomes Y, and its X and Y become east (X) and north (Z) the way
+//! the game's own compass has them (see [`North`]).
 
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use game_maps_protocol::{CameraView, PathInfo, Vec3};
-use unreal_runtime::{Args, FRotator, FVector, Function, Obj, Property, TArray, Unreal};
+use unreal_runtime::{Args, FName, FRotator, FVector, Function, Obj, Property, TArray, Type, Unreal};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetClientRect, GetWindowThreadProcessId, IsWindowVisible};
@@ -23,18 +25,61 @@ use unity_runtime::Vector3;
 /// Unreal units per meter.
 pub const CM: f64 = 100.0;
 
+/// Which way a game's north points in Unreal's axes. Unreal has no north of its own: a
+/// game's compass and map decide, and the agent's positions follow them, so the app's map
+/// and compass agree with the game's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum North {
+    /// North is +X and east +Y (Grounded 2).
+    PlusX = 0,
+    /// North is -Y and east +X (Subnautica 2).
+    MinusY = 1,
+}
+
+/// The running game's north. One game per process, so it's set once, by its provider.
+static NORTH: AtomicU8 = AtomicU8::new(North::PlusX as u8);
+
+pub fn set_north(north: North) {
+    NORTH.store(north as u8, Ordering::Relaxed);
+}
+
+fn north() -> North {
+    if NORTH.load(Ordering::Relaxed) == North::MinusY as u8 { North::MinusY } else { North::PlusX }
+}
+
+impl North {
+    /// An Unreal vector as (east, up, north).
+    fn to_agent(self, v: FVector) -> [f64; 3] {
+        match self {
+            North::PlusX => [v.y, v.z, v.x],
+            North::MinusY => [v.x, v.z, -v.y],
+        }
+    }
+
+    /// (east, up, north) as an Unreal vector.
+    fn to_unreal(self, [east, up, north]: [f64; 3]) -> FVector {
+        match self {
+            North::PlusX => FVector { x: north, y: east, z: up },
+            North::MinusY => FVector { x: east, y: -north, z: up },
+        }
+    }
+}
+
 /// An Unreal position as the agent and the app use positions.
 pub fn to_proto(v: FVector) -> Vec3 {
-    Vec3::new((v.y / CM) as f32, (v.z / CM) as f32, (v.x / CM) as f32)
+    let [east, up, north] = north().to_agent(v);
+    Vec3::new((east / CM) as f32, (up / CM) as f32, (north / CM) as f32)
 }
 
 pub fn from_proto(v: Vec3) -> FVector {
-    FVector { x: v.z as f64 * CM, y: v.x as f64 * CM, z: v.y as f64 * CM }
+    north().to_unreal([v.x as f64 * CM, v.y as f64 * CM, v.z as f64 * CM])
 }
 
 /// An Unreal direction, without scaling.
 pub fn dir_to_proto(v: FVector) -> Vec3 {
-    Vec3::new(v.y as f32, v.z as f32, v.x as f32)
+    let [east, up, north] = north().to_agent(v);
+    Vec3::new(east as f32, up as f32, north as f32)
 }
 
 fn walk_to_ue(v: Vector3) -> FVector {
@@ -78,6 +123,9 @@ struct Members {
     loc_text: Option<Arc<Function>>,
     is_server: Option<Arc<Function>>,
     is_standalone: Option<Arc<Function>>,
+    text_to_string: Option<Arc<Function>>,
+    string_to_text: Option<Arc<Function>>,
+    string_to_name: Option<Arc<Function>>,
 }
 
 impl Members {
@@ -115,6 +163,9 @@ impl Members {
             loc_text: class("/Script/OEIText.OEITextLibrary").ok().and_then(|c| ue.function(c, "GetLocStringText").ok()),
             is_server: ue.function(kismet, "IsServer").ok(),
             is_standalone: ue.function(kismet, "IsStandalone").ok(),
+            text_to_string: class("/Script/Engine.KismetTextLibrary").ok().and_then(|c| ue.function(c, "Conv_TextToString").ok()),
+            string_to_text: class("/Script/Engine.KismetTextLibrary").ok().and_then(|c| ue.function(c, "Conv_StringToText").ok()),
+            string_to_name: class("/Script/Engine.KismetStringLibrary").ok().and_then(|c| ue.function(c, "Conv_StringToName").ok()),
         })
     }
 }
@@ -226,7 +277,8 @@ impl UnrealEngine {
         args.get::<FRotator>("ReturnValue").ok()
     }
 
-    /// Calls `f`, which takes no parameters, on `obj` for its return value.
+    /// Calls `f`, which takes no parameters, on `obj` for its return value (not a bool:
+    /// see [`UnrealEngine::call_bool`]).
     ///
     /// # Safety
     /// Game thread only; `obj` must be a live instance of `f`'s class, and `T` its return type.
@@ -234,6 +286,17 @@ impl UnrealEngine {
         let mut args = Args::new(f);
         self.ue.call(obj, &mut args).ok()?;
         args.get::<T>("ReturnValue").ok()
+    }
+
+    /// Calls `f`, which takes no parameters, on `obj` for the bool it returns. A bool is a
+    /// bit of a byte, which [`UnrealEngine::call_get`] doesn't read.
+    ///
+    /// # Safety
+    /// Game thread only; `obj` must be a live instance of `f`'s class.
+    pub unsafe fn call_bool(&self, obj: Obj, f: &Function) -> Option<bool> {
+        let mut args = Args::new(f);
+        self.ue.call(obj, &mut args).ok()?;
+        args.get_bool("ReturnValue").ok()
     }
 
     /// The component of `actor` that is a `class`, if it has one.
@@ -264,6 +327,46 @@ impl UnrealEngine {
         let text = args.get::<unreal_runtime::FString>("ReturnValue").ok()?.to_string_lossy();
         self.texts.lock().unwrap().insert((table, id), text.clone());
         Some(text)
+    }
+
+    /// What the `FText` at `text` says. The game allocates the string it returns, which is
+    /// never freed: ask once per text and keep the answer.
+    ///
+    /// # Safety
+    /// Game thread only; `text` must be a live `FText`.
+    pub unsafe fn text(&self, text: usize) -> Option<String> {
+        let f = self.members.as_ref()?.text_to_string.as_ref()?;
+        let mut args = Args::new(f);
+        args.set_bytes("InText", &Type::Text, text as *const u8).ok()?;
+        self.ue.call(0, &mut args).ok()?;
+        Some(args.get::<unreal_runtime::FString>("ReturnValue").ok()?.to_string_lossy())
+    }
+
+    /// An `FText` saying `text`, as its bytes, to pass with `Args::set_bytes`. The game
+    /// counts it as referenced for good: make each text once and keep it.
+    ///
+    /// # Safety
+    /// Game thread only.
+    pub unsafe fn make_text(&self, text: &str) -> Option<Vec<u8>> {
+        let f = self.members.as_ref()?.string_to_text.as_ref()?;
+        let owned = unreal_runtime::OwnedFString::new(text);
+        let mut args = Args::new(f);
+        args.set("InString", owned.as_fstring()).ok()?;
+        self.ue.call(0, &mut args).ok()?;
+        Some(args.bytes("ReturnValue", &Type::Text).ok()?.to_vec())
+    }
+
+    /// The game's name for `text`, added to its name table if it isn't there.
+    ///
+    /// # Safety
+    /// Game thread only.
+    pub unsafe fn name(&self, text: &str) -> Option<FName> {
+        let f = self.members.as_ref()?.string_to_name.as_ref()?;
+        let owned = unreal_runtime::OwnedFString::new(text);
+        let mut args = Args::new(f);
+        args.set("InString", owned.as_fstring()).ok()?;
+        self.ue.call(0, &mut args).ok()?;
+        args.get::<FName>("ReturnValue").ok()
     }
 
     unsafe fn net_check(&self, f: Option<&Arc<Function>>, context: Obj) -> Option<bool> {
@@ -518,6 +621,20 @@ mod tests {
         let p = to_proto(FVector { x: 100.0, y: 200.0, z: 300.0 });
         assert_eq!((p.x, p.y, p.z), (2.0, 3.0, 1.0));
         assert_eq!(from_proto(p), FVector { x: 100.0, y: 200.0, z: 300.0 });
+    }
+
+    #[test]
+    fn turns_with_the_games_north() {
+        // 1 m along X, 2 m along Y, 3 m up. With north at -Y, X is east and Y is south.
+        let v = FVector { x: 100.0, y: 200.0, z: 300.0 };
+        assert_eq!(North::MinusY.to_agent(v), [100.0, 300.0, -200.0]);
+        assert_eq!(North::PlusX.to_agent(v), [200.0, 300.0, 100.0]);
+        for north in [North::PlusX, North::MinusY] {
+            assert_eq!(north.to_unreal(north.to_agent(v)), v);
+            // Either way it's a turn about the up axis, not a mirror: east × north stays up.
+            let [e, n] = [north.to_unreal([1.0, 0.0, 0.0]), north.to_unreal([0.0, 0.0, 1.0])];
+            assert_eq!(n.x * e.y - n.y * e.x, 1.0);
+        }
     }
 
     #[test]

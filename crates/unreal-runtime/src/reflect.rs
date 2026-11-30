@@ -173,6 +173,34 @@ impl<'f> Args<'f> {
         Ok(unsafe { std::ptr::read_unaligned((self.buf.as_ptr() as *const u8).add(offset) as *const T) })
     }
 
+    /// Sets parameter `name`, a `ty`, to the bytes at `src`: for values with no Rust type
+    /// (an `FText`), passed as the game holds them. The copy isn't counted as a reference,
+    /// so the value at `src` must outlive the call.
+    ///
+    /// # Safety
+    /// `src` must be a live value of the parameter's type.
+    pub unsafe fn set_bytes(&mut self, name: &str, ty: &Type, src: *const u8) -> crate::Result<&mut Self> {
+        let p = self.typed(name, ty)?;
+        let (offset, len) = (p.offset, p.size);
+        std::ptr::copy_nonoverlapping(src, self.as_ptr().add(offset), len);
+        Ok(self)
+    }
+
+    /// The bytes of parameter `name`, a `ty`: a value the game returned, to hand back to
+    /// it later with [`Args::set_bytes`].
+    pub fn bytes(&self, name: &str, ty: &Type) -> crate::Result<&[u8]> {
+        let p = self.typed(name, ty)?;
+        Ok(unsafe { std::slice::from_raw_parts((self.buf.as_ptr() as *const u8).add(p.offset), p.size) })
+    }
+
+    fn typed(&self, name: &str, ty: &Type) -> crate::Result<&Property> {
+        let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
+        if &p.ty != ty || p.array_dim != 1 {
+            return Err(crate::Error::Type(format!("parameter {name} of {} is {}, not {ty}", self.function.name, p.ty)));
+        }
+        Ok(p)
+    }
+
     /// Where parameter `name` is in the buffer, for reading a struct's members.
     pub fn param_ptr(&self, name: &str) -> crate::Result<*const u8> {
         let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
@@ -239,6 +267,20 @@ mod tests {
         assert!(args.set("Nope", 1u8).is_err());
         assert!(args.get::<u8>("ReturnValue").is_err());
         assert!(args.set_bool("DestRotation", true).is_err());
+    }
+
+    #[test]
+    fn copies_values_it_has_no_type_for() {
+        let f = function();
+        let mut args = Args::new(&f);
+        let rotation = [1.0f64, 2.0, 3.0];
+        let ty = Type::Struct("Rotator".into());
+        unsafe { args.set_bytes("DestRotation", &ty, rotation.as_ptr() as *const u8) }.unwrap();
+        assert_eq!(args.get::<[f64; 3]>("DestRotation").unwrap(), rotation);
+        assert_eq!(args.bytes("DestRotation", &ty).unwrap().len(), 24);
+        // Only as the type it is.
+        assert!(args.bytes("DestRotation", &Type::Text).is_err());
+        assert!(unsafe { args.set_bytes("Nope", &ty, rotation.as_ptr() as *const u8) }.is_err());
     }
 
     #[test]

@@ -65,6 +65,33 @@ void main() {
 """
 
 
+# A mesh drawn many times: its vertices stay in the mesh's own space, and each copy brings
+# the rows of its 3x4 world matrix and a tint. No texture.
+INSTANCED_VERTEX = """
+#version 430
+in vec3 in_pos;
+in vec4 in_row0;
+in vec4 in_row1;
+in vec4 in_row2;
+in vec4 in_tint;
+uniform vec4 u_view;
+uniform vec2 u_height;
+out vec3 v_pos;
+out vec2 v_uv;
+flat out float v_layer;
+flat out vec4 v_tint;
+flat out float v_clip;
+void main() {
+    vec4 p = vec4(in_pos, 1.0);
+    vec3 world = vec3(dot(in_row0, p), dot(in_row1, p), dot(in_row2, p));
+    vec2 ndc = (world.xz - u_view.xy) * u_view.zw * 2.0 - 1.0;
+    float d = 1.0 - (world.y - u_height.x) / (u_height.y - u_height.x) * 2.0;
+    gl_Position = vec4(ndc.x, ndc.y, clamp(d, -1.0, 1.0), 1.0);
+    v_pos = world; v_uv = vec2(0.0); v_layer = -1.0; v_tint = in_tint; v_clip = 0.0;
+}
+"""
+
+
 class TopDownRenderer:
     def __init__(self, height_range: tuple[float, float] = (-500.0, 500.0)):
         import moderngl
@@ -73,6 +100,8 @@ class TopDownRenderer:
         self.prog = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
         single = FRAGMENT.replace("#version 430", "#version 430\n#define SINGLE_TEXTURE", 1)
         self.single_prog = self.ctx.program(vertex_shader=VERTEX, fragment_shader=single)
+        self.instanced_prog = self.ctx.program(vertex_shader=INSTANCED_VERTEX, fragment_shader=FRAGMENT)
+        self.instanced: list[tuple[object, int]] = []  # (vao, copies)
         self.height_range = height_range
         self.layers: list[np.ndarray] = []
         self.layer_index: dict[object, int] = {}
@@ -124,6 +153,24 @@ class TopDownRenderer:
         tex.build_mipmaps()
         self.textured.append((vao, tex))
 
+    def add_instanced(self, positions: np.ndarray, triangles: np.ndarray, matrices: np.ndarray, tints: np.ndarray):
+        """Adds a mesh drawn once per row of `matrices` ([n, 3, 4]: a copy's vertex is
+        `matrix @ [x, y, z, 1]`, in world space), each copy with its RGBA `tints` row.
+        For worlds built from thousands of copies of the same rocks."""
+        if len(triangles) == 0 or len(matrices) == 0:
+            return
+        vbo = self.ctx.buffer(np.ascontiguousarray(positions, dtype="f4").tobytes())
+        ibo = self.ctx.buffer(np.ascontiguousarray(triangles, dtype="u4").tobytes())
+        per_copy = np.concatenate([np.asarray(matrices, dtype="f4").reshape(len(matrices), 12), np.asarray(tints, dtype="f4").reshape(len(matrices), 4)], axis=1)
+        copies = self.ctx.buffer(np.ascontiguousarray(per_copy).tobytes())
+        vao = self.ctx.vertex_array(
+            self.instanced_prog,
+            [(vbo, "3f", "in_pos"), (copies, "4f 4f 4f 4f /i", "in_row0", "in_row1", "in_row2", "in_tint")],
+            ibo,
+            index_element_size=4,
+        )
+        self.instanced.append((vao, len(matrices)))
+
     def build(self):
         verts = np.concatenate(self.chunks) if self.chunks else np.zeros(1, self.DTYPE)
         indices = np.concatenate(self.index_chunks) if self.index_chunks else np.zeros(3, np.uint32)
@@ -141,7 +188,7 @@ class TopDownRenderer:
         tex.repeat_x = tex.repeat_y = True
         self.tex = tex
         sun = np.array([-0.45, 0.8, 0.4])
-        for prog in (self.prog, self.single_prog):
+        for prog in (self.prog, self.single_prog, self.instanced_prog):
             prog["u_sun"].value = tuple(sun / np.linalg.norm(sun))
             prog["u_height"].value = self.height_range
 
@@ -167,6 +214,9 @@ class TopDownRenderer:
         self.prog["u_tex"].value = 0
         self.prog["u_view"].value = view
         self.vao.render()
+        self.instanced_prog["u_view"].value = view
+        for vao, copies in self.instanced:
+            vao.render(instances=copies)
         rgba = np.frombuffer(color.read(), dtype=np.uint8).reshape(py, px, 4)[::-1]
         h = np.frombuffer(heights.read(), dtype=np.float32).reshape(py, px)[::-1].copy()
         h[rgba[..., 3] == 0] = np.nan

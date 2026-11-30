@@ -211,6 +211,29 @@ travel otherwise, to unlocked destinations only in someone else's world). Left:
 | Pin descriptions and chest variants | Idea | The extractor has the marker text and the chest templates (locked, Shroud, sarcophagus); adding them would let search find them. |
 | 3D structures and dungeons | Idea | The voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |
 
+## Subnautica 2
+
+Made for the build before the Tar Trek update (1 December 2026), which brings a new
+region and may move to another engine version: the map data is regenerated after it (see
+[Subnautica 2](games/subnautica-2.md#map-data)).
+
+| Feature | Status | Notes |
+|---|---|---|
+| Map | Built | The game has none: a chart of the seabed drawn from its height fields and rock, coral and wreck meshes, coloured by depth, with contours. |
+| Biomes | Built | Outlined and named from the zones the game fills with life. The game shows no biome names, so they're the names players use. |
+| 3D seabed | Built | The 3D view's terrain, from the same heights. |
+| Pins | Built | About 10,400, from the level's files alone: blueprint fragments by what they unlock, data cards, black boxes, story signals, wrecks, bunkers, bases, oxygen sources, supply crates, and every resource deposit, node and loose resource by what it gives. |
+| Depth | Built | The HUD and the map's top bar show how deep you are, pins how deep they are, and the tracking compass how far up or down. |
+| Live location and signals | Built | The game's signals (the lifepod, bases, beacons, vehicles, friends' pings) come through as markers with their own icons. Other players are not seen with a second player yet. |
+| Teleport | Built | To a pin at its depth; to a spot on the map, the surface over it. Joined to someone else's world it's untested. |
+| Pings | Built | A ping from the app shows in the game as the ping players make by pointing, which everyone sees. |
+| Creatures | Built | Creatures near you by name. One going after a player counts as hostile, for the danger alert; that hasn't been seen in play yet. |
+| Black box | Not seen live | Where your things are after you die, from the game's own signal. The Survival opening keeps the player from harm, and it wasn't played through. |
+| Fragments marked as scanned | Planned | From what the game records as scanned, so the Progress tab counts what's left without clicking. |
+| Vehicles | Idea | A Tadpole's battery and hull beside its marker. |
+| Pins as beacons | Skipped | Every pin would be a signal on every player's screen, and saved with the world. |
+| Routes | Skipped | Under water the way is a straight line, which the compass shows; the game has no navigation for players. |
+
 ## Other games
 
 Ranked by players, how much of Game Maps already applies, and whether the owner has
@@ -224,7 +247,7 @@ anti-cheat stays out: injecting into it and teleporting could get players banned
 | Satisfactory | 16k | Unreal | Idea | Comes much cheaper now the Unreal agent exists. |
 | 7 Days to Die | 21k | Unity | Idea | Wand has a map with no live features. It ships with Easy Anti-Cheat, which has to be off for this to work: check that first. |
 | Core Keeper | 8k | Unity Mono | Idea | Generated worlds, so it can use the same runtime map as Valheim. |
-| Subnautica 2 | 2k, 467k at launch | Unreal | Idea | Worth it when an update brings players back. |
+| Subnautica 2 | 2k, 467k at launch | Unreal | In progress | The second Unreal game: see above. |
 | Grounded 2 | 4k | Unreal | Built | The first Unreal game: see above. |
 | The Forest | 5k | Unity | Idea | Same audience as Sons of the Forest, and caves make a map useful. |
 | Raft | 7k | Unity | Idea | |

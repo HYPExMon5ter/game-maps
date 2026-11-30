@@ -7,7 +7,8 @@ import { Compass } from './Compass'
 import { SyncNotices } from './SyncRequests'
 import { Waypoint } from './Waypoint'
 import { ArrowUp } from 'lucide-react'
-import { formatEnvironment, windRotation } from '../lib/environment'
+import { windRotation } from '../lib/environment'
+import { useStatusLine } from './useStatusLine'
 import { bearingOf } from '../lib/projection'
 import { DangerAlert, FriendMarkers, PingMarkers } from './OverGame'
 import { useObscured, useOverGame } from '../lib/overGame'
@@ -81,8 +82,7 @@ function WindArrow() {
 function HudPanel({ tracking }: { tracking: boolean }) {
   const hud = useSettings((s) => s.ui.hud)
   const hasLocation = useStore((s) => !!s.snapshot?.local)
-  // The text, not the object: each snapshot's is new, and that would redraw all of this.
-  const environment = useStore((s) => (s.snapshot?.environment ? formatEnvironment(s.snapshot.environment) : null))
+  const environment = useStatusLine()
 
   return (
     <div className="flex h-full w-full flex-col gap-2" style={{ opacity: hud.opacity }}>

@@ -3,7 +3,6 @@ import { useCallback, useMemo, useRef, useState, type MouseEvent as ReactMouseEv
 import { centerOnPlayer, teleportBack } from '../lib/actions'
 import { backend } from '../lib/backend'
 import { compassReading, formatDistance } from '../lib/compass'
-import { formatEnvironment } from '../lib/environment'
 import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { movers } from '../lib/movers'
@@ -14,6 +13,7 @@ import { selectViewLayer, useStore } from '../state/store'
 import { use3DDownload, useMap3D, useView3D } from '../state/view3d'
 import { IconButton } from './controls'
 import { useDismiss } from './useDismiss'
+import { useStatusLine } from './useStatusLine'
 import { WorldMenu } from './WorldMenu'
 import { LiveActions } from './LiveActions'
 import { IS_MAP_WINDOW } from '../lib/view'
@@ -37,7 +37,7 @@ function StatusChip() {
   const status = useStore((s) => s.status)
   const hasLocation = useStore((s) => !!s.snapshot?.local)
   const game = useStore((s) => s.game)
-  const environment = useStore((s) => (s.snapshot?.environment ? formatEnvironment(s.snapshot.environment) : null))
+  const environment = useStatusLine()
   let tone = 'bg-white/30'
   let text = 'Start the game to see your location'
   if (status?.state === 'ready') {

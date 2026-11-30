@@ -1,0 +1,170 @@
+//! Which save is loaded, the multiplayer session around it, and the time of day.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use game_maps_protocol::{Environment, GameWorld, MultiplayerSession, WorldKind};
+use unreal_runtime::{FString, Function, Obj, Property, Unreal};
+
+use crate::unreal::UeCx;
+
+/// Time between searches for the save system, when the last one found nothing: a search
+/// goes through the game's objects.
+const SAVE_SYSTEM_RETRY: Duration = Duration::from_secs(10);
+
+/// `FGuid`
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Guid(pub [u32; 4]);
+
+impl Guid {
+    pub fn is_zero(&self) -> bool {
+        self.0 == [0; 4]
+    }
+
+    pub fn text(&self) -> String {
+        self.0.iter().map(|p| format!("{p:08x}")).collect()
+    }
+}
+
+/// `FHourMinute`
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct HourMinute {
+    hour: i32,
+    minute: i32,
+}
+
+pub struct WorldMembers {
+    /// `UWESaveGameSubsystem`: holds the save that's loaded, where the world runs.
+    save_system: Obj,
+    /// `SaveContext.ActiveSave`, from the subsystem.
+    active_save: usize,
+    /// `UWESaveGame.MetaData.SaveId` and `.DisplayName`, from the save.
+    save_id: usize,
+    save_name: usize,
+    /// `SN2GameState.GameSessionId`: the same for everyone playing together.
+    session_id: Option<Property>,
+    time_of_day: Option<Property>,
+    get_time: Option<Arc<Function>>,
+    get_day: Option<Arc<Function>>,
+}
+
+impl WorldMembers {
+    pub fn resolve(ue: &Unreal) -> unreal_runtime::Result<Self> {
+        let save_system = ue.find_struct("UWESaveGameSubsystem")?;
+        let context = ue.property_of(save_system, "SaveContext", "Struct<UWESaveGameContext>")?;
+        let active = ue.property_of(ue.find_struct("UWESaveGameContext")?, "ActiveSave", "Object<UWESaveGame>")?;
+        let meta = ue.property_of(ue.find_struct("UWESaveGame")?, "MetaData", "Struct<UWESaveSlotMetaData>")?;
+        let meta_struct = ue.find_struct("UWESaveSlotMetaData")?;
+        let game_state = ue.find_struct("SN2GameState").ok();
+        let time = ue.find_struct("UWETimeOfDayComponent").ok();
+        Ok(Self {
+            save_system,
+            active_save: context.offset + active.offset,
+            save_id: meta.offset + ue.property_of(meta_struct, "SaveId", "Struct<Guid>")?.offset,
+            save_name: meta.offset + ue.property_of(meta_struct, "DisplayName", "Str")?.offset,
+            session_id: game_state.and_then(|s| ue.property_of(s, "GameSessionId", "Str").ok()),
+            time_of_day: game_state.and_then(|s| ue.property_of(s, "TimeOfDayComponent", "Object<UWETimeOfDayComponent>").ok()),
+            get_time: time.and_then(|t| ue.function(t, "GetTimeOfDay").ok()),
+            get_day: time.and_then(|t| ue.function(t, "GetDayNumber").ok()),
+        })
+    }
+}
+
+/// Reads the world, remembering where the save system is.
+#[derive(Default)]
+pub struct World {
+    save_system: Option<Obj>,
+    searched: Option<Instant>,
+}
+
+impl World {
+    /// The save system's object: there's one for as long as the game runs.
+    unsafe fn save_system(&mut self, cx: &UeCx, m: &WorldMembers) -> Option<Obj> {
+        if self.save_system.is_none_or(|s| !cx.ue.alive(s)) {
+            if self.searched.is_some_and(|t| t.elapsed() < SAVE_SYSTEM_RETRY) {
+                return None;
+            }
+            self.searched = Some(Instant::now());
+            self.save_system = cx.ue.find_instance_from(m.save_system, 0, usize::MAX).0;
+        }
+        self.save_system
+    }
+
+    /// The loaded save and the session around it. `players` is how many are in the world.
+    ///
+    /// # Safety
+    /// Game thread only; `game_state` must be the world's game state and `context` a live
+    /// object in the world.
+    pub unsafe fn read(&mut self, cx: &UeCx, m: &WorldMembers, game_state: Obj, context: Obj, players: usize, player_name: Option<String>) -> (Option<GameWorld>, Option<MultiplayerSession>) {
+        let ue = &cx.ue;
+        let server = cx.is_server(context).unwrap_or(true);
+        let standalone = cx.is_standalone(context).unwrap_or(false);
+        let kind = world_kind(server, standalone, players);
+        let session_id = m.session_id.as_ref().map(|p| ue.get::<FString>(game_state, p).to_string_lossy()).filter(|s| !s.is_empty());
+        // The save is only loaded where the world runs. Someone who joined has the session
+        // to go by, which is new every time the host starts the world.
+        let save = self.save_system(cx, m).map(|s| std::ptr::read_unaligned((s + m.active_save) as *const Obj)).filter(|&s| s != 0 && ue.alive(s));
+        let world = match save {
+            Some(save) => {
+                let id: Guid = std::ptr::read_unaligned((save + m.save_id) as *const Guid);
+                let name = std::ptr::read_unaligned((save + m.save_name) as *const FString).to_string_lossy();
+                (!id.is_zero()).then(|| GameWorld { id: id.text(), name: Some(name).filter(|n| !n.is_empty()), kind })
+            }
+            None if kind == WorldKind::Joined => session_id.as_ref().map(|s| GameWorld { id: format!("session:{s}"), name: None, kind }),
+            None => None,
+        };
+        let session = match (kind, session_id) {
+            (WorldKind::SinglePlayer, _) | (_, None) => None,
+            (_, Some(id)) => Some(MultiplayerSession { id: format!("session:{id}"), player_name }),
+        };
+        (world, session)
+    }
+
+    /// The game's clock.
+    ///
+    /// # Safety
+    /// Game thread only; `game_state` must be the world's `SN2GameState`.
+    pub unsafe fn environment(cx: &UeCx, m: &WorldMembers, game_state: Obj) -> Option<Environment> {
+        let clock = cx.ue.get_obj(game_state, m.time_of_day.as_ref()?)?;
+        let time: HourMinute = cx.call_get(clock, m.get_time.as_ref()?)?;
+        let day: Option<i32> = m.get_day.as_ref().and_then(|f| cx.call_get(clock, f));
+        Some(Environment {
+            // The game counts days from 1; the app shows one more than it's given.
+            day: day.map(|d| (d - 1).max(0) as u32),
+            hour: time.hour.clamp(0, 23) as u8,
+            minute: time.minute.clamp(0, 59) as u8,
+            season: None,
+            weather: None,
+            wind: None,
+        })
+    }
+}
+
+fn world_kind(server: bool, standalone: bool, players: usize) -> WorldKind {
+    match (server, standalone || players <= 1) {
+        (false, _) => WorldKind::Joined,
+        (true, true) => WorldKind::SinglePlayer,
+        (true, false) => WorldKind::Hosted,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_hosting_from_joining() {
+        assert_eq!(world_kind(true, true, 1), WorldKind::SinglePlayer);
+        assert_eq!(world_kind(true, false, 1), WorldKind::SinglePlayer);
+        assert_eq!(world_kind(true, false, 3), WorldKind::Hosted);
+        assert_eq!(world_kind(false, false, 3), WorldKind::Joined);
+    }
+
+    #[test]
+    fn writes_guids_as_hex() {
+        assert_eq!(Guid([1, 0xabcdef, 0, 0xffffffff]).text(), "0000000100abcdef00000000ffffffff");
+        assert!(Guid::default().is_zero());
+    }
+}
