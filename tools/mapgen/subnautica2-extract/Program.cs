@@ -311,14 +311,14 @@ void WriteJson(string file, object value)
     (int, float)? found = null;
     var mesh = reference.Load<UStaticMesh>();
     if (mesh is not null && mesh.RenderData is null) unreadMeshes++;
-    if (mesh is { RenderData: { } data })
+    if (mesh is { RenderData: { Bounds: { } bounds } data })
     {
         var lods = data.LODs?.Where(l => l is { SkipLod: false, PositionVertexBuffer: not null, IndexBuffer: not null }).ToList() ?? [];
         if ((lods.FirstOrDefault(l => l.IndexBuffer!.Length / 3 <= MaxTriangles) ?? lods.LastOrDefault()) is { } lod)
         {
             var verts = lod.PositionVertexBuffer!.Verts;
             var count = lod.IndexBuffer!.Length;
-            found = (meshIndex.Count, data.Bounds.SphereRadius);
+            found = (meshIndex.Count, bounds.SphereRadius);
             meshIndex.Add(new { name = mesh.Name, vertices = verts.Length, indices = count, offset = meshBin.BaseStream.Position });
             foreach (var v in verts)
             {
