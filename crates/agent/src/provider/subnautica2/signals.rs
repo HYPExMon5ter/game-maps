@@ -121,7 +121,8 @@ impl Signals {
             let id: Guid = ue.get(ping, &m.id);
             let position = to_proto(ue.get::<FVector>(ping, &m.location));
             let owner = m.owner.as_ref().and_then(|p| ue.get_obj(ping, p));
-            if kind == DEATH_PING && owner.is_some_and(|o| mine.contains(&o)) {
+            let own = owner.is_some_and(|o| mine.contains(&o));
+            if kind == DEATH_PING && own {
                 out.black_box = Some(position);
                 continue;
             }
@@ -143,7 +144,7 @@ impl Signals {
                     n
                 }
             };
-            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(&kind, &name)), icon: Some(icon), position });
+            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(&kind, &name, own)), icon: Some(icon), position });
         }
         out
     }
@@ -176,10 +177,12 @@ impl Signals {
     }
 }
 
-/// What a signal is called on the map: its own name, or its kind when it has none.
-fn label(kind: &str, name: &str) -> String {
+/// What a signal is called on the map: its own name, or its kind when it has none. `own`:
+/// the local player made it.
+fn label(kind: &str, name: &str, own: bool) -> String {
     let what = kind_name(kind);
     match (kind, name.trim()) {
+        (PLAYER_PING, _) if own => "Your ping".to_owned(),
         (PLAYER_PING, "") => "Ping".to_owned(),
         (PLAYER_PING, who) => format!("{who}'s ping"),
         (DEATH_PING, "") => "Black box".to_owned(),
@@ -214,13 +217,14 @@ mod tests {
 
     #[test]
     fn names_signals_by_their_own_name_or_their_kind() {
-        assert_eq!(label("Ping.Beacon", "Home"), "Home");
-        assert_eq!(label("Ping.Beacon", " "), "Beacon");
-        assert_eq!(label("Ping.Blight.Core", ""), "Blight Core");
-        assert_eq!(label("Ping.TrackingTag", ""), "Tracking Tag");
-        assert_eq!(label("Ping.Player", "Blake"), "Blake's ping");
-        assert_eq!(label("Ping.Player", ""), "Ping");
-        assert_eq!(label("Ping.PlayerDeath", "Blake"), "Blake's black box");
-        assert_eq!(label("Ping", ""), "Signal");
+        assert_eq!(label("Ping.Beacon", "Home", false), "Home");
+        assert_eq!(label("Ping.Beacon", " ", true), "Beacon");
+        assert_eq!(label("Ping.Blight.Core", "", false), "Blight Core");
+        assert_eq!(label("Ping.TrackingTag", "", false), "Tracking Tag");
+        assert_eq!(label("Ping.Player", "Blake", false), "Blake's ping");
+        assert_eq!(label("Ping.Player", "", false), "Ping");
+        assert_eq!(label("Ping.Player", "", true), "Your ping");
+        assert_eq!(label("Ping.PlayerDeath", "Blake", false), "Blake's black box");
+        assert_eq!(label("Ping", "", false), "Signal");
     }
 }

@@ -1,15 +1,17 @@
 //! Subnautica 2 (Unreal Engine 5).
 
+mod creatures;
 mod signals;
 mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Environment, LocalPlayer, Marker, RemotePlayer, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, Creature, Environment, LocalPlayer, Marker, RemotePlayer, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, FString, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
 use crate::unreal::{dir_to_proto, from_proto, set_north, to_proto, North, UeCx, UnrealEngine};
+use creatures::{CreatureMembers, Creatures};
 use signals::{SignalMembers, Signals};
 use world::{World, WorldMembers};
 
@@ -20,7 +22,7 @@ const LAND_SEARCH_TOP: f32 = 600.0;
 /// Heights (meters) tried above a teleport's destination when the game finds no room at
 /// it: things to find sit on the seabed and against walls.
 const ROOM_ABOVE: [f32; 4] = [0.5, 2.0, 5.0, 10.0];
-/// How often what changes slowly is read again: signals, the clock.
+/// How often what changes slowly is read again: signals, creatures, the clock.
 const SLOW_REFRESH: Duration = Duration::from_millis(500);
 
 /// Members the provider uses, resolved once.
@@ -40,6 +42,7 @@ struct Members {
     is_alive: Option<std::sync::Arc<Function>>,
     world: Option<WorldMembers>,
     signals: Option<SignalMembers>,
+    creatures: Option<CreatureMembers>,
 }
 
 impl Members {
@@ -59,6 +62,7 @@ impl Members {
             is_alive: ue.find_struct("UWEHealthSetComponent").ok().and_then(|c| ue.function(c, "IsAlive").ok()),
             world: None,
             signals: None,
+            creatures: None,
         })
     }
 
@@ -72,6 +76,7 @@ impl Members {
         };
         feature("world detection", WorldMembers::resolve(ue).map(|w| self.world = Some(w)));
         feature("signals", SignalMembers::resolve(ue).map(|s| self.signals = Some(s)));
+        feature("creatures", CreatureMembers::resolve(ue).map(|c| self.creatures = Some(c)));
     }
 }
 
@@ -80,6 +85,7 @@ impl Members {
 struct Slow {
     at: Option<Instant>,
     markers: Vec<Marker>,
+    creatures: Vec<Creature>,
     black_box: Option<Vec3>,
     environment: Option<Environment>,
 }
@@ -88,6 +94,8 @@ pub struct Subnautica2 {
     m: Members,
     /// Other players as last read, for teleporting to them.
     others: Vec<RemotePlayer>,
+    /// Their bodies, or the vehicles they pilot.
+    other_pawns: Vec<Obj>,
     /// The world everything below was read in.
     world: Option<Obj>,
     /// The last snapshot with the player in it, for while they're dead.
@@ -97,6 +105,7 @@ pub struct Subnautica2 {
     slow: Slow,
     world_reader: World,
     signal_reader: Signals,
+    creature_reader: Creatures,
 }
 
 impl Subnautica2 {
@@ -112,7 +121,19 @@ impl Subnautica2 {
         match Members::resolve(&engine.ue) {
             Ok(mut m) => {
                 m.resolve_features(&engine.ue, &mut notes);
-                Some(Self { m, others: Vec::new(), world: None, last: None, notes, version_logged: false, slow: Slow::default(), world_reader: World::default(), signal_reader: Signals::default() })
+                Some(Self {
+                    m,
+                    others: Vec::new(),
+                    other_pawns: Vec::new(),
+                    world: None,
+                    last: None,
+                    notes,
+                    version_logged: false,
+                    slow: Slow::default(),
+                    world_reader: World::default(),
+                    signal_reader: Signals::default(),
+                    creature_reader: Creatures::default(),
+                })
             }
             Err(e) => {
                 notes.push(format!("Subnautica 2: {e}"));
@@ -129,7 +150,9 @@ impl Subnautica2 {
         self.last = None;
         self.slow = Slow::default();
         self.others.clear();
+        self.other_pawns.clear();
         self.signal_reader.forget();
+        self.creature_reader.forget();
     }
 
     /// Everyone in the world, the local player included, whether or not they have a
@@ -142,7 +165,7 @@ impl Subnautica2 {
     }
 
     /// Other players, where their pawn is: their body, or the vehicle they pilot.
-    unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Obj) -> Vec<RemotePlayer> {
+    unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Obj) -> Vec<(RemotePlayer, Obj)> {
         let ue = &cx.ue;
         states
             .iter()
@@ -153,7 +176,7 @@ impl Subnautica2 {
                 let name = ue.get::<FString>(s, &self.m.player_name).to_string_lossy();
                 // `FColor`: blue, green, red, alpha.
                 let color = self.m.player_color.as_ref().and_then(|f| cx.call_get::<[u8; 4]>(s, f)).map(|[b, g, r, _]| [r, g, b]);
-                Some(RemotePlayer { id: format!("{s:x}"), name, color, position: to_proto(position), forward })
+                Some((RemotePlayer { id: format!("{s:x}"), name, color, position: to_proto(position), forward }, pawn))
             })
             .collect()
     }
@@ -227,7 +250,9 @@ impl Provider<UnrealEngine> for Subnautica2 {
         };
         let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
         let states = self.player_states(cx, local.world);
-        self.others = self.read_others(cx, &states, pawn);
+        let others = self.read_others(cx, &states, pawn);
+        self.other_pawns = others.iter().map(|(_, p)| *p).collect();
+        self.others = others.into_iter().map(|(o, _)| o).collect();
         let here = to_proto(position);
         let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
         let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
@@ -248,6 +273,10 @@ impl Provider<UnrealEngine> for Subnautica2 {
                     self.slow.markers = read.markers;
                     self.slow.black_box = read.black_box;
                 }
+                if let Some(m) = &self.m.creatures {
+                    let players: Vec<Obj> = [pawn, character].into_iter().chain(self.other_pawns.iter().copied()).collect();
+                    self.slow.creatures = self.creature_reader.nearby(cx, m, local.world, &players, here);
+                }
                 self.slow.environment = self.m.world.as_ref().and_then(|w| World::environment(cx, w, state));
             }
         }
@@ -256,6 +285,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
             local: Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None }),
             others: self.others.clone(),
             markers: self.slow.markers.clone(),
+            creatures: self.slow.creatures.clone(),
             session,
             world,
             environment: self.slow.environment.clone(),
