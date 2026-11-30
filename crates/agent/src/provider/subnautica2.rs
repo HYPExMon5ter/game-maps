@@ -24,10 +24,14 @@ const LAND_SEARCH_TOP: f32 = 600.0;
 const ROOM_ABOVE: [f32; 4] = [0.5, 2.0, 5.0, 10.0];
 /// How often what changes slowly is read again: signals, creatures, the clock.
 const SLOW_REFRESH: Duration = Duration::from_millis(500);
+/// How many reads of the world are timed before their cost is logged.
+const COST_SAMPLE: usize = 1000;
 
 /// Members the provider uses, resolved once.
 struct Members {
     game_state: Property,
+    /// `SN2GameState`: the game state of a world that's played in, not of the menu's scene.
+    world_state: Obj,
     player_array: Property,
     pawn_of_state: Property,
     player_name: Property,
@@ -51,6 +55,7 @@ impl Members {
         let own_state = ue.find_struct("UWEGameplayPlayerState").ok();
         Ok(Self {
             game_state: ue.property_of(ue.find_struct("/Script/Engine.World")?, "GameState", "Object<GameStateBase>")?,
+            world_state: ue.find_struct("SN2GameState")?,
             player_array: ue.property_of(ue.find_struct("/Script/Engine.GameStateBase")?, "PlayerArray", "Array<Object<PlayerState>>")?,
             pawn_of_state: ue.property_of(state, "PawnPrivate", "Object<Pawn>")?,
             player_name: ue.property_of(state, "PlayerNamePrivate", "Str")?,
@@ -106,6 +111,8 @@ pub struct Subnautica2 {
     world_reader: World,
     signal_reader: Signals,
     creature_reader: Creatures,
+    /// What the first reads of the world cost, microseconds (see `measure`).
+    costs: Vec<u32>,
 }
 
 impl Subnautica2 {
@@ -133,6 +140,7 @@ impl Subnautica2 {
                     world_reader: World::default(),
                     signal_reader: Signals::default(),
                     creature_reader: Creatures::default(),
+                    costs: Vec::with_capacity(COST_SAMPLE),
                 })
             }
             Err(e) => {
@@ -140,6 +148,21 @@ impl Subnautica2 {
                 crate::filelog::write(&format!("Subnautica 2 provider unavailable: {e}"));
                 None
             }
+        }
+    }
+
+    /// Counts what a read of the world cost, and says once what a thousand of them did: it
+    /// runs on the game's thread, every frame the app wants one.
+    fn measure(&mut self, cost: Duration) {
+        if self.costs.len() >= COST_SAMPLE {
+            return;
+        }
+        self.costs.push(cost.as_micros() as u32);
+        if self.costs.len() == COST_SAMPLE {
+            let mut sorted = self.costs.clone();
+            sorted.sort_unstable();
+            let at = |share: usize| sorted[(COST_SAMPLE * share / 100).min(COST_SAMPLE - 1)];
+            self.notes.push(format!("Subnautica 2: a read takes {} µs (median), {} µs at the 95th percentile, {} µs at the 99th, {} µs at most", at(50), at(95), at(99), sorted[COST_SAMPLE - 1]));
         }
     }
 
@@ -229,6 +252,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
     }
 
     unsafe fn snapshot(&mut self, cx: &UeCx, frame: u64) -> WorldSnapshot {
+        let started = Instant::now();
         if !self.version_logged {
             self.version_logged = true;
             self.notes.push(format!("Unreal Engine {}", cx.version().unwrap_or_default()));
@@ -248,13 +272,19 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 None => WorldSnapshot { frame, ..Default::default() },
             };
         };
+        // The main menu is a scene of its own, with a camera to be the player and fish
+        // swimming by: only a world with the game's own state is one to report.
+        let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
+        if !game_state.is_some_and(|s| cx.ue.is_a(s, self.m.world_state)) {
+            self.forget_world(None);
+            return WorldSnapshot { frame, ..Default::default() };
+        }
         let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
         let states = self.player_states(cx, local.world);
         let others = self.read_others(cx, &states, pawn);
         self.other_pawns = others.iter().map(|(_, p)| *p).collect();
         self.others = others.into_iter().map(|(o, _)| o).collect();
         let here = to_proto(position);
-        let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
         let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
         let player_name = player_state.map(|s| cx.ue.get::<FString>(s, &self.m.player_name).to_string_lossy());
         let character = player_state.zip(self.m.character.as_ref()).and_then(|(s, p)| cx.ue.get_obj(s, p)).unwrap_or(pawn);
@@ -294,6 +324,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
             ..Default::default()
         };
         self.last = Some(snapshot.clone());
+        self.measure(started.elapsed());
         snapshot
     }
 

@@ -5,12 +5,7 @@ Unreal Engine 5.6.1 (the game's own build of it; early access build 131439, Stea
 the module `Subnautica2` and about sixty `UWE*` plugins (`UWEPingSystem`,
 `UWESaveSystem`, …). No anti-cheat. Provider: `crates/agent/src/provider/subnautica2.rs`.
 
-> **Status.** The map, the pins and the tools are made from the installed game's files and
-> checked against them. The provider is written from the game's type names and compiles,
-> but hasn't run in the game yet: the first launch stopped at Steam's EULA prompt, which
-> is the owner's to accept. Everything under [Live](#live), [World](#world) and
-> [Teleport](#teleport) is to be checked in the game, with the member names against a type
-> dump from the running game (see [Engine access](#engine-access)).
+See [Testing](#testing) for what was seen in the game and what wasn't.
 
 ## Engine access
 
@@ -29,10 +24,18 @@ The second Unreal game, on the runtime Grounded 2 brought (`crates/unreal-runtim
 - **Names.** `KismetStringLibrary.Conv_StringToName` turns a tag's text into the game's
   name for it, for calls that take a gameplay tag.
 
-Class and member names were taken from the modding community's header dump of this build
-(the `Subnautica2Modding/Subnautica2-Project` repository) until the agent's own dump can
-be made: a development build of the agent writes `%TEMP%\game-maps-unreal-types.txt` and
-`%TEMP%\game-maps-unreal.usmap` the first time it attaches.
+- **Starting up.** The game has a window up before the engine has made its class default
+  objects, which the layout search needs: that's an engine still starting
+  (`Error::NoEngine`), looked at again a moment later, not a layout that's wrong.
+
+A development build of the agent writes `%TEMP%\game-maps-unreal-types.txt` and
+`%TEMP%\game-maps-unreal.usmap` the first time it attaches (3 seconds here). Before the
+game could be run, names came from the modding community's header dump of the same build
+(the `Subnautica2Modding/Subnautica2-Project` repository); they matched.
+
+The main menu is a scene of its own, with a camera pawn and fish swimming by. Only a world
+whose game state is an `SN2GameState` is reported: the menu's would otherwise put a player
+and creatures on the mini-map.
 
 ## World
 
@@ -135,9 +138,46 @@ move a player are off in release builds).
   navigation mesh for a player, and under water the way is a straight line, which the
   tracking compass already shows with how far up or down.
 
-Not built yet: creatures and the danger alert (`UWEAIPawn`s near the player; a
-leviathan's attention would be worth a warning), vehicles' own state, and marking
-blueprint fragments found from what the player has scanned (`UWEScannedActorsComponent`).
+- **Creatures**: every creature the game simulates is registered with its range trackers
+  (`UWERangeTracker`, world subsystems that tell things how far the players are), so
+  `Peers.Objects` is the list of them, with no search through the game's objects. A
+  creature is a `UWEAIPawn`, named by its archetype's tag (`AI.Archetype.Houndgar`), within
+  120 m, the nearest 48. One whose AI has decided to go after a player
+  (`GetDecisionTarget`) is hostile, for the danger alert; that's only known where the
+  world runs.
+
+Not built yet: vehicles' own state, and marking blueprint fragments found from what the
+player has scanned (`UWEScannedActorsComponent`).
+
+## Cost
+
+Measured with a release agent in a reef with 25 creatures in range: a read takes 0.05 ms
+at the median, 0.5 ms at the 95th percentile (the twice-a-second read of creatures and
+signals) and 0.6 ms at the 99th. The first read in a world takes about 0.2 s once: finding
+the range trackers and the save system is a pass over the game's objects. The provider
+logs these figures after its first thousand reads.
+
+## Testing
+
+Two throwaway single-player worlds made through the menus (synthetic clicks reach them):
+`savegame_0`, Creative, kept; and a Survival one, not saved. Seen in the game:
+
+- attaching at startup, the type dump, no panics over the session;
+- live location and heading against the game's compass (north is -Y) and its depth gauge;
+- the save as the world, with its name, and another save as another world;
+- the clock; the game's signals as markers with their names and icons (the lifepod, an
+  abandoned base);
+- a ping from the app showing in the game as the player's own ping;
+- teleport to a pin 560 m away at 144 m depth (it put the player in front of the Tadpole
+  Fragment the pin stands for), to a pin nearby, and to a spot on the map (the surface);
+- creatures by name around the player;
+- nothing reported at the main menu;
+- the map, pins, biome names, depth line and mini-map in the app while playing.
+
+Not seen: a creature counted as hostile, dying and the black box (in Survival the opening
+sequence keeps the player from harm, and playing through it wasn't done), beacons, bases
+and vehicles as signals (they're the same list as the ones seen), and anything that needs
+a second player: other players, hosting, a joined player's world id, ping and teleport.
 
 ## Map data
 

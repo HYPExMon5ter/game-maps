@@ -133,31 +133,36 @@ Each game has its own page with everything it can do, and screenshots.
 <td width="50%" align="center"><a href="docs/supported-games/grounded-2.md"><img src="docs/images/grounded-2/map.png" alt="Grounded 2 in Game Maps"></a><br><b><a href="docs/supported-games/grounded-2.md">Grounded 2</a></b><br><sub>The park and the Abyss, every collectible and resource node</sub></td>
 <td width="50%" align="center"><a href="docs/supported-games/enshrouded.md"><img src="docs/images/enshrouded/map.png" alt="Enshrouded in Game Maps"></a><br><b><a href="docs/supported-games/enshrouded.md">Enshrouded</a></b><br><sub>Embervale shaded by height, its biomes, every spire and shrine</sub></td>
 </tr>
+<tr>
+<td width="50%" align="center"><a href="docs/supported-games/subnautica-2.md"><img src="docs/images/subnautica-2/map.png" alt="Subnautica 2 in Game Maps"></a><br><b><a href="docs/supported-games/subnautica-2.md">Subnautica 2</a></b><br><sub>The seabed charted by depth, every blueprint fragment and deposit</sub></td>
+<td width="50%"></td>
+</tr>
 </table>
 
 Every game has the map, search and filters, live location, teleport, other players, nearby
 creatures, tracking, the mini-map, fog of war, progress, and separate data for each world,
 except where the table says otherwise. What's different:
 
-| | Sons of the Forest | Sunkenland | Valheim | Stranded Deep | Grounded 2 | Enshrouded |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| Map comes from | Download | Download | Your world, as you load it | Your world, as you load it | Download | Download |
-| Underground map | ✓ | | | | The Abyss | Loot in caves and dungeons |
-| Walking routes through caves | ✓ | | | | | |
-| Companion stats and orders | ✓ | ✓ | | | Your buggy | |
-| Your bag or grave marked | ✓ | | ✓ | | ✓ | ✓ |
-| Progress checklist | Key items | | Bosses | Bosses and the carrier | | Spires and vaults |
-| Details for each location | | ✓ | | | | |
-| Biomes on the map | | | | | | ✓ |
-| Nearest biome | | | ✓ | Land, shallows, open and deep sea | | ✓ |
-| Resource nodes | | | Remembered as you pass | Remembered as you pass | Every node, by resource | |
-| Your pins on the game's own map | | ✓ | ✓ | | | |
-| Your pings on the game's own map | | | ✓ | | ✓ | ✓ |
-| What you track as the game's waypoint | | | | | | ✓ |
-| Wind arrow on the mini-map | | ✓ | ✓ | | | |
-| Time and weather on the mini-map | ✓ | | ✓ | ✓ | Time | |
-| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | In your own world; fast travel in a friend's |
-| Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet |
+| | Sons of the Forest | Sunkenland | Valheim | Stranded Deep | Grounded 2 | Enshrouded | Subnautica 2 |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| Map comes from | Download | Download | Your world, as you load it | Your world, as you load it | Download | Download | Download |
+| Underground map | ✓ | | | | The Abyss | Loot in caves and dungeons | |
+| Walking routes through caves | ✓ | | | | | | |
+| Companion stats and orders | ✓ | ✓ | | | Your buggy | | |
+| Your bag or grave marked | ✓ | | ✓ | | ✓ | ✓ | Your black box |
+| Progress checklist | Key items | | Bosses | Bosses and the carrier | | Spires and vaults | |
+| Details for each location | | ✓ | | | | | |
+| Biomes on the map | | | | | | ✓ | ✓ |
+| Nearest biome | | | ✓ | Land, shallows, open and deep sea | | ✓ | ✓ |
+| Resource nodes | | | Remembered as you pass | Remembered as you pass | Every node, by resource | | Every deposit and node, by resource |
+| Depth on the mini-map and pins | | | | | | | ✓ |
+| Your pins on the game's own map | | ✓ | ✓ | | | | |
+| Your pings on the game's own map | | | ✓ | | ✓ | ✓ | ✓ |
+| What you track as the game's waypoint | | | | | | ✓ | |
+| Wind arrow on the mini-map | | ✓ | ✓ | | | | |
+| Time and weather on the mini-map | ✓ | | ✓ | ✓ | Time | | Time |
+| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | In your own world; fast travel in a friend's | To a pin, or the surface over a spot |
+| Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet | ✓ |
 
 Games with anti-cheat aren't supported. If Game Maps finds Easy Anti-Cheat or BattlEye in
 a game's folder, it won't connect to that game, since doing so could get you banned.

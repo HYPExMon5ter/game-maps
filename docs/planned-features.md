@@ -224,11 +224,11 @@ region and may move to another engine version: the map data is regenerated after
 | 3D seabed | Built | The 3D view's terrain, from the same heights. |
 | Pins | Built | About 10,400, from the level's files alone: blueprint fragments by what they unlock, data cards, black boxes, story signals, wrecks, bunkers, bases, oxygen sources, supply crates, and every resource deposit, node and loose resource by what it gives. |
 | Depth | Built | The HUD and the map's top bar show how deep you are, pins how deep they are, and the tracking compass how far up or down. |
-| Live location, players, signals | Not seen live | Written from the game's type names; not run in the game yet. Beacons, bases, vehicles, the lifepod and friends' pings come through as markers. |
-| Teleport | Not seen live | To a pin at its depth; to a spot on the map, the surface over it. Joined to someone else's world it's untested. |
-| Black box | Not seen live | Where your things are after you die, from the game's own signal. |
-| Pings | Not seen live | A ping from the app as the ping players make by pointing, which everyone sees. |
-| Creatures and leviathan warning | Planned | Creatures near you on the map, and the danger alert when a leviathan's attention is on you. |
+| Live location and signals | Built | The game's signals (the lifepod, bases, beacons, vehicles, friends' pings) come through as markers with their own icons. Other players are not seen with a second player yet. |
+| Teleport | Built | To a pin at its depth; to a spot on the map, the surface over it. Joined to someone else's world it's untested. |
+| Pings | Built | A ping from the app shows in the game as the ping players make by pointing, which everyone sees. |
+| Creatures | Built | Creatures near you by name. One going after a player counts as hostile, for the danger alert; that hasn't been seen in play yet. |
+| Black box | Not seen live | Where your things are after you die, from the game's own signal. The Survival opening keeps the player from harm, and it wasn't played through. |
 | Fragments marked as scanned | Planned | From what the game records as scanned, so the Progress tab counts what's left without clicking. |
 | Vehicles | Idea | A Tadpole's battery and hull beside its marker. |
 | Pins as beacons | Skipped | Every pin would be a signal on every player's screen, and saved with the world. |
