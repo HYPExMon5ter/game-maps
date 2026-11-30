@@ -129,7 +129,9 @@ move a player are off in release builds).
   answer to a scan.
 - **Death and the black box**: the player's body stays, dead, until they respawn
   (`UWEHealthSetComponent.IsAlive`); the black box with their things is the
-  `Ping.PlayerDeath` ping they own.
+  `Ping.PlayerDeath` ping they own. Health is read only from an `SN2PlayerCharacter`:
+  when the body (`MainPlayerCharacter`) isn't known the pawn stands in for it, and while
+  piloting that's a vehicle, which has no health component where the player's is.
 - **Pings**: `UWEPingSystemCommandComponent.ServerAddPlayerPing` on the player's
   controller, with the `Ping.Player` data: the ping players make by pointing, which
   everyone in the world sees. The player's pins don't go on the HUD (`game_map` is off):
@@ -140,8 +142,9 @@ move a player are off in release builds).
 
 - **Creatures**: every creature the game simulates is registered with its range trackers
   (`UWERangeTracker`, world subsystems that tell things how far the players are), so
-  `Peers.Objects` is the list of them, with no search through the game's objects. A
-  creature is a `UWEAIPawn`, named by its archetype's tag (`AI.Archetype.Houndgar`), within
+  `Peers.Objects` is the list of them, with no search through the game's objects. The
+  trackers themselves are found once per world, all of them that belong to it: another
+  world's (the menu's scene) can come first in the game's objects. A creature is a `UWEAIPawn`, named by its archetype's tag (`AI.Archetype.Houndgar`), within
   120 m, the nearest 48. One whose AI has decided to go after a player
   (`GetDecisionTarget`) is hostile, for the danger alert; that's only known where the
   world runs.

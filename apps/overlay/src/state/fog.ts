@@ -11,7 +11,7 @@ import { decodeFog, emptyFog, encodeFog, exploredAt, loadFog, mergeFog, reveal, 
 import { FRIENDS_CATEGORY, type Pin } from '../lib/game'
 import { useSettings } from '../settings/store'
 import { deleteFogFile, FOG_SAVED, loadFogFile } from './persist'
-import { useStore } from './store'
+import { selectInShownWorld, useStore } from './store'
 import { keys } from './worlds'
 
 /** How often new reveals are saved. */
@@ -68,10 +68,11 @@ interface FogFile {
 }
 
 /**
- * The fog of a world the map has moved on from, whose last save failed: tried again with
- * the next save, and joined with what's on disk if the map comes back to that world first.
+ * The fog of worlds the map has moved on from, whose last save failed, by `key`: tried
+ * again with the next save, and joined with what's on disk if the map comes back to that
+ * world first.
  */
-let owed: FogFile | null = null
+const owed = new Map<string, FogFile>()
 
 /** Saves reveals not saved yet. Whether everything is on disk afterwards. */
 export async function flushFog(): Promise<boolean> {
@@ -102,10 +103,10 @@ async function save(): Promise<boolean> {
   while (inFlight) await inFlight
   let saved = true
   inFlight = (async () => {
-    const earlier = owed
-    if (earlier) {
-      if (await write(earlier)) owed = owed === earlier ? null : owed
-      else saved = false
+    for (const earlier of [...owed.values()]) {
+      if (!(await write(earlier))) saved = false
+      // Unless it was dropped, or the map left that world again, meanwhile.
+      else if (owed.get(earlier.key) === earlier) owed.delete(earlier.key)
     }
     const { key, gameId, worldId, fog } = useFogStore.getState()
     if (!dirty || !key || !gameId || !worldId || !fog) return
@@ -117,7 +118,7 @@ async function save(): Promise<boolean> {
     // Tried again with the next save: as the fog being recorded if it still is, else as
     // what's owed to the world the map has left.
     if (useFogStore.getState().fog === fog) dirty = true
-    else owed = pending
+    else owed.set(key, pending)
   })().finally(() => {
     inFlight = null
   })
@@ -125,12 +126,48 @@ async function save(): Promise<boolean> {
   return saved
 }
 
+/**
+ * The map is leaving the loaded fog for `next`'s (`null`: for none). What isn't saved of
+ * it, because its last save failed, is owed to its own world: the next save would
+ * otherwise write the new world's fog and count this one's as saved.
+ */
+function leaveFog(next: string | null) {
+  const { key, gameId, worldId, fog } = useFogStore.getState()
+  if (!dirty || !key || key === next || !gameId || !worldId || !fog) return
+  owed.set(key, { gameId, worldId, key, file: encodeFog(fog) })
+  dirty = false
+}
+
+/** Shows a world's fog as loaded from `file`, on the map's grid (`blank`). */
+export function showFog(gameId: string, worldId: string, file: Uint8Array | null, blank: Fog) {
+  const key = keys.fog(gameId, worldId)
+  leaveFog(key)
+  const fog = decodeFog(file, blank)
+  // What was explored here before, and couldn't be saved when the map left.
+  const earlier = owed.get(key)
+  if (earlier) {
+    if (mergeFog(fog, decodeFog(earlier.file, blank))) dirty = true
+    owed.delete(key)
+  }
+  useFogStore.setState({ key, gameId, worldId, fog })
+  changed(true)
+}
+
+/** A world's fog couldn't be loaded: none is shown. Whether one was until now. */
+function hideFog(): boolean {
+  if (useFogStore.getState().key === null) return false
+  leaveFog(null)
+  useFogStore.setState({ key: null, gameId: null, worldId: null, fog: null })
+  changed(true)
+  return true
+}
+
 /** A world's fog is about to be deleted: nothing of it may be written afterwards. */
 export async function dropPendingFog(gameId: string, worldId: string): Promise<void> {
   const key = keys.fog(gameId, worldId)
   const drop = () => {
     if (useFogStore.getState().key === key) dirty = false
-    if (owed?.key === key) owed = null
+    owed.delete(key)
   }
   drop()
   while (inFlight) await inFlight
@@ -249,25 +286,13 @@ export function useFog(record: boolean) {
         // Only the window that records moves fog an older version saved: one writer.
         const file = await loadFogFile(gameId, worldId, record)
         if (cancelled) return
-        const blank = emptyFog(map.projection, unitsPerMeter)
-        const fog = decodeFog(file, blank)
-        // What was explored here before, and couldn't be saved when the map left.
-        if (owed?.key === key) {
-          if (mergeFog(fog, decodeFog(owed.file, blank))) dirty = true
-          owed = null
-        }
-        useFogStore.setState({ key, gameId, worldId, fog })
-        changed(true)
+        showFog(gameId, worldId, file, emptyFog(map.projection, unitsPerMeter))
       } catch (e) {
         if (cancelled) return
         // Not another world's fog in its place, and nothing recorded onto a blank one,
         // which would be saved over what's on disk.
         logUiError(`could not load explored areas: ${String(e)}`)
-        if (useFogStore.getState().key !== null) {
-          useFogStore.setState({ key: null, gameId: null, worldId: null, fog: null })
-          changed(true)
-          useStore.getState().notify('Could not load the areas you explored. Trying again', 'error')
-        }
+        if (hideFog()) useStore.getState().notify('Could not load the areas you explored. Trying again', 'error')
         retry = setTimeout(() => void reload(), LOAD_RETRY_MS)
       }
     }
@@ -310,7 +335,7 @@ export function useFog(record: boolean) {
       // While a new world's fog loads, the loaded fog still belongs to the previous one.
       if (key !== keys.fog(s.game.id, s.world.id)) return
       // The game is in a world the map hasn't switched to yet: this spot isn't in this one.
-      if (s.snapshot?.world && s.snapshot.world.id !== s.world.id) return
+      if (!selectInShownWorld(s)) return
       const e = local.position[p.east]
       const n = local.position[p.north]
       if (last?.fog === fog && Math.hypot(e - last.e, n - last.n) < fog.cell / 2) return

@@ -16,7 +16,7 @@ other players, and teleport. Press a key and it's there.**
 
 <sub>Real gameplay in Sons of the Forest. Click to watch the 44-second showcase on YouTube.</sub>
 
-**See it in your game:** [Sons of the Forest](docs/supported-games/sons-of-the-forest.md) · [Sunkenland](docs/supported-games/sunkenland.md) · [Valheim](docs/supported-games/valheim.md) · [Stranded Deep](docs/supported-games/stranded-deep.md) · [Grounded 2](docs/supported-games/grounded-2.md)
+**See it in your game:** [Sons of the Forest](docs/supported-games/sons-of-the-forest.md) · [Sunkenland](docs/supported-games/sunkenland.md) · [Valheim](docs/supported-games/valheim.md) · [Stranded Deep](docs/supported-games/stranded-deep.md) · [Grounded 2](docs/supported-games/grounded-2.md) · [Enshrouded](docs/supported-games/enshrouded.md) · [Subnautica 2](docs/supported-games/subnautica-2.md)
 
 </div>
 
@@ -51,15 +51,19 @@ other players, and teleport. Press a key and it's there.**
 - **What's on an island** in Sunkenland: click a location for its level, how much of it
   you've scavenged, and the loot, plants and minerals the game lists for it.
 - **Places you've been, marked**: caves and bunkers in Sons of the Forest, dungeons in
-  Valheim, discovered locations in Sunkenland and the islands you've landed on in Stranded
-  Deep are marked found by themselves.
+  Valheim, discovered locations in Sunkenland, the islands you've landed on in Stranded
+  Deep and the places Enshrouded charts as you reach them are marked found by themselves.
 - **Your pins on the game's own map** in Valheim and Sunkenland, so friends without Game
-  Maps see them too.
+  Maps see them too. In Valheim, Grounded 2, Enshrouded and Subnautica 2 your pings go
+  out the game's own way, and in Enshrouded what you track becomes the game's waypoint.
 - **Your bag, marked**: when you die in Sons of the Forest, a pin goes where your gear
-  dropped, and it's gone once you pick it up. In Valheim, it marks your grave.
-- **Nearest biome** in Valheim: click a biome to track the closest one, and hover the map
-  to see what's under the cursor. In Stranded Deep, the nearest land or shallows when
-  you're lost at sea.
+  dropped, and it's gone once you pick it up. In Valheim and Enshrouded it marks your
+  grave, in Grounded 2 your backpack, and in Subnautica 2 your black box.
+- **Nearest biome** in Valheim, Enshrouded and Subnautica 2: click a biome to track the
+  closest one, and hover the map to see what's under the cursor. In Stranded Deep, the
+  nearest land or shallows when you're lost at sea.
+- **Depth** in Subnautica 2: how deep you are, how deep each pin is, and how far up or
+  down what you're tracking is.
 - **Collectibles are marked found** as you walk up to them.
 - **Custom pins** with your own names, colors and icons. Right-click any pin to track,
   edit or delete it.
@@ -76,8 +80,9 @@ other players, and teleport. Press a key and it's there.**
   spoiled. Hiding land and hiding pins are separate options, and the reveal distance is
   yours to set.
 - **Progress**: how much of each category you've found, and what's left, nearest first.
-  Sons of the Forest also has a checklist of keycards, key gear and artifact pieces, and
-  Valheim one of its bosses.
+  Sons of the Forest also has a checklist of keycards, key gear and artifact pieces,
+  Valheim and Stranded Deep one of their bosses, and Enshrouded one of its spires and
+  vaults.
 - **Put it where you want it**: drag and resize the map and mini-map over your game. Each
   game keeps its own mini-map layout.
 - **Map on a second monitor**: keep the full map open on another screen while you play.
@@ -290,7 +295,8 @@ what the game lists there. Key finds are crossed off as they're taken.
 
 When you die, a pin marks the spot. It moves to your bag once the game drops it, so
 tracking it leads you to your gear, and it goes away when you pick the bag up. In Valheim
-the pin is your grave. Turn this off with **Mark where you die** under Settings → Map
+and Enshrouded the pin is your grave, in Grounded 2 your backpack, and in Subnautica 2 your
+black box. Turn this off with **Mark where you die** under Settings → Map
 content.
 
 ### Worlds
@@ -299,7 +305,8 @@ Game Maps sees which save or world you're in, hosted or joined, and keeps found 
 custom pins, fog of war and the map view separate for each. The world name in the top bar
 lists the others, so you can look at them without loading them. A new game that hasn't
 been saved yet shows as *New game*, and its data moves to the save the first time you
-save.
+save. Enshrouded only tells its worlds apart once the game saves, so a world you load
+shows as new for the first minutes, and what you do meanwhile joins it after that.
 
 <img src="docs/images/progress.png" alt="The Progress tab" width="220" align="right">
 
@@ -308,7 +315,8 @@ save.
 The **Progress** tab shows the share of this world's pins you've found and a bar for each
 category. Open a category to see what's left, nearest first, and click a row to go to it.
 In Sons of the Forest, a checklist above them follows the keycards, key gear and artifact
-pieces. In Valheim, it follows the bosses you've beaten.
+pieces. In Valheim, it follows the bosses you've beaten; in Stranded Deep, the bosses and
+the carrier; in Enshrouded, the Ancient Spires and the craftspeople's vaults.
 
 ### Fog of war
 
@@ -354,8 +362,8 @@ ask each other to track something. **Friends over the game** shows other players
 and distances, and **Share progress** merges found items and explored areas with friends
 who also turned it on. In Valheim your pins also go on the game's own map, where a
 cartography table can share them, and your pings use the game's ping, so players without
-Game Maps see them too. In Sunkenland your pins become map marks everyone in the world
-can see. If you can't reach a friend, **Connection check** under
+Game Maps see them too. Pings also go out the game's way in Grounded 2, Enshrouded and
+Subnautica 2. In Sunkenland your pins become map marks everyone in the world can see. If you can't reach a friend, **Connection check** under
 Settings → Multiplayer tests your connection and says what's in the way.
 
 <br clear="right">
@@ -459,9 +467,10 @@ has player names from your sessions, then attach it to
 Game Maps is a [Tauri](https://tauri.app) app (Rust + React +
 [MapLibre](https://maplibre.org)). When a supported game starts, it loads a small
 Rust agent into the game process. The agent reads the player's position through
-Unity's scripting runtime (IL2CPP or Mono) or Unreal Engine's reflection data, and streams
-it to the app over a local named pipe. The map is a separate transparent window drawn over the game, so it
-costs the game almost nothing to render.
+Unity's scripting runtime (IL2CPP or Mono), Unreal Engine's reflection data, or the
+reflection Keen's engine carries in Enshrouded, and streams it to the app over a local
+named pipe. The map is a separate transparent window drawn over the game, so it costs the
+game almost nothing to render.
 
 Map tiles, icons and pins are generated from the game's own files, so they line up
 exactly with live positions. They're published separately from the app, so map

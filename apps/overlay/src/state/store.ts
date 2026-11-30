@@ -306,6 +306,18 @@ export function selectViewLayer(s: Pick<AppState, 'viewLayerOverride' | 'snapsho
   return s.viewLayerOverride ?? (s.snapshot?.local?.layer === 'caves' ? 'caves' : 'surface')
 }
 
+/**
+ * Whether what the game reports is about the world the map shows. Not while the map is
+ * still switching to the game's world, or to the game itself: what's found, explored or
+ * discovered meanwhile belongs to the other one.
+ */
+export function selectInShownWorld(s: Pick<AppState, 'status' | 'game' | 'world' | 'snapshot'>): boolean {
+  const playing = s.status?.game_id
+  if (playing && playing !== s.game?.id) return false
+  const world = s.snapshot?.world
+  return !world || world.id === s.world.id
+}
+
 /** Game pins plus the user's custom pins. */
 export function selectAllPins(s: Pick<AppState, 'gamePins' | 'user' | 'friendPins'>): Pin[] {
   if (!s.user.customPins.length && !s.friendPins.length) return s.gamePins

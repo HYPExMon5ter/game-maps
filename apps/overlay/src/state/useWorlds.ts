@@ -12,7 +12,7 @@ import { gameSettings } from '../settings/model'
 import { useSettings } from '../settings/store'
 import { dropPendingFog, flushFog, recordedFog } from './fog'
 import { useStore, type GameUserData, type MapSession } from './store'
-import { DEFAULT_WORLD, DEFAULT_WORLD_INFO, isUnsaved, type WorldIndex, type WorldInfo } from './worlds'
+import { DEFAULT_WORLD, DEFAULT_WORLD_INFO, isUnsaved, reportedWorld, type WorldIndex, type WorldInfo } from './worlds'
 
 /** Everything the map needs to show one world of a game. */
 export async function loadWorldView(
@@ -105,18 +105,22 @@ function run(step: () => Promise<void>): void {
     })
 }
 
-/** The game loaded `world`. */
-async function enter(game: GameDefinition, world: GameWorld) {
+/**
+ * The game loaded `world`. `was`: the unsaved world the game reported until now, when it
+ * went straight from that one to this (the same world, now that its save is known).
+ */
+async function enter(game: GameDefinition, world: GameWorld, was: string | null) {
   const shown = useStore.getState().world
   if (useStore.getState().game?.id !== game.id) return
   if (isUnsaved(shown.id) && shown.id !== world.id) {
-    // Leaving a new game: its first save keeps what was recorded, otherwise it goes.
-    // What was explored goes with it as it is now, even if it couldn't be saved just then.
+    // Leaving a world the game hadn't saved: its save keeps what was recorded, otherwise
+    // it goes. What was explored goes with it as it is now, even if it couldn't be saved
+    // just then.
     const fog = (await flushFog()) ? null : recordedFog(game.id, shown.id)
     // Its files are about to go: nothing may write them again afterwards.
     await dropPendingFog(game.id, shown.id)
     if (isUnsaved(world.id)) await discardWorld(game.id, shown.id)
-    else await adoptUnsaved(game.id, shown.id, world.id, fog)
+    else await adoptUnsaved(game.id, shown.id, world.id, fog, was === shown.id)
   }
   await enterWorld(game.id, world, await loadWorldIndex(game.id))
   if (!isUnsaved(world.id)) await discardUnsavedWorlds(game.id)
@@ -181,8 +185,8 @@ export function useWorldTracking(lead: boolean) {
       viewWorld(game, worldId).catch((e: unknown) => logUiError(`could not show the world: ${String(e)}`))
     }
     const unsubscribe = useStore.subscribe((s, prev) => {
-      const world = s.snapshot?.world
-      if (world && s.game && world !== prev.snapshot?.world && world.id !== s.world.id) show(s.game, world.id)
+      const world = reportedWorld(s, prev)
+      if (world && s.game && world.id !== s.world.id) show(s.game, world.id)
     })
     const unlisten = listen<WorldEvent>(ENTERED, ({ payload }) => {
       const { game, world } = useStore.getState()
@@ -223,14 +227,17 @@ export function useWorldTracking(lead: boolean) {
         return
       }
       const game = s.game
-      if (!world || !game || world === prev.snapshot?.world) return
+      const reported = reportedWorld(s, prev)
+      if (!game || !reported) return
       // Against where the map is heading, not only what it shows: going back to the shown
       // world while another is still loading has to be followed too.
-      if (world.id !== (heading ?? s.world.id)) {
-        heading = world.id
-        run(() => enter(game, world))
-      } else if (heading !== null || world.name !== s.world.name) {
-        run(() => rename(game, world))
+      if (reported.id !== (heading ?? s.world.id)) {
+        heading = reported.id
+        const before = prev.snapshot?.world?.id
+        const was = before && isUnsaved(before) && !isUnsaved(reported.id) ? before : null
+        run(() => enter(game, reported, was))
+      } else if (heading !== null || reported.name !== s.world.name) {
+        run(() => rename(game, reported))
       }
     })
     const unlisten = listen<WorldEvent>(PICK, ({ payload }) => {

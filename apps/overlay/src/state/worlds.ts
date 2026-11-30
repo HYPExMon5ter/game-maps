@@ -30,6 +30,25 @@ export function isUnsaved(worldId: string): boolean {
   return worldId.startsWith('unsaved:')
 }
 
+/** What `reportedWorld` reads of the app's state. */
+interface Reporting {
+  snapshot: { world?: GameWorld } | null
+  game: { id: string } | null
+  status: { game_id: string | null } | null
+}
+
+/**
+ * The world the game reports, when that's news for the map of the game it's reported in:
+ * the game loaded another world, or the map has just loaded that game's (a world reported
+ * while the map was still on its way, or still showed another game, isn't reported again).
+ */
+export function reportedWorld(s: Reporting, prev: Reporting): GameWorld | null {
+  const world = s.snapshot?.world
+  if (!world || !s.game || s.status?.game_id !== s.game.id) return null
+  const news = world !== prev.snapshot?.world || s.game !== prev.game || s.status.game_id !== prev.status?.game_id
+  return news ? world : null
+}
+
 export interface WorldInfo {
   id: string
   name: string | null

@@ -62,6 +62,18 @@ export function teleportBack() {
   return runTeleport(() => backend.teleportBack(), 'where you were')
 }
 
+/**
+ * What `work` gives, unless the map moved on to another game or world while it was worked
+ * out: a spot picked in the one before isn't a place in this one.
+ */
+async function inSameWorld<T>(work: Promise<T>): Promise<T> {
+  const before = useStore.getState()
+  const result = await work
+  const now = useStore.getState()
+  if (now.game?.id !== before.game?.id || now.world.id !== before.world.id) throw new Error('the map changed to another world')
+  return result
+}
+
 /** Height added above an item's exact position so the player lands on its floor, not in it. */
 const PIN_CLEARANCE_METERS = 0.5
 /**
@@ -100,13 +112,13 @@ export function teleportToPin(pin: Pin) {
   // A pin with a height (an item, or a pin made where the player stood) goes there; one
   // without (a map marker, a spot picked on the map) goes on the pack's ground if it has one.
   const target = async () => (snap && pin.layer !== 'caves' ? ((await onPackGround(pin.position, pin.custom ? undefined : pin.position[up])) ?? own) : own)
-  return runTeleport(async () => backend.teleport(await target()), pin.name, pin.position, pin.layer)
+  return runTeleport(async () => backend.teleport(await inSameWorld(target())), pin.name, pin.position, pin.layer)
 }
 
 export function teleportToMapPoint(ll: LngLat) {
   const pos = toWorld(projection(), ll, 0)
   const own: TeleportTarget = { kind: 'position', position: pos, snap_to_ground: true }
-  return runTeleport(async () => backend.teleport((await onPackGround(pos)) ?? own), 'map location', pos, 'surface')
+  return runTeleport(async () => backend.teleport((await inSameWorld(onPackGround(pos))) ?? own), 'map location', pos, 'surface')
 }
 
 /** Teleports to an exact spot, height included (picked in the 3D view). */

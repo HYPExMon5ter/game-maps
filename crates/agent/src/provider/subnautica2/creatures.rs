@@ -80,20 +80,9 @@ impl Creatures {
     /// game's objects.
     unsafe fn trackers(&mut self, ue: &Unreal, m: &CreatureMembers, world: Obj) -> &[Obj] {
         if self.trackers.as_ref().is_none_or(|(w, found)| *w != world || found.iter().any(|&t| !ue.alive(t))) {
-            let mut found = Vec::new();
-            let mut from = 0;
-            loop {
-                let (tracker, next) = ue.find_instance_from(m.tracker, from, usize::MAX);
-                match tracker {
-                    Some(t) if ue.outer(t) == Some(world) => found.push(t),
-                    Some(_) => {}
-                    None => break,
-                }
-                if next == 0 {
-                    break;
-                }
-                from = next;
-            }
+            // Every tracker there is, not only the first: another world's (the menu's scene,
+            // one not collected yet) can come before this world's in the game's objects.
+            let found = ue.instances_of(m.tracker).into_iter().filter(|&t| ue.outer(t) == Some(world)).collect();
             self.trackers = Some((world, found));
         }
         &self.trackers.as_ref().unwrap().1

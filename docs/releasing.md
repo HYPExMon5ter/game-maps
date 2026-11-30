@@ -24,6 +24,13 @@ points `maps.json` there at the new pack. Packs are built reproducibly, so a gam
 whose data hasn't changed is skipped and nobody downloads it again. The previous pack
 is kept for apps that were mid-download, and older ones are deleted.
 
+A pack is whatever the checkout has in `games/<id>/`, and the generated part of that
+(tiles, icons, `3d/`) isn't in git. A checkout with older generated data, or without a
+game's `3d/`, publishes exactly that: an older map, or a game without its 3D view. Use
+`--all` only where every game's data is current; otherwise name the games, and look at
+what `--dry-run` builds first (it says how many files and megabytes go into each pack and
+each optional part).
+
 Each pack records the Steam build it was made from, read from the installed game, and its
 pin counts. A category that lost more than 30% of its pins stops the publish, since that
 usually means an update broke a generator; check it, or use `--force` if the drop is real.

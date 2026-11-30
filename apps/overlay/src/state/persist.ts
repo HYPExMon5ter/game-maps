@@ -11,7 +11,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { load, type Store } from '@tauri-apps/plugin-store'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
-import { encodeFog, savedToFog, type SavedFog } from '../lib/fog'
+import { encodeFog, joinFogFiles, savedToFog, type SavedFog } from '../lib/fog'
 import type { GameWorld } from '../lib/protocol'
 import { createSaver } from './saver'
 import { EMPTY_SESSION, selectSession, useStore, type GameUserData, type MapSession, type SavedMapView, type TrackTarget } from './store'
@@ -133,13 +133,17 @@ export async function deleteFogFile(gameId: string, worldId: string): Promise<vo
 }
 
 /**
- * `from`'s explored areas become `to`'s; with `keep`, only if `to` has none of its own.
+ * `from`'s explored areas become `to`'s. When `to` has some of its own: with `own: 'keep'`
+ * they stay as they are, with `'join'` `from`'s are added to them (they're the same world's),
+ * and with `'replace'` `from`'s take their place.
  * `latest`: `from`'s as they are now, when saving them last failed and its file is behind.
  */
-async function moveFog(gameId: string, from: string, to: string, keep: boolean, latest?: Uint8Array<ArrayBuffer> | null): Promise<void> {
+async function moveFog(gameId: string, from: string, to: string, own: 'keep' | 'join' | 'replace', latest?: Uint8Array<ArrayBuffer> | null): Promise<void> {
   const file = latest ?? (await loadFogFile(gameId, from, false))
-  if (file && !(keep && (await loadFogFile(gameId, to, false)))) {
-    await backend.saveFog(gameId, to, file)
+  const theirs = file && own !== 'replace' ? await loadFogFile(gameId, to, false) : null
+  const moved = file && theirs ? (own === 'join' ? joinFogFiles(theirs, file) : null) : file
+  if (moved) {
+    await backend.saveFog(gameId, to, moved)
     void emit(FOG_SAVED, keys.fog(gameId, to))
   }
   await deleteFogFile(gameId, from)
@@ -170,7 +174,7 @@ export async function enterWorld(gameId: string, world: GameWorld, index: WorldI
       if ((await s.get(keys.session(gameId, world.id))) === undefined) await setKey(keys.session(gameId, world.id), session)
       await deleteKey(keys.session(gameId, DEFAULT_WORLD))
     }
-    await moveFog(gameId, DEFAULT_WORLD, world.id, true)
+    await moveFog(gameId, DEFAULT_WORLD, world.id, 'keep')
     next = { ...next, claimed: true }
   }
   await setKey(keys.index(gameId), next)
@@ -180,18 +184,31 @@ export async function enterWorld(gameId: string, world: GameWorld, index: WorldI
 const WORLD_KEYS = ['data', 'session'] as const
 
 /**
- * A new game was saved for the first time: what was recorded before (`from`, an
- * unsaved world) becomes the save's, unless it already has data of its own. `fog`: what
- * was explored, when it couldn't be saved (see `moveFog`).
+ * The game left a world it hadn't saved (`from`) for a save (`to`). `fog`: what was
+ * explored in `from`, when it couldn't be saved (see `moveFog`).
+ *
+ * With `same`, the game went straight from one to the other, so the save is that world's:
+ * what was recorded joins what the save already has. A game that only learns which save is
+ * loaded once it's written (Enshrouded) reports even a world played for months as unsaved
+ * at first, and the pins placed and ground covered until then are the save's.
+ *
+ * Otherwise it may be another world loaded after a new game was left: what was recorded
+ * becomes the save's only if it has no data of its own (the new game's first save).
  */
-export async function adoptUnsaved(gameId: string, from: string, to: string, fog?: Uint8Array<ArrayBuffer> | null): Promise<void> {
+export async function adoptUnsaved(gameId: string, from: string, to: string, fog?: Uint8Array<ArrayBuffer> | null, same = false): Promise<void> {
   const s = await getStore()
-  if (!hasData(await loadWorldData(gameId, to))) {
+  const [own, recorded] = await Promise.all([loadWorldData(gameId, to), loadWorldData(gameId, from)])
+  if (same) {
+    if (hasData(recorded)) await setKey(keys.data(gameId, to), mergeWorldData(own, recorded))
+    const session = await s.get(keys.session(gameId, from))
+    if (session !== undefined && (await s.get(keys.session(gameId, to))) === undefined) await setKey(keys.session(gameId, to), session)
+    await moveFog(gameId, from, to, 'join', fog)
+  } else if (!hasData(own)) {
     for (const key of WORLD_KEYS) {
       const value = await s.get(keys[key](gameId, from))
       if (value !== undefined) await setKey(keys[key](gameId, to), value)
     }
-    await moveFog(gameId, from, to, false, fog)
+    await moveFog(gameId, from, to, 'replace', fog)
   }
   await discardWorld(gameId, from)
 }

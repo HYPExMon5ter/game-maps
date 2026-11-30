@@ -41,8 +41,8 @@ struct Members {
     /// their pawn while they pilot a vehicle.
     character: Option<Property>,
     player_color: Option<std::sync::Arc<Function>>,
-    /// `SN2PlayerCharacter.HealthSetComponent` and its `IsAlive`.
-    health: Option<Property>,
+    /// `SN2PlayerCharacter`, its `HealthSetComponent`, and that component's `IsAlive`.
+    health: Option<(Obj, Property)>,
     is_alive: Option<std::sync::Arc<Function>>,
     world: Option<WorldMembers>,
     signals: Option<SignalMembers>,
@@ -63,7 +63,7 @@ impl Members {
             teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
             character: own_state.and_then(|s| ue.property_of(s, "MainPlayerCharacter", "Object<Character>").ok()),
             player_color: own_state.and_then(|s| ue.function(s, "GetPlayerColor").ok()),
-            health: ue.find_struct("SN2PlayerCharacter").ok().and_then(|c| ue.property_of(c, "HealthSetComponent", "Object<UWEHealthSetComponent>").ok()),
+            health: ue.find_struct("SN2PlayerCharacter").ok().and_then(|c| Some((c, ue.property_of(c, "HealthSetComponent", "Object<UWEHealthSetComponent>").ok()?))),
             is_alive: ue.find_struct("UWEHealthSetComponent").ok().and_then(|c| ue.function(c, "IsAlive").ok()),
             world: None,
             signals: None,
@@ -204,9 +204,14 @@ impl Subnautica2 {
             .collect()
     }
 
-    /// Whether the player's body is alive: it's there, dead, until they respawn.
+    /// Whether the player's body is alive: it's there, dead, until they respawn. `character`
+    /// is their pawn when their body isn't known, which can be a vehicle: only a player
+    /// character has the health component where it's read.
     unsafe fn dead(&self, cx: &UeCx, character: Obj) -> bool {
-        let (Some(health), Some(is_alive)) = (&self.m.health, &self.m.is_alive) else { return false };
+        let (Some((class, health)), Some(is_alive)) = (&self.m.health, &self.m.is_alive) else { return false };
+        if !cx.ue.is_a(character, *class) {
+            return false;
+        }
         cx.ue.get_obj(character, health).and_then(|h| cx.call_bool(h, is_alive)) == Some(false)
     }
 

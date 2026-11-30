@@ -14,15 +14,15 @@ yet), **Deferred** (wanted, waiting on something).
 
 | Feature | Status | Notes |
 |---|---|---|
-| Per-world data | Built | The agent reports which world or save is loaded (single player, hosting, or joining someone); found items, completion, fog of war, custom pins and the map state are kept per world. Games without detection use one world per game. |
+| Per-world data | Built | The agent reports which world or save is loaded (single player, hosting, or joining someone); found items, completion, fog of war, custom pins and the map state are kept per world. Games without detection use one world per game. A world the game hasn't named a save for yet is kept as a new one, and joins the save's data once the game names it. |
 | Fog of war | Built | Only what you've explored is revealed: clouds cover unexplored land and game pins there are hidden (each can be turned off). Recorded from position updates; a bitmap per world. |
 | First-run choice | Built | A one-time question sets up fog of war and teleport; both stay in the settings. A tip explains the clouds the first time the map opens. |
 | Maps on demand | Built | A game's map downloads only when it's needed: Play, Connect, opening its map, a Download button, or the first run of a game set to connect automatically. |
 | Completion tracker | Built | Progress per collectible category with what's left, per world. |
 | Map on a second monitor | Built | An always-on, interactive map window on a chosen monitor that follows you live while you play on the main screen. |
-| 3D map | Built | A 3D toggle on the full map: tilted terrain on the surface (MapLibre terrain), and 3D models of caves and other underground areas with players, pins and the route at their real heights (three.js, loaded only when used, drawn only when something changes). The mini-map stays 2D. The 3D data is a separate download the player opts into the first time they pick 3D, so the regular map stays small. Sons of the Forest so far; any game that publishes `3d/` gets it (Valheim would need its terrain from the running world). |
+| 3D map | Built | A 3D toggle on the full map: tilted terrain on the surface (MapLibre terrain), and 3D models of caves and other underground areas with players, pins and the route at their real heights (three.js, loaded only when used, drawn only when something changes). The mini-map stays 2D. The 3D data is a separate download the player opts into the first time they pick 3D, so the regular map stays small. Sons of the Forest (surface and caves), Enshrouded and Subnautica 2 (terrain) so far; any game that publishes `3d/` gets it (Valheim would need its terrain from the running world). |
 | Path history | Built | A trail of where you walked since the app started, on the map and mini-map. |
-| Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim it marks your grave, in Grounded 2 your backpack. Death detection is per game (every game with live features has it; Sunkenland's is the newest and least tested); the pin is shared code. |
+| Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim and Enshrouded it marks your grave, in Grounded 2 your backpack, in Subnautica 2 your black box (not seen in play yet). Death detection is per game (every game with live features has it; Sunkenland's is the newest and least tested); the pin is shared code. |
 | Pin menu | Built | Right-click a pin, on the map or in a list, to track, edit or delete it, or mark it found. |
 | Distinct badges | Built | Every category has its own shape, color and symbol. Symbols ship with the app; a game's `iconAliases` replaces icons from its map pack that don't read on a badge. |
 | Nearest unfound | Built | A key that tracks the closest thing not found yet, in the categories shown on the map. |
@@ -75,7 +75,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Map window on a second monitor | Built | Mirrors the overlay's connection: friends' pins, requests, pings and Share all work there. |
 | Connection check | Built | Tests the servers that find friends and your network type, says how each friend is connected, and who isn't and why. Connections stay direct: there's no relay, so two strict networks can't link. |
 | Regroup key | Idea | One press asks everyone to track you. |
-| In-game pins and pings | Built (Valheim, Sunkenland, Grounded 2) | Your pins go on the game's own map, so players without Game Maps see them too (`Capabilities.game_map`). Valheim also uses the game's ping and shows theirs in Game Maps; Sunkenland has marks but no ping. Grounded 2 takes pings as your waypoint, but has one per player, so pins stay in Game Maps. Sons of the Forest has no player-placed map marks. |
+| In-game pins and pings | Built (Valheim, Sunkenland, Grounded 2, Enshrouded, Subnautica 2) | Your pins go on the game's own map, so players without Game Maps see them too (`Capabilities.game_map`). Valheim also uses the game's ping and shows theirs in Game Maps; Sunkenland has marks but no ping. Grounded 2 takes pings as your waypoint, but has one per player, so pins stay in Game Maps. Enshrouded takes pings the game's way and what you track as its waypoint (`Capabilities.game_pings`, `game_waypoint`), and shows everyone's in Game Maps offline and hosting; nothing found there creates lasting map markers. Subnautica 2 takes pings as the ping players make by pointing; pins as beacons were skipped. Sons of the Forest has no player-placed map marks. |
 
 ### Safety and upkeep
 
@@ -247,9 +247,9 @@ anti-cheat stays out: injecting into it and teleporting could get players banned
 | Satisfactory | 16k | Unreal | Idea | Comes much cheaper now the Unreal agent exists. |
 | 7 Days to Die | 21k | Unity | Idea | Wand has a map with no live features. It ships with Easy Anti-Cheat, which has to be off for this to work: check that first. |
 | Core Keeper | 8k | Unity Mono | Idea | Generated worlds, so it can use the same runtime map as Valheim. |
-| Subnautica 2 | 2k, 467k at launch | Unreal | In progress | The second Unreal game: see above. |
+| Subnautica 2 | 2k, 467k at launch | Unreal | Built | The second Unreal game: see above. |
 | Grounded 2 | 4k | Unreal | Built | The first Unreal game: see above. |
 | The Forest | 5k | Unity | Idea | Same audience as Sons of the Forest, and caves make a map useful. |
 | Raft | 7k | Unity | Idea | |
 | Project Zomboid | 46k | Java | Deferred | Needs a third agent type, and its servers may reject teleports. A strong candidate later. |
-| Enshrouded | 41k | Keen (Holistic) | Built | The executable carries the engine's reflection, so a third runtime reads it by name: see below. |
+| Enshrouded | 41k | Keen (Holistic) | Built | The executable carries the engine's reflection, so a third runtime reads it by name: see above. |
