@@ -72,6 +72,9 @@ export interface GameDefinition {
   groups?: { id: string; name: string; categories: string[] }[]
   /** What the player's things are called where they fall when they die. */
   bagName?: string
+  /** The height of the sea's surface, in games played under it: heights are shown as
+   * depths (see `lib/depth.ts`). */
+  seaLevel?: number
   /** Companions can be sent to a spot on the map. */
   sendCompanions?: boolean
   /** Heading of `checklist`. */

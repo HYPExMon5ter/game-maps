@@ -2,6 +2,7 @@ import { Check, Navigation, Pencil, Send, Timer, Trash2, X, Zap } from 'lucide-r
 import { useEffect, useState } from 'react'
 import { findPin, teleportToPin } from '../lib/actions'
 import { compassReading, formatDistance } from '../lib/compass'
+import { depthText } from '../lib/depth'
 import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { readyPeers, shareTrack, targetOfPin, useSyncStore } from '../lib/sync/sync'
@@ -103,6 +104,8 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const category = game.categories.find((c) => c.id === pin.category)
   const isTracked = tracked?.kind === 'pin' && tracked.id === pin.id
   const reading = local ? compassReading(map.projection, local, pin.position, game.unitsPerMeter) : null
+  // A pin dropped on the map has no height of its own.
+  const depth = pin.snapToGround ? null : depthText(game, map.projection, pin.position, units)
 
   return (
     <div className="glass scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
@@ -113,6 +116,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
           <p className="text-[12px] text-ink-faint">
             {category?.name ?? pin.category}
             {pin.layer && pin.layer !== 'surface' ? ` · ${LAYER_LABELS[pin.layer]}` : ''}
+            {depth ? ` · ${depth}` : ''}
             {reading ? ` · ${formatDistance(reading.distance, units)} away` : ''}
           </p>
         </div>
