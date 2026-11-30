@@ -171,7 +171,8 @@ dotnet run -c Release --project tools/mapgen/subnautica2-extract -- --game "D:/S
 python -I tools/pins/subnautica2.py --out games/subnautica-2 <data dir>/world.json
 ```
 
-The extract takes about ten minutes. Add `--preview-only` to the map step for a quick
+The extract takes about ten minutes. It exits with an error when levels couldn't be read:
+what it wrote is there to look at, but a map built from it would have holes. Add `--preview-only` to the map step for a quick
 `preview.png`. After a game update that changes the engine version, pass it to the extract
 as `--engine` (see [Subnautica 2](games/subnautica-2.md#map-data)), and put the projection
 and biomes the map step prints into `game.json` if they changed.

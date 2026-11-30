@@ -5,7 +5,7 @@
 **All of Embervale on one map, shaded so every ridge, cliff and valley stands out, with its
 biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md)
+[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Subnautica 2](subnautica-2.md)
 
 <img src="../images/enshrouded/map.png" alt="Embervale in Game Maps, with its biomes and pins" width="900">
 
@@ -102,8 +102,10 @@ where you go.
   waypoints and pings don't show on Game Maps.
 - Your own map markers from the game don't show on Game Maps.
 - Other players show on the map, but by name only when there's one other player.
-- Until the game first saves a world you've just made, its finds are kept as a new world
-  and move over once it has saved.
+- Game Maps learns which of your worlds is loaded when the game next saves it: on pausing,
+  on fast travel, and every few minutes by itself. Until then the map shows the world as a
+  new one, without the pins and finds you already have there. What you do meanwhile is
+  kept, and joins the rest of that world's as soon as the game has saved.
 
 ## Playing together
 
