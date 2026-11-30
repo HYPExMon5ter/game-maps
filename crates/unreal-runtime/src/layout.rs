@@ -156,7 +156,10 @@ impl Layout {
         l.default_object = search(l.properties_size, l.properties_size + 0x180, 8, |o| {
             mem::try_ptr(actor + o).and_then(|d| p.name_of(d)).is_some_and(|n| &*n == "Default__Actor")
         })
-        .ok_or_else(|| layout_error("UClass::ClassDefaultObject"))?;
+        // A class is there before its default object: early in a game's startup (Subnautica 2
+        // has a window up by then) the classes are registered and no defaults made yet. That's
+        // an engine still starting, to look at again, not a layout that's wrong.
+        .ok_or(Error::NoEngine("class default objects"))?;
 
         // A static and an instance function, both native and callable from blueprints.
         let get_location = p.find("Actor", "K2_GetActorLocation", "Function")?;

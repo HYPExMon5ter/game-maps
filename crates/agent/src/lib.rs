@@ -100,6 +100,9 @@ fn run() -> bool {
         }
     };
     filelog::write(concat!("agent ", env!("CARGO_PKG_VERSION"), " starting"));
+    // Panics are caught where the game calls in (see `hook`), which only tells that one
+    // happened: what and where goes to the log from here.
+    std::panic::set_hook(Box::new(|info| filelog::write(&format!("panic: {info}"))));
 
     let (tx, rx) = tokio::sync::mpsc::channel(256);
     let shared = match wait_for_engine() {
