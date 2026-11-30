@@ -74,6 +74,10 @@ pub struct Capabilities {
     /// The game has a ping of its own, which reaches players without the app.
     #[serde(default)]
     pub game_pings: bool,
+    /// The game has a waypoint of its own the app can set and clear
+    /// (`AppMessage::SetGameWaypoint`).
+    #[serde(default)]
+    pub game_waypoint: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -234,6 +238,7 @@ pub struct SnapshotUpdate {
     pub indoors: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<Vec<String>>,
+    /// A late-game Enshrouded world has hundreds of these.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visited: Option<Vec<Vec3>>,
 }
@@ -523,7 +528,15 @@ pub enum AgentMessage {
     /// Changes to the last [`AgentMessage::Snapshot`].
     SnapshotUpdate(Box<SnapshotUpdate>),
     HotkeyPressed { action: HotkeyAction },
-    TeleportResult { request_id: u32, ok: bool, error: Option<String> },
+    TeleportResult {
+        request_id: u32,
+        ok: bool,
+        error: Option<String>,
+        /// What the game did instead of an exact teleport, for the player to read (e.g. the
+        /// nearest fast travel destination it went to).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
     Log { level: LogLevel, message: String },
     ExportResult { request_id: u32, export: Option<WorldExport>, error: Option<String> },
     PathResult { request_id: u32, path: Option<PathInfo>, error: Option<String> },
@@ -644,6 +657,9 @@ pub enum AppMessage {
     SetGamePins { pins: Vec<GamePin> },
     /// Pings `position` the way the game does, for everyone in the world.
     GamePing { position: Vec3 },
+    /// Sets the game's own waypoint to `position`, or clears it with `None`, the way the
+    /// game's map does: players without the app see it as the waypoint.
+    SetGameWaypoint { position: Option<Vec3> },
     /// The player's options for this game that the agent acts on, by name.
     SetGameOptions { options: BTreeMap<String, bool> },
     /// Unhook and unload the agent from the game process.
@@ -673,7 +689,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 agent_version: "0.1.0".into(),
                 game: Some("sons-of-the-forest".into()),
-                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false },
+                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, game_waypoint: false },
                 module: Some("game_maps_agent-0123.dll".into()),
             },
             AgentMessage::Snapshot(Box::new(WorldSnapshot {
@@ -715,7 +731,7 @@ mod tests {
                 dying: true,
                 indoors: false,
                 progress: vec![],
-                visited: vec![],
+                visited: Default::default(),
             })),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap },
             AgentMessage::HotkeyPressed { action: HotkeyAction::QuickMark },
@@ -726,7 +742,8 @@ mod tests {
             },
             AgentMessage::CompanionOrderResult { request_id: 9, ok: false, error: Some("Kelvin isn't around".into()) },
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomOut },
-            AgentMessage::TeleportResult { request_id: 3, ok: false, error: Some("not in world".into()) },
+            AgentMessage::TeleportResult { request_id: 3, ok: false, error: Some("not in world".into()), note: None },
+            AgentMessage::TeleportResult { request_id: 4, ok: true, error: None, note: Some("went near".into()) },
             AgentMessage::Log { level: LogLevel::Warn, message: "x".into() },
             AgentMessage::RouteCheckResult { request_id: 6, check: Some(RouteCheck { blocked: vec![2, 3], checked: 9 }), error: None },
             AgentMessage::GroundProbeResult {
@@ -849,6 +866,28 @@ mod tests {
             let back: AppMessage = decode_line(&encode_line(&msg)).unwrap();
             assert_eq!(back, msg);
         }
+    }
+
+    #[test]
+    fn an_update_without_places_keeps_them() {
+        let mut snap = WorldSnapshot { visited: vec![Vec3::new(1.0, 2.0, 3.0)], ..Default::default() };
+        let update = SnapshotUpdate {
+            frame: 2,
+            local: None,
+            others: vec![],
+            markers: None,
+            creatures: None,
+            companions: vec![],
+            environment: None,
+            dropped_bag: None,
+            dying: false,
+            indoors: false,
+            progress: None,
+            visited: None,
+        };
+        assert!(!String::from_utf8_lossy(&encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())))).contains("visited"));
+        update.apply(&mut snap);
+        assert_eq!(snap.visited.len(), 1);
     }
 
     #[test]

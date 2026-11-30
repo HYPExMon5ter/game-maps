@@ -140,8 +140,9 @@ so players without Game Maps see them, and those players' pings come back as mar
 
 `crates/agent/src/engine.rs` is what the agent needs from an engine: the context
 providers work in, frames, the camera, the engine's own pathfinding, and physics for route
-checks. `UnityEngine` and `UnrealEngine` (`crates/agent/src/unreal.rs`) implement it, and a
-provider implements `Provider<E>` for its engine. Positions are in Unity's convention
+checks. `UnityEngine`, `UnrealEngine` (`crates/agent/src/unreal.rs`) and `KeenEngine`
+(`crates/agent/src/keen.rs`) implement it, and a provider implements `Provider<E>` for its
+engine. Positions are in Unity's convention
 everywhere (meters, Y up); Unreal positions are converted where they're read, so the app,
 the protocol and the route checks don't know which engine a game runs on.
 
@@ -150,6 +151,15 @@ layout by reading engine types whose contents are known (the `Vector` struct has
 and `Z`; `Actor` has `RootComponent`) rather than writing them down per version, and finds
 `ProcessEvent` by what its code checks. Every read of memory that could have been freed is
 checked first, against a small per-thread cache of readable regions.
+
+Keen Games' Holistic engine (Enshrouded) carries its reflection in the executable: types
+with their fields, and every ECS system with its entry and the components it reads and
+writes. `keen-runtime` reads it by name and finds what the engine's code knows about a
+system's query (its rows, columns and resources) by the shape of the system's instructions.
+ECS systems run on worker threads, so the agent detours a few systems' entries and copies
+values out while they run, when the engine guarantees the rows are still; the agent's tick
+(from the window's message pump) only looks at the copies. See
+[Enshrouded](games/enshrouded.md#engine).
 
 A game with only `game.json`, tiles and pins works as a static map. A provider in
 `crates/agent/src/provider/` adds live location, teleport, other players and the

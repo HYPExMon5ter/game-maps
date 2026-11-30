@@ -4,6 +4,8 @@ import { mapHandle, view3dHandle } from '../map/handle'
 import { isCategoryVisible, selectAllPins, useStore } from '../state/store'
 import { isPinVisible } from './filters'
 import { backend } from './backend'
+import { groundHeight, loadGround, packGroundAt } from './ground'
+import { inShroud, loadShroud } from './shroud'
 import { load3d } from './map3d'
 import { terrainHeight } from './terrain'
 import type { Pin } from './game'
@@ -11,7 +13,7 @@ import { LABEL_ZOOM } from '../map/style'
 import { pinById } from './lookup'
 import { nearestUnfound } from './nearest'
 import { mapZoom, toLngLat, type LngLat, toWorld } from './projection'
-import type { LocalPlayer, Vec3, WorldLayer } from './protocol'
+import type { LocalPlayer, TeleportTarget, Vec3, WorldLayer } from './protocol'
 
 export const DEATH_PIN = 'custom-death'
 
@@ -21,11 +23,25 @@ function projection() {
   return map.projection
 }
 
-async function runTeleport(fn: () => Promise<void>, what: string) {
+/** What the toast adds when a teleport aims into the Shroud (on the surface, where the map has it). */
+const SHROUD_WARNING = 'The spot is in the Shroud: without enough Flame, it kills.'
+
+/** Whether `at` (on the surface) is in the Shroud, where the map pack has it. */
+async function aimsIntoShroud(at: Vec3 | undefined, layer: WorldLayer | undefined): Promise<boolean> {
+  const { game } = useStore.getState()
+  if (!at || !game || layer === 'caves') return false
+  const p = projection()
+  const grid = await loadShroud(game.id, p)
+  return grid !== null && inShroud(grid, at[p.east], at[p.north])
+}
+
+async function runTeleport(fn: () => Promise<string | null>, what: string, at?: Vec3, layer?: WorldLayer) {
   const { notify } = useStore.getState()
   try {
-    await fn()
-    notify(`Teleported to ${what}`)
+    // A game without an exact teleport says where it went instead.
+    const note = await fn()
+    const shroud = (await aimsIntoShroud(at, layer)) ? ` ${SHROUD_WARNING}` : ''
+    notify(`${note ?? `Teleported to ${what}`}${shroud}`)
   } catch (e) {
     notify(`Teleport failed: ${String(e)}`, 'error')
   }
@@ -48,18 +64,49 @@ export function teleportBack() {
 
 /** Height added above an item's exact position so the player lands on its floor, not in it. */
 const PIN_CLEARANCE_METERS = 0.5
+/**
+ * How far under the ground a teleport aims. Enshrouded lifts a player put up to 10 m under
+ * the ground onto it, and a fall of 14 m kills: aiming low leaves room for ground the
+ * pack's 8 m grid makes too high (a narrow gorge, a cliff's foot).
+ */
+const UNDER_GROUND_METERS = 5
+
+/**
+ * A surface spot on the map pack's ground (`ground.bin`), for games whose agent can't find
+ * the ground itself: aimed under the lowest ground around it, or under `below` (the height
+ * a map marker gives, which at a cliff's foot is lower than the grid) when that's lower,
+ * when the pack has a height for it; left to the agent otherwise (in Enshrouded, fast
+ * travel to the nearest destination). Undefined when the pack has no ground at all.
+ */
+async function onPackGround(position: Vec3, below?: number): Promise<TeleportTarget | undefined> {
+  const { game } = useStore.getState()
+  if (!game) return undefined
+  const p = projection()
+  const units = game.unitsPerMeter ?? 1
+  const grid = await loadGround(game.id, p, units)
+  if (!grid) return undefined
+  const ground = groundHeight(grid, position[p.east], position[p.north])
+  if (ground === null) return { kind: 'position', position, snap_to_ground: true, layer: 'surface' }
+  const aim = Math.min(ground, below ?? ground) - UNDER_GROUND_METERS * units
+  return { kind: 'position', position: { ...position, [p.up]: aim }, snap_to_ground: false, layer: 'surface' }
+}
 
 export function teleportToPin(pin: Pin) {
   const snap = pin.snapToGround === true
   const { game } = useStore.getState()
   const up = projection().up
   const position = snap ? pin.position : { ...pin.position, [up]: pin.position[up] + PIN_CLEARANCE_METERS * (game?.unitsPerMeter ?? 1) }
-  return runTeleport(() => backend.teleport({ kind: 'position', position, snap_to_ground: snap, layer: pin.layer }), pin.name)
+  const own: TeleportTarget = { kind: 'position', position, snap_to_ground: snap, layer: pin.layer }
+  // A pin with a height (an item, or a pin made where the player stood) goes there; one
+  // without (a map marker, a spot picked on the map) goes on the pack's ground if it has one.
+  const target = async () => (snap && pin.layer !== 'caves' ? ((await onPackGround(pin.position, pin.custom ? undefined : pin.position[up])) ?? own) : own)
+  return runTeleport(async () => backend.teleport(await target()), pin.name, pin.position, pin.layer)
 }
 
 export function teleportToMapPoint(ll: LngLat) {
   const pos = toWorld(projection(), ll, 0)
-  return runTeleport(() => backend.teleport({ kind: 'position', position: pos, snap_to_ground: true }), 'map location')
+  const own: TeleportTarget = { kind: 'position', position: pos, snap_to_ground: true }
+  return runTeleport(async () => backend.teleport((await onPackGround(pos)) ?? own), 'map location', pos, 'surface')
 }
 
 /** Teleports to an exact spot, height included (picked in the 3D view). */
@@ -67,7 +114,7 @@ export function teleportToWorld(position: Vec3, layer: WorldLayer) {
   const { game } = useStore.getState()
   const up = projection().up
   const lifted = { ...position, [up]: position[up] + PIN_CLEARANCE_METERS * (game?.unitsPerMeter ?? 1) }
-  return runTeleport(() => backend.teleport({ kind: 'position', position: lifted, snap_to_ground: false, layer }), 'that spot')
+  return runTeleport(() => backend.teleport({ kind: 'position', position: lifted, snap_to_ground: false, layer }), 'that spot', position, layer)
 }
 
 /**
@@ -117,7 +164,16 @@ export function findPin(id: string): Pin | undefined {
 
 /** A new custom pin at a map point, or at an exact spot when the view knows its height. */
 export function newCustomPinAt(ll: LngLat, world?: Vec3): Pin {
-  const pos = world ?? toWorld(projection(), ll, 0)
+  const s = useStore.getState()
+  const p = projection()
+  const pos = world ?? toWorld(p, ll, 0)
+  if (!world) {
+    // No height from the map: the pack's ground where it has one, else the player's, so the
+    // compass and arrival don't measure from far under the ground. Teleports still treat
+    // it as unknown (`snapToGround`).
+    const local = s.snapshot?.local?.position
+    pos[p.up] = (s.game ? packGroundAt(s.game.id, pos[p.east], pos[p.north]) : null) ?? (local ? local[p.up] : 0)
+  }
   return {
     id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     category: 'custom',

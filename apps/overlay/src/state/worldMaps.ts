@@ -6,7 +6,9 @@ import { DEATH_PIN } from '../lib/actions'
 import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
-import { loadWorldPins, worldMapBase } from '../lib/game'
+import { resolveTracked } from '../lib/tracking'
+import { mirrorWaypoint, type MirrorInput, type MirrorState } from '../lib/gameWaypoint'
+import { loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
 import { mergeGameExplored, useFogStore } from './fog'
@@ -14,6 +16,9 @@ import { useStore } from './store'
 import { keys } from './worlds'
 import { discoveredPins, enteredDungeon, regrowthTimers } from '../lib/worldExtras'
 import type { Vec3 } from '../lib/protocol'
+
+/** The id prefix of the agent's live markers for the game's waypoints (Enshrouded). */
+const GAME_WAYPOINT_MARKER = 'waypoint:'
 
 /** A new world's map can arrive while the map is still switching to that world. */
 const SWITCH_WAIT_MS = 500
@@ -130,12 +135,20 @@ function useClearedDungeons() {
   }, [])
 }
 
-/** Marks places found when the game discovers them. */
+/**
+ * Marks places found when the game discovers them: whenever the places or the pins change,
+ * so places reported before the game's pins loaded aren't missed.
+ */
 function useDiscoveredPlaces() {
   useEffect(() => {
-    return useStore.subscribe((s, prev) => {
+    // The agent sends the places only when they change, so the list keeps its identity
+    // until then.
+    let seen: { places: Vec3[]; pins: Pin[] } | null = null
+    return useStore.subscribe((s) => {
       const visited = s.snapshot?.visited
-      if (!visited?.length || !s.game || visited.length === prev.snapshot?.visited?.length) return
+      if (!visited?.length || !s.game) return
+      if (seen && seen.places === visited && seen.pins === s.gamePins) return
+      seen = { places: visited, pins: s.gamePins }
       const categories = new Set(s.game.categories.filter((c) => c.visitInside).map((c) => c.id))
       const known = new Set(s.user.found)
       const pins = discoveredPins(s.gamePins.filter((p) => categories.has(p.category)), visited).filter((p) => !known.has(p.id))
@@ -150,6 +163,66 @@ export function useWorldExtras() {
   useGameOptions()
   useClearedDungeons()
   useDiscoveredPlaces()
+}
+
+/**
+ * Makes what the player tracks the game's own waypoint, in games that have one, while the
+ * game's map setting is on: players without Game Maps see where they're headed. Sent when
+ * the target moves; cleared when tracking stops or the setting goes off, if this set it, and
+ * only in the world it was set in (see `mirrorWaypoint`). Tracking the game's own waypoint
+ * leaves it as it is.
+ */
+export function useGameWaypoint() {
+  const gameId = useStore((s) => s.game?.id)
+  const enabled = useGameSetting(gameId, 'gameMap')
+  // The game's world, while it's the one shown and the player is in it.
+  const world = useStore((s) => (s.status?.capabilities?.game_waypoint && s.snapshot?.local && s.snapshot.world?.id === s.world.id ? s.snapshot.world.id : null))
+  const tracked = useStore((s) => s.tracked)
+  // Rounded to the metre, so a moving target doesn't re-render every snapshot.
+  const target = useStore((s) => {
+    const p = s.tracked ? resolveTracked(s.tracked, s.snapshot).position : undefined
+    return p ? `${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}` : null
+  })
+  const state = useRef<MirrorState>({ world: null, set: null })
+  // One request at a time: a change while one is on its way is looked at when it's done,
+  // with the state it left.
+  const busy = useRef(false)
+  const latest = useRef<Omit<MirrorInput, 'now'> | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    const position = target === null ? undefined : (() => {
+      const [x, y, z] = target.split(',').map(Number)
+      return { x, y, z }
+    })()
+    const targetIsGameWaypoint = tracked?.kind === 'live' && tracked.id.startsWith(GAME_WAYPOINT_MARKER)
+    const key = tracked ? (tracked.kind === 'point' ? `point:${tracked.name}` : `${tracked.kind}:${tracked.id}`) : undefined
+    latest.current = { enabled, world, target: position, targetIsGameWaypoint, key }
+    const step = () => {
+      clearTimeout(timer.current)
+      if (busy.current || !latest.current) return
+      const { action, next, wait } = mirrorWaypoint(state.current, { ...latest.current, now: Date.now() })
+      if (wait !== undefined) timer.current = setTimeout(step, wait)
+      if (action === undefined) {
+        state.current = next
+        return
+      }
+      busy.current = true
+      backend.setGameWaypoint(action).then(
+        () => {
+          state.current = next
+          busy.current = false
+          // What changed meanwhile; a failure waits for the next change instead.
+          step()
+        },
+        (e: unknown) => {
+          busy.current = false
+          logUiError(`could not ${action ? 'set' : 'clear'} the game's waypoint: ${String(e)}`)
+        },
+      )
+    }
+    step()
+  }, [enabled, world, target, tracked])
+  useEffect(() => () => clearTimeout(timer.current), [])
 }
 
 /** Keeps the game's own map in line with the player's pins in the world they're in. */

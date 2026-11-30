@@ -988,7 +988,7 @@ impl Provider for Valheim {
 
     fn capabilities(&self) -> Capabilities {
         let pins = self.minimap.as_ref().is_some_and(|m| m.add_pin.is_some() && m.remove_pin.is_some());
-        Capabilities { live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, game_pings: self.input.ping.is_some() }
+        Capabilities { game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, game_pings: self.input.ping.is_some() }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
@@ -1142,7 +1142,7 @@ impl Provider for Valheim {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
         let player = self.local_player(cx);
         if player.is_null() {
             return Err("not in a world".into());
@@ -1189,7 +1189,7 @@ impl Provider for Valheim {
         let method = self.player.teleport_to.as_ref().ok_or("teleport is unavailable in this game version")?;
         let started = cx.rt.invoke(method, player, &mut args).and_then(|b| cx.rt.unbox::<bool>(b)).map_err(|e| e.to_string())?;
         if started {
-            Ok(())
+            Ok(None)
         } else {
             Err("wait a moment before teleporting again".into())
         }

@@ -181,6 +181,36 @@ yet), **Deferred** (wanted, waiting on something).
 | Underground layer | Idea | The facility under the cooler and the labs under the outposts share the park's map for now. The game has no separate painting of them. |
 | Time on the mini-map | Built | The game's clock and day. Weather isn't read yet. |
 
+## Enshrouded
+
+Built: the map (height, relief, contours, water, Shroud), biomes, about 2 200 pins, the 3D
+terrain, live location, facing and camera, the map key, the Steam session, which world and
+save are loaded, the underground layer (from the pack's ground), places the game charts
+marked found, a spires-and-vaults checklist, the player's grave, altars and other markers
+made in play, the app's tracked target as the game's waypoint, pings the game's way,
+everyone's waypoints and pings in the app offline and hosting, and teleport (exact to 98% of
+the pins offline and hosting, above and below ground, with a warning for the Shroud; fast
+travel otherwise, to unlocked destinations only in someone else's world). Left:
+
+| Feature | Status | Why |
+|---|---|---|
+| Waypoints, pings and custom markers as a joined client | Not found | `player_waypoints_ui` and `custom_map_markers_ui` name no components, so the reflection scan skips them; registering such systems (entry in code, no component lists) and reading what their entries iterate is the next step. Pings otherwise arrive as `UiPingEvent`s, in none of the client's queries. |
+| Time of day | Not found | `client_update_daytime` iterates two resources that aren't `DaytimeSync` themselves; its getters lead to it. |
+| Nearby creatures | Not found | `fill_ui_healthbar` has two 8-byte columns, so `NetworkHealth` can't be told by stride; mapping a column record's type index to component names would, and a component naming the creature is still needed for them to mean anything. |
+| The Shroud timer | Idea | `NetworkPlayerAttributes` (read by `player_ui`) has `fogResistance` and `fogResistanceMax` at +0xAC and +0xAE (u16 seconds, seen 300/300) and `oxygen`/`oxygenMax` at +0xB2/+0xB4. The game already shows the timer at the top of the screen whenever the player is in the Shroud, so an app copy would only repeat it; where it would add something is planning (how far into the Shroud a route can go). It needs a protocol field and a place on the map or mini-map. |
+| Other players' and bases' names | Not found | `ui_custom_name` (with `ClientLineOfSightState`, `RenderTransform`) and `ui_base_name` (with `ClientBaseIdComponent`, `NetworkLevel`) read `CustomPlayerString.stringId`, an opaque 8-byte `CustomStringId`; no reflected type holds the strings. With no other player and no base, `ui_custom_name` had no rows to look at. |
+| Telling the player a fast travel never came | Not possible yet | The protocol has no notice from the agent to the player after a teleport's result; the journey's give-up goes to the agent's log. |
+| Bases and quest markers | Not seen | Built from the marker list's types, but MapTest has neither: a Flame Altar needs the early game's materials and recipe. |
+| The grave going away | Not seen | Neither grave seen offered a prompt to collect it (one on a spire's lift pad, one behind a chest). |
+| Exact teleport as a joined client | Idea | Only the server places a player exactly. The host's app could do it on request (a host-assisted teleport over the sync channel), which needs both to run Game Maps. |
+| Exact teleport over water | Idea | The pack has the bed, not the surface. The water chunks have the surface height. |
+| The Shroud underground | Not in the data | Cave and dungeon teleports can land in it without a warning. |
+| Hosting and joined play | Not seen live | The lobby, Hosted kind, sync and the server reads while hosting were built, but only offline play was tested: the game has no invite-only mode, hosting as Friends Only was held back (it shows the session to Steam friends), and a joined client needs a second machine. |
+| Pins on the game's map | Skipped | Nothing found creates persistent custom markers. |
+| Other players' names | Partly | Entities carry no name; with one other player in the Steam lobby, it's their Steam name. |
+| Pin descriptions and chest variants | Idea | The extractor has the marker text and the chest templates (locked, Shroud, sarcophagus); adding them would let search find them. |
+| 3D structures and dungeons | Idea | The voxel and model data of buildings and dungeons is in the archive but its format isn't documented. |
+
 ## Other games
 
 Ranked by players, how much of Game Maps already applies, and whether the owner has
@@ -199,4 +229,4 @@ anti-cheat stays out: injecting into it and teleporting could get players banned
 | The Forest | 5k | Unity | Idea | Same audience as Sons of the Forest, and caves make a map useful. |
 | Raft | 7k | Unity | Idea | |
 | Project Zomboid | 46k | Java | Deferred | Needs a third agent type, and its servers may reject teleports. A strong candidate later. |
-| Enshrouded | 41k | Custom | Deferred | Nothing to look up by name, so live features would break with every patch. A static map is possible. |
+| Enshrouded | 41k | Keen (Holistic) | Built | The executable carries the engine's reflection, so a third runtime reads it by name: see below. |

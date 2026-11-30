@@ -1,6 +1,7 @@
 //! Game providers: per-game knowledge of where the player, other players, and the
 //! teleport routine live. Everything game-specific in the agent goes here.
 
+mod enshrouded;
 mod grounded2;
 mod sotf;
 mod stranded_deep;
@@ -13,6 +14,7 @@ use unity_runtime::{Physics, Runtime, Vector3};
 pub use crate::engine::Cx;
 use crate::engine::{Engine, UnityEngine};
 use crate::hook::HookTarget;
+use crate::keen::KeenEngine;
 use crate::unreal::UnrealEngine;
 use crate::worldmap::WorldMapCapture;
 
@@ -46,9 +48,12 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// Must run on the game's main thread.
     unsafe fn snapshot(&mut self, cx: &E::Cx<'_>, frame: u64) -> WorldSnapshot;
 
+    /// Teleports the player. A game without an exact teleport may do the nearest thing it
+    /// has instead, and says what it did in the note it returns.
+    ///
     /// # Safety
     /// Must run on the game's main thread.
-    unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<(), String>;
+    unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<Option<String>, String>;
 
     /// Starts exporting the loaded world (items, points of interest, cave layouts) for
     /// dev tooling. The export may span many frames; see [`Provider::poll_export`].
@@ -143,6 +148,15 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
         Err("this game has no pings".into())
     }
 
+    /// Sets the game's own waypoint, or clears it with `None` (see
+    /// `Capabilities::game_waypoint`).
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn set_game_waypoint(&mut self, _cx: &E::Cx<'_>, _position: Option<Vec3>) -> Result<(), String> {
+        Err("this game has no waypoint".into())
+    }
+
     /// The app went away: undo what only makes sense while it's there.
     ///
     /// # Safety
@@ -183,6 +197,11 @@ pub fn detect(rt: &Runtime) -> Option<Box<dyn Provider<UnityEngine>>> {
 /// Picks the provider for the running Unreal game, if one exists.
 pub fn detect_unreal(engine: &UnrealEngine) -> Option<Box<dyn Provider<UnrealEngine>>> {
     grounded2::Grounded2::detect(engine).map(|p| Box::new(p) as Box<dyn Provider<UnrealEngine>>)
+}
+
+/// Picks the provider for the running Keen engine game, if one exists.
+pub fn detect_keen(engine: &KeenEngine) -> Option<Box<dyn Provider<KeenEngine>>> {
+    enshrouded::Enshrouded::detect(engine).map(|p| Box::new(p) as Box<dyn Provider<KeenEngine>>)
 }
 
 /// Layers games commonly use for things that aren't the world's solid geometry.

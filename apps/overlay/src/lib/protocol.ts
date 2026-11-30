@@ -18,6 +18,8 @@ export interface Capabilities {
   game_map?: boolean
   /** The game has a ping of its own. */
   game_pings?: boolean
+  /** The game's own waypoint can be set and cleared. */
+  game_waypoint?: boolean
 }
 
 export interface LocalPlayer {

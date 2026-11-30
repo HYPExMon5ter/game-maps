@@ -937,7 +937,7 @@ impl Provider for StrandedDeep {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, game_pings: false }
+        Capabilities { game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, game_pings: false }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
@@ -1074,7 +1074,7 @@ impl Provider for StrandedDeep {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
         let player = self.local_player(cx);
         if player.is_null() {
             return Err("not in a world".into());
@@ -1131,7 +1131,7 @@ impl Provider for StrandedDeep {
         if let Some(physics) = cx.unity.physics() {
             physics.sync_transforms(cx.rt);
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Islands are crossed by sea, and the game only builds navigation on loaded islands.

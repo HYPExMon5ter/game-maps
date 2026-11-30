@@ -1,10 +1,11 @@
-// A generated world's biomes: what's under the cursor, and the way to the nearest of each.
+// A world's biomes: what's under the cursor, and the way to the nearest of each.
 
 import { Compass } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { logUiError } from '../lib/errors'
 import { exploredAt } from '../lib/fog'
 import { biomeAt, groundPoint, loadBiomes, nearestBiome, type BiomeGrid } from '../lib/biomes'
+import { packGroundAt } from '../lib/ground'
 import { toLngLat, toWorld } from '../lib/projection'
 import { mapHandle } from '../map/handle'
 import { useSettings } from '../settings/store'
@@ -25,7 +26,7 @@ export function BiomeTools() {
   useEffect(() => {
     if (!game?.biomes || !map) return
     let current = true
-    loadBiomes(game.id, worldId, map.projection)
+    loadBiomes(game.id, game.worldMaps ? worldId : null, map.projection)
       .then((g) => current && setGrid(g))
       .catch((e: unknown) => logUiError(`could not load the world's biomes: ${String(e)}`))
     return () => {
@@ -67,6 +68,8 @@ export function BiomeTools() {
     setMissing(spot ? null : name)
     if (!spot) return
     const position = groundPoint(p, spot.east, spot.north)
+    // A height for the compass and arrival: the pack's ground, or the player's own.
+    position[p.up] = (s.game ? packGroundAt(s.game.id, spot.east, spot.north) : null) ?? (here ? here[p.up] : 0)
     s.setTracked({ kind: 'point', name, position })
     const ll = toLngLat(p, position)
     ml?.flyTo({ center: [ll.lng, ll.lat] })
@@ -75,7 +78,7 @@ export function BiomeTools() {
   return (
     <div className="mt-3 px-2">
       <div className="pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-        Nearest biome{under !== null && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.current.get(under)} under the cursor</span>}
+        Nearest biome{under !== null && names.current.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.current.get(under)} under the cursor</span>}
       </div>
       <div className="flex flex-wrap gap-1">
         {game.biomes.map((b) => (

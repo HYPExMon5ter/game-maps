@@ -100,9 +100,10 @@ export interface SetupChecks {
 export const backend = {
   status: () => invoke<LinkStatus>('get_status'),
   lastSnapshot: () => invoke<WorldSnapshot | null>('get_last_snapshot'),
-  teleport: (target: TeleportTarget) => invoke<void>('teleport', { target }),
+  /** Resolves to the game's note on what it did instead of an exact teleport, if any. */
+  teleport: (target: TeleportTarget) => invoke<string | null>('teleport', { target }),
   /** Back to where the player was before their last teleport (one step per call). */
-  teleportBack: () => invoke<void>('teleport_back'),
+  teleportBack: () => invoke<string | null>('teleport_back'),
   /** Brings the game's own map in line with the player's pins. */
   setGamePins: (pins: GamePin[]) => invoke<void>('set_game_pins', { pins }),
   /** The player's options for this game that the agent acts on. */
@@ -111,6 +112,7 @@ export const backend = {
   saveHostPins: (pins: Pin[]) => invoke<void>('save_host_pins', { pins }),
   /** Pings a spot the way the game does, for everyone in the world. */
   gamePing: (position: Vec3) => invoke<void>('game_ping', { position }),
+  setGameWaypoint: (position: Vec3 | null) => invoke<void>('set_game_waypoint', { position }),
   /** A walking route from the player to `to`, on the game's navigation mesh. */
   findPath: (to: Vec3) => invoke<PathInfo>('find_path', { to }),
   /** Which legs of a route (floor points about a meter apart) can't be walked right now. */
@@ -225,7 +227,8 @@ export const events = {
   /** The launcher asked for this game's map. */
   showGame: (cb: (gameId: string) => void): Promise<UnlistenFn> => listen<string>('show-game', (e) => cb(e.payload)),
   /** The teleport back key was used in the game; the payload is the error, if any. */
-  teleportBack: (cb: (error: string | null) => void): Promise<UnlistenFn> => listen<string | null>('teleport-back', (e) => cb(e.payload)),
+  teleportBack: (cb: (result: { error: string | null; note: string | null }) => void): Promise<UnlistenFn> =>
+    listen<{ error: string | null; note: string | null }>('teleport-back', (e) => cb(e.payload)),
   /** A key for something the map does itself was pressed in the game. */
   hotkeyAction: (cb: (action: HotkeyAction) => void): Promise<UnlistenFn> => listen<HotkeyAction>('hotkey-action', (e) => cb(e.payload)),
   /** A zoom key was pressed in the game while the mini-map is shown; `steps` is +1 or -1. */

@@ -1,7 +1,9 @@
-// A generated world's biomes, a byte per cell of its map (`biomes.bin`, row 0 in the south),
-// so the map can say what's under the cursor and where the nearest of each is.
+// A world's biomes, a byte per cell of its map (`biomes.bin`, row 0 in the south: a generated
+// world's, or a map pack's), so the map can say what's under the cursor and where the
+// nearest of each is.
 
 import { worldMapBase } from './game'
+import { gameAssetUrl } from './map3d'
 import type { Projection } from './projection'
 import type { Vec3 } from './protocol'
 
@@ -14,8 +16,9 @@ export interface BiomeGrid {
   cell: number
 }
 
-export async function loadBiomes(gameId: string, worldId: string, p: Projection): Promise<BiomeGrid | null> {
-  const res = await fetch(`${worldMapBase(gameId, worldId)}/biomes.bin`)
+/** The biomes of a generated world (`worldId`), or of the game's map pack without one. */
+export async function loadBiomes(gameId: string, worldId: string | null, p: Projection): Promise<BiomeGrid | null> {
+  const res = await fetch(worldId === null ? gameAssetUrl(gameId, 'biomes.bin') : `${worldMapBase(gameId, worldId)}/biomes.bin`)
   if (!res.ok) return null
   const cells = new Uint8Array(await res.arrayBuffer())
   const size = Math.round(Math.sqrt(cells.length))

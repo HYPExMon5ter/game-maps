@@ -287,6 +287,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_enshrouded_game_json() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
+        let games = load_registry(&path);
+        let game = games.iter().find(|g| g.id == "enshrouded").expect("enshrouded registered");
+        assert_eq!(game.process, "enshrouded.exe");
+        assert_eq!(game.steam_app_id, Some(1203620));
+        // A fixed world: its map is a map pack.
+        assert!(!game.world_maps);
+    }
+
+    #[test]
     fn parses_sunkenland_game_json() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
         let games = load_registry(&path);

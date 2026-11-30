@@ -99,6 +99,8 @@ export interface Settings {
   showRoute: boolean
   /** Show where you've walked this session. */
   showTrail: boolean
+  /** Tint biomes and draw their borders and names, in games whose map pack has them. */
+  showBiomes: boolean
   /** The full map in 3D: tilted terrain on the surface, cave and bunker models underground. */
   map3d: boolean
   /** Keep track of the parts of the map you've been near (see `fogHideMap`, `fogHidePins`). */
@@ -155,6 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
   units: 'imperial',
   showRoute: true,
   showTrail: true,
+  showBiomes: true,
   map3d: false,
   fogOfWar: true,
   fogHideMap: true,

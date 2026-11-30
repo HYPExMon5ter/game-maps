@@ -1,0 +1,18 @@
+[package]
+name = "enshrouded-extract"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Reads Enshrouded's archive for tools/mapgen/enshrouded.py"
+
+# Not part of the app's workspace: a map tool, built on its own.
+[workspace]
+
+[dependencies]
+# Brabb3l's kfc-parser (GPL-3.0-or-later): the archive, the reflection read from the
+# executable, resources as values and textures as images. Pinned to a reviewed commit.
+kfc = { git = "https://github.com/Brabb3l/kfc-parser", rev = "16708594d686b030d909f2d835b199d879ea9ad8", features = ["resource", "content"] }
+serde_json = "1"
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }

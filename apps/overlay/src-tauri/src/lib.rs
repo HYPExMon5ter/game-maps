@@ -71,7 +71,7 @@ fn get_last_snapshot(link: State<'_, Arc<AgentLink>>) -> Option<WorldSnapshot> {
 }
 
 #[tauri::command]
-async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<(), String> {
+async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<Option<String>, String> {
     link.inner().clone().teleport(&app, target).await
 }
 
@@ -123,7 +123,7 @@ async fn companion_order(link: State<'_, Arc<AgentLink>>, companion: String, ord
 
 /// Returns the player to where they were before their last teleport.
 #[tauri::command]
-async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<(), String> {
+async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<Option<String>, String> {
     link.inner().clone().teleport_back().await
 }
 
@@ -241,6 +241,11 @@ fn game_ping(link: State<'_, Arc<AgentLink>>, position: Vec3) -> Result<(), Stri
 
 /// Dev tooling: scans the loaded world and saves it as JSON under `exports/`.
 /// Returns the file path. `tools/pins` turns exports into a game's pin data.
+#[tauri::command]
+fn set_game_waypoint(link: State<'_, Arc<AgentLink>>, position: Option<Vec3>) -> Result<(), String> {
+    link.set_game_waypoint(position)
+}
+
 #[tauri::command]
 async fn export_world(link: State<'_, Arc<AgentLink>>, paths: State<'_, Paths>) -> Result<String, String> {
     let export = link.inner().clone().export_world().await?;
@@ -664,6 +669,7 @@ pub fn run() {
             set_game_options,
             save_host_pins,
             game_ping,
+            set_game_waypoint,
             teleport,
             teleport_back,
             log_ui_error,

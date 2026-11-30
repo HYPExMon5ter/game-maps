@@ -582,7 +582,7 @@ impl Provider for SonsOfTheForest {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities {
+        Capabilities { game_waypoint: false,
             live_location: true,
             teleport: self.local.teleport.is_some(),
             other_players: self.remote.is_some(),
@@ -697,7 +697,7 @@ impl Provider for SonsOfTheForest {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
         if self.local.teleport.is_none() {
             return Err("teleport is not available in this game version".into());
         }
@@ -751,7 +751,7 @@ impl Provider for SonsOfTheForest {
         if entering_cave && !self.floor_under(cx, dest) {
             self.landing = Some(PendingLanding { dest, until: Instant::now() + CAVE_LOAD_WAIT });
         }
-        Ok(())
+        Ok(None)
     }
 
     unsafe fn every_frame(&mut self, cx: &Cx) {

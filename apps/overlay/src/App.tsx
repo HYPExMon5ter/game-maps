@@ -22,7 +22,7 @@ import { acceptLatestRequest, announce, useSync, useSyncMirror } from './lib/syn
 import { startPersisting } from './state/persist'
 import { useTrail } from './state/trail'
 import { loadWorldView, useWorldTracking } from './state/useWorlds'
-import { useGamePins, useWorldExtras, useWorldMaps } from './state/worldMaps'
+import { useGamePins, useGameWaypoint, useWorldExtras, useWorldMaps } from './state/worldMaps'
 import { useFog } from './state/fog'
 import { selectAllPins, useStore } from './state/store'
 import type { Hotkey } from './lib/protocol'
@@ -64,11 +64,13 @@ function useBackendSync(windowed: boolean) {
     const cleanups: Promise<() => void>[] = [
       startSettings(),
       events.status(setStatus),
-      events.teleportBack((error) => {
+      events.teleportBack(({ error, note }) => {
         void refreshBackSteps()
-        // Pressed in the game, so the map's toasts wouldn't show.
-        if (useStore.getState().mode === 'pinned') announce(error ? `Teleport back failed: ${error}` : 'Teleported back', error ? 'failed' : 'done')
-        else if (useStore.getState().mode === 'open') notify(error ? `Teleport back failed: ${error}` : 'Teleported back', error ? 'error' : 'info')
+        // Pressed in the game, so the map's toasts wouldn't show. A game without an exact
+        // teleport says where it went instead.
+        const text = error ? `Teleport back failed: ${error}` : (note ?? 'Teleported back')
+        if (useStore.getState().mode === 'pinned') announce(text, error ? 'failed' : 'done')
+        else if (useStore.getState().mode === 'open') notify(text, error ? 'error' : 'info')
       }),
       events.snapshot((s) => {
         streamed++
@@ -472,6 +474,7 @@ function OverlayApp() {
   useFog(true)
   useWorldMaps(true)
   useGamePins()
+  useGameWaypoint()
   useWorldExtras()
   useHudSync()
   useTrackedCount()

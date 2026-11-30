@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { withGroundLayer } from '../lib/ground'
 import type { FilterSet } from '../lib/filterSets'
 import { isCategoryVisible, isItemVisible, onlyFilters, withCategories, withItem, type FilterItem, type Filters, type OnlyFilter } from '../lib/filters'
 import type { GameDefinition, GameMap, Pin } from '../lib/game'
@@ -200,8 +201,9 @@ export const useStore = create<AppState>((set) => ({
   setMode: (mode) => set({ mode }),
   // A pinned surface/underground view lasts until the player changes layer themselves
   // (enters or leaves a cave); then the map follows them again.
-  setSnapshot: (snapshot) =>
+  setSnapshot: (reported) =>
     set((s) => {
+      const snapshot = s.game?.layerFromGround && s.map ? withGroundLayer(reported, s.game.id, s.map.projection, s.game.unitsPerMeter) : reported
       const layer = snapshot?.local?.layer
       const changed = layer !== undefined && s.snapshot?.local?.layer !== undefined && layer !== s.snapshot.local.layer
       return { snapshot, viewLayerOverride: changed ? null : s.viewLayerOverride }

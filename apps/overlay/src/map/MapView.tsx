@@ -16,6 +16,7 @@ import { CLOUD_BACKGROUND } from '../lib/clouds'
 import { drawFog } from '../lib/fogCanvas'
 import { useFogStore, usePinFog } from '../state/fog'
 import { trailLines } from '../lib/trail'
+import { biomeFeatures, loadBiomeOutlines, type BiomeOutlines } from '../lib/biomeOutlines'
 import { MOVE_COLORS, moveRuns, trackPath } from '../lib/route'
 import { steppedZoom } from '../lib/zoom'
 import { useTrailStore } from '../state/trail'
@@ -244,6 +245,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   useLayerShading(map)
   useTrackLine(live)
   useTrailLine(live)
+  useBiomeLayer(map)
   usePlayers(live, variant)
   useMiniZoomKeys(map, variant)
   useTerrain(map, variant)
@@ -620,6 +622,32 @@ function useTrackLine(map: MlMap | null) {
       if (s.snapshot !== prev.snapshot || s.tracked !== prev.tracked || s.route !== prev.route || s.gamePins !== prev.gamePins || s.user !== prev.user) apply()
     })
   }, [map, gameMap])
+}
+
+/** The map pack's biomes: tint, borders and names, while the setting is on. */
+function useBiomeLayer(map: MlMap | null) {
+  const game = useStore((s) => s.game)
+  const gameMap = useStore((s) => s.map)
+  const shown = useSettings((s) => s.ui.showBiomes)
+  // Kept with the game they're of, so another game's never show while its own load.
+  const [loaded, setLoaded] = useState<{ gameId: string; outlines: BiomeOutlines | null } | null>(null)
+  const outlines = loaded && loaded.gameId === game?.id ? loaded.outlines : null
+  useEffect(() => {
+    if (!game?.biomes || game.worldMaps) return
+    let current = true
+    loadBiomeOutlines(game.id)
+      .then((o) => current && setLoaded({ gameId: game.id, outlines: o }))
+      .catch((e: unknown) => logUiError(`could not load the biomes: ${String(e)}`))
+    return () => {
+      current = false
+    }
+  }, [game])
+  useEffect(() => {
+    if (!map || !gameMap || !game) return
+    const colors = new Map((game.biomes ?? []).flatMap((b) => (b.color ? [[b.id, b.color] as const] : [])))
+    const data = shown && outlines ? biomeFeatures(outlines, gameMap.projection, colors) : { type: 'FeatureCollection' as const, features: [] }
+    map.getSource<GeoJSONSource>('biomes')?.setData(data)
+  }, [map, game, gameMap, outlines, shown])
 }
 
 /** Where the player has walked, on the layer shown (see `state/trail`). */

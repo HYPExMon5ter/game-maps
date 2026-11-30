@@ -1,9 +1,9 @@
 //! Game Maps agent: loaded into a game process by the overlay app.
 //!
 //! Lifecycle: `DllMain` starts a worker thread → wait for the game's engine (a Unity
-//! scripting runtime, or Unreal's object tables) → pick a game provider → hook a
-//! per-frame point on the game's main thread → serve the app over a named pipe → on
-//! `Detach`, unhook and unload itself. The game folder is never modified.
+//! scripting runtime, Unreal's object tables, or a Keen engine's reflection) → pick a game
+//! provider → hook a per-frame point on the game's main thread → serve the app over a
+//! named pipe → on `Detach`, unhook and unload itself. The game folder is never modified.
 
 mod agent;
 mod diff;
@@ -12,8 +12,10 @@ mod filelog;
 mod focus;
 mod hook;
 mod hotkeys;
+mod keen;
 mod pipe;
 mod provider;
+mod steam;
 mod unreal;
 mod walk;
 mod worldmap;
@@ -36,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWin
 
 use agent::{Outgoing, Shared};
 use engine::UnityEngine;
+use keen::KeenEngine;
+use keen_runtime::Keen;
 use unreal::UnrealEngine;
 
 pub(crate) static SHARED: OnceLock<Shared> = OnceLock::new();
@@ -57,6 +61,8 @@ pub(crate) fn module_file_name() -> Option<String> {
 /// Long enough for a frame, even at a low frame rate.
 const LAST_TICK: Duration = Duration::from_millis(250);
 const RUNTIME_WAIT: Duration = Duration::from_secs(300);
+/// How often the Keen runtime's readable memory is checked again (see `keen_runtime::mem`).
+const MEMORY_REFRESH: Duration = Duration::from_secs(1);
 
 #[no_mangle]
 extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
@@ -99,6 +105,7 @@ fn run() -> bool {
     let shared = match wait_for_engine() {
         Some(Found::Unity(rt)) => start_unity(rt, tx),
         Some(Found::Unreal(ue)) => Some(start_unreal(*ue, tx)),
+        Some(Found::Keen(keen)) => Some(start_keen(*keen, tx)),
         None => None,
     };
     let Some(shared) = shared else { return true };
@@ -110,7 +117,21 @@ fn run() -> bool {
     }
 
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime.block_on(pipe::serve(shared, rx)),
+        Ok(runtime) => runtime.block_on(async {
+            // The Keen runtime's memory checks, asked here rather than on the game's threads
+            // (a no-op for other engines, which have none).
+            let refresh = async {
+                let mut every = tokio::time::interval(MEMORY_REFRESH);
+                loop {
+                    every.tick().await;
+                    keen_runtime::mem::refresh();
+                }
+            };
+            tokio::select! {
+                () = pipe::serve(shared, rx) => {}
+                () = refresh => {}
+            }
+        }),
         Err(e) => filelog::write(&format!("tokio runtime failed: {e}")),
     }
     filelog::write("detaching");
@@ -146,12 +167,15 @@ impl Drop for HandleGuard {
 enum Found {
     Unity(Runtime),
     Unreal(Box<Unreal>),
+    Keen(Box<Keen>),
 }
 
 /// Waits for the game's engine to be ready to use.
 fn wait_for_engine() -> Option<Found> {
     let deadline = Instant::now() + RUNTIME_WAIT;
     let mut waiting_for = "";
+    // A Keen engine's reflection is in the executable from the start: one look settles it.
+    let mut keen_checked = false;
     loop {
         match Runtime::load() {
             Ok(rt) => {
@@ -175,6 +199,22 @@ fn wait_for_engine() -> Option<Found> {
                     return None;
                 }
             },
+            Err(unity_runtime::Error::NoRuntime) if !keen_checked => {
+                keen_checked = true;
+                let started = Instant::now();
+                match Keen::load() {
+                    Ok(keen) => {
+                        filelog::write(&format!(
+                            "Keen engine found: {} types, {} systems in {} ms",
+                            keen.reflection.type_count(),
+                            keen.reflection.system_count(),
+                            started.elapsed().as_millis()
+                        ));
+                        return Some(Found::Keen(Box::new(keen)));
+                    }
+                    Err(e) => filelog::write(&format!("not a Keen engine game: {e}")),
+                }
+            }
             Err(unity_runtime::Error::NoRuntime) => {}
             Err(e) => {
                 filelog::write(&format!("Unity runtime not usable: {e}"));
@@ -244,6 +284,20 @@ fn start_unreal(ue: Unreal, tx: Sender<Outgoing>) -> &'static Shared {
     shared.log(LogLevel::Info, "Unreal engine: ticking from the message pump");
     shared
 }
+
+/// Sets up a Keen engine game: its provider hooks the systems it reads, and the agent ticks
+/// from the message pump of the game's window.
+fn start_keen(keen: Keen, tx: Sender<Outgoing>) -> &'static Shared {
+    let engine = KeenEngine::new(keen);
+    let provider = provider::detect_keen(&engine);
+    let shared = SHARED.get_or_init(|| Shared::new(engine, provider, tx));
+    hook::enable_pump_ticks(KEEN_WINDOW_CLASS);
+    shared.log(LogLevel::Info, "Keen engine: ticking from the message pump");
+    shared
+}
+
+/// The class of a Keen engine game's window.
+const KEEN_WINDOW_CLASS: &str = "localWindowClass";
 
 unsafe extern "system" fn window_of_class(hwnd: HWND, data: LPARAM) -> BOOL {
     let (class, found) = &mut *(data.0 as *mut (&str, bool));

@@ -836,7 +836,7 @@ impl Provider for Sunkenland {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities {
+        Capabilities { game_waypoint: false,
             live_location: true,
             teleport: self.teleport.is_some(),
             other_players: self.dummy.is_some() && self.world.as_ref().is_some_and(|w| w.players.is_some()),
@@ -976,7 +976,7 @@ impl Provider for Sunkenland {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
         let transform = self.local_transform(cx);
         if !cx.unity.is_alive(transform) {
             return Err("not in a world".into());
@@ -1059,7 +1059,7 @@ impl Provider for Sunkenland {
             }
         }
         let mut args = [&mut dest as *mut Vector3 as *mut c_void];
-        cx.rt.invoke(&t.set_position, transform, &mut args).map(|_| ()).map_err(|e| e.to_string())
+        cx.rt.invoke(&t.set_position, transform, &mut args).map(|_| None).map_err(|e| e.to_string())
     }
 
     unsafe fn set_game_pins(&mut self, _cx: &Cx, pins: Vec<GamePin>) {

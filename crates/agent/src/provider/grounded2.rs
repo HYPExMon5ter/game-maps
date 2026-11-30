@@ -294,7 +294,7 @@ impl Provider<UnrealEngine> for Grounded2 {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.is_some() }
+        Capabilities { game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -446,14 +446,14 @@ impl Provider<UnrealEngine> for Grounded2 {
         self.export.take()
     }
 
-    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<(), String> {
+    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<String>, String> {
         let local = cx.local().ok_or("not in a world")?;
         let pawn = local.pawn.ok_or("not in a world")?;
         match target {
             TeleportTarget::Position { position, snap_to_ground: true, .. } => {
                 if let Some(y) = Self::ground(cx, *position) {
                     self.let_go(cx);
-                    return self.move_pawn(cx, pawn, Vec3::new(position.x, y + GROUND_CLEARANCE, position.z));
+                    return self.move_pawn(cx, pawn, Vec3::new(position.x, y + GROUND_CLEARANCE, position.z)).map(|()| None);
                 }
                 // That part of the world isn't loaded: wait there, held in the air, until it is.
                 let here = cx.location(pawn).map(to_proto).ok_or("the player has no position")?;
@@ -467,16 +467,16 @@ impl Provider<UnrealEngine> for Grounded2 {
                     return Err(e);
                 }
                 self.landing = Some(Landing { pawn, world: local.world, at: *position, from, until: Instant::now() + LANDING_WAIT });
-                Ok(())
+                Ok(None)
             }
             TeleportTarget::Position { position, .. } => {
                 self.let_go(cx);
-                self.move_pawn(cx, pawn, Vec3::new(position.x, position.y + GROUND_CLEARANCE, position.z))
+                self.move_pawn(cx, pawn, Vec3::new(position.x, position.y + GROUND_CLEARANCE, position.z)).map(|()| None)
             }
             TeleportTarget::Player { id } => {
                 let p = self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?;
                 self.let_go(cx);
-                self.move_pawn(cx, pawn, Vec3::new(p.x + 1.0, p.y + GROUND_CLEARANCE, p.z))
+                self.move_pawn(cx, pawn, Vec3::new(p.x + 1.0, p.y + GROUND_CLEARANCE, p.z)).map(|()| None)
             }
         }
     }

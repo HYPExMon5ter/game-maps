@@ -44,6 +44,7 @@ pub enum Command {
     ReadWorldMap { request_id: u32, dir: String, world: String, terrain: bool },
     SetGamePins(Vec<GamePin>),
     GamePing(Vec3),
+    SetGameWaypoint(Option<Vec3>),
     SetGameOptions(std::collections::BTreeMap<String, bool>),
 }
 
@@ -60,7 +61,7 @@ impl Command {
             | Self::PlaceInfo { .. }
             | Self::CompanionOrder { .. }
             | Self::ReadWorldMap { .. } => true,
-            Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::GamePing(_) | Self::SetGameOptions(_) => false,
+            Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::GamePing(_) | Self::SetGameWaypoint(_) | Self::SetGameOptions(_) => false,
         }
     }
 }
@@ -341,7 +342,11 @@ impl<E: Engine> Ticker for Main<E> {
                     if let Err(e) = &result {
                         s.log(LogLevel::Warn, format!("teleport failed: {e}"));
                     }
-                    answer(reply, AgentMessage::TeleportResult { request_id, ok: result.is_ok(), error: result.err() });
+                    let (ok, note, error) = match result {
+                        Ok(note) => (true, note, None),
+                        Err(e) => (false, None, Some(e)),
+                    };
+                    answer(reply, AgentMessage::TeleportResult { request_id, ok, error, note });
                 }
                 Command::FindPath { request_id, to } => {
                     // The latest snapshot is at most a heartbeat old: close enough for a route.
@@ -418,6 +423,12 @@ impl<E: Engine> Ticker for Main<E> {
                     let result = st.provider.as_mut().map_or(Err("this game has no pings".to_owned()), |p| unsafe { p.game_ping(&cx, position) });
                     if let Err(e) = result {
                         s.log(LogLevel::Warn, format!("game ping failed: {e}"));
+                    }
+                }
+                Command::SetGameWaypoint(position) => {
+                    let result = st.provider.as_mut().map_or(Err("this game has no waypoint".to_owned()), |p| unsafe { p.set_game_waypoint(&cx, position) });
+                    if let Err(e) = result {
+                        s.log(LogLevel::Warn, format!("game waypoint failed: {e}"));
                     }
                 }
                 Command::SetGameOptions(options) => {
@@ -737,9 +748,9 @@ mod tests {
             }
         }
 
-        unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<(), String> {
+        unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<Option<String>, String> {
             self.0.lock().unwrap().teleports += 1;
-            Ok(())
+            Ok(None)
         }
 
         unsafe fn next_zone_pins(&mut self, _cx: &()) -> Option<ZonePins> {

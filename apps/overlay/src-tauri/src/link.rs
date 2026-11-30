@@ -263,7 +263,8 @@ pub struct AgentLink {
     staged: Mutex<Option<PathBuf>>,
     /// Wakes the link loop early (connect requests, hook mode changes).
     wake: Notify,
-    teleports: Pending<()>,
+    /// Each answer is the note on what the game did instead, if anything.
+    teleports: Pending<Option<String>>,
     exports: Pending<WorldExport>,
     world_maps: Pending<WorldMap>,
     paths: Pending<PathInfo>,
@@ -431,12 +432,13 @@ impl AgentLink {
     }
 
     /// Teleports the player, remembering where they were for [`AgentLink::teleport_back`].
-    pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<(), String> {
+    /// Answers with the game's note on what it did instead of an exact teleport, if any.
+    pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<Option<String>, String> {
         let (from, world) = {
             let inner = self.inner.lock().unwrap();
             (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer)), inner.history_of)
         };
-        self.send_teleport(target).await?;
+        let note = self.send_teleport(target).await?;
         analytics::count(app, Feature::Teleport);
         if let Some(from) = from {
             let mut inner = self.inner.lock().unwrap();
@@ -448,12 +450,12 @@ impl AgentLink {
                 inner.teleported_from.push(from);
             }
         }
-        Ok(())
+        Ok(note)
     }
 
     /// Returns the player to where they were before their last teleport. Each call goes
     /// one teleport further back.
-    pub async fn teleport_back(&self) -> Result<(), String> {
+    pub async fn teleport_back(&self) -> Result<Option<String>, String> {
         let (from, world) = {
             let mut inner = self.inner.lock().unwrap();
             (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
@@ -475,7 +477,7 @@ impl AgentLink {
         self.inner.lock().unwrap().teleported_from.len()
     }
 
-    async fn send_teleport(&self, target: TeleportTarget) -> Result<(), String> {
+    async fn send_teleport(&self, target: TeleportTarget) -> Result<Option<String>, String> {
         if !self.inner.lock().unwrap().status.capabilities.is_some_and(|c| c.teleport) {
             return Err("teleport is not supported for this game".into());
         }
@@ -516,6 +518,11 @@ impl AgentLink {
     /// Pings a spot the way the game does, for everyone in the world.
     pub fn game_ping(&self, position: Vec3) -> Result<(), String> {
         self.send(AppMessage::GamePing { position })
+    }
+
+    /// Sets the game's own waypoint, or clears it.
+    pub fn set_game_waypoint(&self, position: Option<Vec3>) -> Result<(), String> {
+        self.send(AppMessage::SetGameWaypoint { position })
     }
 
     fn send(&self, message: AppMessage) -> Result<(), String> {
@@ -928,8 +935,9 @@ impl AgentLink {
                 keep_joined_world(&mut inner.joined_world, pid, &mut snap);
                 let world = snap.world.as_ref().zip(agent_id).map(|(w, agent_id)| LoadedWorld { id: w.id.clone(), agent_id });
                 if world != inner.world {
-                    // "Teleport back" has nowhere to go in another world, or in none.
-                    if world.as_ref().map(|w| &w.id) != inner.world.as_ref().map(|w| &w.id) {
+                    // "Teleport back" has nowhere to go in another world, or in none. A world
+                    // not yet saved that turns into its save is the same world.
+                    if world_changed(inner.world.as_ref().map(|w| w.id.as_str()), world.as_ref().map(|w| w.id.as_str())) {
                         inner.teleported_from.clear();
                         inner.history_of += 1;
                     }
@@ -985,10 +993,15 @@ impl AgentLink {
                     if let Err(e) = &result {
                         log::info!("teleport back: {e}");
                     }
-                    let _ = app.emit("teleport-back", result.err());
+                    // The game's note, when it went somewhere else than asked (see `TeleportResult`).
+                    let (note, error) = match result {
+                        Ok(note) => (note, None),
+                        Err(e) => (None, Some(e)),
+                    };
+                    let _ = app.emit("teleport-back", TeleportBack { error, note });
                 });
             }
-            AgentMessage::TeleportResult { request_id, ok, error } => self.teleports.resolve(request_id, ok.then_some(()), error, "teleport failed"),
+            AgentMessage::TeleportResult { request_id, ok, error, note } => self.teleports.resolve(request_id, ok.then_some(note), error, "teleport failed"),
             AgentMessage::PathResult { request_id, path, error } => self.paths.resolve(request_id, path, error, "no route"),
             AgentMessage::RouteCheckResult { request_id, check, error } => self.route_checks.resolve(request_id, check, error, "route check failed"),
             AgentMessage::GroundProbeResult { request_id, points, error } => self.ground_probes.resolve(request_id, points, error, "ground probe failed"),
@@ -1015,11 +1028,37 @@ impl AgentLink {
     }
 }
 
+/// How a teleport back asked for in the game went, for the overlay to say.
+#[derive(Debug, Clone, serde::Serialize)]
+struct TeleportBack {
+    error: Option<String>,
+    note: Option<String>,
+}
+
+/// Whether the loaded world went from `before` to another: not when a world the game hadn't
+/// saved yet (`unsaved:`) turns into its save, which is the same world.
+fn world_changed(before: Option<&str>, now: Option<&str>) -> bool {
+    match (before, now) {
+        (Some(b), Some(n)) if b.starts_with("unsaved:") && !n.starts_with("unsaved:") => false,
+        _ => before != now,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use game_maps_protocol::MultiplayerSession;
 
     use super::*;
+
+    #[test]
+    fn a_world_turning_into_its_save_is_the_same_world() {
+        assert!(!world_changed(Some("unsaved:1-1"), Some("save:ab")));
+        assert!(world_changed(Some("unsaved:1-1"), Some("unsaved:1-2")));
+        assert!(world_changed(Some("save:ab"), Some("save:cd")));
+        assert!(world_changed(Some("save:ab"), None));
+        assert!(world_changed(None, Some("save:ab")));
+        assert!(!world_changed(Some("save:ab"), Some("save:ab")));
+    }
 
     fn snapshot(world: &str, kind: WorldKind, session: Option<&str>) -> WorldSnapshot {
         WorldSnapshot {
