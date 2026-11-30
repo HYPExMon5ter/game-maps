@@ -87,7 +87,7 @@ function ContextMenu({
   return (
     <div
       ref={ref}
-      className="glass pointer-events-auto absolute z-20 w-[200px] rounded-xl p-1"
+      className="glass scroll-thin pointer-events-auto absolute z-20 max-h-[min(360px,calc(100%-16px))] w-[200px] overflow-y-auto rounded-xl p-1"
       style={{ left: Math.max(0, at.x - shift.x) / scale, top: Math.max(0, at.y - shift.y) / scale }}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
@@ -142,6 +142,8 @@ function PinMenuItems({ pin, item, onEdit, onClose }: { pin: Pin; item: string; 
   const tracked = useStore((s) => s.tracked?.kind === 'pin' && s.tracked.id === pin.id)
   const found = useStore((s) => foundSet(s.user.found).has(pin.id))
   const { selectPin, setTracked, toggleFound, deleteCustomPin } = useStore.getState()
+  // Deleting takes a second click: it can't be undone, and it sits next to Edit.
+  const [deleting, setDeleting] = useState(false)
   const run = (action: () => void) => () => {
     action()
     onClose()
@@ -165,8 +167,8 @@ function PinMenuItems({ pin, item, onEdit, onClose }: { pin: Pin; item: string; 
           <button className={item} onClick={run(() => onEdit(pin))}>
             <Pencil className="size-4" /> Edit
           </button>
-          <button className={`${item} text-danger`} onClick={run(() => deleteCustomPin(pin.id))}>
-            <Trash2 className="size-4" /> Delete
+          <button className={`${item} text-danger`} onClick={deleting ? run(() => deleteCustomPin(pin.id)) : () => setDeleting(true)}>
+            <Trash2 className="size-4" /> {deleting ? 'Click again to delete' : 'Delete'}
           </button>
         </>
       )}
@@ -277,6 +279,21 @@ export function FullMap() {
   const [editing, setEditing] = useState<Pin | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const shown = useStore((s) => IS_MAP_WINDOW || s.mode === 'open')
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        // Something was picked (on the map, in a list, from search): its card shows where
+        // the settings are, so they make way for it.
+        const picked = (now: string | null, before: string | null) => now !== null && now !== before
+        if (picked(s.selectedPinId, prev.selectedPinId) || picked(s.selectedLiveId, prev.selectedLiveId)) setSettingsOpen(false)
+        // The map was closed with its key: it comes back as a map, not mid-task.
+        if (!IS_MAP_WINDOW && prev.mode === 'open' && s.mode !== 'open') {
+          setMenu(null)
+          if (s.editingLayout) s.setEditingLayout(false)
+        }
+      }),
+    [],
+  )
   const fitPadding = useMemo(() => panelPadding(uiScale), [uiScale])
   const drag = usePanelDrag(panelRef, rect, screen, minPanel)
   // The map window is moved and resized by its own frame.

@@ -5,6 +5,7 @@
 //! the map opens: a game can drop locations as the world fills in (Valheim keeps one of
 //! the spots a trader could be at once it's placed).
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -69,8 +70,10 @@ impl Remembered {
             pin.hidden &= before.is_none_or(|p| p.hidden);
             pin.respawn_at = pin.respawn_seconds.map(|s| before.and_then(|p| p.respawn_at).unwrap_or(now_ms + u64::from(s) * 1000));
         }
+        // Every remembered pin is looked up here, each time an area is read.
+        let ids: HashSet<&str> = pins.iter().map(|p| p.id.as_str()).collect();
         for others in self.zones.values_mut() {
-            others.retain(|p| !pins.iter().any(|n| n.id == p.id));
+            others.retain(|p| !ids.contains(p.id.as_str()));
         }
         self.zones.retain(|_, pins| !pins.is_empty());
         if !pins.is_empty() {
@@ -81,18 +84,49 @@ impl Remembered {
 
 /// By world folder.
 static REMEMBERED: LazyLock<Mutex<HashMap<PathBuf, Remembered>>> = LazyLock::new(Mutex::default);
+/// Areas seen in a world whose record couldn't be read yet, by world folder. Only locked
+/// with `REMEMBERED` held.
+static UNREAD: LazyLock<Mutex<HashMap<PathBuf, Vec<ZonePins>>>> = LazyLock::new(Mutex::default);
 
 /// New things are saved and shown in batches: pins are slow to rebuild for a few more.
 const REMEMBER_DELAY: Duration = Duration::from_secs(10);
 const REMEMBERED_FILE: &str = "resources.json";
 const HOST_PINS_FILE: &str = "host-pins.json";
 
+/// What's on record for a world; nothing when it has no record yet. A file that's there and
+/// can't be read (another program has it open) is an error, not an empty record.
+fn read_remembered(file: &Path) -> std::io::Result<Remembered> {
+    match std::fs::read(file) {
+        // Written whole or not at all, so one that doesn't parse was made by something else.
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Remembered::default()),
+        Err(e) => Err(e),
+    }
+}
+
 /// The agent saw what's in an area of `world`.
 pub fn remember(app: &AppHandle, game: &str, world: &str, zone: ZonePins) {
     let Some(dir) = world_dir(&app.state::<Paths>().worlds, game, world) else { return };
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let mut worlds = REMEMBERED.lock().unwrap();
-    let known = worlds.entry(dir.clone()).or_insert_with(|| std::fs::read(dir.join(REMEMBERED_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    let mut waiting = UNREAD.lock().unwrap();
+    let known = match worlds.entry(dir.clone()) {
+        Entry::Occupied(known) => known.into_mut(),
+        Entry::Vacant(unread) => match read_remembered(&dir.join(REMEMBERED_FILE)) {
+            Ok(known) => unread.insert(known),
+            // Not taken for a world nothing was seen in: the next save would replace
+            // everything the player has seen there with this area alone. The area is kept
+            // for when the record can be read (with the next one): the agent has told of
+            // it, and won't again while nothing in it changes.
+            Err(e) => {
+                waiting.entry(dir).or_default().push(zone);
+                return log::warn!("could not read what was seen in {world}: {e}");
+            }
+        },
+    };
+    for earlier in waiting.remove(&dir).unwrap_or_default() {
+        known.merge(earlier, now_ms);
+    }
     known.merge(zone, now_ms);
     if std::mem::replace(&mut known.flush_pending, true) {
         return;

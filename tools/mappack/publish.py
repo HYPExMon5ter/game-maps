@@ -91,13 +91,38 @@ def build_pack(game_dir: str, out_path: str, extra: str | None = None) -> dict:
 # A category that loses more than this share of its pins stops the publish.
 MAX_PIN_DROP = 0.3
 STEAM_LIBRARIES = (r"D:\SteamLibrary\steamapps", r"C:\Program Files (x86)\Steam\steamapps")
+# Where Steam lists every library it has, wherever the games were installed.
+STEAM_LIBRARY_LIST = r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf"
+
+
+def listed_libraries(vdf: str) -> list[str]:
+    """The `steamapps` folders of the libraries in a `libraryfolders.vdf`."""
+    folders = []
+    for line in vdf.splitlines():
+        parts = [p for p in line.split('"') if p.strip()]
+        if len(parts) >= 2 and parts[0] == "path":
+            folders.append(os.path.join(parts[1].replace("\\\\", "\\"), "steamapps"))
+    return folders
+
+
+def steam_libraries() -> list[str]:
+    """Where to look for installed games: `STEAM_LIBRARIES` if set, else the usual places and what Steam lists."""
+    if os.environ.get("STEAM_LIBRARIES"):
+        return os.environ["STEAM_LIBRARIES"].split(os.pathsep)
+    libraries = list(STEAM_LIBRARIES)
+    try:
+        with open(STEAM_LIBRARY_LIST, encoding="utf-8") as f:
+            libraries += [folder for folder in listed_libraries(f.read()) if folder not in libraries]
+    except OSError:
+        pass
+    return libraries
 
 
 def game_build(game_dir: str) -> str | None:
-    """The installed Steam build of a game, from its appmanifest."""
+    """The installed Steam build of a game, from its appmanifest. None if it isn't installed here."""
     with open(os.path.join(game_dir, "game.json"), encoding="utf-8") as f:
         app_id = json.load(f).get("steamAppId")
-    for library in os.environ.get("STEAM_LIBRARIES", os.pathsep.join(STEAM_LIBRARIES)).split(os.pathsep):
+    for library in steam_libraries():
         path = os.path.join(library, f"appmanifest_{app_id}.acf")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
@@ -239,7 +264,12 @@ def main() -> None:
         entry = dict(current or {})
         changed = False
         if not current or current.get("sha256") != info["sha256"] or args.force:
-            entry.update(version=version, **published(args.repo, zip_path, info), gameBuild=game_build(game_dir), pinCounts=counts)
+            build = game_build(game_dir)
+            if build is None:
+                # Published all the same (the map may be right), but it has to be seen:
+                # without a build the app can't warn that the game has updated since.
+                print(f"  WARNING: {game} isn't installed in a Steam library that was found, so its pack says nothing about the game version it was made from. Set STEAM_LIBRARIES to its steamapps folder.", file=sys.stderr)
+            entry.update(version=version, **published(args.repo, zip_path, info), gameBuild=build, pinCounts=counts)
             changed = True
             print(f"  map: published version {version}")
         else:

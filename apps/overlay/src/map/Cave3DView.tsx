@@ -61,10 +61,15 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
     menuRef.current = onContextMenu
   }, [onContextMenu])
 
+  // Nothing is made until the map is looked at: walking into a cave with the map closed
+  // would otherwise load every model and hold a graphics context beside the game's.
+  const [started, setStarted] = useState(active)
+  if (active && !started) setStarted(true)
+
   // The scene, with three.js loaded only now.
   useEffect(() => {
     const el = containerRef.current
-    if (!el || !gameMap) return
+    if (!el || !gameMap || !started) return
     let disposed = false
     let scene: Cave3D | null = null
     let ro: ResizeObserver | null = null
@@ -82,7 +87,7 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
       scene?.dispose()
       setCave(null)
     }
-  }, [gameMap])
+  }, [gameMap, started])
 
   // Models: the one to look at first, then the rest.
   useEffect(() => {

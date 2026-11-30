@@ -119,7 +119,10 @@ export interface WorldSnapshot {
   visited?: Vec3[]
 }
 
-/** What changed since the last snapshot; `markers` and `creatures` only when they did. */
+/**
+ * What changed since the last snapshot. `markers`, `creatures`, `progress` and `visited`
+ * only come when they changed; the rest is in every update, left out when there's none.
+ */
 export interface SnapshotUpdate {
   frame: number
   local: LocalPlayer | null

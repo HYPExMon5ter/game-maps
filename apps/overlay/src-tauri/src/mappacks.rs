@@ -37,6 +37,13 @@ fn manifest_url() -> String {
     }
     MANIFEST_URL.to_owned()
 }
+
+/// Whether map data in the repository goes before a downloaded pack. In development it
+/// does: the dev build shares its data folder with the installed app, whose packs would
+/// hide the pins and tiles being worked on. Not while testing packs from elsewhere.
+pub fn local_data_first() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("GAME_MAPS_MANIFEST_URL").is_none()
+}
 /// Marks a finished install; written last, so a folder without it is incomplete.
 const PACK_FILE: &str = "pack.json";
 pub const EVENT: &str = "map-packs";
@@ -523,7 +530,8 @@ pub fn sync_soon(app: &AppHandle) {
 /// dropped connection.
 pub fn request(app: &AppHandle, id: &str) {
     let packs = app.state::<MapPacks>();
-    if packs.statuses().iter().any(|s| s.game_id == id && s.installed.is_some()) {
+    // Nothing to get either for a game whose maps are made from the running game.
+    if packs.statuses().iter().find(|s| s.game_id == id).is_none_or(|s| s.installed.is_some()) {
         return;
     }
     if !packs.requesting.lock().unwrap().insert(id.to_owned()) {

@@ -182,7 +182,7 @@ pub struct Scanner {
     /// Minutes each plant takes to grow back, as they're first needed.
     regrow_minutes: HashMap<usize, f32>,
     layout: Option<ListLayout>,
-    /// Next sector around the player, 0 to (2 * RADIUS + 1)² - 1.
+    /// Where a round of the scan has got to (see `scan_step`).
     cursor: i32,
     /// What was last reported for each sector.
     reported: HashMap<(i32, i32), Vec<WorldPin>>,
@@ -324,16 +324,11 @@ impl Scanner {
     /// Reads the next sector around `around`. `Some` when what's there changed.
     /// `wishbone`: the player has one on, so silver near them counts as found.
     pub unsafe fn next(&mut self, cx: &Cx, net: *mut ManagedObject, around: Vector3, wishbone: bool) -> Option<ZonePins> {
-        if self.cursor == 0 {
-            self.cursor = 1;
-            if let Some(portals) = self.all_portals(cx) {
-                return Some(portals);
-            }
-        }
-        let side = 2 * RADIUS + 1;
+        let (sector, after) = scan_step(self.cursor);
+        self.cursor = after;
+        let Some((dx, dz)) = sector else { return self.all_portals(cx) };
         let (cx0, cz0) = sector_of(around.x, around.z);
-        let (x, z) = (cx0 + self.cursor % side - RADIUS, cz0 + self.cursor / side - RADIUS);
-        self.cursor = (self.cursor + 1) % (side * side);
+        let (x, z) = (cx0 + dx, cz0 + dz);
         let (row, column) = (z + SECTOR_OFFSET, x + SECTOR_OFFSET);
         if !(0..SECTORS_PER_ROW).contains(&row) || !(0..SECTORS_PER_ROW).contains(&column) {
             return None;
@@ -389,9 +384,36 @@ fn same_pins(a: &[WorldPin], b: &[WorldPin]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.id == q.id && p.name == q.name && p.hidden == q.hidden && p.respawn_seconds.is_some() == q.respawn_seconds.is_some() && p.position.distance_sq(q.position) < 1.0)
 }
 
+/// What a round of the scan does at `cursor`, and the cursor after it: the world's portals
+/// first (`None`), then each sector of the square around the player's, as how far it is
+/// from theirs.
+fn scan_step(cursor: i32) -> (Option<(i32, i32)>, i32) {
+    let side = 2 * RADIUS + 1;
+    let sector = (cursor > 0).then(|| ((cursor - 1) % side - RADIUS, (cursor - 1) / side - RADIUS));
+    (sector, (cursor + 1) % (side * side + 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_round_reads_the_portals_and_every_sector_around_the_player() {
+        let mut cursor = 0;
+        let mut steps = Vec::new();
+        for _ in 0..26 {
+            let (sector, after) = scan_step(cursor);
+            steps.push(sector);
+            cursor = after;
+        }
+        assert_eq!(cursor, 0, "the round starts over");
+        assert_eq!(steps[0], None);
+        let mut sectors: Vec<(i32, i32)> = steps[1..].iter().map(|s| s.expect("a sector")).collect();
+        sectors.sort_unstable();
+        sectors.dedup();
+        let all: Vec<(i32, i32)> = (-RADIUS..=RADIUS).flat_map(|x| (-RADIUS..=RADIUS).map(move |z| (x, z))).collect();
+        assert_eq!(sectors, all);
+    }
 
     fn seen(prefab: &str, x: f32, z: f32) -> Seen {
         Seen { thing: THINGS.iter().position(|t| t.0 == prefab).unwrap(), position: Vec3::new(x, 0.0, z), label: None, id: None, regrows_in: None }

@@ -120,7 +120,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
             }}
           />
           {query && (
-            <button className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink" onClick={() => setQuery('')} aria-label="Clear search">
+            <button className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink" onClick={() => setQuery('')} aria-label="Clear search" title="Clear search">
               <X className="size-4" />
             </button>
           )}

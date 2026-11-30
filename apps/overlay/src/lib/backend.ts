@@ -2,6 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Pin } from './game'
 import type { AgentLog, CompanionOrderOption, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
 
@@ -204,10 +205,13 @@ export interface WorldMapReady {
 
 export const events = {
   status: (cb: (s: LinkStatus) => void): Promise<UnlistenFn> => listen<LinkStatus>('agent-status', (e) => cb(e.payload)),
+  // The world is sent to each window by name, as much as that window shows (see
+  // `deliveries` in `link.rs`): heard as this window only, or every window would get
+  // what's meant for the others too.
   snapshot: (cb: (s: WorldSnapshot) => void): Promise<UnlistenFn> =>
-    listen<WorldSnapshot>('world-snapshot', (e) => cb(e.payload)),
+    getCurrentWebviewWindow().listen<WorldSnapshot>('world-snapshot', (e) => cb(e.payload)),
   snapshotUpdate: (cb: (u: SnapshotUpdate) => void): Promise<UnlistenFn> =>
-    listen<SnapshotUpdate>('world-update', (e) => cb(e.payload)),
+    getCurrentWebviewWindow().listen<SnapshotUpdate>('world-update', (e) => cb(e.payload)),
   overlayMode: (cb: (m: OverlayMode) => void): Promise<UnlistenFn> =>
     listen<OverlayMode>('overlay-mode', (e) => cb(e.payload)),
   agentLog: (cb: (l: AgentLog) => void): Promise<UnlistenFn> => listen<AgentLog>('agent-log', (e) => cb(e.payload)),

@@ -200,15 +200,25 @@ pub fn map_hotkey(app: &AppHandle, game: &GameEntry) -> Option<Hotkey> {
 
 /// Applies `change` and saves the result.
 pub fn update(app: &AppHandle, change: impl FnOnce(&mut AppSettings)) -> Result<AppSettings, String> {
+    let state = app.state::<SettingsState>();
     let next = {
-        let state = app.state::<SettingsState>();
+        // Held until it's on disk: two changes at once would otherwise save in either
+        // order, and the app only goes by a setting once it's saved.
         let mut current = state.0.lock().unwrap();
-        change(&mut current);
-        current.clone()
+        let mut next = current.clone();
+        change(&mut next);
+        let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
+        let before = serde_json::to_value(&*current).map_err(|e| e.to_string())?;
+        store.set(STORE_KEY, serde_json::to_value(&next).map_err(|e| e.to_string())?);
+        if let Err(e) = store.save() {
+            // The store keeps what it was given and saves again when the app closes: put
+            // back what the app still goes by, or the change would come true at next start.
+            store.set(STORE_KEY, before);
+            return Err(e.to_string());
+        }
+        *current = next.clone();
+        next
     };
-    let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
-    store.set(STORE_KEY, serde_json::to_value(&next).map_err(|e| e.to_string())?);
-    store.save().map_err(|e| e.to_string())?;
     let _ = app.emit(EVENT, &next);
     Ok(next)
 }

@@ -957,7 +957,9 @@ impl Provider for StrandedDeep {
 
     unsafe fn next_zone_pins(&mut self, cx: &Cx) -> Option<ZonePins> {
         let player = self.local_player(cx);
-        if player.is_null() || self.zones.is_empty() || self.scanner.is_none() {
+        // Asked with every snapshot; a step is due far less often, and getting ready for
+        // one means reading the world's identity and where every zone is.
+        if player.is_null() || self.zones.is_empty() || !self.scanner.as_ref()?.due() {
             return None;
         }
         // What's read is filed under the world the app was last told of: nothing is read

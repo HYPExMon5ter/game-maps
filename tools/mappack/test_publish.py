@@ -70,6 +70,35 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class SteamLibrariesTest(unittest.TestCase):
+    def test_reads_the_libraries_steam_lists(self):
+        vdf = '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n\t\t"label"\t\t""\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"E:\\\\Games"\n\t}\n}\n'
+        self.assertEqual(publish.listed_libraries(vdf), [os.path.join("C:\\Program Files (x86)\\Steam", "steamapps"), os.path.join("E:\\Games", "steamapps")])
+        self.assertEqual(publish.listed_libraries(""), [])
+
+    def test_finds_the_build_of_a_game_in_any_library(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = os.path.join(tmp, "game")
+            library = os.path.join(tmp, "library", "steamapps")
+            os.makedirs(game)
+            os.makedirs(library)
+            with open(os.path.join(game, "game.json"), "w", encoding="utf-8") as f:
+                f.write('{"steamAppId": 7}')
+            with open(os.path.join(library, "appmanifest_7.acf"), "w", encoding="utf-8") as f:
+                f.write('"AppState"\n{\n\t"buildid"\t\t"123"\n}\n')
+            before = os.environ.get("STEAM_LIBRARIES")
+            try:
+                os.environ["STEAM_LIBRARIES"] = os.pathsep.join([os.path.join(tmp, "missing"), library])
+                self.assertEqual(publish.game_build(game), "123")
+                os.environ["STEAM_LIBRARIES"] = os.path.join(tmp, "missing")
+                self.assertIsNone(publish.game_build(game))
+            finally:
+                if before is None:
+                    del os.environ["STEAM_LIBRARIES"]
+                else:
+                    os.environ["STEAM_LIBRARIES"] = before
+
+
 class PinGateTest(unittest.TestCase):
     def test_small_changes_pass(self):
         self.assertEqual(publish.lost_pins({"a": 100}, {"a": 95}), [])

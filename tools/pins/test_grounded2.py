@@ -85,6 +85,15 @@ class Export(unittest.TestCase):
         pins = self.build([lod("ScienceCollectableLODActor", x=1.0), lod("ScienceCollectableLODActor", x=1.1)])
         self.assertEqual(len(pins), 1)
 
+    def test_two_of_a_kind_within_a_meter_have_ids_of_their_own(self):
+        pins = grounded2.Pins()
+        pins.add("upgrade", "Brittle Marble Shard", {"x": 1.0, "y": 0.0, "z": 0.0})
+        pins.add("upgrade", "Brittle Marble Shard", {"x": 1.4, "y": 0.2, "z": 0.0})
+        pins.add("upgrade", "Brittle Marble Shard", {"x": 0.6, "y": 0.0, "z": 0.4})
+        first = grounded2.pin_id("upgrade", "Brittle Marble Shard", {"x": 1.0, "y": 0.0, "z": 0.0})
+        # The first keeps the id it always had, so what players marked on it stands.
+        self.assertEqual([p["id"] for p in pins.pins], [first, f"{first}#2", f"{first}#3"])
+
 
 class Level(unittest.TestCase):
     def test_points_of_interest_and_landmarks(self):

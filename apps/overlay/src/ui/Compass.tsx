@@ -113,7 +113,7 @@ export function Compass({ compact = false, interactive = true }: { compact?: boo
         )}
       </div>
       {interactive && (
-        <button className="ml-1 self-start text-ink-faint hover:text-ink" onClick={() => setTracked(null)} aria-label="Stop tracking">
+        <button className="ml-1 self-start text-ink-faint hover:text-ink" onClick={() => setTracked(null)} aria-label="Stop tracking" title="Stop tracking">
           <X className="size-4" />
         </button>
       )}

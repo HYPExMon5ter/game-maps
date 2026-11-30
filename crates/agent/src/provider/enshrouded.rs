@@ -240,7 +240,7 @@ pub struct Enshrouded {
     own_world: OwnWorld,
     /// The discovered places, the markers made in play and the grave, as of the marker pass
     /// numbered first.
-    visited: (u64, std::sync::Arc<[game_maps_protocol::Vec3]>),
+    visited: (u64, Vec<game_maps_protocol::Vec3>),
     made: (Vec<Marker>, Option<game_maps_protocol::Vec3>),
 }
 
@@ -298,7 +298,7 @@ impl Enshrouded {
             player_name: None,
             worlds: 0,
             own_world: OwnWorld::default(),
-            visited: (0, Default::default()),
+            visited: (0, Vec::new()),
             made: (Vec::new(), None),
         };
         if provider.steam().is_none() {
@@ -641,7 +641,7 @@ impl Provider<KeenEngine> for Enshrouded {
         if let Some(m) = &self.markers {
             let passes = m.passes();
             if self.visited.0 != passes {
-                self.visited = (passes, m.discovered().into_iter().map(to_proto).collect::<Vec<_>>().into());
+                self.visited = (passes, m.discovered().into_iter().map(to_proto).collect());
                 let (made, grave) = m.made_in_play();
                 let markers = made
                     .iter()

@@ -2,6 +2,7 @@
 // whose own pathfinding doesn't cover caves. The search runs in a worker.
 
 import type { CaveInfo, CaveRequest, CaveResponse } from './caveNav.worker'
+import { logUiError } from './errors'
 import { ASSET_BASE } from './game'
 import { contains, walkableRoute, type GridRoute, type LegCheck } from './gridRoute'
 import type { PathInfo, Vec3 } from './protocol'
@@ -38,11 +39,23 @@ const pending = new Map<number, (r: CaveResponse) => void>()
 
 function getWorker(): Worker {
   if (!worker) {
-    worker = new Worker(new URL('./caveNav.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (e: MessageEvent<CaveResponse>) => {
+    const started = new Worker(new URL('./caveNav.worker.ts', import.meta.url), { type: 'module' })
+    started.onmessage = (e: MessageEvent<CaveResponse>) => {
+      if (e.data.error) logUiError(`cave route: ${e.data.error}`)
       pending.get(e.data.id)?.(e.data)
       pending.delete(e.data.id)
     }
+    // It failed to start or broke down: whoever is waiting gets no route instead of
+    // waiting for good, and the next request starts a new one.
+    started.onerror = (e) => {
+      logUiError(`cave route worker failed: ${e.message}`)
+      started.terminate()
+      if (worker === started) worker = null
+      const waiting = [...pending]
+      pending.clear()
+      for (const [id, answer] of waiting) answer({ id, route: null })
+    }
+    worker = started
   }
   return worker
 }

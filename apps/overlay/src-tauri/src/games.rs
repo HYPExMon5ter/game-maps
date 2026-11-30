@@ -71,10 +71,23 @@ pub fn load_registry(games_dir: &Path) -> Vec<GameEntry> {
 /// Files that say a game runs anti-cheat, by the start of their lowercase names.
 const ANTI_CHEAT_FILES: &[(&str, &str)] = &[("easyanticheat", "Easy Anti-Cheat"), ("start_protected_game", "Easy Anti-Cheat"), ("battleye", "BattlEye"), ("beservice", "BattlEye")];
 
-/// The anti-cheat in a game's folder, if any. Loading into a game that has one could get
-/// the player banned, and a game can gain one in an update, so it's checked every run.
-pub fn anti_cheat_in(game_dir: &Path) -> Option<&'static str> {
-    std::fs::read_dir(game_dir).ok()?.flatten().find_map(|entry| {
+/// The anti-cheat a game at `exe` comes with, if any. Loading into a game that has one
+/// could get the player banned, and a game can gain one in an update, so it's checked
+/// every run.
+///
+/// Looked for beside the exe and in every folder above it up to the game's own (the one in
+/// Steam's `common`): Unreal games keep the exe in `<game>/<project>/Binaries/Win64`, and
+/// the anti-cheat's files at the top.
+pub fn anti_cheat_for(exe: &Path) -> Option<&'static str> {
+    let in_common = |dir: &Path| dir.parent().and_then(Path::file_name).is_some_and(|n| n.eq_ignore_ascii_case("common"));
+    let folders: Vec<&Path> = exe.ancestors().skip(1).collect();
+    // Outside a Steam library there's no telling where the game ends: its exe's folder only.
+    let depth = folders.iter().position(|dir| in_common(dir)).unwrap_or(0);
+    folders.iter().take(depth + 1).find_map(|dir| anti_cheat_in(dir))
+}
+
+fn anti_cheat_in(folder: &Path) -> Option<&'static str> {
+    std::fs::read_dir(folder).ok()?.flatten().find_map(|entry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
         ANTI_CHEAT_FILES.iter().find(|(start, _)| name.starts_with(start)).map(|(_, product)| *product)
     })
@@ -100,6 +113,9 @@ pub struct AssetRoots<'a> {
     /// Maps made from the running game (`<worlds>/<game id>/<world id>/...`).
     pub worlds: &'a Path,
     pub user: &'a Path,
+    /// Look in `games` before `packs`: for development, where `games` is the repository and
+    /// a pack downloaded by the installed app would otherwise hide what's being worked on.
+    pub games_first: bool,
 }
 
 /// Resolves a protocol path (`games/...`, `worlds/...` or `user/...`) to the files that may serve it,
@@ -121,7 +137,11 @@ pub fn resolve_asset(path: &str, roots: &AssetRoots) -> Vec<PathBuf> {
                     found.push(roots.packs.join("extras").join(part).join(rel));
                 }
             }
-            found.push(roots.games.join(rel));
+            if roots.games_first {
+                found.insert(0, roots.games.join(rel));
+            } else {
+                found.push(roots.games.join(rel));
+            }
             found
         }
         "worlds" => vec![roots.worlds.join(rel)],
@@ -148,7 +168,7 @@ mod tests {
     #[test]
     fn resolves_only_inside_roots() {
         let (g, p, w, u) = (Path::new("C:/g"), Path::new("C:/p"), Path::new("C:/w"), Path::new("C:/u"));
-        let roots = AssetRoots { games: g, packs: p, worlds: w, user: u };
+        let roots = AssetRoots { games: g, packs: p, worlds: w, user: u, games_first: false };
         assert_eq!(
             resolve_asset("/games/sotf/tiles/0/0/0.webp", &roots),
             vec![p.join("sotf/tiles/0/0/0.webp"), g.join("sotf/tiles/0/0/0.webp")]
@@ -159,6 +179,8 @@ mod tests {
             resolve_asset("games/sotf/3d/index.json", &roots),
             vec![p.join("sotf/3d/index.json"), p.join("extras/3d/sotf/3d/index.json"), g.join("sotf/3d/index.json")]
         );
+        let local = AssetRoots { games_first: true, ..roots };
+        assert_eq!(resolve_asset("games/sotf/pins.json", &local), vec![g.join("sotf/pins.json"), p.join("sotf/pins.json")]);
         assert!(resolve_asset("games/../secret", &roots).is_empty());
         assert!(resolve_asset("other/x", &roots).is_empty());
         assert!(resolve_asset("games/C:/x", &roots).is_empty());
@@ -178,10 +200,38 @@ mod tests {
     fn finds_anti_cheat_in_a_game_folder() {
         let dir = std::env::temp_dir().join(format!("game-maps-ac-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("EasyAntiCheat")).unwrap();
-        assert_eq!(anti_cheat_in(&dir), Some("Easy Anti-Cheat"));
+        assert_eq!(anti_cheat_for(&dir.join("game.exe")), Some("Easy Anti-Cheat"));
         std::fs::remove_dir_all(dir.join("EasyAntiCheat")).unwrap();
-        assert_eq!(anti_cheat_in(&dir), None);
+        assert_eq!(anti_cheat_for(&dir.join("game.exe")), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn finds_anti_cheat_above_an_unreal_games_exe() {
+        let root = std::env::temp_dir().join(format!("game-maps-ac-unreal-{}", std::process::id()));
+        let common = root.join("steamapps").join("common");
+        let game = common.join("Game");
+        let exe = game.join("Project").join("Binaries").join("Win64").join("Game-Win64-Shipping.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        assert_eq!(anti_cheat_for(&exe), None);
+        // Another game's, next to this one: not this game's.
+        std::fs::create_dir_all(common.join("EasyAntiCheat")).unwrap();
+        assert_eq!(anti_cheat_for(&exe), None);
+        std::fs::write(game.join("start_protected_game.exe"), b"").unwrap();
+        assert_eq!(anti_cheat_for(&exe), Some("Easy Anti-Cheat"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn outside_a_steam_library_only_the_exes_folder_counts() {
+        let root = std::env::temp_dir().join(format!("game-maps-ac-loose-{}", std::process::id()));
+        let game = root.join("Games").join("Game");
+        std::fs::create_dir_all(game.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("Games").join("BattlEye")).unwrap();
+        assert_eq!(anti_cheat_for(&game.join("bin").join("game.exe")), None);
+        std::fs::create_dir_all(game.join("bin").join("BattlEye")).unwrap();
+        assert_eq!(anti_cheat_for(&game.join("bin").join("game.exe")), Some("BattlEye"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -197,14 +247,12 @@ mod tests {
 
     #[test]
     fn every_category_is_in_one_group() {
-        for text in [
-            include_str!("../../../../games/valheim/game.json"),
-            include_str!("../../../../games/sunkenland/game.json"),
-            include_str!("../../../../games/sons-of-the-forest/game.json"),
-            include_str!("../../../../games/stranded-deep/game.json"),
-            include_str!("../../../../games/enshrouded/game.json"),
-        ] {
-            let game: serde_json::Value = serde_json::from_str(text).unwrap();
+        // Every game there is, so a new one is held to this without being added here.
+        let games = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
+        let files: Vec<PathBuf> = std::fs::read_dir(&games).unwrap().flatten().map(|d| d.path().join("game.json")).filter(|f| f.exists()).collect();
+        assert!(files.len() >= 5, "only {} games found in {}", files.len(), games.display());
+        for file in files {
+            let game: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
             let ids: Vec<&str> = game["categories"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
             let grouped: Vec<&str> = game["groups"].as_array().unwrap().iter().flat_map(|g| g["categories"].as_array().unwrap()).map(|c| c.as_str().unwrap()).collect();
             for id in &grouped {

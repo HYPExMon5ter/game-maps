@@ -18,6 +18,9 @@ const PLAYER_WAYPOINT: u8 = 20;
 const CHAT_SEARCH_SLOTS: usize = 8 * 1024;
 /// Pause between full searches that found nothing.
 const CHAT_SEARCH_PAUSE: std::time::Duration = std::time::Duration::from_secs(10);
+/// Time between the parts of a search: it's asked for every frame, and a part goes
+/// through thousands of objects.
+const CHAT_SEARCH_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 
 pub struct MarkerMembers {
     hud_markers: Property,
@@ -82,6 +85,8 @@ pub struct Markers {
     chat_cursor: usize,
     /// When the last full search found nothing.
     chat_pause: Option<std::time::Instant>,
+    /// When part of the table was last searched.
+    chat_searched: Option<std::time::Instant>,
 }
 
 impl Markers {
@@ -148,9 +153,13 @@ impl Markers {
     pub unsafe fn chat_open(&mut self, cx: &UeCx, m: &MarkerMembers) -> bool {
         let (Some(class), Some(f)) = (m.chat_class, m.chat_open.as_ref()) else { return false };
         if self.chat.is_none_or(|c| !cx.ue.alive(c)) {
-            if self.chat_pause.is_some_and(|t| t.elapsed() < CHAT_SEARCH_PAUSE) {
+            // Only the search for it is paced, never the question once it's found: that
+            // has to be answered for the very frame a key is pressed in.
+            let now = std::time::Instant::now();
+            if self.chat_pause.is_some_and(|t| now - t < CHAT_SEARCH_PAUSE) || self.chat_searched.is_some_and(|t| now - t < CHAT_SEARCH_STEP) {
                 return false;
             }
+            self.chat_searched = Some(now);
             let (found, next) = cx.ue.find_instance_from(class, self.chat_cursor, CHAT_SEARCH_SLOTS);
             self.chat = found;
             self.chat_cursor = next;

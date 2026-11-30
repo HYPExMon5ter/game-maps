@@ -128,6 +128,8 @@ pub struct SonsOfTheForest {
     astar: Option<astar::AStar>,
     /// Route timings reported so far (the first few go to the log).
     routes_logged: u32,
+    /// The layers that count as solid, on the surface and underground (see `solid`).
+    solid_masks: [Option<i32>; 2],
     /// `List<T>` field layout, resolved from the first list instance we see.
     list_layout: Option<ListLayout>,
     notes: Vec<String>,
@@ -286,6 +288,7 @@ impl SonsOfTheForest {
             world_members,
             astar,
             routes_logged: 0,
+            solid_masks: [None; 2],
             list_layout: None,
             notes,
             last_layer_check: None,
@@ -443,6 +446,18 @@ impl SonsOfTheForest {
     }
 
     unsafe fn refresh_session(&mut self, cx: &Cx) {
+        // Before the world: whether a new game is hosted depends on there being a session.
+        if let Some(members) = &self.session_members {
+            let session = members.id(cx.rt).map(|id| MultiplayerSession { id, player_name: members.player_name(cx.rt) });
+            if session != self.session {
+                self.notes.push(match &session {
+                    // Never the id: it's the room's password, and logs get shared.
+                    Some(s) => format!("Multiplayer session joined as {:?}", s.player_name),
+                    None => "Not in a multiplayer session".into(),
+                });
+                self.session = session;
+            }
+        }
         if let Some(w) = &self.world_members {
             let world = match w.read(cx.rt) {
                 Some(world) => Some(world),
@@ -476,16 +491,6 @@ impl SonsOfTheForest {
                 });
                 self.world = world;
             }
-        }
-        let Some(members) = &self.session_members else { return };
-        let session = members.id(cx.rt).map(|id| MultiplayerSession { id, player_name: members.player_name(cx.rt) });
-        if session != self.session {
-            self.notes.push(match &session {
-                // Never the id: it's the room's password, and logs get shared.
-                Some(s) => format!("Multiplayer session joined as {:?}", s.player_name),
-                None => "Not in a multiplayer session".into(),
-            });
-            self.session = session;
         }
     }
 
@@ -628,6 +633,9 @@ impl Provider for SonsOfTheForest {
             self.nearby.clear();
             self.session = None;
             self.world = None;
+            // Read as soon as there's a player again: until then the app has no world to
+            // file what it records under.
+            self.last_session_refresh = None;
             // A new game keeps its id through a moment without a player: a new id tells
             // the app it's another game, and it drops the old one's data.
             if now - *self.no_player_since.get_or_insert(now) >= LEFT_WORLD {
@@ -813,6 +821,11 @@ impl Provider for SonsOfTheForest {
     }
 
     unsafe fn solid(&mut self, cx: &Cx, underground: bool) -> Result<i32, String> {
+        // Layers keep their numbers, and looking each up by name is a call into the game:
+        // a teleport underground asks every frame until the floor has loaded.
+        if let Some(mask) = self.solid_masks[usize::from(underground)] {
+            return Ok(mask);
+        }
         let physics = cx.unity.physics().ok_or("this game has no physics queries")?;
         // The world's static geometry only: players, characters, held items and pickups
         // have layers of their own, and would block every route next to the player. In
@@ -822,7 +835,9 @@ impl Provider for SonsOfTheForest {
         if !underground {
             layers.push("Terrain");
         }
-        Ok(physics.mask_of(cx.rt, &layers))
+        let mask = physics.mask_of(cx.rt, &layers);
+        self.solid_masks[usize::from(underground)] = Some(mask);
+        Ok(mask)
     }
 
     unsafe fn find_path(&mut self, cx: &Cx, from: Vec3, to: Vec3) -> Result<PathInfo, String> {

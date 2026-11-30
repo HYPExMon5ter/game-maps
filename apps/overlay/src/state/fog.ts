@@ -154,6 +154,12 @@ export function currentFog(): SavedFog | null {
   return fog && fog.bits.some((b) => b !== 0) ? saveFog(fog) : null
 }
 
+/** Whether the fog that's loaded is this world's: while a world loads, it's still the last one's. */
+export function fogLoadedFor(gameId: string, worldId: string): boolean {
+  const { key, fog } = useFogStore.getState()
+  return fog !== null && key === keys.fog(gameId, worldId)
+}
+
 /** Adds what another player has explored in this world. */
 export function mergeFriendFog(saved: SavedFog) {
   const { fog } = useFogStore.getState()

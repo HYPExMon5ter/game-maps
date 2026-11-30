@@ -29,6 +29,7 @@ pub fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
     };
     local_changed
         || prev.dying != next.dying
+        || prev.indoors != next.indoors
         || prev.companions != next.companions
         || prev.environment != next.environment
         || prev.dropped_bag != next.dropped_bag
@@ -55,10 +56,6 @@ pub fn creatures_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
             .iter()
             .zip(&next.creatures)
             .any(|(a, b)| a.id != b.id || a.kind != b.kind || a.position.distance_sq(b.position) > CREATURE_MOVE_EPSILON * CREATURE_MOVE_EPSILON)
-}
-
-pub fn visited_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
-    !std::sync::Arc::ptr_eq(&prev.visited, &next.visited) && prev.visited != next.visited
 }
 
 pub fn markers_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {

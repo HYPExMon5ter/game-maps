@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import { HUD_MARGIN } from '../lib/hudLayout'
 import { anchoredRect, anchorOf, fitRect, HANDLES, moveRect, resizeRect, scaleRect, toFractions, type Handle, type Rect, type Size } from '../lib/layout'
 import { maxMinimapSize, MIN_MINIMAP_SIZE, minimapSize } from '../lib/minimap'
+import { useUiScale } from '../lib/uiScale'
 import { DEFAULT_SETTINGS } from '../settings/model'
 import { setMinimapLayout, useGameHud, useSettings } from '../settings/store'
 import { useStore } from '../state/store'
@@ -119,6 +120,7 @@ function SizeSlider({ label, value, min, max, onInput, onCommit }: { label: stri
 
 /** Everything edit mode draws, above the map. `panelRef` is the floating map itself. */
 export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: RefObject<HTMLDivElement | null>; panel: Rect; screen: Size; minPanel: Size }) {
+  const uiScale = useUiScale()
   const { setUi } = useSettings.getState()
   const gameId = useStore((s) => s.game?.id)
   const hud = useGameHud(gameId)
@@ -158,7 +160,8 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
       <div ref={miniRef}>
         <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label="Mini-map" onCommit={saveMini} />
       </div>
-      <div className="glass pointer-events-auto absolute bottom-6 left-1/2 flex -translate-x-1/2 items-end gap-5 rounded-2xl px-5 py-3.5">
+      {/* Outside the map's own scaled layer, so it takes the interface size itself. */}
+      <div className="glass pointer-events-auto absolute bottom-6 left-1/2 flex -translate-x-1/2 items-end gap-5 rounded-2xl px-5 py-3.5" style={{ zoom: uiScale }}>
         {!maximized && (
           <SizeSlider
             label="Map size"

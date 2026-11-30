@@ -56,6 +56,12 @@ const WISHBONE: &str = "$item_wishbone";
 const BOSS_KEYS: &[&str] = &["defeated_eikthyr", "defeated_gdking", "defeated_bonemass", "defeated_dragon", "defeated_goblinking", "defeated_queen", "defeated_fader"];
 const CREATURE_RADIUS: f32 = 200.0;
 const MAX_ENTITIES: usize = 256;
+/// How many of the game's loaded characters are looked through for the ones around: each
+/// costs a call into the game for where it is, four times a second.
+const MAX_CHARACTERS: usize = 1024;
+/// How often the game's mini-map is put away again: it comes back by itself whenever its
+/// big map closes, and a second of it flashing up is a second too long.
+const MINIMAP_REFRESH: Duration = Duration::from_millis(200);
 /// More than any character has: pins past this aren't seen, and would be added again.
 const MAX_MAP_PINS: usize = 65536;
 const MAX_LOCATIONS: usize = 65536;
@@ -262,6 +268,7 @@ pub struct Valheim {
     last_remote_refresh: Option<Instant>,
     last_creature_refresh: Option<Instant>,
     last_marker_refresh: Option<Instant>,
+    last_minimap_refresh: Option<Instant>,
     last_input_refresh: Option<Instant>,
     logged_first_scan: bool,
 }
@@ -452,6 +459,7 @@ impl Valheim {
             last_remote_refresh: None,
             last_creature_refresh: None,
             last_marker_refresh: None,
+            last_minimap_refresh: None,
             last_input_refresh: None,
             logged_first_scan: false,
         })
@@ -644,7 +652,9 @@ impl Valheim {
         let (all, name_f, faction_f, tamed_f, gentle_m) = (members.all.clone(), members.name, members.faction, members.tamed, members.gentle);
         let Ok(list) = cx.rt.invoke(&all, std::ptr::null_mut(), &mut []) else { return };
         let mut found = Vec::new();
-        for c in self.list(cx, list, MAX_ENTITIES) {
+        // All of them, then the ones that matter: the game lists every loaded character,
+        // and a base with full breeding pens has hundreds before the first enemy.
+        for c in self.list(cx, list, MAX_CHARACTERS) {
             if !cx.unity.is_alive(c) {
                 continue;
             }
@@ -663,12 +673,16 @@ impl Valheim {
                 let ai: *mut ManagedObject = field.get(c);
                 !ai.is_null() && cx.rt.class_of(ai) == Some(class)
             });
-            let kind = creature_kind(faction, tamed, gentle);
+            found.push((dx * dx + dz * dz, creature_kind(faction, tamed, gentle), (c, p)));
+        }
+        // Names only for the ones reported: reading one is a string out of the game.
+        let mut nearby = Vec::new();
+        for (kind, (c, p)) in most_pressing(found, MAX_ENTITIES) {
             let Some(key) = read_string(name_f.get(c)) else { continue };
             let name = self.localized(cx, &key);
-            found.push(Creature { id: format!("{:x}", c as usize), kind, name, position: to_proto(p) });
+            nearby.push(Creature { id: format!("{:x}", c as usize), kind, name, position: to_proto(p) });
         }
-        self.nearby = found;
+        self.nearby = nearby;
     }
 
     /// The pins on the game's own map, and where the last grave is.
@@ -909,6 +923,17 @@ fn creature_kind(faction: i32, tamed: bool, gentle: bool) -> CreatureKind {
     }
 }
 
+/// The creatures to report of those found around the player, each with its squared
+/// distance and what it is to the player: all of them up to `limit`, past that the
+/// hostile ones first and the nearest.
+fn most_pressing<T>(mut found: Vec<(f32, CreatureKind, T)>, limit: usize) -> Vec<(CreatureKind, T)> {
+    if found.len() > limit {
+        found.sort_by(|(da, a, _), (db, b, _)| (*a != CreatureKind::Hostile).cmp(&(*b != CreatureKind::Hostile)).then(da.total_cmp(db)));
+        found.truncate(limit);
+    }
+    found.into_iter().map(|(_, kind, creature)| (kind, creature)).collect()
+}
+
 fn same_spot(a: Vec3, b: Vec3) -> bool {
     (a.x - b.x).abs() < SAME_PIN_METERS && (a.z - b.z).abs() < SAME_PIN_METERS
 }
@@ -979,6 +1004,14 @@ impl Provider for Valheim {
         self.apply_minimap(cx);
     }
 
+    fn reconnected(&mut self) {
+        // What was read while the app was away, or sent to a connection that had gone, is
+        // read and sent again: an area counts as told once it has been read.
+        if let Some(scanner) = self.scanner.as_mut() {
+            scanner.reset();
+        }
+    }
+
     fn set_options(&mut self, options: &std::collections::BTreeMap<String, bool>) {
         self.teleport_restricted = options.get(OPTION_TELEPORT_RESTRICTED).copied().unwrap_or(false);
         self.hide_minimap = options.get(OPTION_HIDE_MINIMAP).copied().unwrap_or(false);
@@ -1038,8 +1071,10 @@ impl Provider for Valheim {
                 if let Some(scanner) = self.scanner.as_mut() {
                     scanner.reset();
                 }
+                // Not spawned in this one yet, whether or not a menu was seen in between
+                // (the app may have been away): its locations may still be being placed.
+                self.spawned = false;
                 if world.is_none() {
-                    self.spawned = false;
                     self.dropped_bag = None;
                     self.markers.clear();
                 }
@@ -1079,6 +1114,9 @@ impl Provider for Valheim {
                 if self.last_marker_refresh.is_none_or(|t| now - t >= MARKER_REFRESH) {
                     self.last_marker_refresh = Some(now);
                     self.refresh_markers(cx);
+                }
+                if self.last_minimap_refresh.is_none_or(|t| now - t >= MINIMAP_REFRESH) {
+                    self.last_minimap_refresh = Some(now);
                     self.apply_minimap(cx);
                 }
             }
@@ -1265,8 +1303,25 @@ mod tests {
     use windows::core::{s, HSTRING};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
-    use super::Valheim;
+    use game_maps_protocol::CreatureKind;
+
+    use super::{most_pressing, Valheim};
     use crate::provider::Provider;
+
+    #[test]
+    fn with_too_many_creatures_around_the_hostile_and_the_near_are_kept() {
+        let found = vec![
+            (10.0, CreatureKind::Friendly, "boar-near"),
+            (900.0, CreatureKind::Hostile, "troll-far"),
+            (20.0, CreatureKind::Animal, "deer"),
+            (400.0, CreatureKind::Hostile, "greydwarf"),
+            (30.0, CreatureKind::Friendly, "boar-far"),
+        ];
+        let ids = |creatures: Vec<(CreatureKind, &'static str)>| creatures.into_iter().map(|(_, id)| id).collect::<Vec<_>>();
+        // Room for all: as the game lists them.
+        assert_eq!(ids(most_pressing(found.clone(), 5)), ["boar-near", "troll-far", "deer", "greydwarf", "boar-far"]);
+        assert_eq!(ids(most_pressing(found, 3)), ["greydwarf", "troll-far", "boar-near"]);
+    }
 
     /// Hosts the game's own Mono runtime, loads its managed assemblies (no engine, so
     /// nothing runs) and resolves every member the provider uses by name.

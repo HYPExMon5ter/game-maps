@@ -4,7 +4,7 @@ import './setup'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { events } from '../lib/backend'
 import { logUiError } from '../lib/errors'
-import { GAME_MARKERS_CATEGORY, tileUrl } from '../lib/game'
+import { GAME_MARKERS_CATEGORY, tileUrl, type GameDefinition, type GameMap } from '../lib/game'
 import { LiveMarkerFilter, markerIcon, markerName, withoutAppPings } from '../lib/markers'
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
@@ -91,6 +91,14 @@ function fitIsland(m: MlMap, p: Projection, padding: Insets) {
   )
 }
 
+/**
+ * Where a world's own imagery is. It's remade in place (a world explored further, a first
+ * map), so each making has its own address and the old tiles aren't shown from memory.
+ */
+function worldTiles(game: GameDefinition, gameMap: GameMap, worldId: string, version: number): string {
+  return `${tileUrl(game, gameMap, gameMap.tiles, worldId)}?v=${version}`
+}
+
 /** One map per game: its layers and images don't carry over to another. */
 export function MapView(props: Props) {
   const gameId = useStore((s) => s.game?.id)
@@ -100,7 +108,10 @@ export function MapView(props: Props) {
 function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props) {
   // Both maps stay mounted while out of sight, so coming back is instant. Nothing keeps
   // them up to date meanwhile: they would be redrawing for nobody.
-  const active = useStore((s) => IS_MAP_WINDOW || s.mode === (variant === 'mini' ? 'pinned' : 'open'))
+  const shown = useStore((s) => IS_MAP_WINDOW || s.mode === (variant === 'mini' ? 'pinned' : 'open'))
+  // Underground in 3D, the cave view lies over the whole full map.
+  const covered = use3DMode() === 'caves' && variant === 'full'
+  const active = shown && !covered
   const containerRef = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MlMap | null>(null)
   const game = useStore((s) => s.game)
@@ -131,9 +142,10 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
     const full = variant === 'full'
     const p = gameMap.projection
     const center = mapCenter(p)
+    const { world, worldMapVersion } = useStore.getState()
     const m = new MlMap({
       container,
-      style: buildStyle(game, gameMap, window.location.origin, useStore.getState().world.id),
+      style: buildStyle(game, gameMap, window.location.origin, game.worldMaps ? worldTiles(game, gameMap, world.id, worldMapVersion) : undefined),
       center: [center.lng, center.lat],
       // Full map: fitted below; mini-map: the user's zoom.
       zoom: miniBaseZoom(p) + (full ? 0 : useSettings.getState().ui.hud.zoom),
@@ -215,7 +227,11 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   const worldMapVersion = useStore((s) => s.worldMapVersion)
   useEffect(() => {
     if (!map || !game?.worldMaps || !gameMap) return
-    map.getSource<RasterTileSource>('base')?.setTiles([`${tileUrl(game, gameMap, gameMap.tiles, worldId)}?v=${worldMapVersion}`])
+    const source = map.getSource<RasterTileSource>('base')
+    const tiles = worldTiles(game, gameMap, worldId, worldMapVersion)
+    // The map was made with them already, most of the time: setting them again would
+    // throw away every tile on screen and fetch it once more.
+    if (source && source.tiles[0] !== tiles) source.setTiles([tiles])
   }, [map, game, gameMap, worldId, worldMapVersion])
 
   useRefitOnResize(map, variant, containerRef, fitPadding)
@@ -285,12 +301,15 @@ function usePinsLayer(map: MlMap | null) {
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const gamePins = useStore((s) => s.gamePins)
-  const user = useStore((s) => s.user)
+  // Only what decides which pins show: notes, timers and open groups change far more often.
+  const customPins = useStore((s) => s.user.customPins)
+  const foundIds = useStore((s) => s.user.found)
+  const hiddenCategories = useStore((s) => s.user.hiddenCategories)
+  const shownCategories = useStore((s) => s.user.shownCategories)
   const selected = useStore((s) => s.selectedPinId)
   const showFound = useStore((s) => s.showFound)
   const viewLayer = useStore(selectViewLayer)
   const friendPins = useStore((s) => s.friendPins)
-  const customPins = user.customPins
   const pins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
   const hiddenByFog = usePinFog()
 
@@ -299,8 +318,8 @@ function usePinsLayer(map: MlMap | null) {
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const rank = new Map(game.categories.map((c, i) => [c.id, i]))
-    const found = new Set(user.found)
-    const visible = shownPins(pins, categories, user, found, { selected, showFound, hiddenByFog }).map((v) => ({ ...v, key: badgeKey(v.color, v.icon, v.shape) }))
+    const found = new Set(foundIds)
+    const visible = shownPins(pins, categories, { hiddenCategories, shownCategories }, found, { selected, showFound, hiddenByFog }).map((v) => ({ ...v, key: badgeKey(v.color, v.icon, v.shape) }))
     // Exploring re-runs this every couple of seconds, usually with the same pins showing.
     const key = [viewLayer, selected, ...visible.map(({ pin, key }) => `${pin.id}:${key}:${pin.name}:${found.has(pin.id)}:${pin.position.x},${pin.position.z}`)].join('|')
     if (drawn.current?.map === map && drawn.current.key === key) return
@@ -334,7 +353,7 @@ function usePinsLayer(map: MlMap | null) {
     return () => {
       cancelled = true
     }
-  }, [map, game, gameMap, pins, user, selected, showFound, viewLayer, hiddenByFog])
+  }, [map, game, gameMap, pins, foundIds, hiddenCategories, shownCategories, selected, showFound, viewLayer, hiddenByFog])
 }
 
 /** Applies the user's pin size and declutter settings. */
@@ -637,9 +656,14 @@ function useTrailLine(map: MlMap | null) {
   const points = useTrailStore((s) => s.points)
   const shown = useSettings((s) => s.ui.showTrail)
   const layer = useStore(selectViewLayer)
+  // The map that has no line drawn: with the trail off, every few meters walked would
+  // otherwise hand it the same nothing again.
+  const empty = useRef<MlMap | null>(null)
   useEffect(() => {
     if (!map || !gameMap) return
     const lines = shown ? trailLines(points, layer) : []
+    if (lines.length === 0 && empty.current === map) return
+    empty.current = lines.length === 0 ? map : null
     map.getSource<GeoJSONSource>('trail')?.setData({
       type: 'Feature',
       geometry: {

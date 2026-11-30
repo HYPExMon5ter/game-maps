@@ -60,8 +60,11 @@ export function applyPinDisplay(ml: MlMap, map: GameMap, display: PinDisplay) {
   ml.setPaintProperty('pin-dots', 'circle-radius', dotRadius(map, display.size))
 }
 
-/** `assetOrigin` serves the label fonts (`public/fonts`). */
-export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: string, worldId?: string): StyleSpecification {
+/**
+ * `assetOrigin` serves the label fonts (`public/fonts`). `baseTiles` is where the map's own
+ * imagery comes from, for games whose worlds each have theirs.
+ */
+export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: string, baseTiles = tileUrl(game, map)): StyleSpecification {
   const z = (relative: number) => mapZoom(map.projection, relative)
   const caves = map.layerTiles?.caves
   return {
@@ -70,7 +73,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
     sources: {
       base: {
         type: 'raster',
-        tiles: [tileUrl(game, map, map.tiles, worldId)],
+        tiles: [baseTiles],
         tileSize: map.tiles.tileSize,
         minzoom: map.tiles.minNativeZoom,
         maxzoom: map.tiles.maxNativeZoom,
