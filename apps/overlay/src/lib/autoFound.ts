@@ -22,6 +22,22 @@ export function sameInputs(a: unknown[], b: unknown[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }
 
+/** The pins that can be marked found by passing them, of the lists last asked about. */
+let passable: { pins: Pin[]; categories: Category[]; of: Pin[] } | null = null
+
+/**
+ * The game's pins in auto-found categories: a few of a map's thousands, and the same until
+ * the pins or the categories change, so a moving player's every snapshot doesn't go through
+ * them all.
+ */
+function passablePins(pins: Pin[], categories: Category[]): Pin[] {
+  if (passable?.pins !== pins || passable.categories !== categories) {
+    const auto = new Set(categories.filter((c) => c.autoFound).map((c) => c.id))
+    passable = { pins, categories, of: pins.filter((pin) => auto.has(pin.category) && !pin.custom) }
+  }
+  return passable.of
+}
+
 /** Pins in auto-found categories, not yet found, that the player is standing at. */
 export function pinsReached(
   pins: Pin[],
@@ -31,13 +47,12 @@ export function pinsReached(
   projection: Projection,
   unitsPerMeter: number,
 ): Pin[] {
-  const auto = new Set(categories.filter((c) => c.autoFound).map((c) => c.id))
   const radius = AUTO_FOUND_RADIUS * unitsPerMeter
   const height = AUTO_FOUND_HEIGHT * unitsPerMeter
   const { east, north, up } = projection
   const p = local.position
-  return pins.filter((pin) => {
-    if (!auto.has(pin.category) || pin.custom || found.has(pin.id)) return false
+  return passablePins(pins, categories).filter((pin) => {
+    if (found.has(pin.id)) return false
     if ((pin.layer ?? 'surface') !== (local.layer === 'caves' ? 'caves' : 'surface')) return false
     const q = pin.position
     return Math.hypot(q[east] - p[east], q[north] - p[north]) <= radius && Math.abs(q[up] - p[up]) <= height
