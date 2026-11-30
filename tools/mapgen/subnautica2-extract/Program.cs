@@ -7,7 +7,7 @@
 //                                   the developers gave it, its texts and the data it points at;
 //                                   what's in those classes and data assets; and the named
 //                                   places of the developers' "go to" list
-//   icons/*.png                     the pictures of the game's signals and items
+//   icons/*.png                     the picture of each kind of signal on the game's HUD
 //
 // Usage:
 //   dotnet run -c Release -- --game <Subnautica2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir> [--engine GAME_UE5_6]
@@ -57,6 +57,7 @@ Directory.CreateDirectory(outDir);
 const string MainLevel = "Subnautica2/Content/Maps/Main/L_Main";
 const string CellFolder = MainLevel + "/_Generated_/";
 const string LocationFolder = "Subnautica2/Content/Data/GotoLocations/";
+const string PingFolder = "Subnautica2/Content/Data/Pings/";
 
 // A mesh is kept at the first level of detail this light, or its last.
 const int MaxTriangles = 3000;
@@ -85,6 +86,25 @@ var skippedProperties = new HashSet<string>
     "InstanceComponents", "OwnedComponents", "UCSModifiedProperties", "AssetUserData", "RuntimeGrid", "DataLayerAssets", "ContentBundleGuid",
     "BoxExtent", "SphereRadius", "CapsuleRadius", "CapsuleHalfHeight",
 };
+
+// --- icons ----------------------------------------------------------------------------------
+
+// The picture of each kind of signal the game has, under the name of its data asset: the
+// agent says which one a signal on the HUD is (`UWEPing.PingData`).
+var iconDir = Path.Combine(outDir, "icons");
+Directory.CreateDirectory(iconDir);
+var icons = 0;
+foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(PingFolder, StringComparison.OrdinalIgnoreCase) && kv.Key.EndsWith(".uasset")).Select(kv => kv.Value))
+{
+    var ping = provider.LoadPackage(file).GetExports().FirstOrDefault(e => e.Class?.Name.ToString() == "UWEPingData");
+    if (ping is null || !ping.TryGetValue(out FPackageIndex thumbnail, "Thumbnail") || thumbnail.Load<UTexture2D>() is not { } texture) continue;
+    if (TextureDecoder.Decode(texture) is not { } decoded) continue;
+    using var bitmap = decoded.ToSkBitmap();
+    using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+    File.WriteAllBytes(Path.Combine(iconDir, ping.Name + ".png"), png.ToArray());
+    icons++;
+}
+Console.Error.WriteLine($"{icons} signal icons");
 
 var levels = provider.Files
     .Where(kv => kv.Key.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) && (kv.Key.StartsWith(CellFolder, StringComparison.OrdinalIgnoreCase) || kv.Key.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase)))
@@ -166,7 +186,7 @@ foreach (var (level, done) in levels.Select((l, i) => (l, i)))
                 if (partClass.EndsWith("SplineComponent") && partJson["Properties"]?["SplineCurves"] is JObject curves && (curves["Position"] ?? curves["position"])?["Points"] is JArray points)
                 {
                     var t = shape.GetAbsoluteTransform();
-                    props = new() { ["@spline"] = points.Select(p => p["OutVal"]).Where(v => v is not null).Select(v => t.TransformPosition(new FVector(v!["X"]!.Value<float>(), v["Y"]!.Value<float>(), v["Z"]!.Value<float>()))).Select(v => new[] { v.X, v.Y, v.Z }).ToArray() };
+                    props = new() { ["@spline"] = points.Select(p => p["OutVal"]).OfType<JObject>().Select(v => t.TransformPosition(new FVector(v.Value<float>("X"), v.Value<float>("Y"), v.Value<float>("Z")))).Select(v => new[] { v.X, v.Y, v.Z }).ToArray() };
                 }
                 else if (props.Count > 0 && shape != root)
                 {
@@ -260,26 +280,6 @@ foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(LocationFolder
 WriteJson("world.json", new { actors, classes, assets, locations });
 Console.Error.WriteLine($"{classes.Count} classes, {assets.Count} data assets, {locations.Count} named places");
 
-// --- icons ----------------------------------------------------------------------------------
-
-var iconDir = Path.Combine(outDir, "icons");
-Directory.CreateDirectory(iconDir);
-var icons = 0;
-foreach (var (path, asset) in assets)
-{
-    foreach (var texture in Descendants(JToken.FromObject(asset)).OfType<JValue>().Select(v => v.Value as string).Where(s => s is not null && s.StartsWith("Texture2D'")))
-    {
-        var texturePath = texture![(texture.IndexOf('@') + 1)..].Trim();
-        var file = Path.Combine(iconDir, texturePath[(texturePath.LastIndexOf('/') + 1)..].Split('.')[0] + ".png");
-        if (File.Exists(file) || !provider.TryLoadPackageObject<UTexture2D>(texturePath.Split('.')[0], out var loaded)) continue;
-        if (TextureDecoder.Decode(loaded) is not { } decoded) continue;
-        using var bitmap = decoded.ToSkBitmap();
-        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-        File.WriteAllBytes(file, png.ToArray());
-        icons++;
-    }
-}
-Console.Error.WriteLine($"{icons} icons");
 return 0;
 
 // --- helpers --------------------------------------------------------------------------------

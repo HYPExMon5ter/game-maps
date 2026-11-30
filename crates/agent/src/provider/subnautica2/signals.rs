@@ -81,8 +81,9 @@ pub struct Signals {
     /// Each signal's name, by its id and the text it was read from: reading one makes the
     /// game allocate a string, so it's done once per name.
     names: HashMap<(Guid, usize), String>,
-    /// Each kind of ping, by its data asset.
-    kinds: HashMap<Obj, String>,
+    /// Each kind of ping, by its data asset: the kind's tag, and the asset's name, which
+    /// the map pack has the kind's icon under.
+    kinds: HashMap<Obj, (String, String)>,
     /// An empty text, for pings made from the app.
     no_name: Option<Vec<u8>>,
 }
@@ -113,7 +114,7 @@ impl Signals {
         for i in 0..pings.num as usize {
             let ping = pings.data as usize + i * m.ping_size;
             let Some(data) = ue.get_obj(ping, &m.data) else { continue };
-            let kind = self.kinds.entry(data).or_insert_with(|| ue.fname(ue.get::<FName>(data, &m.tag))).clone();
+            let (kind, icon) = self.kinds.entry(data).or_insert_with(|| (ue.fname(ue.get::<FName>(data, &m.tag)), ue.name(data))).clone();
             if PASSING_PINGS.contains(&kind.as_str()) {
                 continue;
             }
@@ -142,7 +143,7 @@ impl Signals {
                     n
                 }
             };
-            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(&kind, &name)), icon: Some(icon(&kind)), position });
+            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(&kind, &name)), icon: Some(icon), position });
         }
         out
     }
@@ -207,11 +208,6 @@ fn kind_name(kind: &str) -> String {
     out
 }
 
-/// The icon the map pack has for a kind of ping: `Ping.Blight.Core` is `ping-blight-core`.
-fn icon(kind: &str) -> String {
-    kind.to_ascii_lowercase().replace('.', "-")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,11 +222,5 @@ mod tests {
         assert_eq!(label("Ping.Player", ""), "Ping");
         assert_eq!(label("Ping.PlayerDeath", "Blake"), "Blake's black box");
         assert_eq!(label("Ping", ""), "Signal");
-    }
-
-    #[test]
-    fn names_icons_after_the_kind() {
-        assert_eq!(icon("Ping.Blight.Core"), "ping-blight-core");
-        assert_eq!(icon("Ping.Lifepod"), "ping-lifepod");
     }
 }

@@ -9,7 +9,8 @@ The game has no map of its own, so this draws one: a chart of the seabed seen fr
   `meshes.bin`, `instances.bin`): most of what a diver sees as terrain is rock meshes set
   on the seabed, not the seabed itself,
 - every actor (`world.json`), for the edge of the world and the zones the game fills with
-  life, which stand for its biomes.
+  life, which stand for its biomes,
+- the picture of each kind of signal on the game's HUD (`icons/`), for live markers.
 
 Everything solid is drawn from straight above on the GPU (`topdown.py`), which gives the
 height of the topmost surface per pixel. The chart is coloured by depth, shaded as relief
@@ -29,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 
 import contourpy
@@ -38,6 +40,7 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
+from icons import trim_icon, write_icon_index  # noqa: E402
 from tiles import write_tiles, write_tiles_meta  # noqa: E402
 from topdown import TopDownRenderer  # noqa: E402
 
@@ -450,6 +453,21 @@ def write_biomes(world: dict, playable: np.ndarray, out: str) -> list[dict]:
     return [{"id": k, "name": names[k - 1], "color": REGION_COLORS[names[k - 1]]} for k in sorted(outlines)]
 
 
+def write_icons(data: str, out: str) -> int:
+    """The game's signal icons, each under its data asset's name, which is what the agent
+    names a live marker's icon by. Returns how many."""
+    src = os.path.join(data, "icons")
+    dst = os.path.join(out, "icons", "game")
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
+    os.makedirs(dst)
+    names = sorted(n for n in os.listdir(src) if n.endswith(".png"))
+    for name in names:
+        trim_icon(Image.open(os.path.join(src, name)).convert("RGBA")).save(os.path.join(dst, name))
+    write_icon_index(dst)
+    return len(names)
+
+
 def write_terrain(height: np.ndarray, playable: np.ndarray, out: str) -> dict:
     """The seabed as the 3D view's terrain. Open water with no bottom gets the depth of the
     deepest ground around, so the terrain has no holes."""
@@ -477,9 +495,13 @@ def main() -> None:
     ap.add_argument("--out", required=True, help="games/subnautica-2")
     ap.add_argument("--preview-only", action="store_true", help="write preview.png and stop")
     ap.add_argument("--preview-size", type=int, default=2048, help="pixels per side of --preview-only's picture")
+    ap.add_argument("--icons-only", action="store_true", help="write the signal icons and stop")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     world = load_world(args.data)
+    if args.icons_only:
+        print(f"{write_icons(args.data, args.out)} icons")
+        return
     renderer = load_scene(args.data)
     if args.preview_only:
         color, height = render_scene(renderer, args.preview_size)
@@ -492,6 +514,7 @@ def main() -> None:
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     img.resize((2048, 2048), Image.LANCZOS).save(os.path.join(args.out, "preview.png"))
     biomes = write_biomes(world, playable, args.out)
+    write_icons(args.data, args.out)
     terrain = write_terrain(height, playable, args.out)
     mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
     print(f"tiles z{zooms[0]}..{zooms[1]}, terrain z{terrain['minNativeZoom']}..{terrain['maxNativeZoom']} ({terrain['minHeight']} to {terrain['maxHeight']} m)")
