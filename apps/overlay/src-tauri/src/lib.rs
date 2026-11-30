@@ -239,13 +239,14 @@ fn game_ping(link: State<'_, Arc<AgentLink>>, position: Vec3) -> Result<(), Stri
     link.game_ping(position)
 }
 
-/// Dev tooling: scans the loaded world and saves it as JSON under `exports/`.
-/// Returns the file path. `tools/pins` turns exports into a game's pin data.
+/// Sets the game's own waypoint to `position`, or clears it with `None`.
 #[tauri::command]
 fn set_game_waypoint(link: State<'_, Arc<AgentLink>>, position: Option<Vec3>) -> Result<(), String> {
     link.set_game_waypoint(position)
 }
 
+/// Dev tooling: scans the loaded world and saves it as JSON under `exports/`.
+/// Returns the file path. `tools/pins` turns exports into a game's pin data.
 #[tauri::command]
 async fn export_world(link: State<'_, Arc<AgentLink>>, paths: State<'_, Paths>) -> Result<String, String> {
     let export = link.inner().clone().export_world().await?;

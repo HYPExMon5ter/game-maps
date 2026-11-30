@@ -280,6 +280,13 @@ foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(LocationFolder
 WriteJson("world.json", new { actors, classes, assets, locations });
 Console.Error.WriteLine($"{classes.Count} classes, {assets.Count} data assets, {locations.Count} named places");
 
+// Everything that could be read is written, for a look at what's wrong, but a map built
+// from it would have holes where the levels are missing.
+if (failed > 0)
+{
+    Console.Error.WriteLine($"{failed} levels couldn't be read: the output is incomplete, don't build a map from it");
+    return 1;
+}
 return 0;
 
 // --- helpers --------------------------------------------------------------------------------
