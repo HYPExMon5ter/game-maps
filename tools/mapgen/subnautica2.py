@@ -14,8 +14,9 @@ The game has no map of its own, so this draws one: a chart of the seabed seen fr
 
 Everything solid is drawn from straight above on the GPU (`topdown.py`), which gives the
 height of the topmost surface per pixel. The chart is coloured by depth, shaded as relief
-and lined with depth contours; coral and what people built (wrecks, bases, ruins) keep a
-tint of their own. Plants are left out: a kelp forest isn't terrain.
+and lined with depth contours; coral, what people built (wrecks, bases, ruins) and the
+tar that runs through the Tar Delta keep a tint of their own. Plants are left out: a kelp
+forest isn't terrain.
 
 Positions in the data are Unreal's (centimetres, Z up). The map's are metres with east
 +X and north -Y, as the game's compass has them, which is also how the agent reports
@@ -47,9 +48,10 @@ from topdown import TopDownRenderer  # noqa: E402
 # The map's id in game.json, which the 3D index is keyed by.
 MAP_ID = "world"
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
-# The map's square, metres. Today's world is 2.7 km by 1.1 km in the middle of it; the room
-# to the north is where the level already has the next chapter's region blocked out.
-# Explored areas are kept per map square, so it shouldn't have to grow with every update.
+# The map's square, metres. Today's world is 2.7 km by 1.9 km in the middle of it (the Tar
+# Delta took 0.8 km of the room to the north); the rest of that room is where the level
+# has the next region blocked out. Explored areas are kept per map square, so it shouldn't
+# have to grow with every update.
 MIN_EAST, MAX_EAST = -4095.0, -695.0
 MIN_NORTH, MAX_NORTH = -5700.0, -2300.0
 WORLD = MAX_EAST - MIN_EAST
@@ -87,22 +89,30 @@ LAND_COLOR = (196, 182, 138)
 VOID_COLOR = (5, 10, 28)
 CORAL_COLOR = (232, 128, 142)
 STRUCTURE_COLOR = (226, 208, 150)
+TAR_COLOR = (30, 24, 26)
 
-# What a mesh is, by its name: only these are drawn. Rock is the seabed's own colour,
-# coral and structures keep a tint.
-ROCK = re.compile(r"Rock|Tufa|Cliff|Cave|Spire|Dolerite|Ground|Sand|Scree|Rubble|Limestone|Boulder|Stalactite|Plateau|TarLake|Striated|RootSegment|RootBranch|RootVent|Pillow|Dune|Canal", re.I)
-CORAL = re.compile(r"CoralDome(?!Growth)|SuperCoral_Core|CoralPlating|CoralTubes|CoralCabbage|CoralBranchingTree", re.I)
-STRUCTURE = re.compile(r"ShipWreck|Cicada|Corridor|Room_|Foundations|InteriorWall|InteriorArch|Axum|LifepodBay|Lifepod|Hatch|Roof_|Wall_|BrokenFloor|Trident|ClamFarm|Alterra|PipeLarge|Bunker", re.I)
+# What a mesh is, by its name: only these are drawn. Rock is the seabed's own colour;
+# coral, structures and tar keep a tint.
+ROCK = re.compile(r"Rock|Tufa|Cliff|Cave|Spire|Dolerite|Ground|Sand|Scree|Rubble|Limestone|Boulder|Stalactite|Plateau|Striated|RootSegment|RootBranch|RootVent|RootIntersection|Pillow|Dune|Canal|Crater|MicMat", re.I)
+# The shells of the Great Jaws count as coral: clams tens of metres across, rooted in place.
+CORAL = re.compile(r"CoralDome(?!Growth)|SuperCoral_Core|CoralPlating|CoralTubes|CoralCabbage|CoralBranchingTree|Clamthulu_01_Shell|ClamDead_\d", re.I)
+STRUCTURE = re.compile(r"Wreck|Cicada|Corridor|Room_|Foundations|InteriorWall|InteriorArch|Axum|LifepodBay|Lifepod|Hatch|Roof_|Wall_|BrokenFloor|Trident|ClamFarm|Alterra|PipeLarge|Bunker|ControlTower|FarmHouse|FarmShed", re.I)
+# Tar lies on the seabed in lakes, runs down it in rivers and drops off its ledges.
+TAR = re.compile(r"TarLake|TarRiver|TarFall", re.I)
 # Never drawn, whatever else their names say: merged stand-ins for far-away scenery (the
-# same rocks twice), helpers, and plain shapes used as volumes and blockouts.
-NOT_SCENERY = re.compile(r"HLODLayer|Decal|Collision|^(SM_)?(Cube|Cylinder|Sphere|Plane|StaticMesh|Cone)(_|$)|Resource_|Grass|Kelp|Algae|Moss|Vine|Plant|Node$", re.I)
+# same rocks twice), helpers, and plain shapes used as volumes and blockouts. A power
+# plant isn't a plant.
+NOT_SCENERY = re.compile(r"HLODLayer|Decal|Collision|^(SM_)?(Cube|Cylinder|Sphere|Plane|StaticMesh|Cone)(_|$)|Resource_|Grass|Kelp|Algae|Moss|Vine|(?<!Power)Plant|Node$", re.I)
 
 # The tints meshes are drawn with, to tell what the topmost surface at a pixel is: the
 # renderer's light scales every channel alike, so the channels' ratios survive it.
-CLASS_TINT = {"rock": (0.8, 0.8, 0.8, 1.0), "coral": (0.8, 0.4, 0.4, 1.0), "structure": (0.4, 0.4, 0.8, 1.0)}
+CLASS_TINT = {"rock": (0.8, 0.8, 0.8, 1.0), "coral": (0.8, 0.4, 0.4, 1.0), "structure": (0.4, 0.4, 0.8, 1.0), "tar": (0.8, 0.8, 0.4, 1.0)}
 
 # The zones the game fills with life name a region each; these are the names players
-# know them by. The game itself shows none.
+# know them by. The game shows none, and its own names for them are its developers'
+# ("CG - Tufa Towers", "Scorpius"): those say which region is which (the Power Plant's is
+# "OR - Power Plant"), not what to call it. The Tar Delta is one region to the game, with
+# nothing that tells its named parts (Great Jaw Farms, Tar Trenches, …) apart.
 REGION_NAMES = {
     "DA_CGShallows": "Shallows",
     "DA_CGPlateaus": "Plateaus",
@@ -113,9 +123,12 @@ REGION_NAMES = {
     "DA_CGNorthRaceway": "North Raceway",
     "DA_CGSouthRaceway": "South Raceway",
     "DA_CGBlightedCoral": "Blighted Coral",
-    "DA_AR-PowerPlant": "Metal Farms",
-    "DA_AR-Observatory": "Overgrown Ruins",
+    "DA_AR-PowerPlant": "Power Plant",
+    "DA_AR-Observatory": "Observatory Island",
     "DA_AR-RootCanyon": "Root Canyon",
+    "DA_Scorpius": "Tar Delta",
+    # The basin between the Coral Gardens and the delta, which the tar runs down into.
+    "DA_SparsePlainsTest": "Tar Delta",
 }
 # `game.json`'s colour for each, for the map's biome layer.
 REGION_COLORS = {
@@ -128,9 +141,10 @@ REGION_COLORS = {
     "North Raceway": "#6fb7e8",
     "South Raceway": "#5a9bd8",
     "Blighted Coral": "#9ccc65",
-    "Metal Farms": "#e0c060",
-    "Overgrown Ruins": "#66bb6a",
+    "Power Plant": "#e0c060",
+    "Observatory Island": "#66bb6a",
     "Root Canyon": "#a1887f",
+    "Tar Delta": "#b085f5",
 }
 
 
@@ -173,6 +187,8 @@ def mesh_class(name: str) -> str | None:
     """What a mesh is drawn as, or `None` for one that's left out."""
     if NOT_SCENERY.search(name):
         return None
+    if TAR.search(name):
+        return "tar"
     if STRUCTURE.search(name):
         return "structure"
     if CORAL.search(name):
@@ -222,7 +238,7 @@ def load_scene(data: str) -> TopDownRenderer:
     matrices = map_matrices(copies["matrix"])
     inside = in_square(matrices[:, 0, 3], matrices[:, 2, 3], margin=200.0)
     blob = np.memmap(os.path.join(data, "meshes.bin"), dtype=np.uint8, mode="r")
-    drawn = {"rock": 0, "coral": 0, "structure": 0}
+    drawn = dict.fromkeys(CLASS_TINT, 0)
     for index, mesh in enumerate(meshes):
         kind = mesh_class(mesh["name"])
         which = inside & (copies["mesh"] == index)
@@ -257,14 +273,15 @@ def render_scene(renderer: TopDownRenderer, size: int) -> tuple[np.ndarray, np.n
 # --- the chart -----------------------------------------------------------------------------
 
 
-def surface_classes(color: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Where the topmost surface is coral, and where it's a structure, from the tints the
-    meshes were drawn with (see `CLASS_TINT`)."""
+def surface_classes(color: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Where the topmost surface is coral, where it's a structure and where it's tar, from
+    the tints the meshes were drawn with (see `CLASS_TINT`)."""
     r, g, b = (color[..., i].astype(np.float32) for i in range(3))
     lit = np.maximum(np.maximum(r, g), b) > 0
     coral = lit & (g < r * 0.75)
     structure = lit & (r < b * 0.75)
-    return coral, structure
+    tar = lit & (b < g * 0.75)
+    return coral, structure, tar
 
 
 def tint(depth: np.ndarray) -> np.ndarray:
@@ -320,9 +337,10 @@ def compose(color: np.ndarray, height: np.ndarray, playable: np.ndarray) -> Imag
     depth = np.clip(SEA_LEVEL - smooth, 0.0, None)
     img = tint(depth)
     img = np.where((smooth > SEA_LEVEL + 0.5)[..., None], np.asarray(LAND_COLOR, dtype=np.float32), img)
-    coral, structure = surface_classes(color)
+    coral, structure, tar = surface_classes(color)
     img = blend(img, CORAL_COLOR, 0.45 * ndimage.gaussian_filter((coral & known).astype(np.float32), 0.8))
     img = blend(img, STRUCTURE_COLOR, 0.55 * ndimage.gaussian_filter((structure & known).astype(np.float32), 0.6))
+    img = blend(img, TAR_COLOR, 0.8 * ndimage.gaussian_filter((tar & known).astype(np.float32), 0.6))
     shade = hillshade(smooth, per_pixel)
     img *= np.clip(0.42 + 0.58 * shade, 0.3, 1.5)[..., None]
     # Contours are pixels wide: drawn on the heights at the picture's own scale.
@@ -386,6 +404,19 @@ def region_zones(world: dict) -> list[dict]:
     return zones
 
 
+def unnamed_regions(world: dict) -> dict[str, str | None]:
+    """The regions zones name that have no name in `REGION_NAMES`, each with the game's
+    own name for it: a game update's new region, which would otherwise be left off the map
+    without a word."""
+    found = {}
+    for actor in world["actors"]:
+        region = actor["props"].get("Region", "").rsplit(".", 1)[-1] if actor["cls"] == "UWEBoxWorldZone" else ""
+        if region and region not in REGION_NAMES and region not in found:
+            asset = next((a for path, a in world.get("assets", {}).items() if path.endswith(f".{region}")), {})
+            found[region] = asset.get("props", {}).get("DisplayName")
+    return found
+
+
 def region_grid(zones: list[dict], names: list[str], playable: np.ndarray) -> np.ndarray:
     """Each biome cell's region (1-based index into `names`, 0 for none), row 0 south.
     Where zones overlap, the one reaching highest counts: the map is seen from above."""
@@ -443,7 +474,10 @@ def biome_outlines(grid: np.ndarray) -> dict:
 def write_biomes(world: dict, playable: np.ndarray, out: str) -> list[dict]:
     """`biomes.bin` and `biomes.json`; returns `game.json`'s `biomes` list."""
     zones = region_zones(world)
-    names = [n for n in REGION_NAMES.values() if any(z["name"] == n for z in zones)]
+    for region, game_name in unnamed_regions(world).items():
+        print(f"region {region} (the game's name for it: {game_name}) has no name in REGION_NAMES: its zones are left off the map")
+    # Each name once: two of the game's regions can be one to players.
+    names = [n for n in dict.fromkeys(REGION_NAMES.values()) if any(z["name"] == n for z in zones)]
     grid = region_grid(zones, names, playable)
     with open(os.path.join(out, "biomes.bin"), "wb") as f:
         f.write(grid.tobytes())

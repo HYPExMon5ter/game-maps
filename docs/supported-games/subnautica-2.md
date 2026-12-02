@@ -19,7 +19,7 @@ the creatures around you live.**
 | | |
 |---|---|
 | **Map** | A chart of the seabed drawn from the game's terrain: coloured by depth, with relief and depth contours, coral, wrecks and ruins, and the biomes named |
-| **Pins** | About 10,400: blueprint fragments, data cards, black boxes, story signals, wrecks, bunkers, bases, caves, oxygen sources, supply crates, and every resource deposit and node |
+| **Pins** | About 18,200: blueprint fragments, data cards, black boxes, audio logs, story signals, wrecks, bunkers, bases, caves, Great Jaws, oxygen sources, supply crates, and every resource deposit, node and plant that grows back |
 | **Depth** | How deep you are on the mini-map, how deep each pin is, and how far up or down what you're tracking is |
 | **Live location** | You, other players, nearby creatures, and the game's own signals: beacons, bases, vehicles, the lifepod |
 | **Teleport** | To any pin at its depth, or to the surface over any spot on the map |

@@ -29,6 +29,12 @@ WORLD = {
         "/Game/Data/DA_Tunic_ScanData.DA_Tunic_ScanData": asset("UWEScanData", Name="Oxygen Tunic", ScanObjectType="EScanObjectType::Organic"),
         "/Game/Data/DA_AirTankRecipe.DA_AirTankRecipe": asset("UWECraftingRecipe", Name="High Capacity Air Tank"),
         "/Game/Data/DA_MoonPool_ItemBrushData.DA_MoonPool_ItemBrushData": asset("SN2ItemBrushActionData", AllowedInside=True),
+        "/Game/Data/DA_Spotlight_ScanData.DA_Spotlight_ScanData": asset("UWEScanData", Name="Spotlight", ScanObjectType="EScanObjectType::Tech", **{"ConsolationItemPrize[0].Value": 1}),
+        "/Game/Data/DA_Harp_ScanData.DA_Harp_ScanData": asset("UWEScanData", Name="Leviathan Harp", ScanObjectType="EScanObjectType::Tech"),
+        "/Game/Data/DA_Pouch_ItemType.DA_Pouch_ItemType": asset("UWEItemType", Name="Acidic Raion Pouch"),
+        "/Game/Data/DA_Sac_ItemType.DA_Sac_ItemType": asset("UWEItemType", Name="Medical Gel Sac"),
+        "/Game/Data/DA_Clathrate_ScanData.DA_Clathrate_ScanData": asset("UWEScanData", Name="Methane Clathrate", ScanObjectType="EScanObjectType::Inorganic"),
+        "/Game/Data/DA_Curio_ScanData.DA_Curio_ScanData": asset("UWEScanData", Name="Collector Curio", ScanObjectType="EScanObjectType::Organic"),
     },
     "classes": {
         "BP_ResourceDeposit_Titanium_C": carries("UWEResonatableData'DA_TitaniumDeposit' @ /Game/Data/DA_TitaniumDeposit", "UWEScanData'DA_Titanium_ScanData' @ /Game/Data/DA_Titanium_ScanData"),
@@ -39,6 +45,19 @@ WORLD = {
         "BP_Tadpole_Seafrog_Fragment_C": carries("UWEScanData'DA_Seafrog_ScanData' @ /Game/Data/DA_Seafrog_ScanData"),
         "BP_OxygenPlant_C": carries("UWEScanData'DA_Tunic_ScanData' @ /Game/Data/DA_Tunic_ScanData"),
         "BP_Kelp_Scannable_C": carries("UWEScanData'DA_Tunic_ScanData' @ /Game/Data/DA_Tunic_ScanData"),
+        "BP_Lighting_Spotlight_C": carries("UWEScanData'DA_Spotlight_ScanData' @ /Game/Data/DA_Spotlight_ScanData"),
+        "BP_AxumHarp_C": carries("UWEScanData'DA_Harp_ScanData' @ /Game/Data/DA_Harp_ScanData"),
+        "BP_AcidAnemoneFruit_C": carries("UWEItemType'DA_Pouch_ItemType' @ /Game/Data/DA_Pouch_ItemType"),
+        "BP_AcidAnemone_MedigelSac_C": carries("UWEItemType'DA_Sac_ItemType' @ /Game/Data/DA_Sac_ItemType"),
+        "BP_AcidAnemone_C": {"parts": {
+            "Seed_0": {"cls": "UWESeedComponent", "props": {"SeedClass": "soft @ /Game/Blueprints/Resources/BP_AcidAnemoneFruit.BP_AcidAnemoneFruit_C"}},
+            "Seed_1": {"cls": "UWESeedComponent", "props": {"SeedClass": "soft @ /Game/Blueprints/Resources/BP_AcidAnemoneFruit.BP_AcidAnemoneFruit_C"}},
+            "Seed_2": {"cls": "UWESeedComponent", "props": {"SeedClass": "soft @ /Game/Blueprints/Resources/BP_AcidAnemone_MedigelSac.BP_AcidAnemone_MedigelSac_C"}},
+        }},
+        "BP_Mega_Methane_Clathrate_C": {"path": "/Game/Blueprints/Resources/MegaResources/BP_Mega_Methane_Clathrate.BP_Mega_Methane_Clathrate_C", **carries("UWEScanData'DA_Clathrate_ScanData' @ /Game/Data/DA_Clathrate_ScanData")},
+        "BP_MethaneClathrateSpawner_C": {"parts": {"Seed": {"cls": "UWESeedComponent", "props": {"SeedClass": "soft @ /Game/Blueprints/Resources/MegaResources/BP_Mega_Methane_Clathrate.BP_Mega_Methane_Clathrate_C"}}}},
+        "BP_MembraneSpawner_C": {"parts": {"Seed": {"cls": "UWESeedComponent", "props": {"SeedClass": "soft @ /Game/Blueprints/World/BP_Membrane.BP_Membrane_C"}}}},
+        "BP_CollectorCurio_C": {"path": "/Game/Blueprints/Resources/MegaResources/BP_CollectorCurio.BP_CollectorCurio_C", **carries("UWEScanData'DA_Curio_ScanData' @ /Game/Data/DA_Curio_ScanData")},
     },
 }
 
@@ -86,6 +105,26 @@ class Categories(unittest.TestCase):
         self.assertEqual(classify(actor("BP_Tadpole_Seafrog_Fragment_C")), ("fragment", "Seafrog Chassis Fragment", None))
         # A scannable plant isn't a blueprint.
         self.assertIsNone(classify(actor("BP_Kelp_Scannable_C")))
+        # Whatever it's called, what the scanner pays for once it's known is one.
+        self.assertEqual(classify(actor("BP_Lighting_Spotlight_C")), ("fragment", "Spotlight", None))
+
+    def test_technology_that_is_no_blueprint_is_a_databank_scan(self):
+        self.assertEqual(classify(actor("BP_AxumHarp_C")), ("scan", "Leviathan Harp", None))
+
+    def test_what_grows_back_is_named_by_what_it_grows(self):
+        self.assertEqual(classify(actor("BP_AcidAnemone_C")), ("regrowing", "Acidic Raion Pouch, Medical Gel Sac", None))
+        # With no item of its own, by what the scanner calls it.
+        self.assertEqual(classify(actor("BP_MethaneClathrateSpawner_C")), ("regrowing", "Methane Clathrate", None))
+        # Growing nothing with a name isn't growing a resource.
+        self.assertIsNone(classify(actor("BP_MembraneSpawner_C")))
+
+    def test_resources_carried_by_hand_take_the_scanners_name(self):
+        self.assertEqual(classify(actor("BP_CollectorCurio_C")), ("loose", "Collector Curio", None))
+
+    def test_great_jaws_young_and_grown(self):
+        self.assertEqual(classify(actor("BP_Clamthulu_C")), ("great-jaw", "Great Jaw", None))
+        self.assertEqual(classify(actor("BP_BabyClamthulu_01_Static_C")), ("great-jaw", "Great Jaw", None))
+        self.assertIsNone(classify(actor("BP_ClamthuluMembraneSpawner_C")))
 
     def test_oxygen_sources_are_named_as_the_scanner_names_them(self):
         self.assertEqual(classify(actor("BP_OxygenPlant_C")), ("oxygen", "Oxygen Tunic", None))
@@ -97,6 +136,13 @@ class Categories(unittest.TestCase):
         self.assertEqual(classify(actor("BP_NarrativeSignal_C", props={"SignalText": "Camp One"})), ("signal", "Camp One", None))
         self.assertIsNone(classify(actor("BP_NarrativeSignal_C", props={"SignalText": "Placeholder Big Sub Construction Site"})))
         self.assertIsNone(classify(actor("BP_Blackbox_Clickable_01a_C")))
+        asked = actor("BP_Blackbox_Clickable_01a_C", parts={"Text": {"cls": "BPC_ProximityTextComponent_C", "props": {"VisibleText": "Investigate Blackbox - Quaker"}}})
+        self.assertEqual(classify(asked), ("black-box", "Quaker", None))
+
+    def test_audio_logs_take_their_text(self):
+        log = actor("BP_Nrtv_QuartzChip_AxumRecorderPH_C", parts={"Text": {"cls": "BPC_ProximityTextComponent_C", "props": {"VisibleText": 'Nahema - "Day one"'}}})
+        self.assertEqual(classify(log), ("log", 'Nahema - "Day one"', None))
+        self.assertIsNone(classify(actor("BP_Nrtv_QuartzChip_C")))
 
     def test_data_cards_say_what_they_unlock(self):
         card = actor(
