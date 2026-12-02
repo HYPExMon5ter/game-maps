@@ -160,7 +160,7 @@ See [Enshrouded](games/enshrouded.md#map-data).
 
 ### Subnautica 2
 
-Everything comes from the game's files (Unreal Engine 5.6 packages, read with CUE4Parse
+Everything comes from the game's files (Unreal Engine 5.7 packages, read with CUE4Parse
 like Grounded 2's, with the same type mappings and Oodle library); no in-game step. The
 game has no map of its own: the tools draw the seabed from above on the GPU (moderngl),
 from its height fields and the meshes standing on it.

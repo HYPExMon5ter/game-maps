@@ -10,17 +10,17 @@
 //   icons/*.png                     the picture of each kind of signal on the game's HUD
 //
 // Usage:
-//   dotnet run -c Release -- --game <Subnautica2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir> [--engine GAME_UE5_6]
+//   dotnet run -c Release -- --game <Subnautica2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir> [--engine GAME_Subnautica2]
 //
 // The game saves its packages without property names, so reading them needs type
 // mappings: a development build of the agent writes them to %TEMP%\game-maps-unreal.usmap
 // while the game runs (see docs/games/subnautica-2.md). The packages are Oodle-compressed;
 // any game's oo2core_*_win64.dll will do.
 //
-// `--engine` is the engine version the game's files are read as, one of CUE4Parse's `EGame`
-// names: the game's own engine version (the first line of its log says which), unless the
-// game changed the formats, which is what `GAME_Subnautica2` is for. A wrong one shows as
-// meshes that can't be read.
+// `--engine` is what the game's files are read as, one of CUE4Parse's `EGame` names:
+// `GAME_Subnautica2`, its profile for this game's own build of the engine, since the Tar
+// Trek update (Unreal 5.7). The builds before it (5.6) read as plain `GAME_UE5_6`. A wrong
+// one shows as meshes that can't be read.
 //
 // Positions are written as the game has them: Unreal centimetres, Z up. The Python tools
 // turn them into the map's metres (see tools/mapgen/subnautica2.py).
@@ -45,7 +45,7 @@ var opts = ParseArgs(args);
 string Opt(string name) => opts.TryGetValue(name, out var v) ? v : throw new ArgumentException($"--{name} is required");
 
 OodleHelper.Initialize(Opt("oodle"));
-var engine = Enum.Parse<EGame>(opts.GetValueOrDefault("engine", "GAME_UE5_6"));
+var engine = Enum.Parse<EGame>(opts.GetValueOrDefault("engine", "GAME_Subnautica2"));
 var provider = new DefaultFileProvider(Path.Combine(Opt("game"), "Subnautica2", "Content", "Paks"), SearchOption.TopDirectoryOnly, new VersionContainer(engine), StringComparer.OrdinalIgnoreCase);
 provider.Initialize();
 provider.MappingsContainer = new FileUsmapTypeMappingsProvider(Opt("mappings"));
@@ -58,6 +58,9 @@ const string MainLevel = "Subnautica2/Content/Maps/Main/L_Main";
 const string CellFolder = MainLevel + "/_Generated_/";
 const string LocationFolder = "Subnautica2/Content/Data/GotoLocations/";
 const string PingFolder = "Subnautica2/Content/Data/Pings/";
+// The regions the level's zones belong to. A zone only names its region's path, so these
+// are read whether or not anything holds them loaded: each has the region's own name.
+const string RegionFolder = "/Game/Data/WorldPopulation2/Regions/";
 
 // A mesh is kept at the first level of detail this light, or its last.
 const int MaxTriangles = 3000;
@@ -245,6 +248,9 @@ while (pending.TryDequeue(out var entry))
         }
         var props = Describe(Json(export));
         if (props.Count > 0) parts[export.Name] = new { cls = export.Class?.Name.ToString(), props };
+        // What a part grows (a resource that comes back) is a class nothing has placed.
+        if (props.GetValueOrDefault("SeedClass") is string seed && seed.StartsWith("soft @ /Game/") && seed[(seed.LastIndexOf('.') + 1)..] is { } seedClass && !classes.ContainsKey(seedClass))
+            pending.Enqueue(new(seedClass, seed["soft @ ".Length..]));
     }
     classes[cls] = new { path, parent, parts };
 }
@@ -442,7 +448,12 @@ object? Leaf(JToken token)
                 }
                 return text;
             }
-            if (o["AssetPathName"] is JValue soft) return soft.ToString() is { Length: > 0 } s && s != "None" ? $"soft @ {s}" : null;
+            if (o["AssetPathName"] is JValue soft)
+            {
+                if (soft.ToString() is not { Length: > 0 } s || s == "None") return null;
+                if (s.StartsWith(RegionFolder)) assetPaths.Add(s);
+                return $"soft @ {s}";
+            }
             if (o["LocalizedString"] is JValue localized) return localized.ToString();
             if (o["SourceString"] is JValue source) return source.ToString();
             if (o["CultureInvariantString"] is JValue invariant) return invariant.ToString();

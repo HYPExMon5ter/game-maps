@@ -35,9 +35,21 @@ class Meshes(unittest.TestCase):
         self.assertEqual(subnautica2.mesh_class("SM_CG_CoralDome_02a"), "coral")
         self.assertEqual(subnautica2.mesh_class("SM_ShipWreck_OuterShell_Structure_01a"), "structure")
         self.assertEqual(subnautica2.mesh_class("SM_Corridor_Straight_Wall_Mid_Exterior_A"), "structure")
+        self.assertEqual(subnautica2.mesh_class("SM_FarmHouse_01a"), "structure")
+        self.assertEqual(subnautica2.mesh_class("SM_Clamthulu_01_Shell_Base_R"), "coral")
+
+    def test_tar_is_its_own_kind_wherever_it_lies(self):
+        for name in ("SM_OR_TarLakeDiscLarge_01a", "SM_TarRiver_Scorpius_Tier01a", "SM_SP_TarFalllBottomThin_01a"):
+            self.assertEqual(subnautica2.mesh_class(name), "tar", name)
+        # What the Axum built to carry it is a structure.
+        self.assertEqual(subnautica2.mesh_class("SM_Axum_TarChannel_03a"), "structure")
+
+    def test_a_power_plant_is_not_a_plant(self):
+        self.assertEqual(subnautica2.mesh_class("SM_Axum_PowerPlant_Arc"), "structure")
+        self.assertIsNone(subnautica2.mesh_class("SM_PlantBushFeather_01b"))
 
     def test_plants_helpers_and_stand_ins_are_left_out(self):
-        for name in ("SM_HangingKelp_01a", "SM_RuinsGrass_01a_Nanite", "SM_CG_CoralDomeGrowth_01a", "StaticMesh_L_Main_HLODLayer_Merged_12", "Cube", "SM_Resource_TitaniumNode_01a", "SM_Megajelly_01a"):
+        for name in ("SM_HangingKelp_01a", "SM_RuinsGrass_01a_Nanite", "SM_CG_CoralDomeGrowth_01a", "StaticMesh_L_Main_HLODLayer_Merged_12", "Cube", "SM_Resource_TitaniumNode_01a", "SM_Megajelly_01a", "SM_Clamthulu_01_Collision_Left", "SM_Arc_Collision_03"):
             self.assertIsNone(subnautica2.mesh_class(name), name)
 
     def test_grid_faces_cover_every_quad(self):
@@ -61,14 +73,16 @@ class Chart(unittest.TestCase):
         np.testing.assert_allclose(subnautica2.hillshade(np.zeros((8, 8), dtype=np.float32), 1.0), 1.0, atol=1e-6)
 
     def test_surfaces_are_told_apart_by_their_tint_whatever_the_light(self):
-        color = np.zeros((1, 4, 3), dtype=np.uint8)
-        for i, kind in enumerate(("rock", "coral", "structure")):
+        kinds = ("rock", "coral", "structure", "tar")
+        self.assertEqual(set(kinds), set(subnautica2.CLASS_TINT))
+        color = np.zeros((1, len(kinds) + 1, 3), dtype=np.uint8)
+        for i, kind in enumerate(kinds):
             for light in (0.6, 1.1):
                 color[0, i] = [round(c * light * 255) for c in subnautica2.CLASS_TINT[kind][:3]]
-                coral, structure = subnautica2.surface_classes(color)
-                self.assertEqual((bool(coral[0, i]), bool(structure[0, i])), (kind == "coral", kind == "structure"))
-        coral, structure = subnautica2.surface_classes(color)
-        self.assertFalse(coral[0, 3] or structure[0, 3])
+                coral, structure, tar = subnautica2.surface_classes(color)
+                self.assertEqual((bool(coral[0, i]), bool(structure[0, i]), bool(tar[0, i])), (kind == "coral", kind == "structure", kind == "tar"))
+        # Nothing drawn there at all.
+        self.assertFalse(any(found[0, -1] for found in subnautica2.surface_classes(color)))
 
     def test_gaps_take_the_nearest_height(self):
         height = np.array([[1.0, np.nan, np.nan, 9.0]], dtype=np.float32)
@@ -107,6 +121,9 @@ class Regions(unittest.TestCase):
         world = {"actors": [zone("DA_CGShallows", [east * 100, -north * 100, -2000.0], [20000.0, 5000.0, 3000.0], yaw=90.0), zone("DA_Unknown", [0, 0, 0], [1, 1, 1])]}
         zones = subnautica2.region_zones(world)
         self.assertEqual([z["name"] for z in zones], ["Shallows"])
+        # The one with no name is said, with what the game calls it.
+        world["assets"] = {"/Game/Data/WorldPopulation2/Regions/DA_Unknown.DA_Unknown": {"cls": "UWEWorldRegionDataAsset", "props": {"DisplayName": "New Place"}}}
+        self.assertEqual(subnautica2.unnamed_regions(world), {"DA_Unknown": "New Place"})
         size = int(subnautica2.WORLD / subnautica2.BIOME_CELL) * 2
         grid = subnautica2.region_grid(zones, ["Shallows"], np.ones((size, size), dtype=bool))
         cell = lambda e, n: grid[int((n - subnautica2.MIN_NORTH) / subnautica2.BIOME_CELL), int((e - subnautica2.MIN_EAST) / subnautica2.BIOME_CELL)]  # noqa: E731

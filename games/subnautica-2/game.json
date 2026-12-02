@@ -53,16 +53,17 @@
     { "id": 7, "name": "North Raceway", "color": "#6fb7e8" },
     { "id": 8, "name": "South Raceway", "color": "#5a9bd8" },
     { "id": 9, "name": "Blighted Coral", "color": "#9ccc65" },
-    { "id": 10, "name": "Metal Farms", "color": "#e0c060" },
-    { "id": 11, "name": "Overgrown Ruins", "color": "#66bb6a" },
-    { "id": 12, "name": "Root Canyon", "color": "#a1887f" }
+    { "id": 10, "name": "Power Plant", "color": "#e0c060" },
+    { "id": 11, "name": "Observatory Island", "color": "#66bb6a" },
+    { "id": 12, "name": "Root Canyon", "color": "#a1887f" },
+    { "id": 13, "name": "Tar Delta", "color": "#b085f5" }
   ],
   "groups": [
     { "id": "places", "name": "Places", "categories": ["lifepod", "base", "wreck", "bunker", "biolab", "tech-site", "tailings", "anomaly", "cave"] },
-    { "id": "story", "name": "Story", "categories": ["signal", "black-box", "terminal", "glyph", "angel-comb", "blight"] },
+    { "id": "story", "name": "Story", "categories": ["signal", "black-box", "log", "terminal", "glyph", "scan", "angel-comb", "blight"] },
     { "id": "blueprints", "name": "Blueprints & Upgrades", "categories": ["fragment", "data-card", "upgrade", "biobed"] },
-    { "id": "survival", "name": "Survival", "categories": ["oxygen", "crate", "locker", "vent", "leviathan"] },
-    { "id": "resources", "name": "Resources", "categories": ["deposit", "node", "loose"] }
+    { "id": "survival", "name": "Survival", "categories": ["oxygen", "crate", "locker", "vent", "leviathan", "great-jaw"] },
+    { "id": "resources", "name": "Resources", "categories": ["deposit", "node", "loose", "regrowing"] }
   ],
   "categories": [
     { "id": "lifepod", "name": "Lifepod", "color": "#ffca28", "icon": "builtin:anchor", "shape": "hexagon", "visible": true },
@@ -76,8 +77,10 @@
     { "id": "cave", "name": "Caves", "color": "#8d6e63", "icon": "builtin:cave", "visible": false, "visitInside": true },
     { "id": "signal", "name": "Story Signals", "color": "#fff176", "icon": "builtin:radio", "shape": "hexagon", "visible": true },
     { "id": "black-box", "name": "Black Boxes", "color": "#ff7043", "icon": "builtin:box", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "log", "name": "Audio Logs", "color": "#ffab91", "icon": "builtin:radio", "shape": "diamond", "visible": true, "autoFound": true },
     { "id": "terminal", "name": "Terminals", "color": "#80cbc4", "icon": "builtin:book", "visible": true },
     { "id": "glyph", "name": "Axum Glyphs", "color": "#ce93d8", "icon": "builtin:film", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "scan", "name": "Databank Scans", "color": "#9fa8da", "icon": "builtin:research", "shape": "diamond", "visible": true, "split": true },
     { "id": "angel-comb", "name": "Angel Combs", "color": "#f48fb1", "icon": "builtin:crown", "shape": "hexagon", "visible": true },
     { "id": "blight", "name": "Bloom Nodes & Cores", "color": "#9ccc65", "icon": "builtin:skull", "shape": "shield", "visible": true },
     { "id": "fragment", "name": "Blueprint Fragments", "color": "#4fc3f7", "icon": "builtin:blueprint", "shape": "diamond", "visible": true, "split": true },
@@ -89,8 +92,10 @@
     { "id": "locker", "name": "Supply Lockers", "color": "#d4a373", "icon": "builtin:chest", "visible": true },
     { "id": "vent", "name": "Heat Vents", "color": "#e57373", "icon": "builtin:hazard", "shape": "shield", "visible": false },
     { "id": "leviathan", "name": "Leviathan Spots", "color": "#c62828", "icon": "builtin:fish", "shape": "shield", "visible": true },
+    { "id": "great-jaw", "name": "Great Jaws", "color": "#ec407a", "icon": "builtin:hazard", "shape": "shield", "visible": true },
     { "id": "deposit", "name": "Resource Deposits", "color": "#b0bec5", "icon": "builtin:pickaxe", "visible": false, "split": true },
     { "id": "node", "name": "Resource Nodes", "color": "#9e9e9e", "icon": "builtin:hammer", "visible": false, "split": true },
-    { "id": "loose", "name": "Loose Resources", "color": "#78909c", "icon": "builtin:gem", "visible": false, "split": true }
+    { "id": "loose", "name": "Loose Resources", "color": "#78909c", "icon": "builtin:gem", "visible": false, "split": true },
+    { "id": "regrowing", "name": "Regrowing Resources", "color": "#81c784", "icon": "builtin:leaf", "visible": false, "split": true }
   ]
 }

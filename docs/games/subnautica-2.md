@@ -1,7 +1,7 @@
 # Subnautica 2
 
-Unreal Engine 5.6.1 (the game's own build of it; early access build 131439, Steam build
-25400633), Steam app 1962700, process `Subnautica2-Win64-Shipping.exe`. The game's code is
+Unreal Engine 5.7.4 (the game's own build of it; early access 0.2.0.0 "Tar Trek", build
+137997, Steam build 26494769), Steam app 1962700, process `Subnautica2-Win64-Shipping.exe`. The game's code is
 the module `Subnautica2` and about sixty `UWE*` plugins (`UWEPingSystem`,
 `UWESaveSystem`, …). No anti-cheat. Provider: `crates/agent/src/provider/subnautica2.rs`.
 
@@ -41,7 +41,7 @@ and creatures on the mini-map.
 
 Positions are Unreal centimetres; the sea's surface is Z = 0, so depth in metres is
 -Z / 100 (`seaLevel` in `game.json`, which makes the app show depths). The world is a
-single level, `L_Main`, with World Partition: 5,056 streaming cells.
+single level, `L_Main`, with World Partition: 13,201 streaming cells.
 
 The loaded save is `UWESaveGameSubsystem.SaveContext.ActiveSave` (a `UWESaveGame`): its
 `MetaData.SaveId` is the world id and `MetaData.DisplayName` its name. The subsystem is
@@ -60,39 +60,47 @@ The game has no map, so `tools/mapgen/subnautica2.py` draws one: a chart of the 
 from above, coloured by depth, shaded as relief, with depth contours every 25 m (every
 100 m stronger).
 
-What a diver sees as terrain is mostly not the seabed: the level's Landscape actors (624
-pieces) are the sand, and on them stand 184,000 copies of 2,900 static meshes, of which
+What a diver sees as terrain is mostly not the seabed: the level's Landscape actors (618
+pieces) are the sand, and on them stand 196,000 copies of 3,300 static meshes, of which
 the rocks, plateaus, spires, caves, coral domes, wrecks and ruins are the terrain. Both
 are drawn from straight above on the GPU (`tools/mapgen/topdown.py`, which draws a mesh's
 copies as instances), which gives the height of the topmost surface per pixel. Meshes are
-picked by name (`mesh_class`): rock is the seabed's colour, coral and structures keep a
-tint, plants are left out (a kelp forest isn't terrain), and so are the merged stand-ins
-the engine shows for far-away scenery, which are the same rocks again.
+picked by name (`mesh_class`): rock is the seabed's colour, coral, structures and tar keep
+a tint (the Tar Delta's lakes, rivers and falls are drawn nearly black, its Great Jaws'
+shells as coral), plants are left out (a kelp forest isn't terrain), and so are the merged
+stand-ins the engine shows for far-away scenery, which are the same rocks again.
 
-The map's square is 3.4 km a side, around today's 2.7 km by 1.1 km world. The world's edge
+The map's square is 3.4 km a side, around today's 2.7 km by 1.9 km world. The world's edge
 is the game's own boundary line (`BP_EdgeOfWorld_C`'s spline): nothing outside it is drawn
 or pinned, since the level already holds blocked-out parts of regions the game hasn't
-opened. The room north of the edge is where the next region is.
+opened. The Tar Delta (0.2.0.0) took 0.8 km of the room north of the first edge; what's
+left around the edge is for the regions to come.
 
 **Biomes.** The game shows no biome names. The zones it fills with life
 (`UWEBoxWorldZone`, 206 boxes) each name a region asset (`DA_CGShallows`,
-`DA_AR-PowerPlant`, …); the map names those as players do (`REGION_NAMES`) and outlines
-them. Which zone is "Metal Farms" and which "Overgrown Ruins" follows the wiki's order,
-not something the game says: worth checking against the game.
+`DA_AR-PowerPlant`, `DA_Scorpius`, …), whose own names are the developers' ("OR - Power
+Plant", "Scorpius"); the map names them as players do (`REGION_NAMES`) and outlines them.
+A region with no name there is left off the map, and making the map says so with the
+game's name for it: that's a new region after an update. The Tar Delta is one region in
+the data: the areas players tell apart in it (Great Jaw Farms, Tar Flats, Tar Trenches, …)
+aren't zones of their own, so the map can't outline them.
 
 **3D.** The same heights are the 3D view's terrain (`3d/dem`, 2 m pixels).
 
 ## Pins
 
 `tools/pins/subnautica2.py`, from `world.json` alone: every actor placed in the level, the
-data assets its class carries, and the texts on it. About 10,400 pins. Names come from
+data assets its class carries, and the texts on it. About 18,200 pins. Names come from
 the game's own data, not from a list:
 
 | Category | From |
 |---|---|
-| Blueprint fragments | Classes whose scan data the scanner files as technology (`UWEScanData`, `ScanObjectType::Tech`), named by it, with how many scans unlock it |
-| Resource deposits, nodes, loose resources | `BP_ResourceDeposit_*`, `BP_ResourceNode_*`, `BP_WorldPopSpawned*` and loose items, named by what they drop or are (`UWEResonatableData`, `UWEItemType`) |
-| Black boxes, story signals, terminals | Their own text (`VisibleText`, `SignalText`) |
+| Blueprint fragments | Classes whose scan data the scanner files as technology (`UWEScanData`, `ScanObjectType::Tech`) and that are scannables by name or pay a consolation prize once known, named by it, with how many scans unlock it |
+| Databank scans | The rest of what the scanner files as technology: the Leviathan Harp, the Orrery, Axum barricades |
+| Resource deposits, nodes, loose resources | `BP_ResourceDeposit_*`, `BP_ResourceNode_*`, `BP_WorldPopSpawned*` and loose items, named by what they drop or are (`UWEResonatableData`, `UWEItemType`); the ones carried by hand (`/Resources/MegaResources/`) by the scanner's name |
+| Regrowing resources | Classes that grow something back (`SeedClass` on their parts): plants, coral pads, the Great Jaws' lithium, methane clathrate, named by what they grow |
+| Black boxes, audio logs, story signals, terminals | Their own text (`VisibleText`, `SignalText`) |
+| Great Jaws | `BP_Clamthulu_C` and its young |
 | Data cards | What they unlock (`AssetToUnlock`) |
 | Wrecks, bunkers, tech sites, anomalies, tailings sites | The Scanner Station's own signals (`BP_ScannerStationSignal_C`, by tag) |
 | Abandoned bases | Their signs (`BP_AbandonedBaseSign_C`) |
@@ -101,6 +109,11 @@ the game's own data, not from a list:
 
 Resources placed by the game's world population are in the level files as placed, so no
 in-game export is needed.
+
+A pin's id is made of its category, name and position, so marks on it stand as long as
+those do. 0.2.0.0 renamed about 240 things ("Oxygen Tunic" to "Oxygen tunic", black boxes
+to their owners' full names): those pins have new ids, and marks made on the old ones
+aren't carried over.
 
 ## Teleport
 
@@ -174,6 +187,10 @@ Two throwaway single-player worlds made through the menus (synthetic clicks reac
 - teleport to a pin 560 m away at 144 m depth (it put the player in front of the Tadpole
   Fragment the pin stands for), to a pin nearby, and to a spot on the map (the surface);
 - creatures by name around the player;
+- on 0.2.0.0, with no change to the provider: attaching, location, the save, the clock,
+  signals, a ping from the app, and teleports to the Leviathan Harp in the Tar Delta
+  (570 m down), the Power Plant and the lifepod; the Tar Delta's map, biome and pins in
+  the app;
 - nothing reported at the main menu;
 - the map, pins, biome names, depth line and mini-map in the app while playing.
 
@@ -190,11 +207,17 @@ dotnet run -c Release --project tools/mapgen/subnautica2-extract -- --game "D:/S
 python -I tools/pins/subnautica2.py --out games/subnautica-2 <data dir>/world.json
 ```
 
-The extract takes about ten minutes and the map a minute or two. `--engine` is the engine
-version the files are read as (`GAME_UE5_6` by default). CUE4Parse's own
-`GAME_Subnautica2` profile is for the newer engine of the game's experimental branch: with
-it this build's meshes can't be read, which the tool says. After a game update that moves
-to another engine version, pass that version.
+The extract takes about five minutes and the map a few more. `--engine` is the engine
+version the files are read as: CUE4Parse's own `GAME_Subnautica2` profile by default,
+which reads 0.2.0.0 (UE 5.7). The game's first builds (UE 5.6) read as `GAME_UE5_6`, and
+with the wrong version meshes can't be read, which the tool says and fails on. After a
+game update that moves to another engine version, pass that version, or update CUE4Parse
+if its profile has moved on.
+
+After any game update: take the type mappings from the running game again, then run the
+three commands. Making the map names regions it has no name for, and
+`git diff --stat games/subnautica-2/pins.json` with the pin tool's counts shows what came
+and went.
 
 The packages aren't encrypted. Reading them needs the type mappings of the running game
 (see [Engine access](#engine-access)); the first map was made with the community's

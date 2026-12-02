@@ -50,13 +50,17 @@ BY_CLASS = [
     (r"^BP_HidingSpotLeviathan_C$", "leviathan", "Leviathan Hiding Spot"),
     (r"^BP_LeviathanNest", "leviathan", "Leviathan Nest"),
     (r"^BP_LeviathanRestingSpot", "leviathan", "Leviathan Resting Spot"),
+    (r"^BP_(Baby)?Clamthulu(_01_Static)?_C$", "great-jaw", "Great Jaw"),
 ]
 BY_CLASS = [(re.compile(p), c, n) for p, c, n in BY_CLASS]
 
 # Plants and vents a diver can breathe from, named as the scanner names them.
 OXYGEN_CLASSES = re.compile(r"^BP_(OxygenPlant|PlantAirSac)")
-# Scannable things: a class the scanner files under technology.
+# Scannable things: a class the scanner files under technology. One it pays for when its
+# blueprint is known already is a fragment too, whatever its name.
 FRAGMENT_CLASSES = re.compile(r"_Scannable|_Scan_|Fragment")
+# Where the resources too big for a pocket are kept: carried by hand, they're no item.
+HAND_CARRIED = "/Resources/MegaResources/"
 # The developers' named places that get a pin: the caves. The game names no cave itself,
 # so these are the names its developers go by; the rest of their list is spots for testing
 # lighting, heat and encounters, and nicknames for places that have a pin already.
@@ -126,6 +130,11 @@ class World:
     def class_asset(self, cls: str, kind: str) -> dict | None:
         """The properties of the first `kind` of data asset a class carries."""
         return next((a["props"] for a in self.class_assets(cls) if a.get("cls") == kind), None)
+
+    def grows(self, cls: str) -> list[str]:
+        """The classes a class grows and grows again once they're taken, in name order."""
+        parts = self.classes.get(cls, {}).get("parts", {}).values()
+        return sorted({p["props"]["SeedClass"].rsplit(".", 1)[-1] for p in parts if isinstance(p["props"].get("SeedClass"), str)})
 
     def edge(self) -> list[tuple[float, float]] | None:
         """The world's edge as Unreal (X, Y) points, if the level has one."""
@@ -198,7 +207,19 @@ def resource(world: World, cls: str) -> tuple[str, str] | None:
     path = world.classes.get(cls, {}).get("path", "")
     if item.get("Name") and (cls.startswith("BP_WorldPopSpawned") or "/Items/Resources/" in path):
         return "loose", item["Name"]
+    if scan.get("Name") and HAND_CARRIED in path:
+        return "loose", scan["Name"]
     return None
+
+
+def regrowing(world: World, cls: str) -> str | None:
+    """What a class grows back, by name, if it grows anything to gather."""
+    names = []
+    for seed in world.grows(cls):
+        name = (world.class_asset(seed, "UWEItemType") or {}).get("Name") or (world.class_asset(seed, "UWEScanData") or {}).get("Name")
+        if name and name not in names:
+            names.append(name)
+    return ", ".join(names) or None
 
 
 def classify(world: World, actor: dict) -> tuple[str, str, str | None] | None:
@@ -206,7 +227,10 @@ def classify(world: World, actor: dict) -> tuple[str, str, str | None] | None:
     cls = actor["cls"]
     if cls.startswith("BP_Blackbox_Clickable"):
         text = part_text(actor, "VisibleText")
-        return ("black-box", re.sub(r"^Blackbox - ", "", text), None) if text else None
+        return ("black-box", re.sub(r"^(Investigate )?Blackbox - ", "", text), None) if text else None
+    if cls.startswith("BP_Nrtv_QuartzChip"):
+        text = part_text(actor, "VisibleText")
+        return ("log", text, None) if text else None
     if cls.startswith("BP_RecipeGainDataCard"):
         names = unlock_names(world, actor)
         return ("data-card", ", ".join(names), None) if names else None
@@ -231,11 +255,18 @@ def classify(world: World, actor: dict) -> tuple[str, str, str | None] | None:
         return "blight", scan_name, None
     if OXYGEN_CLASSES.search(cls) and scan_name:
         return "oxygen", scan_name, None
-    if FRAGMENT_CLASSES.search(cls) and scan_name and str(scan.get("ScanObjectType", "")).endswith("Tech"):
+    tech = bool(scan_name) and str(scan.get("ScanObjectType", "")).endswith("Tech")
+    if tech and (FRAGMENT_CLASSES.search(cls) or any(key.startswith("ConsolationItemPrize") for key in scan)):
         needed = scan.get("NumRequired")
         return "fragment", scan_name, (f"Scan {needed} to unlock" if isinstance(needed, int) and needed > 1 else None)
     found = resource(world, cls)
-    return (*found, None) if found and found[1] else None
+    if found and found[1]:
+        return (*found, None)
+    grown = regrowing(world, cls)
+    if grown:
+        return "regrowing", grown, None
+    # Technology that's no blueprint is scanned for what the databank says of it.
+    return ("scan", scan_name, None) if tech else None
 
 
 def place_name(name: str) -> str:
