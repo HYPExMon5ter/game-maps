@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "game-maps-agent"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64 0.23.1",
  "game-maps-protocol",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "game-maps-overlay"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "game-maps-protocol",
  "image",
@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "game-maps-protocol"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "keen-runtime"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "iced-x86",
  "thiserror 2.0.21",
@@ -4953,7 +4953,7 @@ checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
 
 [[package]]
 name = "unity-runtime"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "thiserror 2.0.21",
  "windows",
@@ -4961,7 +4961,7 @@ dependencies = [
 
 [[package]]
 name = "unreal-runtime"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "thiserror 2.0.21",
  "windows",
