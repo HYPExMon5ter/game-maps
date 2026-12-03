@@ -1,7 +1,7 @@
 # Enshrouded
 
 Steam app 1203620, process `enshrouded.exe`, Keen Games' own Holistic engine (Vulkan).
-Built against Steam build 27063612 (game build 1313305, December 2026); first made for 26430625.
+Built against Steam build 27093864 (game build 1317040, December 2026); first made for 26430625.
 
 Embervale is one fixed world, 10 240 m square, so the map ships as a map pack
 (`games/enshrouded/`, see [Map data](#map-data)). Live features come from an agent provider
