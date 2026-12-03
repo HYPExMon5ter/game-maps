@@ -1,7 +1,7 @@
 # Enshrouded
 
 Steam app 1203620, process `enshrouded.exe`, Keen Games' own Holistic engine (Vulkan).
-Built against Steam build 26430625 (game build 1287369, version 1.0, November 2026).
+Built against Steam build 27063612 (game build 1313305, December 2026); first made for 26430625.
 
 Embervale is one fixed world, 10 240 m square, so the map ships as a map pack
 (`games/enshrouded/`, see [Map data](#map-data)). Live features come from an agent provider
@@ -93,8 +93,9 @@ under that lowest ground.
 
 `world.json` lists the 49 map marker types of `keen::MapMarkerRegistryResource` (with their
 icons, exported to `icons/`), the 753 templates (`keen::ecs::TemplateResource`) with a
-`keen::ecs::MapMarker` component and their labels, the item each pickup template gives, and
-where the world scene's 1601 entity chunks place every template (positions are 16.16 fixed
+`keen::ecs::MapMarker` component and their labels, the item each pickup template gives
+(its `keen::ecs::RuntimePickupItem` item id, matched to `keen::ItemInfo.itemId`; before
+client 27063612 a `PickupItem` named the item's GUID), and where the world scene's 1601 entity chunks place every template (positions are 16.16 fixed
 point per axis in the chunk records).
 
 - Map markers become pins by their type's icon (`MARKER_CATEGORIES` in
@@ -160,7 +161,7 @@ process (code may be encrypted on disk by Steam's DRM, so nothing is read from t
 | Row entities | A called function `mov rcx, [rax + records]; mov eax, [rcx + rdx*8]` after `add rdx, rdx` | `entity_records` |
 | Local player | The called check `cmp [rdx + x], ecx; sete al; ret`, and the iterator word passed in `rdx` | `local_player_check`, `local_check_word` |
 | Camera | The resource `player_camera_transform` copies whole as a `WorldTransform` (three 16-byte and one 8-byte move from one register) | `copied_transform_words` |
-| Client input builder | The function the systems `pickup_item_setup` and `server_player_input_begin_frame` both call directly (helpers called by a quarter of all systems or more aside, least-called first); among its callers' calls, the one made with `mov dword [rsp+38h], 1` to a function whose prologue saves `r9`, `r8` and `rdx` | `lib.rs`, `input_builder` |
+| Client input builder | The function the systems `pickup_item_setup` and `server_player_input_begin_frame` both call directly (helpers called by 40% of all systems or more aside, least-called first); among its callers' calls, the one made with `mov dword [rsp+38h], 1` to a function whose prologue saves `r9`, `r8` and `rdx` | `lib.rs`, `input_builder` |
 
 A query's read columns follow its reflected `reads` in order, then its `writes`. Each column
 record holds the first row's address and the stride, which is checked against the component's
@@ -170,6 +171,12 @@ engine's type index (`replicate_map_markers_for_ui` reads 8 columns for its 2 na
 components); when the strides in reflected order don't match, each read component is the
 one column with its stride, and two columns with that stride read nothing. If any lookup
 fails, that feature is off and the log says which.
+
+After a game update, the lookups can be run outside the game on a copy of its image:
+`crates/keen-runtime/examples/offline.rs` maps a dump of the running executable (taken
+before Game Maps attaches, as the agent's hooks patch system entries) at its base and runs
+them. That's how client 27063612 was fixed: the item info function had gone from under a
+quarter of the systems calling it to 26%, over the helper line then in place.
 
 ### Reads and threads
 

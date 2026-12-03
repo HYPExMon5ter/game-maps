@@ -55,7 +55,12 @@ impl Keen {
     /// Reads the executable's reflection. Scans the whole of `.rdata` (a fraction of a
     /// second in Enshrouded), so a caller tries it once.
     pub fn load() -> Result<Self> {
-        let image = Image::main().ok_or(Error::NoEngine("no main module"))?;
+        Self::from_image(Image::main().ok_or(Error::NoEngine("no main module"))?)
+    }
+
+    /// Reads the reflection of an image mapped in this process: the main executable in the
+    /// game, or a copy of the game's image mapped at its base by a tool.
+    pub fn from_image(image: Image) -> Result<Self> {
         let rdata = image.section(".rdata").ok_or(Error::NoEngine("no .rdata"))?.clone();
         // Each executable section on its own: `.text` and Steam's `.bind` have the data
         // sections between them.
@@ -139,7 +144,9 @@ impl Keen {
 /// helpers most systems call, is where the client input builder's caller is found.
 const ITEM_INFO_SYSTEMS: [&str; 2] = ["pickup_item_setup", "server_player_input_begin_frame"];
 /// A function called by this share of all systems or more is a helper, not what's looked for.
-const HELPER_SHARE: f64 = 0.25;
+/// In client 27063612 the item info function is called by 26% of the systems (193 of 755)
+/// and the helpers the two systems share by 52% or more, so the line sits between.
+const HELPER_SHARE: f64 = 0.4;
 
 impl Keen {
     /// The client's input builder, `(input, ..., mode, ...)`: it writes the local player's
