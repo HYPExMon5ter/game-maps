@@ -42,8 +42,16 @@ pub struct Image {
 impl Image {
     /// The process's main executable.
     pub fn main() -> Option<Self> {
+        let base = unsafe { GetModuleHandleW(None) }.ok()?.0 as usize;
+        Some(unsafe { Self::at(base) })
+    }
+
+    /// The image whose headers are mapped at `base`.
+    ///
+    /// # Safety
+    /// A whole PE image must be mapped at `base` and stay mapped.
+    pub unsafe fn at(base: usize) -> Self {
         unsafe {
-            let base = GetModuleHandleW(None).ok()?.0 as usize;
             let dos = &*(base as *const IMAGE_DOS_HEADER);
             let nt = &*((base + dos.e_lfanew as usize) as *const IMAGE_NT_HEADERS64);
             let len = nt.OptionalHeader.SizeOfImage as usize;
@@ -61,7 +69,7 @@ impl Image {
                     }
                 })
                 .collect();
-            Some(Self { base, len, sections })
+            Self { base, len, sections }
         }
     }
 
