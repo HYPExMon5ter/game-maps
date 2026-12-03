@@ -290,11 +290,11 @@ fn export(game: &mut Game, out: &Path) -> Result<()> {
         marker_types.push(entry);
     }
 
-    // Item names, by the item's resource GUID.
-    let mut item_names: HashMap<String, String> = HashMap::new();
+    // Item names, by the item's id.
+    let mut item_names: HashMap<u64, String> = HashMap::new();
     for item in game.resources("keen::ItemInfo", true)? {
-        if let Some(name) = text(get_str(&item.value, &["name"])) {
-            item_names.insert(item.guid.clone(), name);
+        if let (Some(id), Some(name)) = (get_u64(&item.value, &["itemId", "value"]), text(get_str(&item.value, &["name"]))) {
+            item_names.insert(id, name);
         }
     }
 
@@ -309,7 +309,7 @@ fn export(game: &mut Game, out: &Path) -> Result<()> {
         template_names.insert(t.guid.clone(), json!(name));
         let components = get(&t.value, &["components"]).and_then(Value::as_array).unwrap_or_default();
         let component = |ty: &str| components.iter().find(|c| get_str(c, &["$type"]) == Some(ty)).and_then(|c| get(c, &["$value"]));
-        if let Some(item) = component("keen::ecs::PickupItem").and_then(|p| get_str(p, &["item"])).and_then(|g| item_names.get(g)) {
+        if let Some(item) = component("keen::ecs::RuntimePickupItem").and_then(|p| get_u64(p, &["data", "itemId", "value"])).and_then(|id| item_names.get(&id)) {
             pickups.insert(t.guid.clone(), json!(item));
         }
         if let Some(marker) = component("keen::ecs::MapMarker") {

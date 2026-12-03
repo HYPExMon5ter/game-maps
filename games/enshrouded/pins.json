@@ -1,6 +1,6 @@
 {
  "version": 1,
- "gameBuild": "1287369",
+ "gameBuild": "1314962",
  "pins": [
   {
    "id": "balefire-35458b1d26",
@@ -3251,7 +3251,7 @@
   {
    "id": "enemy-camp-3001cda4b0",
    "category": "enemy-camp",
-   "name": "Traveller's Watch",
+   "name": "Traveler's Watch",
    "position": {
     "x": 4974.79,
     "y": 764.98,
@@ -4517,7 +4517,7 @@
    "name": "Gem Forge",
    "position": {
     "x": 5059.19,
-    "y": 749.5,
+    "y": 749.0,
     "z": 3352.19
    },
    "snapToGround": true
@@ -4991,6 +4991,16 @@
     "z": 5281.9
    },
    "layer": "caves"
+  },
+  {
+   "id": "gold-chest-1173e0cbd2",
+   "category": "gold-chest",
+   "name": "Golden Chest",
+   "position": {
+    "x": 4472.35,
+    "y": 684.14,
+    "z": 1647.57
+   }
   },
   {
    "id": "gold-chest-129f8f49e1",
@@ -5990,6 +6000,16 @@
    "layer": "caves"
   },
   {
+   "id": "gold-chest-54c62247f8",
+   "category": "gold-chest",
+   "name": "Golden Chest",
+   "position": {
+    "x": 9019.45,
+    "y": 1053.37,
+    "z": 3375.99
+   }
+  },
+  {
    "id": "gold-chest-54e634eca3",
    "category": "gold-chest",
    "name": "Golden Chest",
@@ -6575,16 +6595,6 @@
    }
   },
   {
-   "id": "gold-chest-72449b53b5",
-   "category": "gold-chest",
-   "name": "Golden Chest",
-   "position": {
-    "x": 9019.45,
-    "y": 1053.37,
-    "z": 3375.99
-   }
-  },
-  {
    "id": "gold-chest-72539e5180",
    "category": "gold-chest",
    "name": "Golden Chest",
@@ -6819,6 +6829,16 @@
     "z": 5477.5
    },
    "layer": "caves"
+  },
+  {
+   "id": "gold-chest-80c182c138",
+   "category": "gold-chest",
+   "name": "Golden Chest",
+   "position": {
+    "x": 8866.03,
+    "y": 1000.5,
+    "z": 3498.84
+   }
   },
   {
    "id": "gold-chest-81a745a997",
@@ -7080,7 +7100,7 @@
    "name": "Golden Chest",
    "position": {
     "x": 4685.5,
-    "y": 836.03,
+    "y": 838.53,
     "z": 3488.2
    }
   },
@@ -8268,16 +8288,6 @@
     "x": 5902.55,
     "y": 797.8,
     "z": 5140.53
-   }
-  },
-  {
-   "id": "gold-chest-dfca2f5d26",
-   "category": "gold-chest",
-   "name": "Golden Chest",
-   "position": {
-    "x": 4475.58,
-    "y": 683.6,
-    "z": 1646.47
    }
   },
   {
@@ -10529,13 +10539,13 @@
    "snapToGround": true
   },
   {
-   "id": "search-area-e06247a7c3",
+   "id": "search-area-618c1d57ea",
    "category": "search-area",
    "name": "Circular Sawblades Location",
    "position": {
-    "x": 4681.53,
-    "y": 800.32,
-    "z": 3397.14
+    "x": 4673.55,
+    "y": 802.87,
+    "z": 3457.5
    },
    "snapToGround": true
   },
@@ -12669,16 +12679,6 @@
    }
   },
   {
-   "id": "silver-chest-0377f6d42a",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4668.2,
-    "y": 791.46,
-    "z": 3443.7
-   }
-  },
-  {
    "id": "silver-chest-0391277411",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -13121,6 +13121,16 @@
     "x": 7410.02,
     "y": 1608.34,
     "z": 5949.46
+   }
+  },
+  {
+   "id": "silver-chest-0e31507e36",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 8802.42,
+    "y": 1202.18,
+    "z": 5645.52
    }
   },
   {
@@ -13711,6 +13721,16 @@
    "layer": "caves"
   },
   {
+   "id": "silver-chest-1e1641f610",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4838.43,
+    "y": 751.06,
+    "z": 1981.07
+   }
+  },
+  {
    "id": "silver-chest-1e20d06e75",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -13772,17 +13792,6 @@
    }
   },
   {
-   "id": "silver-chest-1fdf38b3ee",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4594.5,
-    "y": 682.83,
-    "z": 3990.43
-   },
-   "layer": "caves"
-  },
-  {
    "id": "silver-chest-1fe01fa826",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -13810,16 +13819,6 @@
     "x": 7942.43,
     "y": 1041.0,
     "z": 7671.46
-   }
-  },
-  {
-   "id": "silver-chest-209adc7ee3",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 3843.64,
-    "y": 784.78,
-    "z": 2688.78
    }
   },
   {
@@ -14202,17 +14201,6 @@
    }
   },
   {
-   "id": "silver-chest-26ff881451",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4562.66,
-    "y": 752.43,
-    "z": 2606.3
-   },
-   "layer": "caves"
-  },
-  {
    "id": "silver-chest-27e5d1e97c",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -14513,16 +14501,6 @@
    "layer": "caves"
   },
   {
-   "id": "silver-chest-2fc0d6e406",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4984.23,
-    "y": 805.0,
-    "z": 4316.3
-   }
-  },
-  {
    "id": "silver-chest-2fe6ae9764",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -14605,6 +14583,16 @@
    "layer": "caves"
   },
   {
+   "id": "silver-chest-33b368fca3",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4281.23,
+    "y": 637.33,
+    "z": 1221.68
+   }
+  },
+  {
    "id": "silver-chest-3406a12301",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -14632,16 +14620,6 @@
     "x": 4802.35,
     "y": 737.5,
     "z": 3737.22
-   }
-  },
-  {
-   "id": "silver-chest-3457dcd65e",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 8802.53,
-    "y": 1202.19,
-    "z": 5645.52
    }
   },
   {
@@ -14787,6 +14765,16 @@
    }
   },
   {
+   "id": "silver-chest-381b26e024",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4984.23,
+    "y": 805.0,
+    "z": 4316.3
+   }
+  },
+  {
    "id": "silver-chest-394179b747",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -14826,6 +14814,17 @@
     "x": 8129.0,
     "y": 1032.0,
     "z": 4716.25
+   },
+   "layer": "caves"
+  },
+  {
+   "id": "silver-chest-3a37031fa6",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 8630.38,
+    "y": 1285.37,
+    "z": 6382.15
    },
    "layer": "caves"
   },
@@ -15200,17 +15199,6 @@
    }
   },
   {
-   "id": "silver-chest-45fb285c19",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 8630.38,
-    "y": 1285.37,
-    "z": 6382.15
-   },
-   "layer": "caves"
-  },
-  {
    "id": "silver-chest-460b24ac52",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -15394,6 +15382,16 @@
     "x": 5084.37,
     "y": 848.37,
     "z": 4189.56
+   }
+  },
+  {
+   "id": "silver-chest-4c06230b60",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4748.55,
+    "y": 776.82,
+    "z": 2380.5
    }
   },
   {
@@ -15718,6 +15716,17 @@
    }
   },
   {
+   "id": "silver-chest-5340f91072",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 3052.67,
+    "y": 952.74,
+    "z": 3590.63
+   },
+   "layer": "caves"
+  },
+  {
    "id": "silver-chest-535b65658b",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -15797,16 +15806,6 @@
     "x": 5423.6,
     "y": 712.0,
     "z": 1735.92
-   }
-  },
-  {
-   "id": "silver-chest-553d33b0b5",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 8868.33,
-    "y": 977.43,
-    "z": 3488.93
    }
   },
   {
@@ -15974,16 +15973,6 @@
    }
   },
   {
-   "id": "silver-chest-57c336ada0",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4281.23,
-    "y": 637.33,
-    "z": 1221.68
-   }
-  },
-  {
    "id": "silver-chest-585c81fe8d",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -16043,27 +16032,6 @@
     "x": 4212.69,
     "y": 815.57,
     "z": 4310.85
-   }
-  },
-  {
-   "id": "silver-chest-591de98829",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 3052.67,
-    "y": 952.74,
-    "z": 3590.63
-   },
-   "layer": "caves"
-  },
-  {
-   "id": "silver-chest-59b3684f8b",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 3089.41,
-    "y": 802.54,
-    "z": 1857.85
    }
   },
   {
@@ -16256,6 +16224,17 @@
     "y": 1035.0,
     "z": 4559.5
    }
+  },
+  {
+   "id": "silver-chest-6081429306",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4594.5,
+    "y": 682.83,
+    "z": 3990.43
+   },
+   "layer": "caves"
   },
   {
    "id": "silver-chest-6086329a15",
@@ -16610,16 +16589,6 @@
    }
   },
   {
-   "id": "silver-chest-669cc3eccb",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 9000.5,
-    "y": 975.44,
-    "z": 3552.6
-   }
-  },
-  {
    "id": "silver-chest-66a1b52fd2",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -16764,16 +16733,6 @@
     "z": 1347.52
    },
    "layer": "caves"
-  },
-  {
-   "id": "silver-chest-6a19123e25",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4295.27,
-    "y": 750.22,
-    "z": 3711.14
-   }
   },
   {
    "id": "silver-chest-6a2d4a91da",
@@ -17062,6 +17021,16 @@
     "x": 8815.5,
     "y": 740.0,
     "z": 1878.5
+   }
+  },
+  {
+   "id": "silver-chest-7368b63469",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 2964.37,
+    "y": 810.13,
+    "z": 2232.56
    }
   },
   {
@@ -17540,6 +17509,16 @@
     "z": 2307.41
    },
    "layer": "caves"
+  },
+  {
+   "id": "silver-chest-7fbb857aab",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4613.71,
+    "y": 775.95,
+    "z": 2393.33
+   }
   },
   {
    "id": "silver-chest-7fd00567df",
@@ -18150,6 +18129,16 @@
    }
   },
   {
+   "id": "silver-chest-8fddb81e3a",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4678.7,
+    "y": 791.23,
+    "z": 3433.67
+   }
+  },
+  {
    "id": "silver-chest-8fe81af9da",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -18722,17 +18711,6 @@
    }
   },
   {
-   "id": "silver-chest-9bed90bb6c",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 3234.19,
-    "y": 754.88,
-    "z": 2460.94
-   },
-   "layer": "caves"
-  },
-  {
    "id": "silver-chest-9bee00e9b4",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -18792,6 +18770,17 @@
     "y": 1373.95,
     "z": 6038.92
    }
+  },
+  {
+   "id": "silver-chest-9d90022fdf",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4615.04,
+    "y": 756.84,
+    "z": 2592.12
+   },
+   "layer": "caves"
   },
   {
    "id": "silver-chest-9e52f8437b",
@@ -19381,16 +19370,6 @@
    }
   },
   {
-   "id": "silver-chest-aced87ab56",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4838.43,
-    "y": 751.06,
-    "z": 1981.07
-   }
-  },
-  {
    "id": "silver-chest-ad3291ac40",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -19696,6 +19675,17 @@
     "x": 2626.5,
     "y": 1204.95,
     "z": 3957.8
+   },
+   "layer": "caves"
+  },
+  {
+   "id": "silver-chest-b6e55e0ced",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4562.07,
+    "y": 752.76,
+    "z": 2607.22
    },
    "layer": "caves"
   },
@@ -20211,6 +20201,16 @@
    }
   },
   {
+   "id": "silver-chest-c463fcfb17",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 4295.27,
+    "y": 750.22,
+    "z": 3711.14
+   }
+  },
+  {
    "id": "silver-chest-c4f05f0bd2",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -20444,6 +20444,16 @@
     "z": 4516.59
    },
    "layer": "caves"
+  },
+  {
+   "id": "silver-chest-cae337d3d3",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 9006.22,
+    "y": 1007.5,
+    "z": 3585.63
+   }
   },
   {
    "id": "silver-chest-cafd0ad2c6",
@@ -21141,7 +21151,7 @@
    "name": "Silver Chest",
    "position": {
     "x": 4686.36,
-    "y": 810.08,
+    "y": 812.58,
     "z": 3491.46
    }
   },
@@ -21155,6 +21165,16 @@
     "z": 6662.8
    },
    "layer": "caves"
+  },
+  {
+   "id": "silver-chest-dab91d1165",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 8519.0,
+    "y": 776.5,
+    "z": 1310.5
+   }
   },
   {
    "id": "silver-chest-dac30071e3",
@@ -21537,16 +21557,6 @@
    }
   },
   {
-   "id": "silver-chest-e21aa845a3",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 8480.1,
-    "y": 777.5,
-    "z": 1306.0
-   }
-  },
-  {
    "id": "silver-chest-e28b59d99e",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -21763,6 +21773,17 @@
    "layer": "caves"
   },
   {
+   "id": "silver-chest-e7ce89cc48",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 3234.19,
+    "y": 754.88,
+    "z": 2460.94
+   },
+   "layer": "caves"
+  },
+  {
    "id": "silver-chest-e840003f21",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -21897,6 +21918,16 @@
     "z": 4325.0
    },
    "layer": "caves"
+  },
+  {
+   "id": "silver-chest-eb1a51d74a",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 9000.5,
+    "y": 975.44,
+    "z": 3552.6
+   }
   },
   {
    "id": "silver-chest-eb716d11e0",
@@ -22054,16 +22085,6 @@
     "z": 4921.75
    },
    "layer": "caves"
-  },
-  {
-   "id": "silver-chest-ee34d59638",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 2963.84,
-    "y": 810.34,
-    "z": 2232.95
-   }
   },
   {
    "id": "silver-chest-ee423f46d1",
@@ -22253,6 +22274,16 @@
    "layer": "caves"
   },
   {
+   "id": "silver-chest-f346b4963a",
+   "category": "silver-chest",
+   "name": "Silver Chest",
+   "position": {
+    "x": 3034.85,
+    "y": 803.54,
+    "z": 1896.09
+   }
+  },
+  {
    "id": "silver-chest-f36b342d66",
    "category": "silver-chest",
    "name": "Silver Chest",
@@ -22323,16 +22354,6 @@
     "x": 5695.99,
     "y": 848.4,
     "z": 3933.55
-   }
-  },
-  {
-   "id": "silver-chest-f501db3571",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4754.2,
-    "y": 777.07,
-    "z": 2362.77
    }
   },
   {
@@ -22560,27 +22581,6 @@
     "x": 7224.76,
     "y": 1077.25,
     "z": 5062.41
-   }
-  },
-  {
-   "id": "silver-chest-faa50279f3",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4615.04,
-    "y": 756.84,
-    "z": 2592.12
-   },
-   "layer": "caves"
-  },
-  {
-   "id": "silver-chest-faaeca5272",
-   "category": "silver-chest",
-   "name": "Silver Chest",
-   "position": {
-    "x": 4613.71,
-    "y": 775.95,
-    "z": 2393.33
    }
   },
   {
