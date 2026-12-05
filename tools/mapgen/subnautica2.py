@@ -474,8 +474,10 @@ def biome_outlines(grid: np.ndarray) -> dict:
 def write_biomes(world: dict, playable: np.ndarray, out: str) -> list[dict]:
     """`biomes.bin` and `biomes.json`; returns `game.json`'s `biomes` list."""
     zones = region_zones(world)
-    for region, game_name in unnamed_regions(world).items():
-        print(f"region {region} (the game's name for it: {game_name}) has no name in REGION_NAMES: its zones are left off the map")
+    unnamed = unnamed_regions(world)
+    if unnamed:
+        # A region the game added: it needs a name, a colour and a biome in game.json.
+        raise SystemExit("no name in REGION_NAMES for " + ", ".join(f"region {r} (the game's name for it: {n})" for r, n in unnamed.items()))
     # Each name once: two of the game's regions can be one to players.
     names = [n for n in dict.fromkeys(REGION_NAMES.values()) if any(z["name"] == n for z in zones)]
     grid = region_grid(zones, names, playable)
