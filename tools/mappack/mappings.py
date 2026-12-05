@@ -85,19 +85,22 @@ def running(process: str) -> list[int]:
     return [int(row[1]) for row in (line.split('","') for line in out.splitlines()) if len(row) > 1 and row[0].strip('"').lower() == process.lower()]
 
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-kernel32.OpenProcess.restype = wt.HANDLE
-kernel32.VirtualAllocEx.restype = ctypes.c_void_p
-kernel32.VirtualAllocEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wt.DWORD, wt.DWORD]
-kernel32.WriteProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
-kernel32.GetModuleHandleW.restype = wt.HMODULE
-kernel32.GetProcAddress.restype = ctypes.c_void_p
-kernel32.GetProcAddress.argtypes = [wt.HMODULE, ctypes.c_char_p]
-kernel32.CreateRemoteThread.restype = wt.HANDLE
-kernel32.CreateRemoteThread.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p]
-kernel32.VirtualFreeEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wt.DWORD]
-kernel32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+# The capture is Windows only, like the games; the rest of this module (and the tests that
+# import it) also has to load on the Linux machines CI runs on.
+if sys.platform == "win32":
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wt.HANDLE
+    kernel32.VirtualAllocEx.restype = ctypes.c_void_p
+    kernel32.VirtualAllocEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wt.DWORD, wt.DWORD]
+    kernel32.WriteProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    kernel32.GetModuleHandleW.restype = wt.HMODULE
+    kernel32.GetProcAddress.restype = ctypes.c_void_p
+    kernel32.GetProcAddress.argtypes = [wt.HMODULE, ctypes.c_char_p]
+    kernel32.CreateRemoteThread.restype = wt.HANDLE
+    kernel32.CreateRemoteThread.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p]
+    kernel32.VirtualFreeEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wt.DWORD]
+    kernel32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
 
 
 def has_window(pid: int) -> bool:
