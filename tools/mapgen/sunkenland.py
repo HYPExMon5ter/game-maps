@@ -518,13 +518,15 @@ def export_icons(game: str, out_dir: str) -> int:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--game", required=True, help="Sunkenland install directory")
-    ap.add_argument("--out", required=True, help="games/sunkenland directory")
+    ap.add_argument("--out", help="games/sunkenland directory (not needed for --export-world)")
     ap.add_argument("--size", type=int, default=16384, help="base image size in pixels (power of two)")
     ap.add_argument("--supersample", type=int, default=2)
     ap.add_argument("--preview-only", action="store_true")
     ap.add_argument("--icons-only", action="store_true", help="only export icons")
     ap.add_argument("--export-world", metavar="PATH", help="only write the world export (input of tools/pins/sunkenland.py)")
     args = ap.parse_args()
+    if not args.export_world and not args.out:
+        ap.error("--out is required")
 
     if args.export_world:
         export = export_world(args.game)

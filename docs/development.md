@@ -85,6 +85,12 @@ Tiles, icons and pins are generated from your own game install, and published as
 packs (see [Releasing](releasing.md)). `pins.json` is committed; tiles, icons,
 navigation grids and 3D data are too big for git and stay out of it.
 
+For Sunkenland, Enshrouded and Subnautica 2 nobody needs to run these after a game update:
+a scheduled job does it and publishes the map (see
+[Releasing](releasing.md#updating-maps-automatically)). Its steps per game are
+`RECIPES` in `tools/mappack/regenerate.py`: change them there when a game's commands below
+change.
+
 ```sh
 python -m venv .venv
 .venv/Scripts/pip install -r tools/mapgen/requirements.txt
@@ -127,10 +133,15 @@ Add `--preview-only` for a quick 2048 px `preview.png`.
 
 Grounded 2's files are Unreal Engine 5.7 packages, read with
 [CUE4Parse](https://github.com/FabianFG/CUE4Parse) (needs the .NET 10 SDK). They're saved
-without property names, so reading them needs the game's type mappings: run the game with
-a development build of the agent once after each game update, and it writes
-`%TEMP%\game-maps-unreal.usmap`. The packages are Oodle-compressed; point `--oodle` at any
-game's `oo2core_*_win64.dll`.
+without property names, so reading them needs the game's type mappings. A development
+build of the agent writes them to `%TEMP%\game-maps-unreal.usmap` when it loads into a game
+newer than that file; `python -I tools/mappack/mappings.py grounded-2` does it for you
+(starts the game, loads the agent at the main menu, closes the game) and prints where it
+kept them, one file per Steam build. Take them again after each game update, even a
+hotfix: Subnautica 2's December 3 hotfix added and resized types, and its files read with
+the mappings from before gave the same pins but silently left out an actor of a class the
+hotfix added. The packages are Oodle-compressed; point `--oodle` at any game's
+`oo2core_*_win64.dll`.
 
 ```sh
 dotnet run -c Release --project tools/mapgen/grounded2-extract -- --game "D:/SteamLibrary/steamapps/common/Grounded2" --mappings "%TEMP%/game-maps-unreal.usmap" --oodle <oo2core_9_win64.dll> --out <data dir>

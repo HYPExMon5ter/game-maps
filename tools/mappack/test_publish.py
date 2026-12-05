@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import tempfile
 import unittest
@@ -64,10 +65,6 @@ class BuildPackTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(SystemExit):
                 publish.build_pack(tmp, os.path.join(tmp, "pack.zip"))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SteamLibrariesTest(unittest.TestCase):
@@ -163,3 +160,124 @@ class ManifestTest(unittest.TestCase):
         for text in ["", "{broken", "[]", "{}", '{"packs": []}']:
             with self.assertRaises(SystemExit, msg=text):
                 publish.parse_manifest(text)
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data))
+
+
+def pins(*categories):
+    return {"version": 1, "pins": [{"id": str(i), "category": c} for i, c in enumerate(categories)]}
+
+
+class PartsTest(unittest.TestCase):
+    def test_parts_go_two_folders_deep(self):
+        names = ["pins.json", "tiles/3/0/0.webp", "tiles/caves/3/0/0.webp", "nav/caves.json", "icons/a.png"]
+        self.assertEqual(publish.parts(names), {"pins.json", "tiles", "tiles/3", "tiles/caves", "nav", "icons"})
+
+
+class ReleasedAppTest(unittest.TestCase):
+    def test_categories_and_biomes_the_app_does_not_know(self):
+        with tempfile.TemporaryDirectory() as game:
+            write(os.path.join(game, "pins.json"), pins("chest", "chest", "tar"))
+            write(os.path.join(game, "biomes.json"), {"biomes": {"1": {"name": "Shallows"}, "2": {"name": "Tar Delta"}}})
+            definition = {"categories": [{"id": "chest"}], "biomes": [{"id": 1, "name": "Shallows"}, {"id": 2, "name": "Tar Lakes"}]}
+            problems = publish.unknown_to_app(definition, game)
+            self.assertEqual(len(problems), 2)
+            self.assertIn("'tar'", problems[0])
+            self.assertIn("Tar Delta", problems[1])
+
+            definition["categories"].append({"id": "tar"})
+            definition["biomes"][1]["name"] = "Tar Delta"
+            self.assertEqual(publish.unknown_to_app(definition, game), [])
+
+
+class MapNeedsPublishTest(unittest.TestCase):
+    current = {"sha256": "a", "gameBuild": "1"}
+
+    def test_a_changed_pack_goes_out(self):
+        self.assertTrue(publish.map_needs_publish(None, "a", "1", False, False))
+        self.assertTrue(publish.map_needs_publish(self.current, "b", "1", False, False))
+
+    def test_an_unchanged_pack_goes_out_again_only_when_regenerated_for_a_new_build(self):
+        self.assertFalse(publish.map_needs_publish(self.current, "a", "2", False, False))
+        self.assertFalse(publish.map_needs_publish(self.current, "a", "1", False, True))
+        self.assertFalse(publish.map_needs_publish(self.current, "a", None, False, True))
+        self.assertTrue(publish.map_needs_publish(self.current, "a", "2", False, True))
+
+
+class PublishGameTest(unittest.TestCase):
+    """publish_game against a fake release: what goes out, and what stops it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.game = os.path.join(self.tmp.name, "game")
+        write(os.path.join(self.game, "game.json"), {"steamAppId": 7})
+        write(os.path.join(self.game, "pins.json"), pins("chest"))
+        write(os.path.join(self.game, "tiles", "3", "0", "0.webp"), "x")
+        self.uploads = []
+        self.saved = {}
+        fakes = {
+            "ROOT": self.tmp.name,
+            "published": lambda repo, path, info: self.uploads.append(os.path.basename(path)) or {"url": f"u/{os.path.basename(path)}", "sha256": info["sha256"], "size": info["size"]},
+            "upload_manifest": lambda repo, manifest: self.uploads.append("maps.json"),
+            "prune_old_packs": lambda repo, game, keep: None,
+            "published_parts": lambda url: {"pins.json", "tiles", "tiles/3"},
+            "released_definition": lambda game: {"categories": [{"id": "chest"}]},
+            "game_build": lambda game_dir: "2",
+        }
+        for name, fake in fakes.items():
+            self.saved[name] = getattr(publish, name)
+            setattr(publish, name, fake)
+
+    def tearDown(self):
+        for name, original in self.saved.items():
+            setattr(publish, name, original)
+        self.tmp.cleanup()
+
+    def sha(self):
+        return publish.build_pack(self.game, os.path.join(self.tmp.name, "check.zip"))["sha256"]
+
+    def manifest(self, **entry):
+        return {"packs": {"g": {"version": "1", "url": "u/g-1.zip", "sha256": self.sha(), "gameBuild": "1", "pinCounts": {"chest": 1}, **entry}}}
+
+    def test_an_unchanged_pack_is_restamped_when_regenerated(self):
+        manifest = self.manifest()
+        self.assertFalse(publish.publish_game("g", self.game, manifest, "9", "o/r"))
+        self.assertEqual(self.uploads, [])
+
+        self.assertTrue(publish.publish_game("g", self.game, manifest, "9", "o/r", regenerated=True))
+        self.assertEqual(self.uploads, ["g-9.zip", "maps.json"])
+        self.assertEqual((manifest["packs"]["g"]["version"], manifest["packs"]["g"]["gameBuild"]), ("9", "2"))
+
+    def test_a_dry_run_uploads_nothing(self):
+        manifest = self.manifest(sha256="old")
+        self.assertTrue(publish.publish_game("g", self.game, manifest, "9", "o/r", dry_run=True))
+        self.assertEqual(self.uploads, [])
+        self.assertEqual(manifest["packs"]["g"]["version"], "1")
+
+    def test_a_pack_missing_a_published_part_is_refused(self):
+        publish.published_parts = lambda url: {"pins.json", "tiles", "tiles/3", "nav"}
+        with self.assertRaises(SystemExit) as stopped:
+            publish.publish_game("g", self.game, self.manifest(sha256="old"), "9", "o/r")
+        self.assertIn("nav", str(stopped.exception.code))
+        with self.assertRaises(SystemExit) as stopped:
+            publish.published_parts = lambda url: {"pins.json", "tiles"}
+            publish.publish_game("g", self.game, self.manifest(sha256="old", extras={"3d": {"url": "u/g-3d-1.zip"}}), "9", "o/r")
+        self.assertIn("3d", str(stopped.exception.code))
+        self.assertEqual(self.uploads, [])
+
+    def test_a_category_the_released_app_lacks_is_refused(self):
+        write(os.path.join(self.game, "pins.json"), pins("chest", "tar"))
+        with self.assertRaises(SystemExit) as stopped:
+            publish.publish_game("g", self.game, self.manifest(sha256="old"), "9", "o/r", dry_run=True)
+        self.assertIn("tar", str(stopped.exception.code))
+        # A game no release has yet can't confuse anyone's app.
+        publish.released_definition = lambda game: None
+        self.assertTrue(publish.publish_game("g", self.game, self.manifest(sha256="old"), "9", "o/r", dry_run=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

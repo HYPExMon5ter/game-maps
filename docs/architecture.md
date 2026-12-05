@@ -97,7 +97,12 @@ What a pack can't do is notice a game update, so each one records the Steam buil
 made from (`gameBuild`), and the launcher warns when the installed game has moved on.
 `tools/mappack/outdated.py` lists the games that need regenerating, and `publish.py` refuses
 a pack that lost a big share of a category's pins, which is what a generator broken by an
-update looks like.
+update looks like, one missing a part the published pack has, and one using categories the
+released app doesn't know. For games whose maps come only from their files,
+`tools/mappack/regenerate.py` does all of it on a schedule: it regenerates a map in a folder
+of its own when the game updates, and publishes it if those checks pass. A map the update
+didn't change goes out again under a new version, which is how installed apps learn it
+matches the new build and stop warning.
 
 ### Surviving game updates
 

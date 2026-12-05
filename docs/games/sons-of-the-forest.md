@@ -74,11 +74,19 @@ Cave GA reported the player indoors and marked the cave found.
 
 ## Pins and points of interest
 
-- Pickups aren't in the scene files. Once a world is loaded, though, every pickup on
-  the island exists as a (mostly inactive) `PickUp` component, so a single in-game
-  export right after starting a new game captures them all (~2,900, with every
-  unique item). Wild plants are the exception: they're spawned procedurally around
-  the player, so they're left out of the pins.
+- Once a world is loaded, every pickup on the island exists as a (mostly inactive)
+  `PickUp` component, so a single in-game export right after starting a new game
+  captures them all (~2,900, with every unique item). Wild plants are the exception:
+  they're spawned procedurally around the player, so they're left out of the pins.
+- Most of them are in the built scenes too (checked 2026-12-04): 2,212 `PickUp`
+  components, 1,460 in `level11` and the rest in the cave and bunker scenes (levels 15 to
+  38), with 870 `ContainerItemSpawner`s that fill containers when the game runs and 13
+  `VirtualPickupSwitcher`s. Reading them from the files would take the item id
+  (`_itemId`, a script field: player builds carry no type trees, so its layout has to come
+  from `global-metadata.dat`), the items containers spawn, and everything else the export
+  records (item names and icons, GPS locators, cave triggers, the cave scans). Not done:
+  the export is still how the pins are made. Only the Addressables have a few more (7,
+  in prefabs).
 - Export: Settings → Advanced → Export world data (`AppMessage::ExportWorld`).
   It records pickups (item id, name, type flags, title, icon), GPS locators, cave
   triggers, terrain height, and the cave system containing each object.

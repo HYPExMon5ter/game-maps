@@ -80,8 +80,9 @@ left around the edge is for the regions to come.
 (`UWEBoxWorldZone`, 206 boxes) each name a region asset (`DA_CGShallows`,
 `DA_AR-PowerPlant`, `DA_Scorpius`, …), whose own names are the developers' ("OR - Power
 Plant", "Scorpius"); the map names them as players do (`REGION_NAMES`) and outlines them.
-A region with no name there is left off the map, and making the map says so with the
-game's name for it: that's a new region after an update. The Tar Delta is one region in
+A region with no name there stops making the map, which says the game's name for it:
+that's a new region after an update, and it needs a name, a colour and a biome in
+`game.json` (so an app release) before the map can go out. The Tar Delta is one region in
 the data: the areas players tell apart in it (Great Jaw Farms, Tar Flats, Tar Trenches, …)
 aren't zones of their own, so the map can't outline them.
 
@@ -215,7 +216,7 @@ game update that moves to another engine version, pass that version, or update C
 if its profile has moved on.
 
 After any game update: take the type mappings from the running game again, then run the
-three commands. Making the map names regions it has no name for, and
+three commands. Making the map stops at a region it has no name for, and
 `git diff --stat games/subnautica-2/pins.json` with the pin tool's counts shows what came
 and went.
 
