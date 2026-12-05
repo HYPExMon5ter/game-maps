@@ -10,12 +10,9 @@ from __future__ import annotations
 import json
 import os
 import sys
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from publish import GAMES_DIR, game_build  # noqa: E402
-
-MANIFEST = "https://github.com/HYPExMon5ter/game-maps/releases/download/maps/maps.json"
+from publish import DEFAULT_REPO, GAMES_DIR, game_build, public_manifest  # noqa: E402
 
 
 def status(installed: str | None, published: str | None) -> str:
@@ -27,8 +24,7 @@ def status(installed: str | None, published: str | None) -> str:
 
 
 def main() -> None:
-    with urllib.request.urlopen(MANIFEST, timeout=30) as response:
-        packs = json.load(response).get("packs", {})
+    packs = public_manifest(DEFAULT_REPO)["packs"]
     for game in sorted(os.listdir(GAMES_DIR)):
         folder = os.path.join(GAMES_DIR, game)
         if not os.path.exists(os.path.join(folder, "game.json")):

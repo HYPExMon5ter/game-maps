@@ -9,14 +9,20 @@ minutes and whenever a game starts, and install new packs on their own.
 Usage (needs the GitHub CLI, logged in):
     python -I tools/mappack/publish.py sons-of-the-forest
     python -I tools/mappack/publish.py --all
-    python -I tools/mappack/publish.py sons-of-the-forest --dry-run   # build only
+    python -I tools/mappack/publish.py sons-of-the-forest --dry-run   # build and check, upload nothing
 
 Packs are built reproducibly, so a game whose map data hasn't changed is skipped
 (users don't re-download identical maps). Use --force to publish anyway.
 
 Each pack records the Steam build it was made from, so the app can tell players when the
-game has moved on, and its pin counts: a generator that silently lost a category after a
-game update stops the publish instead of reaching players.
+game has moved on, and its pin counts. Before anything is uploaded, a pack is checked
+against what's published and what the released app knows, and any of these stops it
+(--force publishes anyway):
+- a category lost more than 30% of its pins (a generator broken by a game update),
+- a part of the published pack is missing (a folder such as nav/ or a zoom level, or an
+  optional part): the checkout's data is incomplete or older,
+- its pins use a category, or its biomes an id or name, that the latest app release's
+  game.json doesn't have: players would get pins they can't hide. Release the app first.
 
 A map's optional parts (EXTRAS: `3d/`, the 3D view's data) are left out of its pack and
 published as packs of their own (`<game>-<part>-<version>.zip`, listed under the game's
@@ -33,6 +39,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -50,6 +58,8 @@ EXTRAS = ("3d",)
 STORED_EXTENSIONS = {".webp", ".png", ".jpg", ".jpeg"}
 # Fixed entry timestamp, so identical files always produce an identical zip.
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+# Commands run without a console window of their own (the scheduled job has none).
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def pack_files(game_dir: str, extra: str | None = None) -> list[tuple[str, str]]:
@@ -118,19 +128,28 @@ def steam_libraries() -> list[str]:
     return libraries
 
 
-def game_build(game_dir: str) -> str | None:
-    """The installed Steam build of a game, from its appmanifest. None if it isn't installed here."""
+def app_state(game_dir: str) -> dict[str, str] | None:
+    """The top-level fields of a game's Steam appmanifest (`buildid`, `StateFlags`,
+    `installdir`...), plus `library`: the steamapps folder it's in. None if it isn't
+    installed here."""
     with open(os.path.join(game_dir, "game.json"), encoding="utf-8") as f:
         app_id = json.load(f).get("steamAppId")
     for library in steam_libraries():
         path = os.path.join(library, f"appmanifest_{app_id}.acf")
         if os.path.exists(path):
+            fields = {"library": library}
             with open(path, encoding="utf-8") as f:
                 for line in f:
                     parts = [p for p in line.split('"') if p.strip()]
-                    if len(parts) >= 2 and parts[0] == "buildid":
-                        return parts[1]
+                    if len(parts) >= 2:
+                        fields.setdefault(parts[0], parts[1])
+            return fields
     return None
+
+
+def game_build(game_dir: str) -> str | None:
+    """The installed Steam build of a game, from its appmanifest. None if it isn't installed here."""
+    return (app_state(game_dir) or {}).get("buildid")
 
 
 def pin_counts(game_dir: str) -> dict[str, int]:
@@ -148,8 +167,74 @@ def lost_pins(before: dict[str, int], after: dict[str, int]) -> list[str]:
     return [f"{c}: {n} -> {after.get(c, 0)}" for c, n in sorted(before.items()) if after.get(c, 0) < n * (1 - MAX_PIN_DROP)]
 
 
+def parts(names: list[str]) -> set[str]:
+    """What a pack is made of, to tell when one comes out without something: its top-level
+    files, and its folders down to the second level (`nav`, `tiles/3`, `tiles/caves`)."""
+    found = set()
+    for name in names:
+        folders = name.split("/")[:-1]
+        if not folders:
+            found.add(name)
+        for depth in range(1, min(len(folders), 2) + 1):
+            found.add("/".join(folders[:depth]))
+    return found
+
+
+def published_parts(url: str) -> set[str]:
+    """The parts of a published pack (see `parts`), from the pack itself."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "pack.zip")
+        with urllib.request.urlopen(url, timeout=60) as response, open(path, "wb") as f:
+            while chunk := response.read(1 << 20):
+                f.write(chunk)
+        with zipfile.ZipFile(path) as zf:
+            return parts(zf.namelist())
+
+
+def released_definition(game: str) -> dict | None:
+    """The game's `game.json` as the latest app release has it (from the newest `v*` tag),
+    which is what players have. None if no release has the game yet."""
+    tags = git("tag", "--list", "v*", "--sort=-v:refname").stdout.split()
+    if not tags:
+        raise SystemExit("no app release tag (v*) in this checkout, so the released app's categories can't be checked; run `git fetch --tags`")
+    shown = git("show", f"{tags[0]}:games/{game}/game.json")
+    return json.loads(shown.stdout) if shown.returncode == 0 else None
+
+
+def unknown_to_app(definition: dict, game_dir: str) -> list[str]:
+    """What the map uses that the released app's `game.json` doesn't have: pin categories,
+    and biome ids or names (`biomes.json`). The app shows a pin in an unknown category as a
+    plain pin that can't be hidden."""
+    problems = []
+    known = {c["id"] for c in definition.get("categories", [])}
+    for category in sorted(set(pin_counts(game_dir)) - known):
+        problems.append(f"category {category!r} isn't in the released app")
+    biomes_path = os.path.join(game_dir, "biomes.json")
+    if os.path.exists(biomes_path):
+        with open(biomes_path, encoding="utf-8") as f:
+            biomes = json.load(f).get("biomes", {})
+        names = {str(b["id"]): b["name"] for b in definition.get("biomes", [])}
+        for biome_id, biome in sorted(biomes.items()):
+            if names.get(biome_id) != biome.get("name"):
+                problems.append(f"biome {biome_id} {biome.get('name')!r} isn't in the released app (it has {names.get(biome_id)!r})")
+    return problems
+
+
+def map_needs_publish(current: dict | None, sha256: str, build: str | None, force: bool, regenerated: bool) -> bool:
+    """Whether the map pack goes out. An unchanged pack goes out again only when it was just
+    regenerated from a game that has updated since: under a new version, so installed apps
+    take it and record the build they now match (that's what clears their warning)."""
+    if force or not current or current.get("sha256") != sha256:
+        return True
+    return regenerated and build is not None and current.get("gameBuild") != build
+
+
 def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], check=check, capture_output=True, text=True)
+    return subprocess.run(["gh", *args], check=check, capture_output=True, text=True, creationflags=NO_WINDOW)
+
+
+def git(*args: str, check: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", ROOT, *args], check=check, capture_output=True, text=True, creationflags=NO_WINDOW)
 
 
 def parse_manifest(text: str) -> dict:
@@ -181,6 +266,23 @@ def fetch_manifest(repo: str) -> dict:
     if res.returncode != 0:
         raise SystemExit(f"could not download the published {MANIFEST}: {res.stderr.strip()}; nothing was uploaded")
     return parse_manifest(res.stdout)
+
+
+def manifest_url(repo: str) -> str:
+    return f"https://github.com/{repo}/releases/download/{RELEASE_TAG}/{MANIFEST}"
+
+
+def public_manifest(repo: str) -> dict:
+    """maps.json as apps download it: read-only, no login needed."""
+    try:
+        with urllib.request.urlopen(manifest_url(repo), timeout=30) as response:
+            return parse_manifest(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {"packs": {}}
+        raise SystemExit(f"could not download the published {MANIFEST}: {e}")
+    except urllib.error.URLError as e:
+        raise SystemExit(f"could not download the published {MANIFEST}: {e.reason}")
 
 
 def upload_manifest(repo: str, manifest: dict) -> None:
@@ -216,13 +318,92 @@ def all_games() -> list[str]:
     return sorted(d for d in os.listdir(GAMES_DIR) if os.path.isfile(os.path.join(GAMES_DIR, d, "game.json")))
 
 
+def publish_game(game: str, game_dir: str, manifest: dict, version: str, repo: str, *, force: bool = False,
+                 regenerated: bool = False, dry_run: bool = False) -> bool:
+    """Builds a game's packs from `game_dir`, checks them, and publishes what changed.
+    Returns whether anything was (or, in a dry run, would be) published. A check that fails
+    raises SystemExit before anything is uploaded.
+
+    `regenerated`: the data was just made from the installed game, so an unchanged pack is
+    published again when that game's build has moved on (see `map_needs_publish`)."""
+    out_dir = os.path.join(ROOT, "target", "mappacks")
+    os.makedirs(out_dir, exist_ok=True)
+    zip_path = os.path.join(out_dir, f"{game}-{version}.zip")
+    info = build_pack(game_dir, zip_path)
+    print(f"{game}: {info['files']} files, {info['size'] / 1e6:.1f} MB")
+    extras = {}
+    for extra in EXTRAS:
+        if pack_files(game_dir, extra):
+            path = os.path.join(out_dir, f"{game}-{extra}-{version}.zip")
+            extras[extra] = (path, build_pack(game_dir, path, extra))
+            print(f"  {extra}: {extras[extra][1]['files']} files, {extras[extra][1]['size'] / 1e6:.1f} MB")
+
+    current = manifest["packs"].get(game)
+    counts = pin_counts(game_dir)
+    problems = [f"pins went missing: {lost}" for lost in lost_pins((current or {}).get("pinCounts", {}), counts)]
+    if current:
+        with zipfile.ZipFile(zip_path) as zf:
+            missing = published_parts(current["url"]) - parts(zf.namelist())
+        problems += [f"the published pack has {part}, this one doesn't" for part in sorted(missing)]
+        problems += [f"the published pack has the optional part {extra}, this one doesn't" for extra in sorted(set(current.get("extras", {})) - set(extras))]
+    definition = released_definition(game)
+    if definition is not None:
+        problems += unknown_to_app(definition, game_dir)
+    if problems and not force:
+        raise SystemExit(f"{game}: not published (--force to publish anyway):\n  " + "\n  ".join(problems))
+
+    build = game_build(game_dir)
+    if build is None:
+        # Published all the same (the map may be right), but it has to be seen: without a
+        # build the app can't warn that the game has updated since.
+        print(f"  WARNING: {game} isn't installed in a Steam library that was found, so its pack says nothing about the game version it was made from. Set STEAM_LIBRARIES to its steamapps folder.", file=sys.stderr)
+    upload = (lambda path, extra_info: {}) if dry_run else (lambda path, extra_info: published(repo, path, extra_info))
+    verb = "would publish" if dry_run else "published"
+    entry = dict(current or {})
+    changed = False
+    if map_needs_publish(current, info["sha256"], build, force, regenerated):
+        unchanged = bool(current) and current.get("sha256") == info["sha256"]
+        entry.update(version=version, **upload(zip_path, info), gameBuild=build, pinCounts=counts)
+        changed = True
+        print(f"  map: {verb} version {version}" + (f" (unchanged, for game build {build})" if unchanged and not force else ""))
+    else:
+        print("  map: unchanged since the last publish, skipped")
+    old_extras = (current or {}).get("extras", {})
+    entry["extras"] = {}
+    for extra, (path, extra_info) in extras.items():
+        old = old_extras.get(extra)
+        if old and old.get("sha256") == extra_info["sha256"] and not force:
+            entry["extras"][extra] = old
+            print(f"  {extra}: unchanged since the last publish, skipped")
+            continue
+        entry["extras"][extra] = {"version": version, **upload(path, extra_info)}
+        changed = True
+        print(f"  {extra}: {verb} version {version}")
+    if not entry["extras"]:
+        del entry["extras"]
+    changed |= set(entry.get("extras", {})) != set(old_extras)
+    if not changed or dry_run:
+        if dry_run:
+            for path in [zip_path] + [p for p, _ in extras.values()]:
+                print(f"  built {path}")
+        return changed
+    manifest["packs"][game] = entry
+    upload_manifest(repo, manifest)
+    # The ones replaced last are kept, so apps that were mid-download can finish.
+    keep = zip_name(entry) | zip_name(current)
+    for extra in set(entry.get("extras", {})) | set(old_extras):
+        keep |= zip_name(entry.get("extras", {}).get(extra)) | zip_name(old_extras.get(extra))
+    prune_old_packs(repo, game, keep)
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("games", nargs="*", help="game ids (folders under games/)")
     ap.add_argument("--all", action="store_true", help="publish every game that has map data")
     ap.add_argument("--repo", default=DEFAULT_REPO)
-    ap.add_argument("--force", action="store_true", help="publish even if the map data is unchanged")
-    ap.add_argument("--dry-run", action="store_true", help="build packs without uploading")
+    ap.add_argument("--force", action="store_true", help="publish even if the map data is unchanged or a check fails")
+    ap.add_argument("--dry-run", action="store_true", help="build and check packs without uploading")
     args = ap.parse_args()
 
     if args.all:
@@ -235,68 +416,11 @@ def main() -> None:
         if unknown:
             raise SystemExit(f"unknown game: {', '.join(unknown)} (known: {', '.join(all_games())})")
 
-    out_dir = os.path.join(ROOT, "target", "mappacks")
-    os.makedirs(out_dir, exist_ok=True)
-    manifest = None if args.dry_run else fetch_manifest(args.repo)
+    manifest = public_manifest(args.repo) if args.dry_run else fetch_manifest(args.repo)
     version = dt.datetime.now(dt.timezone.utc).strftime("%Y.%m.%d.%H%M%S")
-
     for game in games:
-        game_dir = os.path.join(GAMES_DIR, game)
-        zip_path = os.path.join(out_dir, f"{game}-{version}.zip")
-        info = build_pack(game_dir, zip_path)
-        print(f"{game}: {info['files']} files, {info['size'] / 1e6:.1f} MB")
-        extras = {}
-        for extra in EXTRAS:
-            if pack_files(game_dir, extra):
-                path = os.path.join(out_dir, f"{game}-{extra}-{version}.zip")
-                extras[extra] = (path, build_pack(game_dir, path, extra))
-                print(f"  {extra}: {extras[extra][1]['files']} files, {extras[extra][1]['size'] / 1e6:.1f} MB")
-        if manifest is None:
-            for path in [zip_path] + [p for p, _ in extras.values()]:
-                print(f"  built {path}")
-            continue
-        current = manifest["packs"].get(game)
-        counts = pin_counts(game_dir)
-        lost = lost_pins((current or {}).get("pinCounts", {}), counts)
-        if lost and not args.force:
-            raise SystemExit(f"{game}: pins went missing, check the generators (--force to publish anyway):\n  " + "\n  ".join(lost))
-        # Upload each pack before the manifest that points to it.
-        entry = dict(current or {})
-        changed = False
-        if not current or current.get("sha256") != info["sha256"] or args.force:
-            build = game_build(game_dir)
-            if build is None:
-                # Published all the same (the map may be right), but it has to be seen:
-                # without a build the app can't warn that the game has updated since.
-                print(f"  WARNING: {game} isn't installed in a Steam library that was found, so its pack says nothing about the game version it was made from. Set STEAM_LIBRARIES to its steamapps folder.", file=sys.stderr)
-            entry.update(version=version, **published(args.repo, zip_path, info), gameBuild=build, pinCounts=counts)
-            changed = True
-            print(f"  map: published version {version}")
-        else:
-            print("  map: unchanged since the last publish, skipped")
-        old_extras = (current or {}).get("extras", {})
-        entry["extras"] = {}
-        for extra, (path, extra_info) in extras.items():
-            old = old_extras.get(extra)
-            if old and old.get("sha256") == extra_info["sha256"] and not args.force:
-                entry["extras"][extra] = old
-                print(f"  {extra}: unchanged since the last publish, skipped")
-                continue
-            entry["extras"][extra] = {"version": version, **published(args.repo, path, extra_info)}
-            changed = True
-            print(f"  {extra}: published version {version}")
-        if not entry["extras"]:
-            del entry["extras"]
-        changed |= set(entry.get("extras", {})) != set(old_extras)
-        if not changed:
-            continue
-        manifest["packs"][game] = entry
-        upload_manifest(args.repo, manifest)
-        # The ones replaced last are kept, so apps that were mid-download can finish.
-        keep = zip_name(entry) | zip_name(current)
-        for extra in set(entry.get("extras", {})) | set(old_extras):
-            keep |= zip_name(entry.get("extras", {}).get(extra)) | zip_name(old_extras.get(extra))
-        prune_old_packs(args.repo, game, keep)
+        publish_game(game, os.path.join(GAMES_DIR, game), manifest, version, args.repo, force=args.force, dry_run=args.dry_run)
+
 
 if __name__ == "__main__":
     try:
