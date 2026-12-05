@@ -32,14 +32,105 @@ what `--dry-run` builds first (it says how many files and megabytes go into each
 each optional part).
 
 Each pack records the Steam build it was made from, read from the installed game, and its
-pin counts. A category that lost more than 30% of its pins stops the publish, since that
-usually means an update broke a generator; check it, or use `--force` if the drop is real.
+pin counts. Before anything is uploaded, the pack is checked, and any of these stops it:
+
+- a category lost more than 30% of its pins, which usually means an update broke a
+  generator,
+- the published pack has a part this one doesn't (a folder such as `nav/` or `tiles/caves`,
+  a zoom level, or an optional part such as `3d/`): the checkout's data is incomplete,
+- its pins use a category, or its biomes an id or name, that the latest app release's
+  `game.json` doesn't have. Players would get pins they can't hide: release the app first,
+  then the map.
+
+Check what it says, or use `--force` if the change is real. `--dry-run` runs the same
+checks.
 
 To see which maps a game update has left behind:
 
 ```sh
 python -I tools/mappack/outdated.py
 ```
+
+## Updating maps automatically
+
+`tools/mappack/regenerate.py` does a map update with no one there, for the games whose
+maps come only from the game's files: Sunkenland, Enshrouded and Subnautica 2. Run on a
+schedule, it looks for games whose installed Steam build differs from their published
+map's, and for each:
+
+1. regenerates its map data from nothing in `target/regenerate/<game>/out` (never in
+   `games/<game>/`, whose generated data depends on the checkout). For Subnautica 2 it first
+   takes the type mappings from the game: it starts it from Steam, loads a development build
+   of the agent at the main menu, and closes it again (no save is loaded),
+2. publishes it with `publish.py` and its checks. A map the update didn't change goes out
+   again under a new version, so installed apps record the new build and stop warning
+   players that the map is out of date,
+3. when `pins.json` changed, opens a pull request with it, so `master` catches up.
+
+Whatever fails publishes nothing. You get a Windows notification, and the details are in
+`target/regenerate/regenerate.log` (each game's generator output in
+`target/regenerate/<game>/generate.log`). A game that failed isn't tried again for the same
+build until there's a new commit on `master`. Fix the generator, merge, and the next run
+picks it up; or run it by hand:
+
+```sh
+.venv/Scripts/python -I tools/mappack/regenerate.py subnautica-2 --dry-run   # regenerate and check, upload nothing
+.venv/Scripts/python -I tools/mappack/regenerate.py subnautica-2             # and publish
+```
+
+A named game is regenerated even if it's up to date. For Subnautica 2, `--mappings <file>`
+reads the game with mappings you have instead of taking them from the game, for when the
+agent can't load into a new build. Mappings from the build before may read it, but whatever
+they can't read is left out without an error, so compare the dry run's pins with the
+published ones first.
+
+Sons of the Forest and Grounded 2 need an in-game export for their pins (see
+[Development](development.md#map-data)), so the job only tells you when they're out of date.
+Neither can be done without a person yet:
+
+- Their pins aren't all in the game's files: Grounded 2 makes its items, resources and
+  creatures when a world starts, and Sons of the Forest's scenes hold most of its pickups
+  but not what containers spawn, with item ids in fields that player builds give no layout
+  for (see [Grounded 2](games/grounded-2.md#pins) and
+  [Sons of the Forest](games/sons-of-the-forest.md#pins-and-points-of-interest)).
+- Starting a new game for the export can't be scripted reliably: Sons of the Forest's menus
+  took synthetic clicks one day and ignored clicks and keys on later ones, and Grounded 2's
+  are clicked by screen position, which a menu or window change breaks, and every run would
+  leave a new world in the player's cloud saves. Having the agent start a game instead would
+  add a command to it that any program on the PC could send.
+
+It runs nothing while one of the games is running, and needs the same tools as making maps
+by hand: the map tools' virtual environment, Rust, the .NET 10 SDK, and the GitHub CLI logged
+in. Its type mappings need Game Maps not to load its own agent into the game first: close
+the app while the job runs, or set Subnautica 2 to connect manually.
+
+### Setting it up
+
+Give it a checkout of its own, which it moves to `origin/master` before every run (so fixes
+merged there are what runs next), with the map tools' virtual environment. From your
+checkout:
+
+```powershell
+git worktree add --detach ..\game-maps-maps origin/master
+cd ..\game-maps-maps
+python -m venv .venv
+.venv\Scripts\pip install -r tools/mapgen/requirements.txt
+```
+
+Then register the scheduled task (PowerShell). It runs every hour once the computer has been
+idle for 10 minutes, as you, while you're logged in: the maps are drawn on the GPU, and the
+notifications need your desktop.
+
+```powershell
+$dir = (Resolve-Path .).Path   # the job's checkout
+Register-ScheduledTask -TaskName "Game Maps map updates" `
+  -Action (New-ScheduledTaskAction -Execute "$dir\.venv\Scripts\pythonw.exe" -Argument "-I tools\mappack\regenerate.py --update" -WorkingDirectory $dir) `
+  -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)) `
+  -Settings (New-ScheduledTaskSettingsSet -RunOnlyIfIdle -IdleDuration 00:10:00 -IdleWaitTimeout 01:00:00 -DontStopOnIdleEnd -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew)
+```
+
+`Unregister-ScheduledTask -TaskName "Game Maps map updates"` removes it. Steam has to keep
+the games updated for the job to see an update: set them to "Always keep this game updated".
 
 `maps` is a pre-release on purpose. It must never become the "latest" release,
 because that's where the app looks for its own updates.
