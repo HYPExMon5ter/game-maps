@@ -14161,13 +14161,13 @@
    "description": "The Eden Isle"
   },
   {
-   "id": "supply_crate:supply-crate-weapon@-1455,44,457",
+   "id": "supply_crate:supply-crate-weapon@-1456,44,454",
    "category": "supply",
    "name": "Supply crate (weapon)",
    "position": {
-    "x": -1455.37,
+    "x": -1455.81,
     "y": 44.49,
-    "z": 456.59
+    "z": 454.39
    },
    "layer": "surface",
    "description": "The Eden Isle"
