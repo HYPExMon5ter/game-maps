@@ -80,6 +80,13 @@ resource finder uses (`bShowLootInResourceFinder`).
 The export takes about 2 seconds with a release build of the agent (12 minutes with a
 debug build: use release).
 
+None of this is in the level files (checked 2026-12-04 on build 26399478): the 3,911
+World Partition cells place no item, resource node, science or creature actors. They hold
+4,435 encounters (`BP_Encounter_C`), 33,000 foliage instances, PCG components and one
+`BP_ItemSpawnManager_C`, so the game makes its LOD actors when a world starts, most likely
+from those. Reading pins from the files would mean redoing that spawning, so the export
+stays in the game.
+
 ## Teleport
 
 `Actor.K2_TeleportTo` on the player's character, single player or hosting. A spot whose
