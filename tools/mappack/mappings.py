@@ -37,9 +37,11 @@ TEMP_MAPPINGS = os.path.join(tempfile.gettempdir(), "game-maps-unreal.usmap")
 GAMES_RS = os.path.join(ROOT, "apps", "overlay", "src-tauri", "src", "games.rs")
 
 GAME_START_TIMEOUT = 5 * 60
-# After the window is up: the app waits 3 s, as earlier can hang a game's startup; the
-# main menu takes a little longer to settle.
-MENU_WAIT = 20
+# After the window is up. The app waits 3 s, as earlier can hang a game's startup. The
+# first start after an update takes longer (Subnautica 2's first start after its
+# December 3 update still wasn't far enough along 20 s after its window came up, and the
+# agent couldn't find the engine), and the mappings need the engine.
+MENU_WAIT = 60
 # Writing the mappings takes seconds in a release-sized game, minutes in a big one.
 DUMP_TIMEOUT = 15 * 60
 
@@ -224,7 +226,7 @@ def capture(game: str) -> str:
             with open(AGENT_LOG, encoding="utf-8", errors="replace") as f:
                 line = next((line for line in f if f"[pid {pid}]" in line and any(s in line for s in ("type mappings to", "another agent", "not usable"))), None)
             if line and "not usable" in line:
-                raise CaptureError(f"the agent can't read this build of {definition['name']} ({line.split('] ', 2)[-1].strip()}): it needs fixing before the mappings can be taken")
+                raise CaptureError(f"the agent couldn't load into {definition['name']} ({line.split('] ', 2)[-1].strip()}); if --retry says the same, the agent needs fixing for this build")
             if line and "another agent" in line:
                 raise CaptureError(f"Game Maps loaded its own agent into {definition['name']} first: close the app, or set the game to connect manually, while the job runs")
             if line and "Ok(" not in line:
