@@ -69,28 +69,6 @@ impl ZoneTerrain {
         let bottom = at(r0 + 1, c0) * (1.0 - fu) + at(r0 + 1, c0 + 1) * fu;
         Some(self.base_y + (top * (1.0 - fv) + bottom * fv) * self.scale_y)
     }
-
-    fn contains(&self, x: f32, z: f32) -> bool {
-        x >= self.origin_x && z >= self.origin_z && x <= self.origin_x + self.size_x && z <= self.origin_z + self.size_z
-    }
-}
-
-/// The ground or sea floor everywhere on the map, and which zone each point is in.
-struct Field<'a> {
-    zones: &'a [ZoneTerrain],
-}
-
-impl Field<'_> {
-    fn sample(&self, x: f32, z: f32) -> (f32, Option<&ZoneTerrain>) {
-        for zone in self.zones {
-            if zone.contains(x, z) {
-                if let Some(h) = zone.height_at(x, z) {
-                    return (h, Some(zone));
-                }
-            }
-        }
-        (NO_FLOOR, None)
-    }
 }
 
 /// The biome at a height.
@@ -217,14 +195,13 @@ fn land(height: f32, slope: f32, rocky: bool) -> Rgb {
 
 /// Draws the world, `IMAGE_SIDE` pixels per side with row 0 in the north, and its biomes.
 pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
-    let field = Field { zones };
     let meters = MAP_SIDE / IMAGE_SIDE as f32;
     let at = |col: usize, row_from_south: usize| -> (f32, f32) { (MAP_MIN + (col as f32 + 0.5) * meters, MAP_MIN + (row_from_south as f32 + 0.5) * meters) };
 
     // Heights first, row 0 in the south: shading needs each pixel's neighbors.
     let mut heights = vec![NO_FLOOR; IMAGE_SIDE * IMAGE_SIDE];
-    let mut zone_of: Vec<u8> = vec![u8::MAX; IMAGE_SIDE * IMAGE_SIDE];
-    for (i, zone) in zones.iter().enumerate() {
+    let mut rocky_map = vec![false; IMAGE_SIDE * IMAGE_SIDE];
+    for zone in zones {
         let col = |x: f32| (((x - MAP_MIN) / meters).floor().max(0.0) as usize).min(IMAGE_SIDE - 1);
         let (c0, c1) = (col(zone.origin_x), col(zone.origin_x + zone.size_x));
         let (r0, r1) = (col(zone.origin_z), col(zone.origin_z + zone.size_z));
@@ -232,8 +209,9 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
             for c in c0..=c1 {
                 let (x, z) = at(c, row);
                 if let Some(h) = zone.height_at(x, z) {
-                    heights[row * IMAGE_SIDE + c] = h;
-                    zone_of[row * IMAGE_SIDE + c] = i.min(u8::MAX as usize - 1) as u8;
+                    let idx = row * IMAGE_SIDE + c;
+                    heights[idx] = h;
+                    rocky_map[idx] = zone.rocky;
                 }
             }
         }
@@ -251,47 +229,76 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
             swell(c, r, 260.0) * 0.65 + swell(c + 1000.0, r, 90.0) * 0.35
         })
         .collect();
-    let sea_at = |c: usize, r: usize| -> Rgb {
-        let (gc, gr) = ((c as f32 + 0.5) / step as f32 - 0.5, (r as f32 + 0.5) / step as f32 - 0.5);
-        open_sea(sample(&meters_out, SEA_SIDE, gc, gr), sample(&swells, SEA_SIDE, gc, gr))
-    };
 
     let mut image = vec![0u8; IMAGE_SIDE * IMAGE_SIDE * 3];
-    let height = |c: usize, r: usize| heights[r.min(IMAGE_SIDE - 1) * IMAGE_SIDE + c.min(IMAGE_SIDE - 1)];
-    for row in 0..IMAGE_SIDE {
-        for c in 0..IMAGE_SIDE {
-            let h = height(c, row);
-            let zone = zone_of[row * IMAGE_SIDE + c];
-            // Gradient in meters per meter, for light from the north-west.
-            let dx = (height(c + 1, row) - height(c.saturating_sub(1), row)) / (2.0 * meters);
-            let dz = (height(c, row + 1) - height(c, row.saturating_sub(1))) / (2.0 * meters);
-            let slope = dx.hypot(dz);
-            let light = (1.0 + (-dx + dz) * 0.35).clamp(0.7, 1.25);
-            let color = if h > SEA_LEVEL {
-                let rocky = zones.get(zone as usize).is_some_and(|z| z.rocky);
-                land(h - SEA_LEVEL, slope, rocky).map(|v| v * light)
-            } else if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
-                sea_at(c, row)
-            } else {
-                // The sea floor shows through shallow water only.
-                let depth = SEA_LEVEL - h;
-                let relief = 1.0 + (light - 1.0) * (1.0 - depth / 25.0).clamp(0.0, 1.0);
-                water(depth).map(|v| v * relief)
-            };
-            let out = ((IMAGE_SIDE - 1 - row) * IMAGE_SIDE + c) * 3;
-            for (o, v) in image[out..out + 3].iter_mut().zip(color) {
-                *o = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
+    let inv_two_meters = 1.0 / (2.0 * meters);
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(IMAGE_SIDE);
+    let rows_per_chunk = IMAGE_SIDE.div_ceil(threads);
+    let row_bytes = IMAGE_SIDE * 3;
+    std::thread::scope(|s| {
+        for (chunk_idx, chunk) in image.chunks_mut(rows_per_chunk * row_bytes).enumerate() {
+            let heights = &heights;
+            let rocky_map = &rocky_map;
+            let meters_out = &meters_out;
+            let swells = &swells;
+            let out_row_start = chunk_idx * rows_per_chunk;
+            s.spawn(move || {
+                let height = |c: usize, r: usize| heights[r.min(IMAGE_SIDE - 1) * IMAGE_SIDE + c.min(IMAGE_SIDE - 1)];
+                for (local_row, row_slice) in chunk.chunks_exact_mut(row_bytes).enumerate() {
+                    let row = IMAGE_SIDE - 1 - (out_row_start + local_row);
+                    let row_off = row * IMAGE_SIDE;
+                    let gr = (row as f32 + 0.5) / step as f32 - 0.5;
+                    for c in 0..IMAGE_SIDE {
+                        let h = heights[row_off + c];
+                        let color = if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
+                            let gc = (c as f32 + 0.5) / step as f32 - 0.5;
+                            open_sea(sample(meters_out, SEA_SIDE, gc, gr), sample(swells, SEA_SIDE, gc, gr))
+                        } else {
+                            // Gradient in meters per meter, for light from the north-west.
+                            let dx = (height(c + 1, row) - height(c.saturating_sub(1), row)) * inv_two_meters;
+                            let dz = (height(c, row + 1) - height(c, row.saturating_sub(1))) * inv_two_meters;
+                            let light = (1.0 + (-dx + dz) * 0.35).clamp(0.7, 1.25);
+                            if h > SEA_LEVEL {
+                                let slope = (dx * dx + dz * dz).sqrt();
+                                land(h - SEA_LEVEL, slope, rocky_map[row_off + c]).map(|v| v * light)
+                            } else {
+                                // The sea floor shows through shallow water only.
+                                let depth = SEA_LEVEL - h;
+                                let relief = 1.0 + (light - 1.0) * (1.0 - depth / 25.0).clamp(0.0, 1.0);
+                                water(depth).map(|v| v * relief)
+                            }
+                        };
+                        let out = c * 3;
+                        row_slice[out] = (color[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        row_slice[out + 1] = (color[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        row_slice[out + 2] = (color[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+            });
         }
-    }
+    });
 
+    // Rasterize biomes per zone bounding box instead of scanning all zones per cell.
     let cell = MAP_SIDE / BIOME_SIDE as f32;
     let mut biomes = vec![DEEP_SEA; BIOME_SIDE * BIOME_SIDE];
-    for row in 0..BIOME_SIDE {
-        for c in 0..BIOME_SIDE {
-            let (x, z) = (MAP_MIN + (c as f32 + 0.5) * cell, MAP_MIN + (row as f32 + 0.5) * cell);
-            let (h, zone) = field.sample(x, z);
-            biomes[row * BIOME_SIDE + c] = biome_of(h, zone.is_some());
+    let mut filled = vec![false; BIOME_SIDE * BIOME_SIDE];
+    for zone in zones {
+        let col = |x: f32| (((x - MAP_MIN) / cell).floor().max(0.0) as usize).min(BIOME_SIDE - 1);
+        let (c0, c1) = (col(zone.origin_x), col(zone.origin_x + zone.size_x));
+        let (r0, r1) = (col(zone.origin_z), col(zone.origin_z + zone.size_z));
+        for row in r0..=r1 {
+            let z = MAP_MIN + (row as f32 + 0.5) * cell;
+            for c in c0..=c1 {
+                let idx = row * BIOME_SIDE + c;
+                if filled[idx] {
+                    continue;
+                }
+                let x = MAP_MIN + (c as f32 + 0.5) * cell;
+                if let Some(h) = zone.height_at(x, z) {
+                    biomes[idx] = biome_of(h, true);
+                    filled[idx] = true;
+                }
+            }
         }
     }
     Terrain { image, biomes }

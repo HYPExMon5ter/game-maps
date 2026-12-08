@@ -1,5 +1,6 @@
 // Small shared UI primitives.
 
+import { X } from 'lucide-react'
 import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export function IconButton({
@@ -15,12 +16,31 @@ export function IconButton({
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`grid size-9 place-items-center rounded-lg transition-colors ${
+      className={`grid size-9 cursor-pointer place-items-center rounded-lg transition active:scale-[0.96] ${
         active ? 'bg-accent text-accent-ink' : 'text-ink-dim hover:bg-panel-raised hover:text-ink'
-      } disabled:opacity-35 disabled:hover:bg-transparent ${className}`}
+      } disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:active:scale-100 ${className}`}
       {...rest}
     >
       {children}
+    </button>
+  )
+}
+
+/** Consistent close button for cards, popovers and modals. */
+export function CloseButton({
+  label = 'Close',
+  className = '',
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink ${className}`}
+      {...rest}
+    >
+      <X className="size-4" />
     </button>
   )
 }
@@ -39,7 +59,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${tones[tone]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${tones[tone]} ${className}`}
       {...rest}
     >
       {children}
@@ -137,7 +157,7 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 ${
         checked ? 'bg-accent' : 'bg-white/18'
       } ${className}`}
     >
@@ -175,13 +195,16 @@ export function Segmented<T extends string>({
   label,
   value,
   options,
+  tone = 'accent',
   onChange,
 }: {
   label: string
   value: T
   options: { id: T; label: string; title?: string }[]
+  tone?: 'accent' | 'subtle'
   onChange: (value: T) => void
 }) {
+  const active = tone === 'accent' ? 'bg-accent text-accent-ink' : 'bg-white/15 text-ink'
   return (
     <div className="inline-flex shrink-0 rounded-lg bg-black/30 p-0.5" role="radiogroup" aria-label={label}>
       {options.map((o) => (
@@ -191,8 +214,8 @@ export function Segmented<T extends string>({
           role="radio"
           title={o.title}
           aria-checked={value === o.id}
-          className={`rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
-            value === o.id ? 'bg-accent text-accent-ink' : 'text-ink-dim hover:text-ink'
+          className={`cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
+            value === o.id ? active : 'text-ink-dim hover:text-ink'
           }`}
           onClick={() => onChange(o.id)}
         >

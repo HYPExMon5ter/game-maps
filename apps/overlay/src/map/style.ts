@@ -44,6 +44,11 @@ export function pinIconSize(map: GameMap, size: number, selectable = true): Expr
   return ['interpolate', ['linear'], ['zoom'], ...stops] as ExpressionSpecification
 }
 
+function selectedPinIconSize(map: GameMap, size: number): ExpressionSpecification {
+  const stops = BADGE_SCALE.flatMap(([zoom, scale]) => [mapZoom(map.projection, zoom), scale * size * SELECTED_SCALE])
+  return ['interpolate', ['linear'], ['zoom'], ...stops] as ExpressionSpecification
+}
+
 /** Radius of the dot left by a pin whose badge gave way to a more important one. */
 function dotRadius(map: GameMap, size: number): ExpressionSpecification {
   const z = (r: number) => mapZoom(map.projection, r)
@@ -52,9 +57,10 @@ function dotRadius(map: GameMap, size: number): ExpressionSpecification {
 
 /** Applies the user's pin size and declutter settings to a loaded map. */
 export function applyPinDisplay(ml: MlMap, map: GameMap, display: PinDisplay) {
-  ml.setLayoutProperty('pins', 'icon-size', pinIconSize(map, display.size))
+  ml.setLayoutProperty('pins', 'icon-size', pinIconSize(map, display.size, false))
   ml.setLayoutProperty('pins', 'icon-allow-overlap', !display.declutter)
   ml.setLayoutProperty('pins', 'icon-ignore-placement', !display.declutter)
+  if (ml.getLayer('selected-pin')) ml.setLayoutProperty('selected-pin', 'icon-size', selectedPinIconSize(map, display.size))
   ml.setLayoutProperty('markers', 'icon-size', pinIconSize(map, display.size, false))
   ml.setLayoutProperty('pin-dots', 'visibility', display.declutter ? 'visible' : 'none')
   ml.setPaintProperty('pin-dots', 'circle-radius', dotRadius(map, display.size))
@@ -80,6 +86,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
         bounds: insetBounds(mapBounds(map.projection)),
       },
       pins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      'selected-pin': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       track: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       trail: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       biomes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
@@ -198,14 +205,13 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
         source: 'pins',
         layout: {
           'icon-image': ['get', 'icon'],
-          'icon-size': pinIconSize(map, DEFAULT_PIN_DISPLAY.size),
+          'icon-size': pinIconSize(map, DEFAULT_PIN_DISPLAY.size, false),
           'icon-allow-overlap': !DEFAULT_PIN_DISPLAY.declutter,
           'icon-ignore-placement': !DEFAULT_PIN_DISPLAY.declutter,
           'icon-padding': 1,
-          // Placed first (and so kept when badges collide): the selected pin, then by
-          // category order (game.json lists the important ones first); pins on the other
-          // layer (surface vs. underground) last.
-          'symbol-sort-key': ['case', ['get', 'selected'], -1, ['+', ['get', 'rank'], ['case', ['get', 'otherLayer'], 1000, 0]]],
+          // Placed first (and so kept when badges collide): by category order (game.json
+          // lists the important ones first); pins on the other layer last.
+          'symbol-sort-key': ['+', ['get', 'rank'], ['case', ['get', 'otherLayer'], 1000, 0]],
           'symbol-z-order': 'source',
           'text-field': ['step', ['zoom'], '', z(LABEL_ZOOM), ['case', ['get', 'otherLayer'], '', ['get', 'name']]],
           'text-font': FONT,
@@ -221,6 +227,43 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
           'text-halo-color': 'rgba(0,0,0,0.75)',
           'text-halo-width': 1.4,
           'text-opacity': ['case', ['get', 'found'], 0.5, 1],
+        },
+      },
+      {
+        // Selected pin highlight halo + enlarged badge in its own 1-feature source so
+        // clicking a pin never rebuilds or re-tiles 10,000 GeoJSON features.
+        id: 'selected-pin-ring',
+        type: 'circle',
+        source: 'selected-pin',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], z(-1), 13, z(3), 21, z(5), 26],
+          'circle-color': 'rgba(255,255,255,0.16)',
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 2,
+          'circle-stroke-opacity': 0.9,
+        },
+      },
+      {
+        id: 'selected-pin',
+        type: 'symbol',
+        source: 'selected-pin',
+        layout: {
+          'icon-image': ['get', 'icon'],
+          'icon-size': selectedPinIconSize(map, DEFAULT_PIN_DISPLAY.size),
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'text-field': ['get', 'name'],
+          'text-font': FONT,
+          'text-size': 12.5,
+          'text-offset': [0, 1.75],
+          'text-anchor': 'top',
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'icon-opacity': 1,
+          'text-color': '#ffffff',
+          'text-halo-color': 'rgba(0,0,0,0.85)',
+          'text-halo-width': 1.6,
         },
       },
       {

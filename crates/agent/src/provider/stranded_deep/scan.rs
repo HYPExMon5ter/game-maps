@@ -60,6 +60,8 @@ pub struct Scanner {
     last_step: Option<Instant>,
     /// When each zone was last read.
     scanned: HashMap<usize, Instant>,
+    /// What was last reported for each zone, so unchanged rescans don't rewrite resources.json.
+    reported: HashMap<usize, Vec<WorldPin>>,
     /// The animal spawners found in each zone. They go when their zone unloads, and stay
     /// in this list until it's read again, so they're weak references.
     spawners: HashMap<usize, Vec<WeakRef>>,
@@ -70,13 +72,14 @@ pub struct Scanner {
 
 impl Scanner {
     pub fn new(transform: TransformMembers, spawner_class: Option<Class>) -> Self {
-        Self { transform, spawner_class, job: None, last_step: None, scanned: HashMap::new(), spawners: HashMap::new(), busy: Duration::ZERO, steps: 0 }
+        Self { transform, spawner_class, job: None, last_step: None, scanned: HashMap::new(), reported: HashMap::new(), spawners: HashMap::new(), busy: Duration::ZERO, steps: 0 }
     }
 
     /// Another world: nothing read so far belongs to it.
     pub fn reset(&mut self) {
         self.job = None;
         self.scanned.clear();
+        self.reported.clear();
         self.spawners.clear();
     }
 
@@ -114,16 +117,26 @@ impl Scanner {
             self.job = Some(Job { zone: due.index, container: due.container, count: count.clamp(0, MAX_CHILDREN), next: 0, found: Vec::new(), spawners: Vec::new() });
         }
         let started = Instant::now();
-        let finished = self.step(cx);
+        let outcome = self.step(cx);
         self.busy += started.elapsed();
         self.steps += 1;
-        if !finished {
-            return None;
+        match outcome {
+            Step::More => return None,
+            Step::Aborted => {
+                self.job = None;
+                return None;
+            }
+            Step::Done => {}
         }
         let job = self.job.take()?;
         self.scanned.insert(job.zone, now);
         self.spawners.insert(job.zone, job.spawners);
-        Some(ZonePins { x: job.zone as i32, y: 0, pins: pins(job.found) })
+        let found_pins = pins(job.found);
+        if self.reported.get(&job.zone).is_some_and(|last| same_pins(last, &found_pins)) {
+            return None;
+        }
+        self.reported.insert(job.zone, found_pins.clone());
+        Some(ZonePins { x: job.zone as i32, y: 0, pins: found_pins })
     }
 
     unsafe fn child_count(&self, cx: &Cx, container: *mut ManagedObject) -> Option<i32> {
@@ -133,19 +146,24 @@ impl Scanner {
         cx.rt.unbox::<i32>(cx.rt.invoke(&self.transform.child_count, container, &mut []).ok()?).ok()
     }
 
-    /// Reads the next batch; true once the zone is done.
-    unsafe fn step(&mut self, cx: &Cx) -> bool {
-        let Some(job) = self.job.as_mut() else { return true };
+    /// Reads the next batch.
+    unsafe fn step(&mut self, cx: &Cx) -> Step {
+        let Some(job) = self.job.as_mut() else { return Step::Done };
         if !cx.unity.is_alive(job.container) {
-            return true;
+            return Step::Aborted;
         }
         let end = (job.next + BATCH).min(job.count);
         while job.next < end {
             let mut index = job.next;
             job.next += 1;
             let mut args = [&mut index as *mut i32 as *mut c_void];
-            // Out of range if something went away meanwhile: what's been read is kept.
-            let Ok(child) = cx.rt.invoke(&self.transform.child, job.container, &mut args) else { return true };
+            let Ok(child) = cx.rt.invoke(&self.transform.child, job.container, &mut args) else {
+                // If the container shrank cleanly below `index`, we reached the end;
+                // otherwise an error mid-scan would commit a truncated zone.
+                let container = job.container;
+                let actual = self.child_count(cx, container);
+                return if actual.is_some_and(|c| index >= c) { Step::Done } else { Step::Aborted };
+            };
             let Some(name) = cx.unity.object_name(cx.rt, child) else { continue };
             if let Some(class) = self.spawner_class.filter(|_| objects::is_spawner(&name)) {
                 let spawner = cx.unity.component_game_object(cx.rt, child).ok().and_then(|go| cx.unity.get_component(cx.rt, go, class).ok().flatten());
@@ -155,20 +173,40 @@ impl Scanner {
             let Ok(position) = cx.unity.position(cx.rt, child) else { continue };
             job.found.push((category, kind, to_proto(position)));
         }
-        job.next >= job.count
+        if job.next >= job.count { Step::Done } else { Step::More }
     }
+}
+
+enum Step {
+    More,
+    Done,
+    Aborted,
 }
 
 fn distance(a: Vec3, b: Vec3) -> f32 {
     (a.x - b.x).hypot(a.z - b.z)
 }
 
+fn distance_sq(a: Vec3, b: Vec3) -> f32 {
+    let (dx, dz) = (a.x - b.x, a.z - b.z);
+    dx * dx + dz * dz
+}
+
+fn same_pins(a: &[WorldPin], b: &[WorldPin]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| x.id == y.id && x.name == y.name && x.category == y.category && distance_sq(x.position, y.position) < 0.01)
+}
+
 /// One pin per group of things of a kind close together.
-fn pins(found: Vec<(&'static str, &'static str, Vec3)>) -> Vec<WorldPin> {
+fn pins(mut found: Vec<(&'static str, &'static str, Vec3)>) -> Vec<WorldPin> {
+    found.sort_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(b.1)).then(a.2.x.total_cmp(&b.2.x)).then(a.2.z.total_cmp(&b.2.z)));
     let mut groups: Vec<(&'static str, &'static str, Vec<Vec3>)> = Vec::new();
     for (category, kind, at) in found {
-        let reach = objects::cluster_meters(category);
-        match groups.iter_mut().find(|(c, k, members)| *c == category && *k == kind && members.iter().any(|m| distance(*m, at) <= reach)) {
+        let reach_sq = {
+            let r = objects::cluster_meters(category);
+            r * r
+        };
+        match groups.iter_mut().find(|(c, k, members)| *c == category && *k == kind && members.iter().any(|m| distance_sq(*m, at) <= reach_sq)) {
             Some((_, _, members)) => members.push(at),
             None => groups.push((category, kind, vec![at])),
         }

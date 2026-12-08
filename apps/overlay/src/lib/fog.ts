@@ -180,16 +180,22 @@ export function loadFog(saved: SavedFog | null | undefined, blank: Fog): Fog {
  * The fog as RGBA pixels, north up (row 0 is the map's north edge): unexplored cells
  * opaque, explored ones clear.
  */
-export function fogPixels(fog: Fog, rgb: [number, number, number]): Uint8ClampedArray<ArrayBuffer> {
-  const out = new Uint8ClampedArray(new ArrayBuffer(fog.width * fog.height * 4))
-  for (let row = 0; row < fog.height; row++) {
-    const y = fog.height - 1 - row
-    for (let col = 0; col < fog.width; col++) {
-      const o = (y * fog.width + col) * 4
-      out[o] = rgb[0]
-      out[o + 1] = rgb[1]
-      out[o + 2] = rgb[2]
-      out[o + 3] = isExplored(fog, col, row) ? 0 : 255
+export function fogPixels(fog: Fog, rgb: [number, number, number], target?: Uint8ClampedArray<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> {
+  const { width, height, bits } = fog
+  const out = target ?? new Uint8ClampedArray(new ArrayBuffer(width * height * 4))
+  const r = rgb[0]
+  const g = rgb[1]
+  const b = rgb[2]
+  for (let row = 0; row < height; row++) {
+    const bitRow = row * width
+    let o = (height - 1 - row) * width * 4
+    for (let col = 0; col < width; col++) {
+      const idx = bitRow + col
+      out[o] = r
+      out[o + 1] = g
+      out[o + 2] = b
+      out[o + 3] = (bits[idx >> 3] & (1 << (idx & 7))) !== 0 ? 0 : 255
+      o += 4
     }
   }
   return out

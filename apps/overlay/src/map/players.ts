@@ -35,12 +35,15 @@ function remoteElement(name: string, color: string, onClick?: () => void): HTMLE
   return el
 }
 
+const POS_EPS = 1e-7
+const ROT_EPS = 0.1
+
 export class PlayerMarkers {
   #map: MlMap
   #projection: Projection
   #mini: boolean
-  #local: Marker | null = null
-  #remote = new Map<string, { marker: Marker; name: string; color: string }>()
+  #local: { marker: Marker; lng: number; lat: number; heading: number | null } | null = null
+  #remote = new Map<string, { marker: Marker; name: string; color: string; lng: number; lat: number }>()
   #onSelect?: (id: string) => void
 
   /** `onSelect`: called with a player's or companion's id when its marker is clicked. */
@@ -56,11 +59,23 @@ export class PlayerMarkers {
     if (local) {
       const ll = toLngLat(this.#projection, local.position)
       const heading = local.forward ? bearingOf(this.#projection, local.forward) : null
-      this.#local ??= new Marker({ element: localElement(this.#mini), rotationAlignment: 'map' }).setLngLat(ll).addTo(this.#map)
-      this.#local.setLngLat(ll)
-      if (heading !== null) this.#local.setRotation(heading)
+      if (!this.#local) {
+        const marker = new Marker({ element: localElement(this.#mini), rotationAlignment: 'map' }).setLngLat(ll).addTo(this.#map)
+        if (heading !== null) marker.setRotation(heading)
+        this.#local = { marker, lng: ll.lng, lat: ll.lat, heading }
+      } else {
+        if (Math.abs(this.#local.lng - ll.lng) > POS_EPS || Math.abs(this.#local.lat - ll.lat) > POS_EPS) {
+          this.#local.marker.setLngLat(ll)
+          this.#local.lng = ll.lng
+          this.#local.lat = ll.lat
+        }
+        if (heading !== null && (this.#local.heading === null || Math.abs(this.#local.heading - heading) > ROT_EPS)) {
+          this.#local.marker.setRotation(heading)
+          this.#local.heading = heading
+        }
+      }
     } else if (this.#local) {
-      this.#local.remove()
+      this.#local.marker.remove()
       this.#local = null
     }
 
@@ -78,10 +93,13 @@ export class PlayerMarkers {
         const id = other.id
         const onClick = this.#onSelect && (() => this.#onSelect?.(id))
         const marker = new Marker({ element: remoteElement(other.name, color, onClick) }).setLngLat(ll).addTo(this.#map)
-        entry = { marker, name: other.name, color }
+        entry = { marker, name: other.name, color, lng: ll.lng, lat: ll.lat }
         this.#remote.set(other.id, entry)
+      } else if (Math.abs(entry.lng - ll.lng) > POS_EPS || Math.abs(entry.lat - ll.lat) > POS_EPS) {
+        entry.marker.setLngLat(ll)
+        entry.lng = ll.lng
+        entry.lat = ll.lat
       }
-      entry.marker.setLngLat(ll)
     }
     for (const [id, entry] of this.#remote) {
       if (!seen.has(id)) {
@@ -92,7 +110,7 @@ export class PlayerMarkers {
   }
 
   remove() {
-    this.#local?.remove()
+    this.#local?.marker.remove()
     this.#local = null
     for (const e of this.#remote.values()) e.marker.remove()
     this.#remote.clear()

@@ -517,23 +517,61 @@ fn resolve_paths(app: &AppHandle) -> (Paths, PathBuf) {
     (Paths { games, user, worlds: data.join("worlds"), fog: data.join("fog") }, agent)
 }
 
-fn serve_asset(app: &AppHandle, uri_path: &str) -> Response<Vec<u8>> {
+fn is_immutable_asset(decoded_path: &str) -> bool {
+    let trimmed = decoded_path.trim_start_matches('/');
+    trimmed.starts_with("user/icons/") || (trimmed.starts_with("worlds/") && trimmed.contains("/tiles/"))
+}
+
+fn file_etag(meta: &std::fs::Metadata) -> String {
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("\"{:x}-{:x}\"", meta.len(), mtime)
+}
+
+fn serve_asset(app: &AppHandle, uri_path: &str, is_head: bool, if_none_match: Option<&str>) -> Response<Vec<u8>> {
     let paths = app.state::<Paths>();
     let packs = app.state::<MapPacks>();
     let roots = AssetRoots { games: &paths.games, packs: packs.dir(), worlds: &paths.worlds, user: &paths.user, games_first: mappacks::local_data_first() };
     let decoded = percent_decode(uri_path);
-    let found = games::resolve_asset(&decoded, &roots).into_iter().find_map(|f| std::fs::read(&f).ok().map(|b| (f, b)));
-    // Map packs can be replaced while the app runs, so nothing is cached by the webview
-    // (MapLibre keeps decoded tiles in memory anyway).
-    let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, "no-cache");
-    match found {
-        Some((f, bytes)) => builder.header(header::CONTENT_TYPE, games::content_type(&f)).body(bytes).unwrap(),
-        None => builder.status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap(),
+    let found = games::resolve_asset(&decoded, &roots).into_iter().find_map(|f| {
+        let meta = std::fs::metadata(&f).ok()?;
+        meta.is_file().then_some((f, meta))
+    });
+    let cache_control = if is_immutable_asset(&decoded) { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, cache_control);
+    let Some((file, meta)) = found else {
+        return builder.status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
+    };
+    let etag = file_etag(&meta);
+    if if_none_match.is_some_and(|tag| tag.trim() == etag) {
+        return builder.status(StatusCode::NOT_MODIFIED).header(header::ETAG, etag).body(Vec::new()).unwrap();
+    }
+    let builder = builder
+        .header(header::CONTENT_TYPE, games::content_type(&file))
+        .header(header::ETAG, etag)
+        .header(header::CONTENT_LENGTH, meta.len().to_string());
+    if is_head {
+        return builder.body(Vec::new()).unwrap();
+    }
+    match std::fs::read(&file) {
+        Ok(bytes) => builder.body(bytes).unwrap(),
+        Err(_) => Response::builder()
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new())
+            .unwrap(),
     }
 }
 
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> std::borrow::Cow<'_, str> {
     let bytes = s.as_bytes();
+    if !bytes.contains(&b'%') {
+        return std::borrow::Cow::Borrowed(s);
+    }
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
@@ -551,7 +589,7 @@ fn percent_decode(s: &str) -> String {
             }
         }
     }
-    String::from_utf8_lossy(&out).into_owned()
+    std::borrow::Cow::Owned(String::from_utf8_lossy(&out).into_owned())
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -603,7 +641,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("gamemaps", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_owned();
-            tauri::async_runtime::spawn_blocking(move || responder.respond(serve_asset(&app, &path)));
+            let is_head = request.method() == tauri::http::Method::HEAD;
+            let if_none_match = request.headers().get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).map(str::to_owned);
+            tauri::async_runtime::spawn_blocking(move || responder.respond(serve_asset(&app, &path, is_head, if_none_match.as_deref())));
         })
         .on_window_event(|window, event| match window.label() {
             overlay::WINDOW_LABEL if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) => {

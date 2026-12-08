@@ -51,8 +51,10 @@ class Assets:
     def __init__(self):
         self.files: dict[str, object] = {}  # key -> SerializedFile
         self.objects: dict[str, dict[int, object]] = {}
+        self._externals: dict[str, list[str]] = {}
         self._tt: dict[tuple[str, int], dict] = {}
         self._generator = None
+        self._nodes_cache: dict[tuple[str, str], object] = {}
         self._scripts: dict[tuple[str, int], tuple[str, str]] = {}
 
     def use_game_scripts(self, game_dir: str) -> None:
@@ -75,21 +77,29 @@ class Assets:
             self._scripts[ref] = (s["m_AssemblyName"], name)
         return self._scripts[ref]
 
-    def behaviour(self, ref: tuple[str, int]) -> tuple[str, dict] | None:
+    def behaviour(self, ref: tuple[str, int], only: set[str] | frozenset[str] | None = None) -> tuple[str, dict] | None:
         """(class name, full typetree including script fields) of a MonoBehaviour."""
         key = ("mb", ref)
         if key in self._tt:
             return self._tt[key]
         raw = self.obj(ref).read(check_read=False)
         info = self.script(ref[0], {"m_Script": {"m_FileID": raw.m_Script.m_FileID, "m_PathID": raw.m_Script.m_PathID}})
+        if not info:
+            self._tt[key] = None
+            return None
+        if only is not None and info[1] not in only:
+            return (info[1], None)
         result = None
-        if info and self._generator is not None:
+        if self._generator is not None:
             try:
-                nodes = self._generator.get_nodes_up(info[0], info[1])
+                nodes = self._nodes_cache.get(info)
+                if nodes is None:
+                    nodes = self._generator.get_nodes_up(info[0], info[1])
+                    self._nodes_cache[info] = nodes
                 result = (info[1], self.obj(ref).read_typetree(nodes))
             except Exception:
                 result = (info[1], None)
-        elif info:
+        else:
             result = (info[1], None)
         self._tt[key] = result
         return result
@@ -105,6 +115,7 @@ class Assets:
                     continue
                 self.files[key] = sf
                 self.objects[key] = dict(sf.objects)
+                self._externals[key] = [file_key(e.path) for e in sf.externals]
                 added.append(key)
         return added
 
@@ -116,10 +127,10 @@ class Assets:
         if fid == 0:
             key = owner
         else:
-            externals = self.files[owner].externals
+            externals = self._externals[owner]
             if fid - 1 >= len(externals):
                 return None
-            key = file_key(externals[fid - 1].path)
+            key = externals[fid - 1]
         return (key, pid) if pid in self.objects.get(key, {}) else None
 
     def obj(self, ref: tuple[str, int]):
@@ -224,14 +235,14 @@ class Hierarchy:
     def world(self, tid: int, root: np.ndarray | None = None) -> np.ndarray:
         """World matrix; `root` replaces the matrix above this file's roots (prefabs
         placed under a scene parent)."""
-        if root is None and tid in self._world:
-            return self._world[tid]
-        n = self.nodes[tid]
-        parent = self.world(n.parent, root) if n.parent else (root if root is not None else np.eye(4))
-        m = parent @ self.local(tid)
-        if root is None:
+        if tid in self._world:
+            m = self._world[tid]
+        else:
+            n = self.nodes[tid]
+            parent = self.world(n.parent) if n.parent else np.eye(4)
+            m = parent @ self.local(tid)
             self._world[tid] = m
-        return m
+        return root @ m if root is not None else m
 
     def path(self, tid: int) -> str:
         names = []
@@ -343,7 +354,8 @@ def read_mesh(assets: Assets, ref: tuple[str, int]) -> MeshData | None:
     sd = m.get("m_StreamData") or {}
     if sd.get("path"):
         data = get_resource_data(sd["path"], assets.files[ref[0]], sd["offset"], sd["size"])
-    data = bytes(data)
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        data = bytes(data)
     channels = vd["m_Channels"]
 
     # Stream layout: channels grouped by stream, streams packed and 16-byte aligned.
@@ -372,7 +384,10 @@ def read_mesh(assets: Assets, ref: tuple[str, int]) -> MeshData | None:
         return None
     uv = channel(CH_UV0)
     index_dtype = np.uint16 if m.get("m_IndexFormat", 0) == 0 else np.uint32
-    indices = np.frombuffer(bytes(m["m_IndexBuffer"]), dtype=index_dtype).astype(np.uint32)
+    idx_buf = m["m_IndexBuffer"]
+    if not isinstance(idx_buf, (bytes, bytearray, memoryview)):
+        idx_buf = bytes(idx_buf)
+    indices = np.frombuffer(idx_buf, dtype=index_dtype).astype(np.uint32)
     subs = []
     for sm in m["m_SubMeshes"]:
         if sm.get("topology", 0) != TOPOLOGY_TRIANGLES:
@@ -473,7 +488,8 @@ def read_texture_rgba(assets: Assets, ref: tuple[str, int], size: int) -> np.nda
 def addressables_catalog(path: str) -> tuple[dict[str, list[str]], list[str]]:
     """Decodes an Addressables `catalog.json`: string keys (asset GUIDs, addresses)
     to internal ids (asset paths, bundle paths), plus every internal id."""
-    c = json.load(open(path, encoding="utf-8"))
+    with open(path, encoding="utf-8") as f:
+        c = json.load(f)
     keys = base64.b64decode(c["m_KeyDataString"])
     buckets = base64.b64decode(c["m_BucketDataString"])
     entries = base64.b64decode(c["m_EntryDataString"])

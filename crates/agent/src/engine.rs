@@ -108,8 +108,7 @@ impl Engine for UnityEngine {
 
     unsafe fn with_world<T>(&self, mask: i32, f: &mut dyn FnMut(&dyn World) -> T) -> Result<T, String> {
         let physics = self.unity.physics().ok_or("this game has no physics queries")?;
-        let hits = physics.hit_buffer(&self.rt, PROBE_HITS).map_err(|e| e.to_string())?;
-        let world = PhysicsWorld { rt: &self.rt, physics, mask, hits };
+        let world = PhysicsWorld::new(&self.rt, physics, mask, PROBE_HITS);
         Ok(f(&world))
     }
 

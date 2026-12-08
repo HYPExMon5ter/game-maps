@@ -16,7 +16,10 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.onload = () => resolve(img)
-      img.onerror = () => resolve(null)
+      img.onerror = () => {
+        imageCache.delete(url)
+        resolve(null)
+      }
       img.src = url
     })
     imageCache.set(url, p)
@@ -128,10 +131,8 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
 
 const rendered = new Map<string, Promise<ImageData>>()
 
-/** Ensures a badge image exists on the map under `key`. */
-export async function ensureBadge(map: MapLibreMap, key: string, gameId: string, color: string, iconRef: string, shape?: BadgeShape) {
-  if (map.hasImage(key)) return
-  // Shared by every map: a game's badges are the same on each.
+/** Shared rendered badge cache across 2D maps and 3D views. */
+export function getBadgeImage(gameId: string, key: string, color: string, iconRef: string, shape?: BadgeShape): Promise<ImageData> {
   const id = `${gameId}/${key}`
   let render = rendered.get(id)
   if (!render) {
@@ -139,7 +140,13 @@ export async function ensureBadge(map: MapLibreMap, key: string, gameId: string,
     rendered.set(id, render)
     render.catch(() => rendered.delete(id))
   }
-  const data = await render
+  return render
+}
+
+/** Ensures a badge image exists on the map under `key`. */
+export async function ensureBadge(map: MapLibreMap, key: string, gameId: string, color: string, iconRef: string, shape?: BadgeShape) {
+  if (map.hasImage(key)) return
+  const data = await getBadgeImage(gameId, key, color, iconRef, shape)
   if (!map.hasImage(key)) map.addImage(key, data, { pixelRatio: RATIO })
 }
 

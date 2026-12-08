@@ -1,5 +1,5 @@
-import { Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, Zap } from 'lucide-react'
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { AlertCircle, Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, Zap } from 'lucide-react'
+import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { findPin, navigateTo, newCustomPinAt, teleportToMapPoint, teleportToWorld } from '../lib/actions'
 import { backend } from '../lib/backend'
 import type { GameMap, Pin } from '../lib/game'
@@ -12,7 +12,7 @@ import { readyPeers, sendPing, useSyncStore } from '../lib/sync/sync'
 import { useUiScale, useWindowSize } from '../lib/uiScale'
 import { MapView, type MapContextMenuEvent } from '../map/MapView'
 import { Cave3DView } from '../map/Cave3DView'
-import { use3DMode, useMap3D } from '../state/view3d'
+import { use3DMode, useMap3D, useView3D } from '../state/view3d'
 import { Cave3DControls } from './Cave3DControls'
 import { Surface3DControls } from './Surface3DControls'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
@@ -21,10 +21,9 @@ import { MissingMap } from './MissingMap'
 import { Download3D } from './Download3D'
 import { FogTip } from './Onboarding'
 import { Compass } from './Compass'
-import { LayoutEditor } from './LayoutEditor'
 import { LiveDetails } from './LiveDetails'
+import { MapScaleAndCoords, MapZoomControls } from './MapHud'
 import { PinDetails } from './PinDetails'
-import { PinEditor } from './PinEditor'
 import { SettingsPanel } from './SettingsPanel'
 import { Sidebar } from './Sidebar'
 import { SyncRequests } from './SyncRequests'
@@ -33,6 +32,9 @@ import { useDismiss } from './useDismiss'
 import { LinkProblem, TopBar } from './TopBar'
 import { useSettings } from '../settings/store'
 import { IS_MAP_WINDOW } from '../lib/view'
+
+const LayoutEditor = lazy(() => import('./LayoutEditor').then((m) => ({ default: m.LayoutEditor })))
+const PinEditor = lazy(() => import('./PinEditor').then((m) => ({ default: m.PinEditor })))
 
 /** Tells a companion to walk to a spot. */
 function sendCompanion(c: CompanionStatus, at: Vec3, map: GameMap) {
@@ -67,7 +69,7 @@ function ContextMenu({
   const companions = useStore((s) => s.snapshot?.companions)
   const sendable = useMemo(() => (canSend ? (companions ?? []).filter((c) => c.alive) : []), [canSend, companions])
   const world = at.world ?? (map ? toWorld(map.projection, at.lngLat) : null)
-  const item = 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-panel-raised disabled:opacity-40'
+  const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
   const pin = at.pinId ? findPin(at.pinId) : undefined
   // Back inside the map when it wouldn't fit below or to the right of the click: the
   // map's panel cuts off what sticks out.
@@ -87,7 +89,7 @@ function ContextMenu({
   return (
     <div
       ref={ref}
-      className="glass scroll-thin pointer-events-auto absolute z-20 max-h-[min(360px,calc(100%-16px))] w-[200px] overflow-y-auto rounded-xl p-1"
+      className="glass surface-in scroll-thin pointer-events-auto absolute z-20 max-h-[min(360px,calc(100%-16px))] w-[200px] overflow-y-auto rounded-xl p-1"
       style={{ left: Math.max(0, at.x - shift.x) / scale, top: Math.max(0, at.y - shift.y) / scale }}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
@@ -157,11 +159,9 @@ function PinMenuItems({ pin, item, onEdit, onClose }: { pin: Pin; item: string; 
       <button className={item} onClick={run(() => setTracked(tracked ? null : { kind: 'pin', id: pin.id }))}>
         <Navigation className="size-4" /> {tracked ? 'Stop tracking' : 'Track'}
       </button>
-      {!pin.custom && (
-        <button className={item} onClick={run(() => toggleFound(pin.id))}>
-          <Check className="size-4" /> {found ? 'Not found yet' : 'Mark found'}
-        </button>
-      )}
+      <button className={item} onClick={run(() => toggleFound(pin.id))}>
+        <Check className="size-4" /> {found ? 'Not found yet' : 'Mark found'}
+      </button>
       {pin.custom && (
         <>
           <button className={item} onClick={run(() => onEdit(pin))}>
@@ -187,14 +187,16 @@ function Toast() {
   }, [toast, dismiss])
   if (!toast) return null
   // As wide as its text up to a limit, then it wraps: an error can run to a few lines.
+  const isError = toast.tone === 'error'
   return (
     <div
       role="status"
-      className={`glass pointer-events-none absolute bottom-5 left-1/2 z-40 w-max max-w-[min(90%,560px)] -translate-x-1/2 rounded-[18px] px-4 py-2 text-center text-[13px] ${
-        toast.tone === 'error' ? 'text-danger' : ''
+      className={`glass surface-in pointer-events-none absolute bottom-5 left-1/2 z-40 flex w-max max-w-[min(90%,560px)] -translate-x-1/2 items-center gap-2 rounded-[18px] px-4 py-2 text-center text-[13px] ${
+        isError ? 'border-danger/35 text-danger' : ''
       }`}
     >
-      {toast.text}
+      {isError ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0 text-live" />}
+      <span>{toast.text}</span>
     </div>
   )
 }
@@ -245,13 +247,13 @@ function usePanelDrag(panelRef: RefObject<HTMLDivElement | null>, rect: Rect, sc
 }
 
 /** Map area covered by the top bar and sidebar (see the layout below), in screen px. */
-function panelPadding(uiScale: number) {
+function panelPadding(uiScale: number, sidebarOpen: boolean) {
   const gap = 12
   const topBar = 48
   const sidebar = 300
   return {
     top: (gap + topBar + gap) * uiScale + gap,
-    left: (gap + sidebar + gap) * uiScale + gap,
+    left: sidebarOpen ? (gap + sidebar + gap) * uiScale + gap : gap * 2,
     right: gap * 2,
     bottom: gap * 2,
   }
@@ -278,6 +280,7 @@ export function FullMap() {
   const closeMenu = useCallback(() => setMenu(null), [])
   const [editing, setEditing] = useState<Pin | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const shown = useStore((s) => IS_MAP_WINDOW || s.mode === 'open')
   useEffect(
     () =>
@@ -294,7 +297,52 @@ export function FullMap() {
       }),
     [],
   )
-  const fitPadding = useMemo(() => panelPadding(uiScale), [uiScale])
+  // Keyboard shortcuts from App.tsx: `[` toggles sidebar; `Esc` dismisses the top-most
+  // card/panel before closing the overlay.
+  useEffect(() => {
+    const onToggleSidebar = () => setSidebarOpen((open) => !open)
+    window.addEventListener('gm:toggle-sidebar', onToggleSidebar)
+    return () => window.removeEventListener('gm:toggle-sidebar', onToggleSidebar)
+  }, [])
+  useEffect(() => {
+    const onDismiss = (e: Event) => {
+      if (menu) {
+        setMenu(null)
+        e.preventDefault()
+        return
+      }
+      if (editing) {
+        setEditing(null)
+        e.preventDefault()
+        return
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false)
+        e.preventDefault()
+        return
+      }
+      const s = useStore.getState()
+      if (s.editingLayout) {
+        s.setEditingLayout(false)
+        e.preventDefault()
+        return
+      }
+      if (useView3D.getState().offer) {
+        useView3D.getState().setOffer(false)
+        e.preventDefault()
+        return
+      }
+      if (s.selectedPinId !== null || s.selectedLiveId !== null) {
+        s.selectPin(null)
+        s.selectLive(null)
+        e.preventDefault()
+      }
+    }
+    window.addEventListener('gm:dismiss', onDismiss)
+    return () => window.removeEventListener('gm:dismiss', onDismiss)
+  }, [menu, editing, settingsOpen])
+  const fitPadding = useMemo(() => panelPadding(uiScale, sidebarOpen), [uiScale, sidebarOpen])
+  const narrowForSettings = rect.width / uiScale < 1040
   const drag = usePanelDrag(panelRef, rect, screen, minPanel)
   // The map window is moved and resized by its own frame.
   const floating = !fills
@@ -331,16 +379,25 @@ export function FullMap() {
               <TopBar
                 onSettings={() => setSettingsOpen(!settingsOpen)}
                 settingsOpen={settingsOpen}
+                sidebarOpen={sidebarOpen}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
                 onMove={floating ? drag.move : undefined}
                 onToggleFill={IS_MAP_WINDOW ? undefined : toggleFill}
               />
               <LinkProblem />
             </div>
             <div className="flex min-h-0 flex-1 gap-3">
-              <div className="pointer-events-auto min-h-0">
-                <Sidebar onEditPin={setEditing} onPinMenu={openPinMenu} />
-              </div>
-              <div className="flex min-w-0 flex-1 items-end justify-center">
+              {sidebarOpen && (
+                <div className="pointer-events-auto min-h-0">
+                  <Sidebar onEditPin={setEditing} onPinMenu={openPinMenu} />
+                </div>
+              )}
+              <div className="relative flex min-w-0 flex-1 items-end justify-center">
+                {mode3d !== 'caves' && (
+                  <div className="absolute bottom-0 left-0">
+                    <MapScaleAndCoords uiScale={uiScale} />
+                  </div>
+                )}
                 {mode3d === 'caves' && data3d && (
                   <div className="pointer-events-auto">
                     <Cave3DControls data={data3d} />
@@ -353,31 +410,50 @@ export function FullMap() {
                 )}
               </div>
               <div className="flex min-h-0 min-w-0 flex-col items-end gap-3">
-                {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+                {settingsOpen && !narrowForSettings && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
                 {!settingsOpen && hasSelection && <PinDetails onEdit={setEditing} />}
                 {!settingsOpen && hasLiveSelection && <LiveDetails />}
                 <div className="flex-1" />
                 <SyncRequests />
-                {tracking && (
-                  <div className="pointer-events-auto">
-                    <Compass />
-                  </div>
-                )}
+                <div className="flex items-end gap-2">
+                  {tracking && (
+                    <div className="pointer-events-auto">
+                      <Compass />
+                    </div>
+                  )}
+                  <MapZoomControls inCaves3d={mode3d === 'caves' && !!data3d} />
+                </div>
               </div>
             </div>
           </div>
+
+          {settingsOpen && narrowForSettings && (
+            <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
+              <div className="h-[min(600px,100%)] w-[min(620px,100%)]" onMouseDown={(e) => e.stopPropagation()}>
+                <SettingsPanel onClose={() => setSettingsOpen(false)} />
+              </div>
+            </div>
+          )}
 
           <MissingMap />
           <Download3D />
           <FogTip />
           {menu && <ContextMenu at={menu} scale={uiScale} onClose={closeMenu} onAddPin={setEditing} />}
-          {editing && <PinEditor pin={editing} onClose={() => setEditing(null)} />}
+          {editing && (
+            <Suspense fallback={null}>
+              <PinEditor pin={editing} onClose={() => setEditing(null)} />
+            </Suspense>
+          )}
           <Toast />
         </div>
         </Activity>
-        {floating && !editingLayout && HANDLES.map((h) => <div key={h} className={`absolute z-40 touch-none hover:bg-accent/50 ${GRIP_STYLE[h]}`} onPointerDown={drag.resize(h)} />)}
+        {floating && !editingLayout && HANDLES.map((h) => <div key={h} className={`absolute z-40 touch-none transition-colors hover:bg-accent/25 ${GRIP_STYLE[h]}`} onPointerDown={drag.resize(h)} />)}
       </div>
-      {editingLayout && !IS_MAP_WINDOW && <LayoutEditor panelRef={panelRef} panel={rect} screen={screen} minPanel={minPanel} />}
+      {editingLayout && !IS_MAP_WINDOW && (
+        <Suspense fallback={null}>
+          <LayoutEditor panelRef={panelRef} panel={rect} screen={screen} minPanel={minPanel} />
+        </Suspense>
+      )}
     </div>
   )
 }

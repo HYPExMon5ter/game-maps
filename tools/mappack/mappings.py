@@ -132,12 +132,17 @@ def inject(pid: int, dll: str) -> None:
         remote = kernel32.VirtualAllocEx(process, None, size, 0x3000, 0x04)  # commit | reserve, read/write
         if not remote:
             raise CaptureError(f"could not load the agent: {ctypes.WinError(ctypes.get_last_error())}")
-        kernel32.WriteProcessMemory(process, remote, path, size, None)
+        if not kernel32.WriteProcessMemory(process, remote, path, size, None):
+            err = ctypes.WinError(ctypes.get_last_error())
+            kernel32.VirtualFreeEx(process, remote, 0, 0x8000)
+            raise CaptureError(f"could not write agent path: {err}")
         # kernel32 is mapped at the same address in every process of a boot session.
         load_library = kernel32.GetProcAddress(kernel32.GetModuleHandleW("kernel32.dll"), b"LoadLibraryW")
         thread = kernel32.CreateRemoteThread(process, None, 0, load_library, remote, 0, None)
         if not thread:
-            raise CaptureError(f"could not load the agent: {ctypes.WinError(ctypes.get_last_error())}")
+            err = ctypes.WinError(ctypes.get_last_error())
+            kernel32.VirtualFreeEx(process, remote, 0, 0x8000)
+            raise CaptureError(f"could not load the agent: {err}")
         try:
             if kernel32.WaitForSingleObject(thread, 15_000) != 0:
                 raise CaptureError("the game did not load the agent in time")  # the path stays allocated: the thread may still read it
@@ -202,10 +207,10 @@ def capture(game: str) -> str:
     with open(GAMES_RS, encoding="utf-8") as f:
         files = anti_cheat_files(f.read())
     install = os.path.join(state["library"], "common", state["installdir"])
-    exes = [os.path.join(d, process) for d, _, names in os.walk(install) if process in names]
-    if not exes:
+    exe = next((os.path.join(d, process) for d, _, names in os.walk(install) if process in names), None)
+    if not exe:
         raise CaptureError(f"{process} isn't in {install}")
-    product = anti_cheat(exes[0], files)
+    product = anti_cheat(exe, files)
     if product:
         raise CaptureError(f"{definition['name']} now comes with {product}: the agent isn't loaded into it")
 
@@ -221,12 +226,18 @@ def capture(game: str) -> str:
         pid = wait_for(f"{definition['name']} to start", GAME_START_TIMEOUT, lambda: next(iter(running(process)), None))
         wait_for(f"{definition['name']}'s window", GAME_START_TIMEOUT, lambda: has_window(pid))
         time.sleep(MENU_WAIT)
+        # Record current log size before injecting so an earlier session that happened to
+        # share the same Windows PID never triggers a false match.
+        log_offset = os.path.getsize(AGENT_LOG) if os.path.exists(AGENT_LOG) else 0
         inject(pid, agent)
 
         def written():
             if not os.path.exists(AGENT_LOG):
                 return None
             with open(AGENT_LOG, encoding="utf-8", errors="replace") as f:
+                size = os.fstat(f.fileno()).st_size
+                if size >= log_offset:
+                    f.seek(log_offset)
                 line = next((line for line in f if f"[pid {pid}]" in line and any(s in line for s in ("type mappings to", "another agent", "not usable"))), None)
             if line and "not usable" in line:
                 raise CaptureError(f"the agent couldn't load into {definition['name']} ({line.split('] ', 2)[-1].strip()}); if --retry says the same, the agent needs fixing for this build")

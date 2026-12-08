@@ -2,7 +2,6 @@
 // this side only (a failed link can't say which side blocked it), so the wording says
 // what's known and where to look.
 
-import { defaultRelayUrls } from 'trystero'
 import { connectionOf } from '../together'
 import type { Peer } from './sync'
 
@@ -97,12 +96,20 @@ export async function probeNetwork(): Promise<NetworkKind> {
   const candidates: string[] = []
   try {
     pc.createDataChannel('check')
+    let timer: ReturnType<typeof setTimeout> | undefined
     const gathered = new Promise<void>((resolve) => {
+      const done = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer)
+          timer = undefined
+        }
+        resolve()
+      }
       pc.onicecandidate = (e) => {
         if (e.candidate) candidates.push(e.candidate.candidate)
-        else resolve()
+        else done()
       }
-      setTimeout(resolve, STUN_TIMEOUT_MS)
+      timer = setTimeout(done, STUN_TIMEOUT_MS)
     })
     await pc.setLocalDescription(await pc.createOffer())
     await gathered
@@ -113,20 +120,38 @@ export async function probeNetwork(): Promise<NetworkKind> {
 }
 
 /** Tries the servers used to find friends, stopping once enough have answered. */
-export function probeRelays(): Promise<ConnectionReport['relays']> {
+export async function probeRelays(): Promise<ConnectionReport['relays']> {
+  const { defaultRelayUrls } = await import('trystero')
   const tried = defaultRelayUrls.length
+  if (tried === 0) return { reached: 0, tried: 0 }
   return new Promise((resolve) => {
     const sockets: WebSocket[] = []
     let reached = 0
     let pending = tried
+    let done = false
     const finish = () => {
+      if (done) return
+      done = true
       clearTimeout(timer)
-      for (const s of sockets) s.close()
+      for (const s of sockets) {
+        s.onopen = s.onerror = null
+        try {
+          s.close()
+        } catch {
+          // ignore close errors on connecting sockets
+        }
+      }
       resolve({ reached, tried })
     }
     const timer = setTimeout(finish, RELAY_TIMEOUT_MS)
     for (const url of defaultRelayUrls) {
-      const socket = new WebSocket(url.startsWith('wss://') ? url : `wss://${url}`)
+      let socket: WebSocket
+      try {
+        socket = new WebSocket(url.startsWith('wss://') ? url : `wss://${url}`)
+      } catch {
+        if (--pending === 0) finish()
+        continue
+      }
       sockets.push(socket)
       const settled = (ok: boolean) => {
         socket.onopen = socket.onerror = null

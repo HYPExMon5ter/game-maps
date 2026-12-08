@@ -127,9 +127,20 @@ export function use3DDownload(): Download3D {
   const gameId = useStore((s) => s.game?.id)
   const [packs, setPacks] = useState<PackStatus[]>([])
   useEffect(() => {
-    const unlisten = events.mapPacks(setPacks)
-    void backend.mapPacks().then(setPacks)
-    return () => void unlisten.then((f) => f())
+    let cancelled = false
+    const unlisten = events.mapPacks((p) => {
+      if (!cancelled) setPacks(p)
+    })
+    void backend.mapPacks().then(
+      (p) => {
+        if (!cancelled) setPacks(p)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+      void unlisten.then((f) => f(), () => {})
+    }
   }, [])
   return download3d(packs.find((p) => p.game_id === gameId))
 }

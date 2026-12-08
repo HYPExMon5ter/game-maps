@@ -197,6 +197,7 @@ export function useGameWaypoint() {
   // One request at a time: a change while one is on its way is looked at when it's done,
   // with the state it left.
   const busy = useRef(false)
+  const unmounted = useRef(false)
   const latest = useRef<Omit<MirrorInput, 'now'> | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
@@ -209,7 +210,7 @@ export function useGameWaypoint() {
     latest.current = { enabled, world, target: position, targetIsGameWaypoint, key }
     const step = () => {
       clearTimeout(timer.current)
-      if (busy.current || !latest.current) return
+      if (unmounted.current || busy.current || !latest.current) return
       const { action, next, wait } = mirrorWaypoint(state.current, { ...latest.current, now: Date.now() })
       if (wait !== undefined) timer.current = setTimeout(step, wait)
       if (action === undefined) {
@@ -222,7 +223,7 @@ export function useGameWaypoint() {
           state.current = next
           busy.current = false
           // What changed meanwhile; a failure waits for the next change instead.
-          step()
+          if (!unmounted.current) step()
         },
         (e: unknown) => {
           busy.current = false
@@ -232,7 +233,13 @@ export function useGameWaypoint() {
     }
     step()
   }, [enabled, world, target, tracked])
-  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    unmounted.current = false
+    return () => {
+      unmounted.current = true
+      clearTimeout(timer.current)
+    }
+  }, [])
 }
 
 /** Keeps the game's own map in line with the player's pins in the world they're in. */

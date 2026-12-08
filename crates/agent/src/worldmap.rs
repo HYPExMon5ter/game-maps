@@ -47,16 +47,26 @@ pub fn save(capture: WorldMapCapture, dir: String, done: impl FnOnce(Result<Worl
     saves.push(handle);
 }
 
+fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
 fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {
     let failed = |e: std::io::Error| format!("could not save the map to {}: {e}", dir.display());
     std::fs::create_dir_all(dir).map_err(failed)?;
     if !capture.explored.is_empty() {
-        std::fs::write(dir.join("explored.bin"), &capture.explored).map_err(failed)?;
+        write_atomic(&dir.join("explored.bin"), &capture.explored).map_err(failed)?;
     }
     if let Some(draw) = capture.terrain {
         let terrain = draw();
-        std::fs::write(dir.join("biomes.bin"), terrain.biomes).map_err(failed)?;
-        std::fs::write(dir.join("terrain.rgb"), terrain.image).map_err(failed)?;
+        write_atomic(&dir.join("biomes.bin"), &terrain.biomes).map_err(failed)?;
+        write_atomic(&dir.join("terrain.rgb"), &terrain.image).map_err(failed)?;
     }
     Ok(WorldMap { size: capture.size, pins: capture.pins })
 }

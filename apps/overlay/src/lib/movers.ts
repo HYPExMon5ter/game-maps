@@ -23,6 +23,37 @@ const MARKER_COLOR = '#475569'
 
 export const MOVER_KIND_LABELS: Record<Mover['kind'], string> = { player: 'Player', companion: 'Companion', marker: 'Live marker' }
 
+/** Count of other players and companions, avoiding array allocations on 30 Hz snapshots. */
+export function moversCount(snapshot: WorldSnapshot | null): number {
+  if (!snapshot) return 0
+  let count = snapshot.others.length
+  const markers = snapshot.markers
+  let companionCount = 0
+  if (markers) {
+    for (let i = 0; i < markers.length; i++) {
+      if (markers[i].kind === 'companion') companionCount++
+    }
+  }
+  count += companionCount
+  const creatures = snapshot.creatures
+  if (creatures && creatures.length > 0) {
+    if (companionCount === 0) {
+      for (let i = 0; i < creatures.length; i++) {
+        if (creatures[i].kind === 'friendly') count++
+      }
+    } else {
+      const named = new Set<string>()
+      for (let i = 0; i < markers!.length; i++) {
+        if (markers![i].kind === 'companion') named.add(markers![i].label ?? 'Companion')
+      }
+      for (let i = 0; i < creatures.length; i++) {
+        if (creatures[i].kind === 'friendly' && !named.has(creatureName(creatures[i].name))) count++
+      }
+    }
+  }
+  return count
+}
+
 /** Other players and companions: drawn as named dots and listed in the players menu. */
 export function movers(snapshot: WorldSnapshot | null): Mover[] {
   if (!snapshot) return []

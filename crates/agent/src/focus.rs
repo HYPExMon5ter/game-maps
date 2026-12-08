@@ -261,16 +261,28 @@ unsafe extern "system" fn get_message_a(msg: *mut MSG, hwnd: HWND, min: u32, max
 const VK_NONE: u16 = 0xFF;
 
 /// Neutralizes one raw input record: the hidden hotkey always, and all keyboard and mouse
-/// input while the map is in front.
-unsafe fn filter_raw(raw: *mut RAWINPUT, in_front: bool) {
+/// input while the map is in front. `avail` is the validated byte length of `raw`.
+unsafe fn filter_raw(raw: *mut RAWINPUT, avail: usize, in_front: bool) {
+    let header_len = std::mem::size_of::<RAWINPUTHEADER>();
+    if avail < header_len {
+        return;
+    }
     let r = &mut *raw;
     if r.header.dwType == RIM_TYPEKEYBOARD.0 {
+        let need = std::mem::offset_of!(RAWINPUT, data) + std::mem::size_of::<windows::Win32::UI::Input::RAWKEYBOARD>();
+        if avail < need {
+            return;
+        }
         let kb = &mut r.data.keyboard;
         if in_front || is_hidden_vk(kb.VKey as u32) {
             kb.VKey = VK_NONE;
             kb.MakeCode = 0;
         }
     } else if r.header.dwType == RIM_TYPEMOUSE.0 && in_front {
+        let need = std::mem::offset_of!(RAWINPUT, data) + std::mem::size_of::<windows::Win32::UI::Input::RAWMOUSE>();
+        if avail < need {
+            return;
+        }
         let mouse = &mut r.data.mouse;
         mouse.lLastX = 0;
         mouse.lLastY = 0;
@@ -283,7 +295,7 @@ unsafe extern "system" fn get_raw_input_data(input: HRAWINPUT, command: u32, dat
     let original: GetRawInputDataFn = std::mem::transmute(RAW_DATA.load(Ordering::Relaxed));
     let r = original(input, command, data, size, header_size);
     if command == RID_INPUT.0 && !data.is_null() && r != u32::MAX && r as usize >= std::mem::size_of::<RAWINPUTHEADER>() {
-        filter_raw(data as *mut RAWINPUT, app_in_front());
+        filter_raw(data as *mut RAWINPUT, r as usize, app_in_front());
     }
     r
 }
@@ -294,12 +306,17 @@ unsafe extern "system" fn get_raw_input_buffer(data: *mut RAWINPUT, size: *mut u
     let count = original(data, size, header_size);
     if !data.is_null() && count != u32::MAX {
         let in_front = app_in_front();
+        let header_len = std::mem::size_of::<RAWINPUTHEADER>();
         let mut record = data as *mut u8;
         for _ in 0..count {
             let raw = record as *mut RAWINPUT;
-            filter_raw(raw, in_front);
+            let dw_size = (*raw).header.dwSize as usize;
+            if dw_size < header_len {
+                break;
+            }
+            filter_raw(raw, dw_size, in_front);
             // NEXTRAWINPUTBLOCK: records are 8-byte aligned.
-            let next = record as usize + (*raw).header.dwSize as usize;
+            let next = record as usize + dw_size;
             record = ((next + 7) & !7) as *mut u8;
         }
     }

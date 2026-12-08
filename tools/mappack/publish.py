@@ -36,6 +36,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -79,23 +80,42 @@ def pack_files(game_dir: str, extra: str | None = None) -> list[tuple[str, str]]
     return files
 
 
+class _HashingWriter:
+    """File wrapper that computes SHA-256 while ZipFile writes sequentially."""
+
+    def __init__(self, f) -> None:
+        self._f = f
+        self.digest = hashlib.sha256()
+        self.size = 0
+
+    def write(self, data: bytes | bytearray | memoryview) -> int:
+        n = self._f.write(data)
+        self.digest.update(data)
+        self.size += n
+        return n
+
+    def tell(self) -> int:
+        return self._f.tell()
+
+    def flush(self) -> None:
+        self._f.flush()
+
+
 def build_pack(game_dir: str, out_path: str, extra: str | None = None) -> dict:
     files = pack_files(game_dir, extra)
     if extra is None and not any(rel.startswith("tiles/") for _, rel in files):
         raise SystemExit(f"{game_dir} has no tiles/; generate them with tools/mapgen first")
-    with zipfile.ZipFile(out_path, "w") as zf:
-        for path, rel in files:
-            ext = os.path.splitext(rel)[1].lower()
-            info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
-            info.compress_type = zipfile.ZIP_STORED if ext in STORED_EXTENSIONS else zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            with open(path, "rb") as f:
-                zf.writestr(info, f.read())
-    digest = hashlib.sha256()
-    with open(out_path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
-    return {"sha256": digest.hexdigest(), "size": os.path.getsize(out_path), "files": len(files)}
+    with open(out_path, "wb") as raw:
+        writer = _HashingWriter(raw)
+        with zipfile.ZipFile(writer, "w") as zf:
+            for path, rel in files:
+                ext = os.path.splitext(rel)[1].lower()
+                info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
+                info.compress_type = zipfile.ZIP_STORED if ext in STORED_EXTENSIONS else zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                with open(path, "rb") as f:
+                    zf.writestr(info, f.read())
+    return {"sha256": writer.digest.hexdigest(), "size": writer.size, "files": len(files)}
 
 
 # A category that loses more than this share of its pins stops the publish.
@@ -296,9 +316,11 @@ def upload_manifest(repo: str, manifest: dict) -> None:
 def prune_old_packs(repo: str, game: str, keep: set[str]) -> None:
     """Deletes a game's older pack zips. The one replaced last is kept, so apps that
     were mid-download when the manifest changed can still finish."""
+    extras_pat = "|".join(re.escape(e) for e in EXTRAS)
+    pattern = re.compile(rf"^{re.escape(game)}-(?:(?:{extras_pat})-)?\d+(?:\.\d+)*\.zip$")
     names = gh("release", "view", RELEASE_TAG, "--repo", repo, "--json", "assets", "--jq", ".assets[].name").stdout.split()
     for name in names:
-        if name.startswith(f"{game}-") and name.endswith(".zip") and name not in keep:
+        if pattern.match(name) and name not in keep:
             gh("release", "delete-asset", RELEASE_TAG, name, "--repo", repo, "--yes")
             print(f"  removed old pack {name}")
 
@@ -342,9 +364,10 @@ def publish_game(game: str, game_dir: str, manifest: dict, version: str, repo: s
     counts = pin_counts(game_dir)
     problems = [f"pins went missing: {lost}" for lost in lost_pins((current or {}).get("pinCounts", {}), counts)]
     if current:
-        with zipfile.ZipFile(zip_path) as zf:
-            missing = published_parts(current["url"]) - parts(zf.namelist())
-        problems += [f"the published pack has {part}, this one doesn't" for part in sorted(missing)]
+        if current.get("sha256") != info["sha256"]:
+            with zipfile.ZipFile(zip_path) as zf:
+                missing = published_parts(current["url"]) - parts(zf.namelist())
+            problems += [f"the published pack has {part}, this one doesn't" for part in sorted(missing)]
         problems += [f"the published pack has the optional part {extra}, this one doesn't" for extra in sorted(set(current.get("extras", {})) - set(extras))]
     definition = released_definition(game)
     if definition is not None:
@@ -389,8 +412,13 @@ def publish_game(game: str, game_dir: str, manifest: dict, version: str, repo: s
         return changed
     manifest["packs"][game] = entry
     upload_manifest(repo, manifest)
-    # The ones replaced last are kept, so apps that were mid-download can finish.
+    # The ones replaced last are kept, so apps that were mid-download can finish, plus
+    # every zip referenced by any game in the manifest.
     keep = zip_name(entry) | zip_name(current)
+    for pack in manifest["packs"].values():
+        keep |= zip_name(pack)
+        for ex in pack.get("extras", {}).values():
+            keep |= zip_name(ex)
     for extra in set(entry.get("extras", {})) | set(old_extras):
         keep |= zip_name(entry.get("extras", {}).get(extra)) | zip_name(old_extras.get(extra))
     prune_old_packs(repo, game, keep)

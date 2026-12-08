@@ -1,13 +1,13 @@
 // A world's biomes: what's under the cursor, and the way to the nearest of each.
 
 import { Compass } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { logUiError } from '../lib/errors'
 import { exploredAt } from '../lib/fog'
 import { biomeAt, groundPoint, loadBiomes, nearestBiome, type BiomeGrid } from '../lib/biomes'
 import { packGroundAt } from '../lib/ground'
 import { toLngLat, toWorld } from '../lib/projection'
-import { mapHandle } from '../map/handle'
+import { mapHandle, subscribeMapHandle } from '../map/handle'
 import { useSettings } from '../settings/store'
 import { useFogStore } from '../state/fog'
 import { useStore } from '../state/store'
@@ -20,10 +20,15 @@ export function BiomeTools() {
   const [grid, setGrid] = useState<BiomeGrid | null>(null)
   const [under, setUnder] = useState<number | null>(null)
   const [missing, setMissing] = useState<string | null>(null)
-  const names = useRef(new Map<number, string>())
-  names.current = new Map(game?.biomes?.map((b) => [b.id, b.name]))
+  const [mlMap, setMlMap] = useState(() => mapHandle.current)
+  const names = useMemo(() => new Map(game?.biomes?.map((b) => [b.id, b.name])), [game?.biomes])
+
+  useEffect(() => subscribeMapHandle(setMlMap), [])
 
   useEffect(() => {
+    setGrid(null)
+    setUnder(null)
+    setMissing(null)
     if (!game?.biomes || !map) return
     let current = true
     loadBiomes(game.id, game.worldMaps ? worldId : null, map.projection)
@@ -42,17 +47,16 @@ export function BiomeTools() {
   }
 
   useEffect(() => {
-    const ml = mapHandle.current
-    if (!ml || !grid || !map) return
+    if (!mlMap || !grid || !map) return
     const p = map.projection
     const move = (e: { lngLat: { lng: number; lat: number } }) => {
       const w = toWorld(p, e.lngLat)
       setUnder(revealed(w[p.east], w[p.north]) ? biomeAt(grid, w[p.east], w[p.north]) : null)
     }
-    ml.on('mousemove', move)
-    return () => void ml.off('mousemove', move)
+    mlMap.on('mousemove', move)
+    return () => void mlMap.off('mousemove', move)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grid, map, hiding])
+  }, [mlMap, grid, map, hiding])
 
   if (!game?.biomes || !grid || !map) return null
 
@@ -78,11 +82,11 @@ export function BiomeTools() {
   return (
     <div className="mt-3 px-2">
       <div className="pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-        Nearest biome{under !== null && names.current.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.current.get(under)} under the cursor</span>}
+        Nearest biome{under !== null && names.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.get(under)} under the cursor</span>}
       </div>
       <div className="flex flex-wrap gap-1">
         {game.biomes.map((b) => (
-          <button key={b.id} className="inline-flex items-center gap-1 rounded-md bg-panel-raised px-1.5 py-0.5 text-[11.5px] hover:bg-white/10" onClick={() => find(b.id, b.name)}>
+          <button key={b.id} className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-panel-raised px-1.5 py-0.5 text-[11.5px] transition-colors hover:bg-white/10" onClick={() => find(b.id, b.name)}>
             <Compass className="size-3 text-ink-faint" /> {b.name}
           </button>
         ))}

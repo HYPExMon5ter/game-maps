@@ -18,7 +18,7 @@ import { CategoryIcon } from './Sidebar'
 function Bar({ value, color }: { value: number; color?: string }) {
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-black/40" role="presentation">
-      <div className="h-full rounded-full" style={{ width: `${Math.round(value * 100)}%`, background: color ?? 'var(--color-accent)' }} />
+      <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${Math.round(value * 100)}%`, background: color ?? 'var(--color-accent)' }} />
     </div>
   )
 }
@@ -111,7 +111,7 @@ function CategoryRow({ gameId, progress: c, open, onToggle, onOpen }: { gameId: 
   const done = c.found === c.total
   return (
     <li>
-      <button className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised" aria-expanded={open} onClick={onToggle} disabled={done}>
+      <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-panel-raised disabled:cursor-default disabled:hover:bg-transparent" aria-expanded={open} onClick={onToggle} disabled={done}>
         <CategoryIcon gameId={gameId} category={c.category} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
@@ -124,7 +124,11 @@ function CategoryRow({ gameId, progress: c, open, onToggle, onOpen }: { gameId: 
             <Bar value={c.found / c.total} color={c.category.color} />
           </span>
         </span>
-        {!done && <ChevronDown className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-180' : ''}`} />}
+        {done ? (
+          <CheckCircle2 className="size-3.5 shrink-0 text-live" aria-label="Complete" />
+        ) : (
+          <ChevronDown className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-180' : ''}`} />
+        )}
       </button>
       {open && <LeftList pins={c.left} onOpen={onOpen} />}
     </li>

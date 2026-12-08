@@ -78,7 +78,7 @@ def load_terrain(data_dir: str):
         os.path.join(data_dir, "sharedassets7.assets"),
         os.path.join(data_dir, "resources.assets"),
     )
-    td_obj = next(o for o in env.objects if o.type.name == "TerrainData" and o.read_typetree()["m_Name"] == "Site2Terrain")
+    td_obj = next(o for o in env.objects if o.type.name == "TerrainData" and o.peek_name() == "Site2Terrain")
     td = td_obj.read_typetree()
     hm = td["m_Heightmap"]
     res = hm["m_Resolution"]

@@ -61,14 +61,22 @@ fn scale(c: [f32; 3], s: f32) -> [f32; 3] {
 }
 
 /// A 16-bit float (how `m_heightTexture` stores heights).
+#[inline]
 fn half_to_f32(h: u16) -> f32 {
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exponent = i32::from((h >> 10) & 0x1f);
-    let fraction = f32::from(h & 0x3ff);
-    sign * match exponent {
-        0 => fraction * 2f32.powi(-24),
+    let sign = u32::from(h & 0x8000) << 16;
+    let exp = u32::from((h >> 10) & 0x1f);
+    let frac = u32::from(h & 0x3ff);
+    match exp {
+        0 => {
+            if frac == 0 {
+                f32::from_bits(sign)
+            } else {
+                let v = (frac as f32) * (1.0 / 16_777_216.0);
+                if sign != 0 { -v } else { v }
+            }
+        }
         0x1f => 0.0, // infinity or not a number: never a height
-        e => (1.0 + fraction / 1024.0) * 2f32.powi(e - 15),
+        e => f32::from_bits(sign | ((e + 112) << 23) | (frac << 13)),
     }
 }
 
@@ -153,13 +161,28 @@ fn to_bytes(c: [f32; 3]) -> [u8; 3] {
 }
 
 fn layers(size: usize, pixel_meters: f32, biome: &[Color32], mask: &[Color32], height: &[f32]) -> Layers {
-    let mut out = Layers { land: Vec::with_capacity(height.len()), sea: Vec::with_capacity(height.len()), shore: Vec::with_capacity(height.len()) };
-    for (i, &h) in height.iter().enumerate() {
-        let swamp = (biome[i].r, biome[i].g, biome[i].b) == SWAMP && h > SEA_LEVEL - SWAMP_DEPTH;
-        let light = hillshade(height, size, i % size, i / size, pixel_meters);
-        out.land.push(to_bytes(land(biome[i], mask[i], h, light)));
-        out.sea.push(to_bytes(sea(h, f32::from(mask[i].b) / 255.0)));
-        out.shore.push(if swamp { (h - SEA_LEVEL).max(SWAMP_SHORE) } else { h - SEA_LEVEL });
+    let total = height.len();
+    let mut out = Layers { land: vec![[0; 3]; total], sea: vec![[0; 3]; total], shore: vec![0.0; total] };
+    // Pixels well below sea level and swamp depth never contribute to land shading.
+    let deep_sea_cutoff = SEA_LEVEL - SWAMP_DEPTH - COAST_BLEND - 1.0;
+    for y in 0..size {
+        let row = y * size;
+        for x in 0..size {
+            let i = row + x;
+            let h = height[i];
+            let b = biome[i];
+            let m = mask[i];
+            let swamp = (b.r, b.g, b.b) == SWAMP && h > SEA_LEVEL - SWAMP_DEPTH;
+            let shore = if swamp { (h - SEA_LEVEL).max(SWAMP_SHORE) } else { h - SEA_LEVEL };
+            out.shore[i] = shore;
+            if h > deep_sea_cutoff {
+                let light = hillshade(height, size, x, y, pixel_meters);
+                out.land[i] = to_bytes(land(b, m, h, light));
+            }
+            if shore <= COAST_BLEND + 1.0 {
+                out.sea[i] = to_bytes(sea(h, f32::from(m.b) / 255.0));
+            }
+        }
     }
     out
 }
@@ -175,42 +198,78 @@ pub fn draw(size: usize, pixel_meters: f32, biome: &[Color32], mask: &[Color32],
     let middle = side as f32 / 2.0;
     let meters = pixel_meters / UPSCALE as f32;
     let last = size as f32 - 1.0;
+    let inner_r_sq = (WORLD_RADIUS / meters) * (WORLD_RADIUS / meters);
+    let outer_r_sq = ((WORLD_RADIUS + EDGE_FADE) / meters) * ((WORLD_RADIUS + EDGE_FADE) / meters);
+    let beyond_bytes = to_bytes(BEYOND_WORLD);
     let mut out = vec![0u8; side * side * 3];
-    for y in 0..side {
-        let sy = ((y as f32 + 0.5) / UPSCALE as f32 - 0.5).clamp(0.0, last);
-        let (y0, fy) = (sy as usize, sy.fract());
-        let y1 = (y0 + 1).min(size - 1);
-        let row = (side - 1 - y) * side * 3;
-        for x in 0..side {
-            let sx = ((x as f32 + 0.5) / UPSCALE as f32 - 0.5).clamp(0.0, last);
-            let (x0, fx) = (sx as usize, sx.fract());
-            let x1 = (x0 + 1).min(size - 1);
-            let corners = [(y0 * size + x0, (1.0 - fx) * (1.0 - fy)), (y0 * size + x1, fx * (1.0 - fy)), (y1 * size + x0, (1.0 - fx) * fy), (y1 * size + x1, fx * fy)];
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(side.max(1));
+    let rows_per_chunk = side.div_ceil(threads);
+    let row_bytes = side * 3;
+    std::thread::scope(|s| {
+        for (chunk_idx, chunk) in out.chunks_mut(rows_per_chunk * row_bytes).enumerate() {
+            let layers = &layers;
+            let out_row_start = chunk_idx * rows_per_chunk;
+            s.spawn(move || {
+                for (local_row, row_slice) in chunk.chunks_exact_mut(row_bytes).enumerate() {
+                    let out_row = out_row_start + local_row;
+                    let y = side - 1 - out_row;
+                    let sy = ((y as f32 + 0.5) / UPSCALE as f32 - 0.5).clamp(0.0, last);
+                    let (y0, fy) = (sy as usize, sy.fract());
+                    let y1 = (y0 + 1).min(size - 1);
+                    let dy = y as f32 + 0.5 - middle;
+                    let dy_sq = dy * dy;
+                    for x in 0..side {
+                        let dx = x as f32 + 0.5 - middle;
+                        let dist_sq = dx * dx + dy_sq;
+                        let at = x * 3;
+                        if dist_sq >= outer_r_sq {
+                            row_slice[at..at + 3].copy_from_slice(&beyond_bytes);
+                            continue;
+                        }
+                        let sx = ((x as f32 + 0.5) / UPSCALE as f32 - 0.5).clamp(0.0, last);
+                        let (x0, fx) = (sx as usize, sx.fract());
+                        let x1 = (x0 + 1).min(size - 1);
+                        let w00 = (1.0 - fx) * (1.0 - fy);
+                        let w10 = fx * (1.0 - fy);
+                        let w01 = (1.0 - fx) * fy;
+                        let w11 = fx * fy;
+                        let corners = [(y0 * size + x0, w00), (y0 * size + x1, w10), (y1 * size + x0, w01), (y1 * size + x1, w11)];
 
-            let (mut shore, mut land_weight, mut sea_weight) = (0.0, 0.0, 0.0);
-            let (mut land_color, mut sea_color) = ([0.0f32; 3], [0.0f32; 3]);
-            for (i, w) in corners {
-                let h = layers.shore[i];
-                shore += h * w;
-                let (color, sum, total) = if h > 0.0 { (layers.land[i], &mut land_color, &mut land_weight) } else { (layers.sea[i], &mut sea_color, &mut sea_weight) };
-                *total += w;
-                for c in 0..3 {
-                    sum[c] += f32::from(color[c]) * w;
+                        let (mut shore, mut land_weight, mut sea_weight) = (0.0, 0.0, 0.0);
+                        let (mut land_color, mut sea_color) = ([0.0f32; 3], [0.0f32; 3]);
+                        for (i, w) in corners {
+                            let h = layers.shore[i];
+                            shore += h * w;
+                            let (color, sum, total) = if h > 0.0 { (layers.land[i], &mut land_color, &mut land_weight) } else { (layers.sea[i], &mut sea_color, &mut sea_weight) };
+                            *total += w;
+                            sum[0] += f32::from(color[0]) * w;
+                            sum[1] += f32::from(color[1]) * w;
+                            sum[2] += f32::from(color[2]) * w;
+                        }
+                        let blend = (shore / COAST_BLEND + 0.5).clamp(0.0, 1.0);
+                        let color = if blend <= 0.0 && sea_weight > 0.0 {
+                            scale(sea_color, 1.0 / (255.0 * sea_weight))
+                        } else if blend >= 1.0 && land_weight > 0.0 {
+                            scale(land_color, 1.0 / (255.0 * land_weight))
+                        } else {
+                            let fallback = corners.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |c| c.0);
+                            let lc = if land_weight > 0.0 { scale(land_color, 1.0 / (255.0 * land_weight)) } else { layers.land[fallback].map(|v| f32::from(v) / 255.0) };
+                            let sc = if sea_weight > 0.0 { scale(sea_color, 1.0 / (255.0 * sea_weight)) } else { layers.sea[fallback].map(|v| f32::from(v) / 255.0) };
+                            mix(sc, lc, blend)
+                        };
+
+                        let final_color = if dist_sq <= inner_r_sq {
+                            color
+                        } else {
+                            let beyond = ((dist_sq.sqrt() * meters - WORLD_RADIUS) / EDGE_FADE).clamp(0.0, 1.0);
+                            mix(color, BEYOND_WORLD, beyond)
+                        };
+                        row_slice[at..at + 3].copy_from_slice(&to_bytes(final_color));
+                    }
                 }
-            }
-            // A pixel on the wrong side of the coast takes its color from the side it's on,
-            // or from its nearest pixel's other layer if all four corners are across it.
-            let fallback = corners.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |c| c.0);
-            let land_color = if land_weight > 0.0 { scale(land_color, 1.0 / (255.0 * land_weight)) } else { layers.land[fallback].map(|v| f32::from(v) / 255.0) };
-            let sea_color = if sea_weight > 0.0 { scale(sea_color, 1.0 / (255.0 * sea_weight)) } else { layers.sea[fallback].map(|v| f32::from(v) / 255.0) };
-            let color = mix(sea_color, land_color, (shore / COAST_BLEND + 0.5).clamp(0.0, 1.0));
-
-            let distance = (x as f32 + 0.5 - middle).hypot(y as f32 + 0.5 - middle) * meters;
-            let beyond = ((distance - WORLD_RADIUS) / EDGE_FADE).clamp(0.0, 1.0);
-            let at = row + x * 3;
-            out[at..at + 3].copy_from_slice(&to_bytes(mix(color, BEYOND_WORLD, beyond)));
+            });
         }
-    }
+    });
     Terrain { image: out, biomes }
 }
 

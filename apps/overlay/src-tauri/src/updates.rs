@@ -120,14 +120,14 @@ impl Updates {
         let _busy = self.busy.lock().await;
         let update = self.pending.lock().unwrap().take().ok_or("no update to install")?;
         let mut received = 0u64;
-        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let mut last_emit: Option<Instant> = None;
         self.set(app, UpdateState::Downloading { received: 0, total: None });
         let downloaded = update
             .download(
                 |chunk, total| {
                     received += chunk as u64;
-                    if last_emit.elapsed() > Duration::from_millis(150) {
-                        last_emit = Instant::now();
+                    if last_emit.is_none_or(|t| t.elapsed() > Duration::from_millis(150)) {
+                        last_emit = Some(Instant::now());
                         self.set(app, UpdateState::Downloading { received, total });
                     }
                 },
@@ -136,21 +136,38 @@ impl Updates {
             .await
             .map_err(|e| e.to_string());
         // Installing ends the app: nothing the player did may still be unsaved by then.
-        let result = downloaded.and_then(|bytes| {
-            save_user_data(app).map_err(|e| format!("your map data could not be saved first ({e})"))?;
-            self.set(app, UpdateState::Installing);
-            update.install(bytes).map_err(|e| e.to_string())
-        });
+        let (update, result) = match downloaded {
+            Ok(bytes) => {
+                if let Err(e) = save_user_data(app) {
+                    (Some(update), Err(format!("your map data could not be saved first ({e})")))
+                } else {
+                    self.set(app, UpdateState::Installing);
+                    match tauri::async_runtime::spawn_blocking(move || {
+                        let res = update.install(bytes).map_err(|e| e.to_string());
+                        (update, res)
+                    })
+                    .await
+                    {
+                        Ok((u, res)) => (Some(u), res),
+                        Err(e) => (None, Err(e.to_string())),
+                    }
+                }
+            }
+            Err(e) => (Some(update), Err(e)),
+        };
         match result {
             Ok(()) => {
-                log::info!("update {} installed; restarting", update.version);
+                let version = update.as_ref().map(|u| u.version.as_str()).unwrap_or("unknown");
+                log::info!("update {version} installed; restarting");
                 app.restart();
             }
             Err(e) => {
                 log::warn!("update install failed: {e}");
                 analytics::problem(app, Problem::UpdateInstall);
                 self.set(app, UpdateState::Error { message: format!("The update failed to install: {e}") });
-                *self.pending.lock().unwrap() = Some(update);
+                if let Some(u) = update {
+                    *self.pending.lock().unwrap() = Some(u);
+                }
                 Err(e)
             }
         }

@@ -31,8 +31,27 @@ function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRend
   return [canvas, ctx]
 }
 
+interface ScratchCanvas {
+  canvas: HTMLCanvasElement
+  ctx: CanvasRenderingContext2D
+}
+
+function reuseCanvas(slot: ScratchCanvas | null, width: number, height: number): ScratchCanvas {
+  if (slot) {
+    if (slot.canvas.width !== width) slot.canvas.width = width
+    if (slot.canvas.height !== height) slot.canvas.height = height
+    return slot
+  }
+  const [canvas, ctx] = canvasOf(width, height)
+  return { canvas, ctx }
+}
+
 /** The clouds never change, and exploring redraws the fog often. */
 let clouds: { key: string; canvas: HTMLCanvasElement } | null = null
+let paddedScratch: ScratchCanvas | null = null
+let cellsScratch: ScratchCanvas | null = null
+let cellsBuffer: ImageData | null = null
+let maskScratch: ScratchCanvas | null = null
 
 function cloudCanvas(fog: Fog): HTMLCanvasElement {
   const key = `${fog.width}x${fog.height}`
@@ -52,21 +71,30 @@ export function maskScale(fog: Pick<Fog, 'width' | 'height'>): number {
 }
 
 /** Where fog stays, with ragged edges. */
-function fogMask(fog: Fog): HTMLCanvasElement {
-  const scale = maskScale(fog)
+function fogMask(fog: Fog, maxMaskSide = MAX_MASK_SIDE): HTMLCanvasElement {
+  const scale = Math.min(1, maxMaskSide / Math.max(fog.width, fog.height))
   const width = Math.round(fog.width * scale)
   const height = Math.round(fog.height * scale)
   const blur = EDGE_BLUR * scale
   const pad = Math.ceil(blur * 3)
   // Past the map's edge counts as fog, so blurring doesn't thin it out along the rim.
-  const [padded, paddedCtx] = canvasOf(width + pad * 2, height + pad * 2)
+  paddedScratch = reuseCanvas(paddedScratch, width + pad * 2, height + pad * 2)
+  const { canvas: padded, ctx: paddedCtx } = paddedScratch
+  paddedCtx.fillStyle = '#000'
   paddedCtx.fillRect(0, 0, padded.width, padded.height)
   paddedCtx.clearRect(pad, pad, width, height)
-  const [cells, cellsCtx] = canvasOf(fog.width, fog.height)
-  cellsCtx.putImageData(new ImageData(fogPixels(fog, [0, 0, 0]), fog.width, fog.height), 0, 0)
-  paddedCtx.drawImage(cells, pad, pad, width, height)
 
-  const [mask, maskCtx] = canvasOf(width, height)
+  cellsScratch = reuseCanvas(cellsScratch, fog.width, fog.height)
+  if (!cellsBuffer || cellsBuffer.width !== fog.width || cellsBuffer.height !== fog.height) {
+    cellsBuffer = new ImageData(fog.width, fog.height)
+  }
+  fogPixels(fog, [0, 0, 0], cellsBuffer.data)
+  cellsScratch.ctx.putImageData(cellsBuffer, 0, 0)
+  paddedCtx.drawImage(cellsScratch.canvas, pad, pad, width, height)
+
+  maskScratch = reuseCanvas(maskScratch, width, height)
+  const { canvas: mask, ctx: maskCtx } = maskScratch
+  maskCtx.clearRect(0, 0, width, height)
   maskCtx.filter = `blur(${blur}px)`
   maskCtx.drawImage(padded, -pad, -pad)
   maskCtx.filter = 'none'
@@ -76,13 +104,13 @@ function fogMask(fog: Fog): HTMLCanvasElement {
   return mask
 }
 
-/** The fog over the whole map, north up. */
-export function drawFog(fog: Fog): HTMLCanvasElement {
-  const scale = imageScale(fog)
+/** The fog over the whole map, north up. Pass `maxSide` (e.g. 512 for the mini-map) to cap texture size. */
+export function drawFog(fog: Fog, maxSide = MAX_IMAGE_SIDE): HTMLCanvasElement {
+  const scale = Math.min(SCALE, maxSide / Math.max(fog.width, fog.height))
   const [canvas, ctx] = canvasOf(Math.round(fog.width * scale), Math.round(fog.height * scale))
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(cloudCanvas(fog), 0, 0, canvas.width, canvas.height)
   ctx.globalCompositeOperation = 'destination-in'
-  ctx.drawImage(fogMask(fog), 0, 0, canvas.width, canvas.height)
+  ctx.drawImage(fogMask(fog, Math.min(MAX_MASK_SIDE, maxSide)), 0, 0, canvas.width, canvas.height)
   return canvas
 }

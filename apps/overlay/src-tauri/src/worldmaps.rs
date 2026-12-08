@@ -55,27 +55,64 @@ struct Remembered {
     /// By `"x,y"`.
     zones: BTreeMap<String, Vec<WorldPin>>,
     #[serde(skip)]
+    pin_zone: HashMap<String, String>,
+    #[serde(skip)]
+    indexed: bool,
+    #[serde(skip)]
     flush_pending: bool,
 }
 
 impl Remembered {
+    fn ensure_index(&mut self) {
+        if self.indexed {
+            return;
+        }
+        self.pin_zone.clear();
+        for (zone_key, pins) in &self.zones {
+            for pin in pins {
+                self.pin_zone.insert(pin.id.clone(), zone_key.clone());
+            }
+        }
+        self.indexed = true;
+    }
+
     /// Replaces what `zone` has. Something found stays found, a timer that's running keeps
     /// its end, and what moves is only in one place.
     fn merge(&mut self, zone: ZonePins, now_ms: u64) {
+        self.ensure_index();
         let key = format!("{},{}", zone.x, zone.y);
         let old = self.zones.remove(&key).unwrap_or_default();
+        for pin in &old {
+            if self.pin_zone.get(&pin.id).is_some_and(|k| k == &key) {
+                self.pin_zone.remove(&pin.id);
+            }
+        }
+        let old_by_id: HashMap<&str, &WorldPin> = old.iter().map(|p| (p.id.as_str(), p)).collect();
         let mut pins = zone.pins;
+        let mut touched_zones: HashSet<String> = HashSet::new();
+        let mut moved_ids: HashSet<String> = HashSet::new();
         for pin in &mut pins {
-            let before = old.iter().find(|p| p.id == pin.id);
+            let before = old_by_id.get(pin.id.as_str()).copied();
             pin.hidden &= before.is_none_or(|p| p.hidden);
             pin.respawn_at = pin.respawn_seconds.map(|s| before.and_then(|p| p.respawn_at).unwrap_or(now_ms + u64::from(s) * 1000));
+            if let Some(prev_zone) = self.pin_zone.insert(pin.id.clone(), key.clone()) {
+                if prev_zone != key {
+                    touched_zones.insert(prev_zone);
+                    moved_ids.insert(pin.id.clone());
+                }
+            }
         }
-        // Every remembered pin is looked up here, each time an area is read.
-        let ids: HashSet<&str> = pins.iter().map(|p| p.id.as_str()).collect();
-        for others in self.zones.values_mut() {
-            others.retain(|p| !ids.contains(p.id.as_str()));
+        for other_key in touched_zones {
+            let empty = if let Some(others) = self.zones.get_mut(&other_key) {
+                others.retain(|p| !moved_ids.contains(&p.id));
+                others.is_empty()
+            } else {
+                false
+            };
+            if empty {
+                self.zones.remove(&other_key);
+            }
         }
-        self.zones.retain(|_, pins| !pins.is_empty());
         if !pins.is_empty() {
             self.zones.insert(key, pins);
         }
@@ -134,23 +171,31 @@ pub fn remember(app: &AppHandle, game: &str, world: &str, zone: ZonePins) {
     let (app, game, world) = (app.clone(), game.to_owned(), world.to_owned());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(REMEMBER_DELAY).await;
-        // One at a time, from taking what's known to having it on disk: a slow write
-        // finishing after the next one would put older contents back.
-        static WRITING: Mutex<()> = Mutex::new(());
-        let _writing = WRITING.lock().unwrap();
-        let bytes = {
-            let mut worlds = REMEMBERED.lock().unwrap();
-            let Some(known) = worlds.get_mut(&dir) else { return };
-            known.flush_pending = false;
-            serde_json::to_vec(known)
-        };
-        // Whole or not at all: it's a record of everywhere the player has been.
-        let saved = bytes.map_err(|e| e.to_string()).and_then(|b| write_atomic(&dir.join(REMEMBERED_FILE), &b).map_err(|e| e.to_string()));
+        let world_name = world.clone();
+        let saved = tauri::async_runtime::spawn_blocking(move || {
+            // One at a time, from taking what's known to having it on disk: a slow write
+            // finishing after the next one would put older contents back.
+            static WRITING: Mutex<()> = Mutex::new(());
+            let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            let bytes = {
+                let mut worlds = REMEMBERED.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(known) = worlds.get_mut(&dir) else { return Ok(false) };
+                known.flush_pending = false;
+                serde_json::to_vec(known).map_err(|e| e.to_string())?
+            };
+            // Whole or not at all: it's a record of everywhere the player has been.
+            write_atomic(&dir.join(REMEMBERED_FILE), &bytes).map_err(|e| e.to_string())?;
+            Ok::<bool, String>(true)
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
         match saved {
-            Ok(()) => {
+            Ok(true) => {
                 let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world, tiles: false, explored: false });
             }
-            Err(e) => log::warn!("could not save what was seen in {world}: {e}"),
+            Ok(false) => {}
+            Err(e) => log::warn!("could not save what was seen in {world_name}: {e}"),
         }
     });
 }
@@ -179,6 +224,14 @@ fn world_dir(root: &Path, game: &str, world: &str) -> Option<PathBuf> {
     plain.then(|| root.join(game).join(world))
 }
 
+struct RefreshGuard(PathBuf);
+
+impl Drop for RefreshGuard {
+    fn drop(&mut self) {
+        REFRESHING.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
 /// Reads the map of `world`, the loaded one, in the background. Its folder and what the
 /// agent calls it stay together from here on: by the time the game has built the map, the
 /// player may be in another world, whose map must not end up in this one's folder.
@@ -187,13 +240,14 @@ pub fn refresh_soon(app: &AppHandle, game: &str, world: &LoadedWorld) {
         log::warn!("world map: unusable world id {:?}", world.id);
         return;
     };
-    if !REFRESHING.lock().unwrap().insert(dir.clone()) {
+    if !REFRESHING.lock().unwrap_or_else(|e| e.into_inner()).insert(dir.clone()) {
         return;
     }
+    let guard = RefreshGuard(dir.clone());
     let (app, game, world) = (app.clone(), game.to_owned(), world.clone());
     tauri::async_runtime::spawn(async move {
+        let _guard = guard;
         let result = refresh(&app, &dir, &world.agent_id).await;
-        REFRESHING.lock().unwrap().remove(&dir);
         match result {
             Ok(tiles) => {
                 let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world.id, tiles, explored: true });
@@ -261,32 +315,95 @@ fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
     let bytes = std::fs::read(&raw).map_err(|e| format!("could not read the terrain: {e}"))?;
     let terrain: RgbImage = ImageBuffer::from_raw(size, size, bytes).ok_or("the terrain has the wrong size")?;
     let tiles = dir.join("tiles");
-    let _ = std::fs::remove_dir_all(&tiles);
-    for level in 0..LEVELS {
+    let staging = dir.join("tiles.staging");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+
+    // Build top-down so the deepest level borrows `terrain` directly when `side == size`
+    // (no 48 MB clone) and each lower zoom halves the previous level instead of resampling
+    // from the full-resolution source every time.
+    let mut mip: Option<RgbImage> = None;
+    for level in (0..LEVELS).rev() {
         let across = 1u32 << level;
         let side = TILE_SIZE * across;
-        let image = if side == size { terrain.clone() } else { imageops::resize(&terrain, side, side, if side > size { FilterType::CatmullRom } else { FilterType::Triangle }) };
-        write_level(&tiles, &image, BASE_ZOOM + level, across)?;
+        let current: &RgbImage = if side == size {
+            &terrain
+        } else {
+            let src: &RgbImage = mip.as_ref().unwrap_or(&terrain);
+            let filter = if side > src.width() { FilterType::CatmullRom } else { FilterType::Triangle };
+            mip.insert(imageops::resize(src, side, side, filter))
+        };
+        write_level(&staging, current, BASE_ZOOM + level, across)?;
     }
-    std::fs::write(tiles.join(DONE_FILE), []).map_err(|e| e.to_string())?;
+    std::fs::write(staging.join(DONE_FILE), []).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&tiles);
+    std::fs::rename(&staging, &tiles).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(raw);
     log::info!("world map: tiles built in {:.1} s", started.elapsed().as_secs_f32());
     Ok(())
 }
 
-/// Writes `image`, `across` tiles per side, at `zoom`.
+/// Writes `image`, `across` tiles per side, at `zoom`, across worker threads.
 fn write_level(tiles: &Path, image: &RgbImage, zoom: u32, across: u32) -> Result<(), String> {
-    for column in 0..across {
-        let x = BASE_TILE * across + column;
-        let folder = tiles.join(zoom.to_string()).join(x.to_string());
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        for row in 0..across {
-            let y = BASE_TILE * across + row;
-            let tile = imageops::crop_imm(image, column * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE).to_image();
-            let file = std::fs::File::create(folder.join(format!("{y}.jpg"))).map_err(|e| e.to_string())?;
-            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), JPEG_QUALITY);
-            encoder.encode_image(&tile).map_err(|e| e.to_string())?;
+    let zoom_dir = tiles.join(zoom.to_string());
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(across as usize).max(1);
+    let cols_per_worker = (across as usize).div_ceil(threads);
+    let src_bytes = image.as_raw();
+    let img_stride = image.width() as usize * 3;
+    let tile_row_bytes = TILE_SIZE as usize * 3;
+    let first_err: Mutex<Option<String>> = Mutex::new(None);
+
+    std::thread::scope(|s| {
+        for worker in 0..threads {
+            let col_start = (worker * cols_per_worker) as u32;
+            let col_end = ((worker + 1) * cols_per_worker).min(across as usize) as u32;
+            if col_start >= col_end {
+                continue;
+            }
+            let zoom_dir = &zoom_dir;
+            let first_err = &first_err;
+            s.spawn(move || {
+                let mut tile_buf = vec![0u8; TILE_SIZE as usize * tile_row_bytes];
+                for column in col_start..col_end {
+                    if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                        return;
+                    }
+                    let x = BASE_TILE * across + column;
+                    let folder = zoom_dir.join(x.to_string());
+                    if let Err(e) = std::fs::create_dir_all(&folder) {
+                        let mut err = first_err.lock().unwrap_or_else(|e| e.into_inner());
+                        if err.is_none() {
+                            *err = Some(e.to_string());
+                        }
+                        return;
+                    }
+                    let col_byte_off = column as usize * tile_row_bytes;
+                    for row in 0..across {
+                        let y = BASE_TILE * across + row;
+                        let row_start = row as usize * TILE_SIZE as usize;
+                        for r in 0..TILE_SIZE as usize {
+                            let src_off = (row_start + r) * img_stride + col_byte_off;
+                            let dst_off = r * tile_row_bytes;
+                            tile_buf[dst_off..dst_off + tile_row_bytes].copy_from_slice(&src_bytes[src_off..src_off + tile_row_bytes]);
+                        }
+                        let res = std::fs::File::create(folder.join(format!("{y}.jpg"))).map_err(|e| e.to_string()).and_then(|file| {
+                            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), JPEG_QUALITY);
+                            encoder.encode(&tile_buf, TILE_SIZE, TILE_SIZE, image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())
+                        });
+                        if let Err(msg) = res {
+                            let mut err = first_err.lock().unwrap_or_else(|e| e.into_inner());
+                            if err.is_none() {
+                                *err = Some(msg);
+                            }
+                            return;
+                        }
+                    }
+                }
+            });
         }
+    });
+    if let Some(msg) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(msg);
     }
     Ok(())
 }

@@ -166,6 +166,12 @@ pub struct Scanner {
     sectors: Field,
     /// `ZDOMan.GetPortals`: every portal the game knows of, by sector.
     portals: Option<Method>,
+    /// Cached `System.Object` class and `get_Values` method for `all_portals`.
+    object_class: Option<Class>,
+    dict_values: Option<Method>,
+    hash_picked: i32,
+    hash_picked_time: i32,
+    hash_tag: i32,
     prefab: Field,
     position: Field,
     uid: Field,
@@ -202,6 +208,11 @@ impl Scanner {
             instance: rt.field(man, "s_instance").ok().filter(|f| f.is_static)?,
             sectors: rt.field_of(man, "m_objectsBySector", "[]").ok()?,
             portals: rt.method(man, "GetPortals", 0).ok(),
+            object_class: rt.class("System", "Object").ok(),
+            dict_values: None,
+            hash_picked: stable_hash("picked"),
+            hash_picked_time: stable_hash("picked_time"),
+            hash_tag: stable_hash("tag"),
             prefab: rt.field_of(zdo, "m_prefab", "Int32").ok()?,
             position: rt.field_of(zdo, "m_position", "Vector3").ok()?,
             uid: rt.field(zdo, "m_uid").ok()?,
@@ -246,13 +257,13 @@ impl Scanner {
     /// Seconds until a plant is back, if it's been picked.
     unsafe fn regrows_in(&mut self, cx: &Cx, zdo: *mut ManagedObject, hash: i32, thing: usize, now_ticks: Option<i64>) -> Option<u32> {
         let (get_bool, get_long) = (self.get_bool.as_ref()?, self.get_long.as_ref()?);
-        let (mut key, mut fallback) = (stable_hash("picked"), false);
+        let (mut key, mut fallback) = (self.hash_picked, false);
         let mut args = [&mut key as *mut i32 as *mut c_void, &mut fallback as *mut bool as *mut c_void];
         let picked: bool = cx.rt.unbox(cx.rt.invoke(get_bool, zdo, &mut args).ok()?).ok()?;
         if !picked {
             return None;
         }
-        let (mut key, mut fallback) = (stable_hash("picked_time"), 0i64);
+        let (mut key, mut fallback) = (self.hash_picked_time, 0i64);
         let mut args = [&mut key as *mut i32 as *mut c_void, &mut fallback as *mut i64 as *mut c_void];
         let picked_at: i64 = cx.rt.unbox(cx.rt.invoke(get_long, zdo, &mut args).ok()?).ok()?;
         let minutes = self.regrow_minutes(cx, hash, thing);
@@ -261,7 +272,7 @@ impl Scanner {
     }
 
     unsafe fn portal_name(&self, cx: &Cx, zdo: *mut ManagedObject) -> Option<String> {
-        let mut key = stable_hash("tag");
+        let mut key = self.hash_tag;
         let mut args = [&mut key as *mut i32 as *mut c_void, cx.rt.new_string("") as *mut c_void];
         read_string(cx.rt.invoke(self.get_string.as_ref()?, zdo, &mut args).ok()?).filter(|t| !t.trim().is_empty())
     }
@@ -274,9 +285,12 @@ impl Scanner {
             return None;
         }
         let by_sector = cx.rt.invoke(self.portals.as_ref()?, man, &mut []).ok().filter(|d| !d.is_null())?;
-        let class = cx.rt.class_of(by_sector)?;
-        let values = cx.rt.invoke(&cx.rt.method(class, "get_Values", 0).ok()?, by_sector, &mut []).ok()?;
-        let object = cx.rt.class("System", "Object").ok()?;
+        if self.dict_values.is_none() {
+            let class = cx.rt.class_of(by_sector)?;
+            self.dict_values = Some(cx.rt.method(class, "get_Values", 0).ok()?);
+        }
+        let values = cx.rt.invoke(self.dict_values.as_ref()?, by_sector, &mut []).ok()?;
+        let object = self.object_class?;
         let (lists, count) = super::copy_collection(cx.rt, values, object, MAX_PORTALS).ok()?;
         let mut seen = Vec::new();
         for list in read_object_array(lists.object, count) {
@@ -360,7 +374,7 @@ impl Scanner {
             return None;
         }
 
-        let now_ticks = self.time.as_ref().and_then(|m| cx.rt.unbox::<i64>(cx.rt.invoke(m, net, &mut []).ok()?).ok()).map(|t| t & DATE_TICKS);
+        let mut now_ticks: Option<Option<i64>> = None;
         let mut seen = Vec::new();
         for zdo in objects {
             if zdo.is_null() {
@@ -372,7 +386,12 @@ impl Scanner {
             let position = to_proto(self.position.get::<Vector3>(zdo));
             let identity = (kind == Kind::Vehicle || kind == Kind::Portal).then(|| self.identity(zdo));
             let label = if kind == Kind::Portal { self.portal_name(cx, zdo) } else { None };
-            let regrows_in = if kind == Kind::Plant { self.regrows_in(cx, zdo, hash, thing, now_ticks) } else { None };
+            let regrows_in = if kind == Kind::Plant {
+                let ticks = *now_ticks.get_or_insert_with(|| self.time.as_ref().and_then(|m| cx.rt.unbox::<i64>(cx.rt.invoke(m, net, &mut []).ok()?).ok()).map(|t| t & DATE_TICKS));
+                self.regrows_in(cx, zdo, hash, thing, ticks)
+            } else {
+                None
+            };
             seen.push(Seen { thing, position, label, id: identity, regrows_in });
         }
         self.report((x, z), to_pins(seen, wishbone.then_some(to_proto(around))))

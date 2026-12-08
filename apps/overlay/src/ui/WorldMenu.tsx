@@ -33,7 +33,7 @@ export function WorldMenu() {
     <div ref={root} className="relative min-w-0 shrink">
       <button
         type="button"
-        className="flex max-w-[260px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-ink-dim hover:bg-panel-raised hover:text-ink"
+        className="flex max-w-[260px] cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
         title={locked ? 'The world loaded in the game' : 'Show another world'}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
@@ -43,7 +43,7 @@ export function WorldMenu() {
         <ChevronDown className="size-3 shrink-0" />
       </button>
       {open && (
-        <div data-menu className="glass scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5" style={{ background: 'var(--color-panel-solid)' }}>
+        <div data-menu className="glass surface-in scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5">
           <p className="px-2 pb-1.5 pt-1 text-[11px] text-ink-faint">
             {locked
               ? 'Each world keeps its own pins, found items and explored areas. The map follows the world loaded in the game.'

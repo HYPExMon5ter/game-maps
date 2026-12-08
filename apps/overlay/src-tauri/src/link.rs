@@ -569,6 +569,14 @@ impl AgentLink {
 
     /// Sends the message `make` builds for a new request id and waits for its answer.
     async fn request<T>(&self, pending: &Pending<T>, timeout: Duration, make: impl FnOnce(u32) -> AppMessage) -> Result<T, String> {
+        struct PendingGuard<'a, T>(&'a Pending<T>, u32, bool);
+        impl<T> Drop for PendingGuard<'_, T> {
+            fn drop(&mut self) {
+                if self.2 {
+                    self.0 .0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+                }
+            }
+        }
         let request_id = self.next_request.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         {
@@ -580,14 +588,19 @@ impl AgentLink {
                 return Err("connection closed".into());
             }
         }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("connection closed".into()),
-            Err(_) => {
-                pending.0.lock().unwrap().remove(&request_id);
-                Err("the game did not respond".into())
+        let mut guard = PendingGuard(pending, request_id, true);
+        let result = match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(result)) => {
+                guard.2 = false;
+                result
             }
-        }
+            Ok(Err(_)) => {
+                guard.2 = false;
+                Err("connection closed".into())
+            }
+            Err(_) => Err("the game did not respond".into()),
+        };
+        result
     }
 
     /// Counts `failure` once per game process.
@@ -635,10 +648,12 @@ impl AgentLink {
             overlay::set_game_window(&app, pid);
             if protection.is_none_or(|(p, _)| p != pid) {
                 let found = injector::exe_path(pid).and_then(|exe| games::anti_cheat_for(&exe));
+                if let Some(product) = found {
+                    log::warn!("{}: {product} found, not connecting", game.id);
+                }
                 protection = Some((pid, found));
             }
             if let Some((_, Some(product))) = protection {
-                log::warn!("{}: {product} found, not connecting", game.id);
                 let message = format!("{product} found, so Game Maps won't connect to this game. The map still works by itself.");
                 self.set_status(&app, LinkStatus { state: LinkState::Ready, game_id: Some(game.id.clone()), pid: Some(pid), capabilities: None, message: Some(message) });
                 self.idle(GAME_SCAN_INTERVAL).await;
@@ -841,7 +856,11 @@ impl AgentLink {
                     if no_data && started.elapsed() >= NO_DATA_TIMEOUT {
                         self.count_failure(app, game, pid, HookFailure::NoGameData);
                     }
-                    if silent.is_some_and(|t| t >= STALL_TIMEOUT) {
+                    // Long main-thread operations (world map read, world export) legitimately
+                    // pause snapshots past STALL_TIMEOUT.
+                    let busy_long_op = !self.exports.0.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+                        || !self.world_maps.0.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+                    if !busy_long_op && silent.is_some_and(|t| t >= STALL_TIMEOUT) {
                         log::warn!("no word from the agent in {}: reconnecting", game.id);
                         end = SessionEnd::Stalled;
                         break;
@@ -858,7 +877,7 @@ impl AgentLink {
                     match decode_line::<AgentMessage>(line.as_bytes()) {
                         Ok(AgentMessage::Hello { module, agent_version, .. }) if module.as_deref() != Some(expected_module) => {
                             log::info!("replacing outdated agent {agent_version} ({module:?}) with {expected_module}");
-                            let _ = write_half.write_all(&encode_line(&AppMessage::Detach)).await;
+                            let _ = tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(&encode_line(&AppMessage::Detach))).await;
                             end = SessionEnd::AgentReplaced;
                             replaced_module = module;
                             break;

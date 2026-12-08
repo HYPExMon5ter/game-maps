@@ -4,7 +4,7 @@
 import { useGameSetting, useSettings } from '../settings/store'
 import { useStore } from '../state/store'
 import { useEffect, useState } from 'react'
-import { nearbyHostiles } from './danger'
+import { hasNearbyHostile, nearbyHostiles } from './danger'
 import type { CameraView, Vec3, WorldSnapshot } from './protocol'
 import { hasSyncNotice, useSyncStore } from './sync/sync'
 import { projectToScreen } from './waypoint'
@@ -108,7 +108,7 @@ export function useOverGame(): OverGame {
   const friends = useStore((s) => friendsOn && (s.snapshot?.others.length ?? 0) > 0)
   const dangerOn = useGameSetting(gameId, 'dangerAlert')
   const dangerMeters = useGameSetting(gameId, 'dangerMeters')
-  const danger = useStore((s) => dangerOn && nearbyHostiles(s.snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1), 1).length > 0)
+  const danger = useStore((s) => dangerOn && hasNearbyHostile(s.snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1)))
   const playing = useHeld(useStore((s) => !!s.snapshot?.local), WORLD_HOLD_MS)
   const waypoint = tracking && waypointOn && playing
   return { playing, waypoint, pings: hasPings && pingsOn, danger, notice, friends, cover: waypoint || dangerOn || inSession || hasPings || friends || notice }

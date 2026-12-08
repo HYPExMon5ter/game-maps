@@ -105,11 +105,11 @@ fn run() -> bool {
     std::panic::set_hook(Box::new(|info| filelog::write(&format!("panic: {info}"))));
 
     let (tx, rx) = tokio::sync::mpsc::channel(256);
-    let shared = match wait_for_engine() {
-        Some(Found::Unity(rt)) => start_unity(rt, tx),
-        Some(Found::Unreal(ue)) => Some(start_unreal(*ue, tx)),
-        Some(Found::Keen(keen)) => Some(start_keen(*keen, tx)),
-        None => None,
+    let (shared, is_keen) = match wait_for_engine() {
+        Some(Found::Unity(rt)) => (start_unity(rt, tx), false),
+        Some(Found::Unreal(ue)) => (Some(start_unreal(*ue, tx)), false),
+        Some(Found::Keen(keen)) => (Some(start_keen(*keen, tx)), true),
+        None => (None, false),
     };
     let Some(shared) = shared else { return true };
     if let Err(e) = focus::install_minimize_guard() {
@@ -121,18 +121,21 @@ fn run() -> bool {
 
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime.block_on(async {
-            // The Keen runtime's memory checks, asked here rather than on the game's threads
-            // (a no-op for other engines, which have none).
-            let refresh = async {
-                let mut every = tokio::time::interval(MEMORY_REFRESH);
-                loop {
-                    every.tick().await;
-                    keen_runtime::mem::refresh();
+            if is_keen {
+                // The Keen runtime's memory checks, asked here rather than on the game's threads.
+                let refresh = async {
+                    let mut every = tokio::time::interval(MEMORY_REFRESH);
+                    loop {
+                        every.tick().await;
+                        keen_runtime::mem::refresh();
+                    }
+                };
+                tokio::select! {
+                    () = pipe::serve(shared, rx) => {}
+                    () = refresh => {}
                 }
-            };
-            tokio::select! {
-                () = pipe::serve(shared, rx) => {}
-                () = refresh => {}
+            } else {
+                pipe::serve(shared, rx).await;
             }
         }),
         Err(e) => filelog::write(&format!("tokio runtime failed: {e}")),
@@ -306,9 +309,12 @@ unsafe extern "system" fn window_of_class(hwnd: HWND, data: LPARAM) -> BOOL {
     let (class, found) = &mut *(data.0 as *mut (&str, bool));
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid != GetCurrentProcessId() {
+        return BOOL(1);
+    }
     let mut name = [0u16; 64];
     let len = GetClassNameW(hwnd, &mut name).max(0) as usize;
-    if pid == GetCurrentProcessId() && String::from_utf16_lossy(&name[..len]) == **class {
+    if name[..len].iter().copied().eq(class.encode_utf16()) {
         *found = true;
         return BOOL(0);
     }

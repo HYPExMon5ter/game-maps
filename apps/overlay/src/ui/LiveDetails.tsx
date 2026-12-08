@@ -1,10 +1,9 @@
-import { X } from 'lucide-react'
 import { compassReading, formatDistance } from '../lib/compass'
 import { iconUrl } from '../lib/game'
 import { findMover, MOVER_KIND_LABELS } from '../lib/movers'
 import { useStore } from '../state/store'
 import { CompanionPanel } from './CompanionPanel'
-import { ButtonGrid } from './controls'
+import { ButtonGrid, CloseButton } from './controls'
 import { LiveActions } from './LiveActions'
 import { useSettings } from '../settings/store'
 
@@ -22,11 +21,9 @@ export function LiveDetails() {
   if (!entity) {
     // Gone from the game (left, despawned, or out of range): keep the card until closed.
     return (
-      <div className="glass pointer-events-auto flex w-[340px] max-w-full items-center gap-3 rounded-2xl p-4">
+      <div className="glass surface-in pointer-events-auto flex w-[340px] max-w-full items-center gap-3 rounded-2xl p-4">
         <p className="flex-1 text-[13px] text-ink-dim">No longer on the map.</p>
-        <button className="text-ink-faint hover:text-ink" onClick={() => selectLive(null)} aria-label="Close" title="Close">
-          <X className="size-4" />
-        </button>
+        <CloseButton onClick={() => selectLive(null)} />
       </div>
     )
   }
@@ -35,7 +32,7 @@ export function LiveDetails() {
   const icon = entity.icon ? iconUrl(game.id, `game:${entity.icon}`) : null
 
   return (
-    <div className="glass scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
+    <div className="glass surface-in scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-full ring-2 ring-white/80" style={{ background: entity.color }}>
           {icon && <img src={icon} alt="" className="size-5 object-contain" />}
@@ -47,9 +44,7 @@ export function LiveDetails() {
             {reading ? ` · ${formatDistance(reading.distance, units)} away` : ''}
           </p>
         </div>
-        <button className="text-ink-faint hover:text-ink" onClick={() => selectLive(null)} aria-label="Close" title="Close">
-          <X className="size-4" />
-        </button>
+        <CloseButton className="-mr-1 -mt-1" onClick={() => selectLive(null)} />
       </div>
       <ButtonGrid className="mt-4">
         <LiveActions entity={entity} />

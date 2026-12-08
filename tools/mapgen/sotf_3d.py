@@ -111,16 +111,24 @@ GROUPS = (
 # out of the rock: a model of them shows only the outside of boulders.
 
 
-def collider_parts(h: Hierarchy, layer: int | None, skip_roots: re.Pattern | None) -> tuple[list, list]:
+def _root_name(h: Hierarchy, tid: int) -> str:
+    n = h.nodes[tid]
+    while n.parent is not None:
+        n = h.nodes[n.parent]
+    return n.name
+
+
+def collider_parts(h: Hierarchy, layer: int | None, skip_roots: re.Pattern | None, mesh_cache: dict | None = None) -> tuple[list, list]:
     """World-space (positions, faces) of the enabled, solid mesh colliders below this
     file's roots, and its box colliders (matrix, center, size): (mesh parts, boxes)."""
     a = h.assets
     meshes, boxes = [], []
     seen = set()
+    cache = mesh_cache if mesh_cache is not None else {}
     for tid, n in h.nodes.items():
         if layer is not None and n.layer != layer:
             continue
-        if skip_roots and skip_roots.search(h.path(tid).split("/")[0]):
+        if skip_roots and skip_roots.search(_root_name(h, tid)):
             continue
         colliders = [(c, cid) for c, cid in n.components if c in ("MeshCollider", "BoxCollider")]
         if not colliders or not h.active_in_hierarchy(tid):
@@ -140,7 +148,9 @@ def collider_parts(h: Hierarchy, layer: int | None, skip_roots: re.Pattern | Non
             if not ref or key in seen:
                 continue
             seen.add(key)
-            md = read_mesh(a, ref)
+            if ref not in cache:
+                cache[ref] = read_mesh(a, ref)
+            md = cache[ref]
             if md is None or not md.submeshes:
                 continue
             faces = np.concatenate(md.submeshes) if len(md.submeshes) > 1 else md.submeshes[0]
@@ -148,13 +158,23 @@ def collider_parts(h: Hierarchy, layer: int | None, skip_roots: re.Pattern | Non
     return meshes, boxes
 
 
-def group_collision(a: Assets, g: Group, aa_dir: str, scene_keys: dict[int, str]) -> tuple[list, list]:
+def _hierarchy(a: Assets, key: str, cache: dict[str, Hierarchy] | None) -> Hierarchy:
+    if cache is None:
+        return Hierarchy(a, key)
+    h = cache.get(key)
+    if h is None:
+        h = Hierarchy(a, key)
+        cache[key] = h
+    return h
+
+
+def group_collision(a: Assets, g: Group, aa_dir: str, scene_keys: dict[int, str], hierarchies: dict[str, Hierarchy] | None = None, mesh_cache: dict | None = None) -> tuple[list, list]:
     """A cave's collision, from its bundles and scenes: (mesh parts, box colliders)."""
     meshes, boxes = [], []
-    sources = [(Hierarchy(a, key), None, None) for prefix in g.bundles for path in bundle_files(aa_dir, prefix) for key in load_bundle(a, path)]
-    sources += [(Hierarchy(a, scene_keys[s]), BASIC_COLLIDER_LAYER, SKIP_ROOTS) for s in g.scenes]
+    sources = [(_hierarchy(a, key, hierarchies), None, None) for prefix in g.bundles for path in bundle_files(aa_dir, prefix) for key in load_bundle(a, path)]
+    sources += [(_hierarchy(a, scene_keys[s], hierarchies), BASIC_COLLIDER_LAYER, SKIP_ROOTS) for s in g.scenes]
     for h, layer, skip in sources:
-        m, b = collider_parts(h, layer, skip)
+        m, b = collider_parts(h, layer, skip, mesh_cache)
         meshes += m
         boxes += b
     return meshes, boxes
@@ -204,10 +224,10 @@ def water_surfaces(h: Hierarchy) -> tuple[np.ndarray, np.ndarray]:
 WATER_MARGIN = 2.0
 
 
-def build_water(a: Assets, g: Group, scene_keys: dict[int, str], lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+def build_water(a: Assets, g: Group, scene_keys: dict[int, str], lo: np.ndarray, hi: np.ndarray, hierarchies: dict[str, Hierarchy] | None = None) -> tuple[np.ndarray, np.ndarray] | None:
     """The cave's water surfaces: its scenes' water within the bounds of its collision
     (a scene can hold the sea or a lake outside, near an entrance)."""
-    p, f = mesh3d.merge([water_surfaces(Hierarchy(a, scene_keys[s])) for s in g.scenes])
+    p, f = mesh3d.merge([water_surfaces(_hierarchy(a, scene_keys[s], hierarchies)) for s in g.scenes])
     if not len(f):
         return None
     c = p[f].mean(axis=1)
@@ -250,7 +270,7 @@ def water_volumes(h: Hierarchy) -> list[np.ndarray]:
     return out
 
 
-def write_traversal(a: Assets, groups: list[Group], aa_dir: str, scene_keys: dict[int, str], build_dir: str) -> None:
+def write_traversal(a: Assets, groups: list[Group], aa_dir: str, scene_keys: dict[int, str], build_dir: str, hierarchies: dict[str, Hierarchy] | None = None) -> None:
     """What the cave routes need besides the floors (`sotf_caves.py` reads it): ropes and
     ziplines in `build/traversal.json`, water volumes in `build/water-volumes.npz`, both
     by cave (from its scenes and its collision bundles: some ropes are in those). Caves
@@ -258,14 +278,22 @@ def write_traversal(a: Assets, groups: list[Group], aa_dir: str, scene_keys: dic
     os.makedirs(build_dir, exist_ok=True)
     json_path = os.path.join(build_dir, "traversal.json")
     npz_path = os.path.join(build_dir, "water-volumes.npz")
-    links = json.load(open(json_path)) if os.path.exists(json_path) else {}
-    volumes = dict(np.load(npz_path)) if os.path.exists(npz_path) else {}
+    if os.path.exists(json_path):
+        with open(json_path) as f:
+            links = json.load(f)
+    else:
+        links = {}
+    if os.path.exists(npz_path):
+        with np.load(npz_path) as d:
+            volumes = {k: d[k] for k in d.files}
+    else:
+        volumes = {}
     for g in groups:
         keys = [scene_keys[s] for s in g.scenes] + [k for prefix in g.bundles for path in bundle_files(aa_dir, prefix) for k in load_bundle(a, path)]
         found = {"ropes": [], "ziplines": []}
         water = []
         for key in keys:
-            h = Hierarchy(a, key)
+            h = _hierarchy(a, key, hierarchies)
             for kind, items in traversal(h).items():
                 found[kind] += items
             water += water_volumes(h)
@@ -338,10 +366,16 @@ def main():
     os.makedirs(build_dir, exist_ok=True)
     groups_path = os.path.join(build_dir, "groups.json")
     # A partial build (--only) keeps the other caves' entries.
-    known = json.load(open(groups_path)) if args.only and os.path.exists(groups_path) else {}
+    if args.only and os.path.exists(groups_path):
+        with open(groups_path) as f:
+            known = json.load(f)
+    else:
+        known = {}
     terrain_data = load_terrain(data_dir)
+    hierarchies: dict[str, Hierarchy] = {}
+    mesh_cache: dict = {}
     for g in groups:
-        parts, boxes = group_collision(a, g, aa_dir, scene_keys)
+        parts, boxes = group_collision(a, g, aa_dir, scene_keys, hierarchies, mesh_cache)
         p, f = mesh3d.merge(parts + [mesh3d.box_triangles(c, s, m) for m, c, s in boxes])
         if not len(f):
             print(f"{g.id}: no collision found, skipped")
@@ -351,7 +385,7 @@ def main():
         print(f"{g.id}: {len(f)} triangles, y {lo[1]:.0f}..{hi[1]:.0f}")
         write_floor_scan(g, p, f, terrain_data, build_dir)
         water_path = os.path.join(build_dir, f"water-{g.id}.bin")
-        water = build_water(a, g, scene_keys, lo, hi)
+        water = build_water(a, g, scene_keys, lo, hi, hierarchies)
         if water:
             info = mesh3d.write_mesh(water_path, *water)
             print(f"  water: {info['triangles']} triangles, y {info['min'][1]:.0f}..{info['max'][1]:.0f}")

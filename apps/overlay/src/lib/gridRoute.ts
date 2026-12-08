@@ -176,9 +176,11 @@ export class GridSearch {
     const br = b >= 0 ? Math.floor(bRest / g.width) : (goal.z - g.originZ) / g.cell - 0.5
     const bc = b >= 0 ? bRest % g.width : (goal.x - g.originX) / g.cell - 0.5
     const goalDm = goal.y * 10
-    // The nearest node to the goal reached so far (meters, height included).
+    // The nearest node to the goal reached so far (squared meters, height included).
     let closest = a
-    let closestGap = Infinity
+    let closestGapSq = Infinity
+    const cellSq = g.cell * g.cell
+    const hasBlocked = blocked.size > 0
     const estimate = (r: number, c: number) => {
       const dr = Math.abs(r - br)
       const dc = Math.abs(c - bc)
@@ -200,22 +202,27 @@ export class GridSearch {
       const c: number = rest % g.width
       const h: number = g.floors[node]
       if (partial) {
-        const gap = Math.hypot(Math.hypot(r - br, c - bc) * g.cell, (h - goalDm) / 10)
-        if (gap < closestGap) {
-          closestGap = gap
+        const dr = r - br
+        const dc = c - bc
+        const dh = (h - goalDm) * 0.1
+        const gapSq = (dr * dr + dc * dc) * cellSq + dh * dh
+        if (gapSq < closestGapSq) {
+          closestGapSq = gapSq
           closest = node
         }
       }
       const base: number = cost[node]
       const diving = isDive(g, node)
-      for (const [dc, dr, step] of DIRS) {
-        const nr: number = r + dr
-        const nc: number = c + dc
+      for (let d = 0; d < DIRS.length; d++) {
+        const dir = DIRS[d]
+        const nr: number = r + dir[1]
+        const nc: number = c + dir[0]
         if (nr < 0 || nc < 0 || nr >= g.height || nc >= g.width) continue
+        const step = dir[2]
         for (let l = 0; l < g.layers; l++) {
           const next = l * plane + nr * g.width + nc
           const nh = g.floors[next]
-          if (nh === NONE || (blocked.has(next) && next !== b)) continue
+          if (nh === NONE || (hasBlocked && blocked.has(next) && next !== b)) continue
           const rise = nh - h
           const water = isWater(g, next)
           const under = isDive(g, next)
@@ -233,7 +240,7 @@ export class GridSearch {
       }
       for (const link of this.#links.get(node) ?? NO_LINKS) {
         const next = link.to
-        if (blocked.has(next) && next !== b) continue
+        if (hasBlocked && blocked.has(next) && next !== b) continue
         const total = base + link.cost
         if (done[next] === pass || (seen[next] === pass && cost[next] <= total)) continue
         seen[next] = pass

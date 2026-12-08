@@ -1,10 +1,12 @@
-import { ArrowDown, ArrowUp, X } from 'lucide-react'
+import { ArrowDown, ArrowUp } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 import { compassReading, formatDistance, formatHeight, type Units } from '../lib/compass'
 import { resolveTracked } from '../lib/tracking'
 import { findPin } from '../lib/actions'
 import { MOVE_COLORS, nextStep, pathLength, trackPath, type RouteStep } from '../lib/route'
 import { useStore } from '../state/store'
 import { useSettings } from '../settings/store'
+import { CloseButton } from './controls'
 
 const NEARBY_METERS = 4
 const NEARBY_RISE_METERS = 3
@@ -35,14 +37,35 @@ export function Compass({ compact = false, interactive = true }: { compact?: boo
   const local = useStore((s) => s.snapshot?.local ?? null)
   const snapshot = useStore((s) => s.snapshot)
   const route = useStore((s) => s.route)
-  useStore((s) => s.user) // custom pin edits
+  useStore((s) => s.user.customPins) // custom pin edits
   const setTracked = useStore((s) => s.setTracked)
   const units = useSettings((s) => s.ui.units)
-  if (!tracked || !game || !map) return null
+  const arrowRef = useRef<SVGSVGElement>(null)
+  const unwrappedAngle = useRef<number | null>(null)
+  const resolved = tracked && game && map ? resolveTracked(tracked, snapshot) : null
+  const target = resolved?.position ?? null
+  const reading = local && target && map && game ? compassReading(map.projection, local, target, game.unitsPerMeter) : null
+  const rawAngle = reading ? (reading.relative ?? reading.bearing) : null
 
-  const { name, position: target } = resolveTracked(tracked, snapshot)
+  // Unwrap angle continuously in a layout effect so crossing 0°/360° spins the short way
+  // instead of 355° backwards, without reading/writing refs during render.
+  useLayoutEffect(() => {
+    const svg = arrowRef.current
+    if (rawAngle === null || !svg) {
+      unwrappedAngle.current = null
+      return
+    }
+    if (unwrappedAngle.current === null) {
+      unwrappedAngle.current = rawAngle
+    } else {
+      const delta = ((((rawAngle - unwrappedAngle.current) % 360) + 540) % 360) - 180
+      unwrappedAngle.current += delta
+    }
+    svg.style.transform = `rotate(${unwrappedAngle.current}deg)`
+  }, [rawAngle])
 
-  const reading = local && target ? compassReading(map.projection, local, target, game.unitsPerMeter) : null
+  if (!tracked || !game || !map || !resolved) return null
+  const { name } = resolved
   // The walk along the route, and whether the route stops short of the target.
   const path = local && target && route ? trackPath(local.position, target, route, game.unitsPerMeter) : null
   const walk = path && path.walkable > 0 ? pathLength(path.points, path.walkable) / game.unitsPerMeter : null
@@ -53,8 +76,6 @@ export function Compass({ compact = false, interactive = true }: { compact?: boo
   // Right under or over it (a ledge up a rope, a cave below) isn't there yet.
   const nearby = reading !== null && reading.distance < NEARBY_METERS && Math.abs(reading.rise) < NEARBY_RISE_METERS
   const step = path && !nearby ? nextStep(path) : null
-  // Without a camera direction, fall back to a north-up arrow.
-  const angle = reading ? (reading.relative ?? reading.bearing) : null
   const dial = compact ? 52 : 76
 
   return (
@@ -62,8 +83,8 @@ export function Compass({ compact = false, interactive = true }: { compact?: boo
       <div className="relative grid shrink-0 place-items-center rounded-full border border-white/15 bg-white/5" style={{ width: dial, height: dial }}>
         {nearby ? (
           <span className="size-1/2 rounded-full bg-accent shadow-[0_0_18px_var(--color-accent)]" />
-        ) : angle !== null ? (
-          <svg viewBox="0 0 40 40" className="size-[78%] transition-transform duration-150" style={{ transform: `rotate(${angle}deg)` }} aria-hidden="true">
+        ) : rawAngle !== null ? (
+          <svg ref={arrowRef} viewBox="0 0 40 40" className="size-[78%] transition-transform duration-150" aria-hidden="true">
             <path d="M20 3 L31 33 L20 26 L9 33 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
         ) : (
@@ -112,11 +133,7 @@ export function Compass({ compact = false, interactive = true }: { compact?: boo
           </div>
         )}
       </div>
-      {interactive && (
-        <button className="ml-1 self-start text-ink-faint hover:text-ink" onClick={() => setTracked(null)} aria-label="Stop tracking" title="Stop tracking">
-          <X className="size-4" />
-        </button>
-      )}
+      {interactive && <CloseButton className="-mr-1 -mt-1 ml-1 self-start" label="Stop tracking" onClick={() => setTracked(null)} />}
     </div>
   )
 }

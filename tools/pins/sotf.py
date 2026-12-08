@@ -125,13 +125,19 @@ class Pins:
     def __init__(self):
         self.pins: list[dict] = []
         self.ids: set[str] = set()
-        self.by_name: dict[tuple[str, str], list[dict]] = {}
+        self.grid: dict[tuple[str, str, int, int], list[dict]] = {}
 
     def add(self, pin: dict) -> None:
-        same = self.by_name.setdefault((pin["category"], pin["name"]), [])
-        if any(distance(q["position"], pin["position"]) < DUPLICATE_RADIUS for q in same):
-            return
-        same.append(pin)
+        pos = pin["position"]
+        cat, name = pin["category"], pin["name"]
+        gx = int(pos["x"] // DUPLICATE_RADIUS)
+        gz = int(pos["z"] // DUPLICATE_RADIUS)
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                for q in self.grid.get((cat, name, gx + dx, gz + dz), ()):
+                    if distance(q["position"], pos) < DUPLICATE_RADIUS:
+                        return
+        self.grid.setdefault((cat, name, gx, gz), []).append(pin)
         base, n = pin["id"], 2
         while pin["id"] in self.ids:
             pin["id"] = f"{base}#{n}"

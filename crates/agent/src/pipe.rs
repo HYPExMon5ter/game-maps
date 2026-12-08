@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use game_maps_protocol::{decode_line, encode_line, pipe_name, AppMessage, LogLevel, PROTOCOL_VERSION};
+use game_maps_protocol::{decode_line, encode_line_into, pipe_name, AppMessage, LogLevel, PROTOCOL_VERSION};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::sync::mpsc;
@@ -13,6 +13,10 @@ use crate::agent::{Command, Outgoing, Shared};
 use crate::filelog;
 
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// Cap pipe writes so a hung overlay can never block the agent's session loop forever.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Cap scratch buffer retention after occasional large messages.
+const MAX_RETAINED_BUF: usize = 64 * 1024;
 
 /// Serves until the app asks the agent to detach.
 pub async fn serve(shared: &'static Shared, mut outbox: mpsc::Receiver<Outgoing>) {
@@ -61,13 +65,18 @@ fn client_pid(server: &NamedPipeServer) -> u32 {
 /// Runs one client session. Returns true if the app asked the agent to detach.
 async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut mpsc::Receiver<Outgoing>) -> bool {
     let (read_half, mut write_half) = tokio::io::split(server);
-    let mut lines = BufReader::new(read_half).lines();
-    if write_half.write_all(&encode_line(&shared.hello())).await.is_err() {
+    let mut reader = BufReader::new(read_half);
+    let mut write_buf = Vec::with_capacity(4096);
+    let mut read_buf = String::with_capacity(1024);
+
+    encode_line_into(&shared.hello(), &mut write_buf);
+    if !matches!(tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(&write_buf)).await, Ok(Ok(()))) {
         return false;
     }
     shared.set_connected(true);
 
     loop {
+        read_buf.clear();
         tokio::select! {
             msg = outbox.recv() => {
                 let Some(msg) = msg else { return true };
@@ -76,16 +85,22 @@ async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut 
                 if msg.session != shared.session() {
                     continue;
                 }
-                if write_half.write_all(&encode_line(&msg.message)).await.is_err() {
+                encode_line_into(&msg.message, &mut write_buf);
+                let ok = matches!(tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(&write_buf)).await, Ok(Ok(())));
+                if write_buf.capacity() > MAX_RETAINED_BUF {
+                    write_buf.shrink_to(4096);
+                }
+                if !ok {
                     return false;
                 }
             }
-            line = lines.next_line() => {
-                let line = match line {
-                    Ok(Some(l)) => l,
-                    _ => return false,
-                };
-                match decode_line::<AppMessage>(line.as_bytes()) {
+            read = reader.read_line(&mut read_buf) => {
+                match read {
+                    Ok(0) | Err(_) => return false,
+                    Ok(_) => {}
+                }
+                let trimmed = read_buf.trim_end_matches(['\r', '\n']);
+                match decode_line::<AppMessage>(trimmed.as_bytes()) {
                     Ok(AppMessage::Hello { protocol_version }) if protocol_version != PROTOCOL_VERSION => {
                         shared.log(LogLevel::Error, format!("app protocol {protocol_version} != agent protocol {PROTOCOL_VERSION}"));
                     }
@@ -108,6 +123,9 @@ async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut 
                     Ok(AppMessage::SetGameOptions { options }) => shared.push_command(Command::SetGameOptions(options)),
                     Ok(AppMessage::Detach) => return true,
                     Err(e) => shared.log(LogLevel::Warn, format!("bad message from app: {e}")),
+                }
+                if read_buf.capacity() > MAX_RETAINED_BUF {
+                    read_buf.shrink_to(1024);
                 }
             }
         }

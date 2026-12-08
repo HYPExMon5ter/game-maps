@@ -313,11 +313,14 @@ def build_scene(game: str) -> tuple[TopDownRenderer, float]:
     return renderer, sea
 
 
+_GAMMA_LUT = (np.clip((np.arange(256, dtype=np.float32) / 255.0) ** 0.8 * 1.12, 0.0, 1.0) * 255.0).astype(np.float32)
+
+
 def composite(rgb: np.ndarray, h: np.ndarray, sea: float) -> np.ndarray:
     """Sea over the rendered world: the seabed shows through shallow water and fades
     into deep blue with depth; a light rim marks the shoreline."""
     h = np.where(np.isnan(h), sea - EMPTY_DEPTH, h)
-    lit = np.clip((rgb.astype(np.float32) / 255.0) ** 0.8 * 1.12, 0, 1) * 255.0
+    lit = _GAMMA_LUT[rgb]
     depth = np.clip(sea - h, 0, None)[..., None]
     water = SHALLOW_WATER + (DEEP_WATER - SHALLOW_WATER) * np.clip(depth / 70.0, 0, 1)
     visible = np.exp(-depth / 10.0)
@@ -541,7 +544,10 @@ def main():
 
     renderer, sea = build_scene(args.game)
     size = 2048 if args.preview_only else args.size
-    img = render_map(renderer, sea, size, args.supersample)
+    try:
+        img = render_map(renderer, sea, size, args.supersample)
+    finally:
+        renderer.release()
     os.makedirs(args.out, exist_ok=True)
     img.resize((1024, 1024), Image.LANCZOS).save(os.path.join(args.out, "preview.png"))
     if args.preview_only:

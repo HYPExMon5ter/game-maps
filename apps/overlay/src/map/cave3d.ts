@@ -500,6 +500,7 @@ export class Cave3D {
 
   setPins(pins: PinMarker[]) {
     const seen = new Set<string>()
+    let changed = false
     for (const p of pins) {
       const texture = this.#textures.get(p.badge)
       if (!texture) continue
@@ -513,9 +514,15 @@ export class Cave3D {
         this.#scene.add(sprite)
         entry = { sprite, key: '', px: PIN_PX }
         this.#pins.set(p.id, entry)
+        changed = true
       }
       const s = entry.sprite
-      s.position.copy(this.toScene(p.position)).y += 0.8
+      const at = this.toScene(p.position)
+      at.y += 0.8
+      if (s.position.distanceToSquared(at) > 1e-6) {
+        s.position.copy(at)
+        changed = true
+      }
       s.userData.name = p.name
       if (entry.key !== key) {
         s.material.map = texture
@@ -526,16 +533,22 @@ export class Cave3D {
         entry.px = p.selected ? SELECTED_PX : PIN_PX
         entry.key = key
         this.#scaleSprite(s, entry.px)
+        changed = true
       }
-      s.visible = s.position.y <= this.#clip + 1
+      const visible = s.position.y <= this.#clip + 1
+      if (s.visible !== visible) {
+        s.visible = visible
+        changed = true
+      }
     }
     for (const [id, e] of this.#pins) {
       if (seen.has(id)) continue
       this.#scene.remove(e.sprite)
       e.sprite.material.dispose()
       this.#pins.delete(id)
+      changed = true
     }
-    this.requestRender()
+    if (changed) this.requestRender()
   }
 
   setLocal(local: LocalMarker | null) {
@@ -663,7 +676,11 @@ export class Cave3D {
       ;(tube.material as MeshBasicMaterial).dispose()
     }
     this.#route = []
-    const scene = points.map((p) => this.toScene(p).setY(this.toScene(p).y + ROUTE_LIFT))
+    const scene = points.map((p) => {
+      const v = this.toScene(p)
+      v.y += ROUTE_LIFT
+      return v
+    })
     const tube = (from: number, to: number, radius: number, opacity: number, color = MOVE_COLORS.walk) => {
       const path = new CurvePath<Vector3>()
       for (let i = from + 1; i <= to; i++) if (scene[i].distanceToSquared(scene[i - 1]) > 1e-4) path.add(new LineCurve3(scene[i - 1], scene[i]))
@@ -776,6 +793,7 @@ export class Cave3D {
     this.#disposed = true
     cancelAnimationFrame(this.#frame)
     this.#controls.dispose()
+    for (const id of [...this.#players.keys()]) this.#removePlayer(id)
     this.#scene.traverse((o) => {
       const m = o as Mesh
       m.geometry?.dispose()

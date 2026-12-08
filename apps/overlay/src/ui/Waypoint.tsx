@@ -37,7 +37,7 @@ export function Waypoint() {
   const units = useSettings((s) => s.ui.units)
   const showRoute = useSettings((s) => s.ui.showRoute)
   const route = useStore((s) => (showRoute ? s.route : null))
-  useStore((s) => s.user) // custom pin edits
+  useStore((s) => s.user.customPins) // custom pin edits
   const local = snapshot?.local
   const camera = local?.camera
   const upm = game?.unitsPerMeter ?? 1
@@ -56,8 +56,8 @@ export function Waypoint() {
     <>
       {crumbs.length > 0 && <Crumbs crumbs={crumbs} ground={ground} camera={camera} unitsPerMeter={game.unitsPerMeter} />}
       <div
-        className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 transition-opacity"
-        style={{ left: screen.x, top: screen.y, opacity }}
+        className="pointer-events-none absolute left-0 top-0 flex flex-col items-center gap-1 transition-opacity will-change-transform"
+        style={{ transform: `translate3d(${screen.x}px, ${screen.y}px, 0) translate(-50%, -50%)`, opacity }}
       >
         {screen.onScreen ? (
           <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
@@ -69,7 +69,7 @@ export function Waypoint() {
             <path d="M15 2 L26 26 L15 20 L4 26 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
           </svg>
         )}
-        <div className="whitespace-nowrap rounded-full bg-black/65 px-2.5 py-0.5 text-center text-[12px] font-semibold text-white shadow">
+        <div className="max-w-[220px] truncate whitespace-nowrap rounded-full bg-black/65 px-2.5 py-0.5 text-center text-[12px] font-semibold text-white shadow">
           {target.name} <span className="font-normal text-white/75">· {formatDistance(meters, units)}</span>
         </div>
       </div>
@@ -95,6 +95,7 @@ function useGround(crumbs: Crumb[]): Ground {
   })
   const [ground, setGround] = useState<Ground>({ points: new Map(), available: true })
   useEffect(() => {
+    if (!BREADCRUMBS) return
     let busy = false
     let cancelled = false
     const id = setInterval(async () => {

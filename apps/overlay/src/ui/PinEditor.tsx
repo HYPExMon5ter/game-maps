@@ -1,9 +1,9 @@
-import { ImagePlus, X } from 'lucide-react'
+import { ImagePlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
 import { ASSET_BASE, type Pin } from '../lib/game'
 import { useStore } from '../state/store'
-import { Button, Toggle } from './controls'
+import { Button, CloseButton, Toggle } from './controls'
 import { CategoryIcon } from './Sidebar'
 
 const SWATCHES = ['#ffffff', '#ffd166', '#f2994a', '#eb5757', '#f472b6', '#bb6bd9', '#56ccf2', '#2d9cdb', '#6fcf97', '#27ae60']
@@ -50,12 +50,12 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
   }
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35" onMouseDown={onClose}>
+    <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35" role="dialog" aria-modal="true" onMouseDown={onClose}>
       {/* Focusable, so a click on its background keeps the keys here: on the page behind,
           Esc would close the whole map with this still open. */}
       <div
         tabIndex={-1}
-        className="glass scroll-thin max-h-[calc(100%-24px)] w-[420px] max-w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-5 outline-none"
+        className="glass surface-in scroll-thin max-h-[calc(100%-24px)] w-[420px] max-w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-5 outline-none"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation()
@@ -68,9 +68,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         <div className="mb-4 flex items-center gap-3">
           <CategoryIcon gameId={game.id} category={category} icon={draft.icon} color={draft.color} size={40} />
           <h2 className="font-display flex-1 text-[17px] font-semibold">{pin.custom && pin.name !== 'New pin' ? 'Edit pin' : 'New pin'}</h2>
-          <button className="text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close" title="Close">
-            <X className="size-4" />
-          </button>
+          <CloseButton className="-mr-1" onClick={onClose} />
         </div>
 
         <label className="mb-3 block">
@@ -99,7 +97,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
           <select
             value={draft.category}
             onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-            className="w-full rounded-lg border border-line bg-panel-solid px-3 py-2 text-[13px] outline-none"
+            className="w-full cursor-pointer rounded-lg border border-line bg-panel-solid px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/60"
           >
             {game.categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -127,13 +125,19 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
                 onClick={() => setDraft({ ...draft, color: c })}
               />
             ))}
-            <input
-              type="color"
-              aria-label="Custom color"
-              value={draft.color ?? category?.color ?? '#ffffff'}
-              onChange={(e) => setDraft({ ...draft, color: e.target.value })}
-              className="size-6 cursor-pointer rounded-full border-0 bg-transparent p-0"
-            />
+            <label
+              className="relative size-6 cursor-pointer overflow-hidden rounded-full ring-1 ring-line transition-transform hover:scale-105"
+              title="Custom color"
+              style={{ background: draft.color ?? category?.color ?? '#ffffff' }}
+            >
+              <input
+                type="color"
+                aria-label="Custom color"
+                value={draft.color ?? category?.color ?? '#ffffff'}
+                onChange={(e) => setDraft({ ...draft, color: e.target.value })}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+              />
+            </label>
           </div>
         </div>
 
@@ -148,7 +152,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
 
         <div className="mb-5">
           <span className="mb-1.5 block text-[12px] text-ink-dim">Icon</span>
-          <div className="scroll-thin grid max-h-[132px] grid-cols-9 gap-1.5 overflow-y-auto">
+          <div className="scroll-thin grid max-h-[132px] grid-cols-9 gap-1.5 overflow-y-auto p-0.5">
             <button
               title="Category icon"
               className={`grid aspect-square place-items-center rounded-lg text-[10px] ring-1 ${!draft.icon ? 'ring-accent' : 'ring-line'}`}

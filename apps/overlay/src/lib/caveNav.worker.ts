@@ -28,26 +28,35 @@ export interface CaveInfo {
 export type CaveRequest = { id: number; baseUrl: string; cave: CaveInfo; from: Vec3; to: Vec3; blocked: number[] }
 export type CaveResponse = { id: number; route: GridRoute | null; error?: string }
 
+const MAX_CACHED_GRIDS = 3
 const searches = new Map<string, Promise<GridSearch>>()
 
 async function load(baseUrl: string, cave: CaveInfo): Promise<GridSearch> {
   const key = `${baseUrl}/${cave.file}`
   let search = searches.get(key)
-  if (!search) {
-    search = (async () => {
-      const res = await fetch(key)
-      if (!res.ok) throw new Error(`cave grid ${cave.file}: HTTP ${res.status}`)
-      // Without its water files a grid still routes, just not by jumping into water or
-      // swimming up and down.
-      const bits = (file?: string) =>
-        file ? fetch(`${baseUrl}/${file}`).then((r) => (r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : undefined), () => undefined) : undefined
-      const [floors, water, dive] = await Promise.all([res.arrayBuffer(), bits(cave.water), bits(cave.dive)])
-      const grid: CaveGrid = { ...cave, floors: new Int16Array(floors), water, dive }
-      return new GridSearch(grid)
-    })()
+  if (search) {
+    // Refresh LRU order.
+    searches.delete(key)
     searches.set(key, search)
-    search.catch(() => searches.delete(key))
+    return search
   }
+  if (searches.size >= MAX_CACHED_GRIDS) {
+    const oldest = searches.keys().next().value
+    if (oldest !== undefined) searches.delete(oldest)
+  }
+  search = (async () => {
+    const res = await fetch(key)
+    if (!res.ok) throw new Error(`cave grid ${cave.file}: HTTP ${res.status}`)
+    // Without its water files a grid still routes, just not by jumping into water or
+    // swimming up and down.
+    const bits = (file?: string) =>
+      file ? fetch(`${baseUrl}/${file}`).then((r) => (r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : undefined), () => undefined) : undefined
+    const [floors, water, dive] = await Promise.all([res.arrayBuffer(), bits(cave.water), bits(cave.dive)])
+    const grid: CaveGrid = { ...cave, floors: new Int16Array(floors), water, dive }
+    return new GridSearch(grid)
+  })()
+  searches.set(key, search)
+  search.catch(() => searches.delete(key))
   return search
 }
 

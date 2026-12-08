@@ -39,10 +39,21 @@ export interface OnlyFilter {
 /** Holds whatever a game's groups don't: the player's own pins, friends' pins and so on. */
 const OWN_PINS_GROUP = { id: 'own-pins', name: 'My Pins' }
 
+const setCache = new WeakMap<readonly string[], Set<string>>()
+
+function asSet(keys: readonly string[]): Set<string> {
+  let set = setCache.get(keys)
+  if (!set) {
+    set = new Set(keys)
+    setCache.set(keys, set)
+  }
+  return set
+}
+
 export function isCategoryVisible(category: Category | undefined, filters: Filters): boolean {
   if (!category) return true
-  if (filters.hiddenCategories.includes(category.id)) return false
-  if (filters.shownCategories.includes(category.id)) return true
+  if (asSet(filters.hiddenCategories).has(category.id)) return false
+  if (asSet(filters.shownCategories).has(category.id)) return true
   return category.visible
 }
 
@@ -54,8 +65,8 @@ function kindOf(category: Category, pin: Pin): string {
 const kindKey = (category: Category, kind: string) => `${category.id}/${kind}`
 
 function isKeyVisible(key: string, category: Category, filters: Filters): boolean {
-  if (filters.hiddenCategories.includes(key)) return false
-  if (filters.shownCategories.includes(key)) return true
+  if (asSet(filters.hiddenCategories).has(key)) return false
+  if (asSet(filters.shownCategories).has(key)) return true
   return isCategoryVisible(category, filters)
 }
 
@@ -85,7 +96,7 @@ export function onlyFilters(categories: Category[], key: string): Filters {
   return { hiddenCategories: categories.map((c) => c.id).filter((id) => id !== key), shownCategories: [key] }
 }
 
-function itemsOf(category: Category, pins: Pin[], found: Set<string>): FilterItem[] {
+function itemsOf(category: Category, pins: Pin[], found: ReadonlySet<string>): FilterItem[] {
   const count = (items: Map<string, FilterItem>, key: string, label: string, pin: Pin) => {
     const item = items.get(key) ?? { key, category, label, icon: pin.icon, color: pin.color, total: 0, found: 0 }
     item.total++
@@ -104,9 +115,16 @@ function itemsOf(category: Category, pins: Pin[], found: Set<string>): FilterIte
 }
 
 /** The game's categories as the sidebar lists them, with what's in each. */
-export function filterGroups(game: GameDefinition, pins: Pin[], found: Set<string>): FilterGroup[] {
+export function filterGroups(game: GameDefinition, pins: Pin[], found: ReadonlySet<string>): FilterGroup[] {
   const byCategory = new Map<string, Pin[]>()
-  for (const pin of pins) byCategory.set(pin.category, [...(byCategory.get(pin.category) ?? []), pin])
+  for (const pin of pins) {
+    let list = byCategory.get(pin.category)
+    if (!list) {
+      list = []
+      byCategory.set(pin.category, list)
+    }
+    list.push(pin)
+  }
   const categories = new Map(game.categories.map((c) => [c.id, c]))
   const grouped = new Set((game.groups ?? []).flatMap((g) => g.categories))
   const rest = game.categories.filter((c) => !grouped.has(c.id)).map((c) => c.id)

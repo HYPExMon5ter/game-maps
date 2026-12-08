@@ -1,11 +1,11 @@
-import { Crosshair, Layers, LocateFixed, Move, PictureInPicture2, Settings, Undo2, Users, X } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { Crosshair, Layers, LocateFixed, Move, PanelLeftClose, PanelLeftOpen, PictureInPicture2, Settings, Undo2, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { centerOnPlayer, teleportBack } from '../lib/actions'
 import { backend } from '../lib/backend'
 import { compassReading, formatDistance } from '../lib/compass'
 import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
-import { movers } from '../lib/movers'
+import { movers, moversCount } from '../lib/movers'
 import { useSyncStore } from '../lib/sync/sync'
 import { CONNECTION_LABELS, connectionOf } from '../lib/together'
 import { useCanTeleport } from '../lib/teleport'
@@ -57,15 +57,15 @@ function StatusChip() {
       <span className={`size-2 shrink-0 rounded-full ${tone}`} />
       <span className="font-display min-w-0 truncate text-[14px] font-semibold">{game?.name ?? 'Game Maps'}</span>
       <WorldMenu />
-      <span className="min-w-0 truncate text-[12px] text-ink-faint">{text}</span>
-      {environment && <span className="shrink-0 text-[12px] tabular-nums text-ink-dim">{environment}</span>}
+      <span className="hidden min-w-0 truncate text-[12px] text-ink-faint @[760px]:inline">{text}</span>
+      {environment && <span className="hidden shrink-0 text-[12px] tabular-nums text-ink-dim @[620px]:inline">{environment}</span>}
     </div>
   )
 }
 
 function PlayersMenu() {
   // The count, not the list: every snapshot has a new one, and only the open menu shows it.
-  const count = useStore((s) => movers(s.snapshot).length)
+  const count = useStore((s) => moversCount(s.snapshot))
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -96,7 +96,7 @@ function PlayersList({ onClose }: { onClose: () => void }) {
   const peers = useSyncStore((s) => s.peers)
   const inRoom = useSyncStore((s) => s.session !== null)
   return (
-    <div data-menu className="glass scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[280px] cursor-default overflow-y-auto rounded-xl p-1.5">
+    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[280px] cursor-default overflow-y-auto rounded-xl p-1.5">
       {others.map((o) => {
         const r = local && map && game ? compassReading(map.projection, local, o.position, game.unitsPerMeter) : null
         const connection = o.kind === 'player' && inRoom ? connectionOf(o, Object.values(peers)) : null
@@ -131,11 +131,15 @@ function PlayersList({ onClose }: { onClose: () => void }) {
 export function TopBar({
   onSettings,
   settingsOpen,
+  sidebarOpen,
+  onToggleSidebar,
   onMove,
   onToggleFill,
 }: {
   onSettings: () => void
   settingsOpen: boolean
+  sidebarOpen: boolean
+  onToggleSidebar: () => void
   /** Pressing the bar itself drags the floating map (see `FullMap`). */
   onMove?: (e: ReactPointerEvent) => void
   /** Double-clicking the bar fills the screen with the map, or floats it again. */
@@ -164,42 +168,59 @@ export function TopBar({
   const setUi = useSettings((s) => s.setUi)
   const setOffer = useView3D((s) => s.setOffer)
   // 3D without the data asks before downloading it (see `Download3D`).
-  const pick3d = (on: boolean) => {
-    if (on && data3d === null && download3d.state === 'available') return setOffer(true)
-    setOffer(false)
-    setUi({ map3d: on })
-  }
+  const pick3d = useCallback(
+    (on: boolean) => {
+      if (on && data3d === null && download3d.state === 'available') return setOffer(true)
+      setOffer(false)
+      setUi({ map3d: on })
+    },
+    [data3d, download3d.state, setOffer, setUi],
+  )
+  useEffect(() => {
+    if (!has3d) return
+    const onToggle3d = (e: Event) => {
+      e.preventDefault()
+      pick3d(!map3d)
+    }
+    window.addEventListener('gm:toggle-3d', onToggle3d)
+    return () => window.removeEventListener('gm:toggle-3d', onToggle3d)
+  }, [has3d, map3d, pick3d])
 
   return (
-    <header className={`glass flex h-12 items-center gap-1 rounded-2xl px-2 ${onMove ? 'cursor-move touch-none' : ''}`} onPointerDown={onMove} onDoubleClick={onToggleFill}>
+    <header className={`glass @container flex h-12 items-center gap-1 rounded-2xl px-2 ${onMove ? 'cursor-move touch-none' : ''}`} onPointerDown={onMove} onDoubleClick={onToggleFill}>
+      <IconButton label={sidebarOpen ? 'Hide sidebar ([)' : 'Show sidebar ([)'} active={!sidebarOpen} onClick={onToggleSidebar}>
+        {sidebarOpen ? <PanelLeftClose className="size-[18px]" /> : <PanelLeftOpen className="size-[18px]" />}
+      </IconButton>
       <StatusChip />
       <div className="flex-1" />
       {hasCaves && (
-        <div className="mr-1 flex items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="group" aria-label="Map layer">
+        <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="group" aria-label="Map layer">
           <Layers className="mx-1.5 size-3.5 text-ink-faint" />
           {(['surface', 'caves'] as const).map((l) => (
             <button
               key={l}
               type="button"
               aria-pressed={viewLayer === l}
-              title={override === l ? 'Click again to follow where you are' : `Show the ${LAYER_LABELS[l].toLowerCase()} map`}
-              className={`rounded-md px-2 py-1 ${viewLayer === l ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+              title={override === l ? 'Pinned to this layer — click again to auto-follow (L)' : `Show the ${LAYER_LABELS[l].toLowerCase()} map (L)`}
+              className={`flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition-colors ${viewLayer === l ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => setViewLayer(override === l ? null : l)}
             >
               {LAYER_LABELS[l]}
+              {override === l && <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />}
             </button>
           ))}
         </div>
       )}
       {has3d && (
-        <div className="mr-1 flex items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="radiogroup" aria-label="Map view">
+        <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="radiogroup" aria-label="Map view">
           {([false, true] as const).map((on) => (
             <button
               key={String(on)}
+              type="button"
               role="radio"
               aria-checked={map3d === on}
-              title={on ? 'Tilt the terrain; see caves and bunkers as 3D models' : 'The flat map'}
-              className={`rounded-md px-2 py-1 ${map3d === on ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+              title={on ? 'Tilt the terrain; see caves and bunkers as 3D models (3)' : 'The flat map (3)'}
+              className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${map3d === on ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => pick3d(on)}
             >
               {on ? '3D' : '2D'}
@@ -217,10 +238,10 @@ export function TopBar({
         </IconButton>
       )}
       <PlayersMenu />
-      <IconButton label="Center on me" disabled={!hasLocation} onClick={centerOnPlayer}>
+      <IconButton label="Center on me (C)" disabled={!hasLocation} onClick={centerOnPlayer}>
         <LocateFixed className="size-[18px]" />
       </IconButton>
-      <IconButton label={follow ? 'Stop following' : 'Follow me'} active={follow} disabled={!hasLocation} onClick={() => setFollowPlayer(!follow)}>
+      <IconButton label={follow ? 'Stop following (F)' : 'Follow me (F)'} active={follow} disabled={!hasLocation} onClick={() => setFollowPlayer(!follow)}>
         <Crosshair className="size-[18px]" />
       </IconButton>
       <IconButton label={hud.minimap ? 'Hide mini-map while playing' : 'Show mini-map while playing'} active={hud.minimap} onClick={() => setHud({ minimap: !hud.minimap })}>

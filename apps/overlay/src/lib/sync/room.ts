@@ -31,12 +31,19 @@ export interface SyncRoom {
 }
 
 async function measure(room: Room, peerId: string): Promise<PeerProbe> {
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), PROBE_TIMEOUT_MS))
-  const [ms, stats] = await Promise.all([
-    Promise.race([room.ping(peerId), timeout]).catch(() => null),
-    room.getPeers()[peerId]?.getStats().catch(() => null),
-  ])
-  return { ms, route: stats ? routeFromStats(stats.values()) : null }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), PROBE_TIMEOUT_MS)
+  })
+  try {
+    const [ms, stats] = await Promise.all([
+      Promise.race([room.ping(peerId), timeout]).catch(() => null),
+      room.getPeers()[peerId]?.getStats().catch(() => null),
+    ])
+    return { ms, route: stats ? routeFromStats(stats.values()) : null }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /** Joins the room for `gameId`'s multiplayer `session`. */

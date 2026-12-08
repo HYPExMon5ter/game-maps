@@ -44,6 +44,10 @@ let settleTimer: ReturnType<typeof setTimeout> | null = null
 
 /** The fog changed: bump `version` now and refresh `settled` soon (or now). */
 function changed(now = false) {
+  if (now && settleTimer) {
+    clearTimeout(settleTimer)
+    settleTimer = null
+  }
   useFogStore.setState((s) => ({ version: s.version + 1, settled: now ? settle(s.fog) : s.settled }))
   if (now || settleTimer) return
   settleTimer = setTimeout(() => {

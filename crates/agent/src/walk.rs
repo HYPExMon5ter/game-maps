@@ -77,9 +77,12 @@ pub fn check_route(world: &(impl World + ?Sized), points: &[Vector3], budget: Du
         if started.elapsed() > budget {
             break;
         }
-        if let Some((blocker, at)) = leg_blocker(world, leg[0], leg[1]).filter(|_| sides_blocked(world, leg[0], leg[1])) {
+        if let Some((blocker, at)) = leg_blocker(world, leg[0], leg[1], started, budget).filter(|_| sides_blocked(world, leg[0], leg[1], started, budget)) {
             check.blocked.push(i as u32);
             blocks.push(Block { blocker, at });
+        }
+        if started.elapsed() > budget {
+            break;
         }
         check.checked = i as u32 + 1;
     }
@@ -88,10 +91,13 @@ pub fn check_route(world: &(impl World + ?Sized), points: &[Vector3], budget: Du
 
 /// Walks the floor from `a` to `b` in short steps: blocked by a ledge too high to step
 /// up, or by anything solid at body height.
-fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> Option<(Blocker, Vector3)> {
+fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3, started: Instant, budget: Duration) -> Option<(Blocker, Vector3)> {
     let mut prev = Vector3 { y: floor_below(world, a).unwrap_or(a.y), ..a };
     let steps = (horizontal(a, b) / SAMPLE).ceil().max(1.0) as usize;
     for k in 1..=steps {
+        if k > 1 && (k & 7) == 0 && started.elapsed() > budget {
+            return None;
+        }
         let q = lerp(a, b, k as f32 / steps as f32);
         // No floor found: not loaded or a deep drop; trust the route's height.
         let y = floor_below(world, Vector3 { y: prev.y, ..q }).unwrap_or(q.y);
@@ -111,13 +117,13 @@ fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> Option<
 }
 
 /// Whether lines `SIDE_STEP` to the left and right of the leg are both blocked.
-fn sides_blocked(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> bool {
+fn sides_blocked(world: &(impl World + ?Sized), a: Vector3, b: Vector3, started: Instant, budget: Duration) -> bool {
     let length = horizontal(a, b);
     if length < 1e-4 {
         return true;
     }
     let side = Vector3 { x: -(b.z - a.z) / length * SIDE_STEP, y: 0.0, z: (b.x - a.x) / length * SIDE_STEP };
-    [side, scale(side, -1.0)].iter().all(|&o| leg_blocker(world, add(a, o), add(b, o)).is_some())
+    [side, scale(side, -1.0)].iter().all(|&o| leg_blocker(world, add(a, o), add(b, o), started, budget).is_some())
 }
 
 /// Height of the first surface below `LIFT` above `p`, down to `MAX_DROP` below it.
@@ -152,7 +158,15 @@ pub struct PhysicsWorld<'a> {
     pub physics: &'a Physics,
     /// Layers that are solid for these checks.
     pub mask: i32,
-    pub hits: ManagedArray,
+    probe_hits: usize,
+    /// Allocated lazily on the first `ray_all` call so `check_route` allocates nothing on Unity's GC heap.
+    hits: std::cell::OnceCell<Option<ManagedArray>>,
+}
+
+impl<'a> PhysicsWorld<'a> {
+    pub fn new(rt: &'a Runtime, physics: &'a Physics, mask: i32, probe_hits: usize) -> Self {
+        Self { rt, physics, mask, probe_hits, hits: std::cell::OnceCell::new() }
+    }
 }
 
 impl World for PhysicsWorld<'_> {
@@ -163,7 +177,10 @@ impl World for PhysicsWorld<'_> {
 
     fn ray_all(&self, from: Vector3, to: Vector3) -> Vec<Hit> {
         let Some((dir, length)) = direction(from, to) else { return Vec::new() };
-        unsafe { self.physics.raycast_all(self.rt, from, dir, length, self.mask, &self.hits) }
+        let Some(hits) = self.hits.get_or_init(|| unsafe { self.physics.hit_buffer(self.rt, self.probe_hits).ok() }).as_ref() else {
+            return Vec::new();
+        };
+        unsafe { self.physics.raycast_all(self.rt, from, dir, length, self.mask, hits) }
             .map(|hits| hits.into_iter().map(to_hit).collect())
             .unwrap_or_default()
     }

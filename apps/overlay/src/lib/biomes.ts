@@ -43,9 +43,10 @@ export function nearestBiome(grid: BiomeGrid, biome: number, east: number, north
   const col0 = Math.floor((east - grid.minEast) / cell)
   const row0 = Math.floor((north - grid.minNorth) / cell)
   const center = (i: number, min: number) => min + (i + 0.5) * cell
-  for (let ring = 0; ring < size; ring++) {
-    let best: { east: number; north: number } | null = null
-    let distance = Infinity
+  let best: { east: number; north: number } | null = null
+  let bestDistSq = Infinity
+  let maxRing = size - 1
+  for (let ring = 0; ring <= maxRing; ring++) {
     for (let row = row0 - ring; row <= row0 + ring; row++) {
       if (row < 0 || row >= size) continue
       const edge = row === row0 - ring || row === row0 + ring
@@ -53,16 +54,18 @@ export function nearestBiome(grid: BiomeGrid, biome: number, east: number, north
         if (col < 0 || col >= size || cells[row * size + col] !== biome) continue
         const e = center(col, grid.minEast)
         const n = center(row, grid.minNorth)
-        const d = Math.hypot(e - east, n - north)
-        if (d < distance && allowed(e, n)) {
+        const de = e - east
+        const dn = n - north
+        const distSq = de * de + dn * dn
+        if (distSq < bestDistSq && allowed(e, n)) {
           best = { east: e, north: n }
-          distance = d
+          bestDistSq = distSq
+          maxRing = Math.min(maxRing, Math.ceil(Math.sqrt(distSq) / cell))
         }
       }
     }
-    if (best) return best
   }
-  return null
+  return best
 }
 
 /** A world position on the ground at (east, north), height unknown. */

@@ -1,13 +1,13 @@
 // One-time messages: how the player wants the map to work, whether to share usage
 // counts, what the dark parts of the map are, and a request to star the project.
 
-import { Map as MapIcon, Star, X } from 'lucide-react'
+import { Map as MapIcon, Star } from 'lucide-react'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { PLAY_STYLES, withPlayStyle, type PlayStyle } from '../lib/playStyle'
 import { useStarPrompt } from '../lib/starPrompt'
 import { finishOnboarding, useSettings } from '../settings/store'
-import { Button } from './controls'
+import { Button, CloseButton } from './controls'
 
 function choose(style: PlayStyle) {
   useSettings.setState((s) => ({ ui: withPlayStyle(s.ui, style) }))
@@ -21,14 +21,14 @@ export function Welcome() {
   if (welcomed || !loaded) return null
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-      <div className="glass w-full max-w-md rounded-2xl p-5">
+      <div className="glass surface-in w-full max-w-md rounded-2xl p-5">
         <h2 id="welcome-title" className="font-display text-[17px] font-semibold">
           How do you want to play?
         </h2>
         <p className="mt-1 text-[13px] text-ink-dim">This sets up the map for you. You can change it any time in Settings.</p>
         <div className="mt-3.5 grid gap-2">
           {PLAY_STYLES.map((style) => (
-            <button key={style.id} className="rounded-xl border border-line bg-panel-raised px-3.5 py-2.5 text-left transition-colors hover:border-accent hover:bg-white/[0.08]" onClick={() => choose(style)}>
+            <button key={style.id} className="cursor-pointer rounded-xl border border-line bg-panel-raised px-3.5 py-2.5 text-left transition-colors hover:border-accent hover:bg-white/[0.08]" onClick={() => choose(style)}>
               <span className="flex items-center gap-2 text-[14px] font-semibold">
                 {style.title}
                 {style.recommended && <span className="rounded bg-accent/20 px-1.5 py-px text-[10px] font-semibold text-accent">Recommended</span>}
@@ -62,7 +62,7 @@ export function AnalyticsChoice() {
   const link = 'text-accent underline underline-offset-2'
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="analytics-title">
-      <div className="glass w-full max-w-md rounded-2xl p-5">
+      <div className="glass surface-in w-full max-w-md rounded-2xl p-5">
         <h2 id="analytics-title" className="font-display text-[17px] font-semibold">
           Share anonymous usage counts?
         </h2>
@@ -94,7 +94,7 @@ export function FogTip() {
   const setUi = useSettings((s) => s.setUi)
   if (!shown) return null
   return (
-    <div className="glass pointer-events-auto absolute left-1/2 top-16 z-20 w-[380px] max-w-[90%] -translate-x-1/2 rounded-2xl p-3.5">
+    <div className="glass surface-in pointer-events-auto absolute left-1/2 top-16 z-20 w-[380px] max-w-[90%] -translate-x-1/2 rounded-2xl p-3.5">
       <p className="flex gap-2.5 text-[13px] leading-snug">
         <MapIcon className="mt-0.5 size-4 shrink-0 text-accent" />
         <span>
@@ -127,16 +127,14 @@ export function StarPrompt({ gameRunning, className }: { gameRunning: boolean; c
     void backend.openProjectPage().catch((e: unknown) => logUiError(`could not open the project page: ${String(e)}`))
   }
   return (
-    <div className={`glass pointer-events-auto flex w-[360px] items-center gap-2.5 rounded-2xl py-2.5 pl-3.5 pr-2.5 ${className}`}>
+    <div className={`glass surface-in pointer-events-auto flex w-[360px] max-w-[calc(100%-24px)] items-center gap-2.5 rounded-2xl py-2.5 pl-3.5 pr-2 ${className}`}>
       <p className="min-w-0 flex-1 text-[12.5px] leading-snug text-ink-dim">
         <span className="font-semibold text-ink">Game Maps is free.</span> A star on GitHub costs nothing and really helps me out.
       </p>
       <Button tone="primary" className="shrink-0" onClick={star}>
         <Star className="size-4" /> Star
       </Button>
-      <button className="shrink-0 text-ink-faint hover:text-ink" aria-label="Not now" onClick={() => finishOnboarding('star')}>
-        <X className="size-4" />
-      </button>
+      <CloseButton label="Not now" onClick={() => finishOnboarding('star')} />
     </div>
   )
 }

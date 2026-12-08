@@ -38,7 +38,11 @@ export function FriendMarkers() {
     const meters = Math.hypot(player.position.x - local.x, player.position.y - local.y, player.position.z - local.z) / game.unitsPerMeter
     const color = player.color ? `rgb(${player.color.join(',')})` : '#f472b6'
     return (
-      <div key={player.id} className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1" style={{ left: screen.x, top: screen.y }}>
+      <div
+        key={player.id}
+        className="pointer-events-none absolute left-0 top-0 flex flex-col items-center gap-1"
+        style={{ transform: `translate3d(${screen.x}px, ${screen.y}px, 0) translate(-50%, -50%)` }}
+      >
         {screen.onScreen ? (
           <span className="size-2.5 rounded-full border-2 border-white shadow-[0_2px_6px_rgba(0,0,0,0.7)]" style={{ background: color }} />
         ) : (
@@ -46,8 +50,8 @@ export function FriendMarkers() {
             <path d="M15 2 L26 26 L15 20 L4 26 Z" fill={color} stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
           </svg>
         )}
-        <div className="whitespace-nowrap rounded-full bg-black/65 px-2 py-0.5 text-[11.5px] font-semibold text-white shadow">
-          {player.name} <span className="font-normal text-white/75">· {formatDistance(meters, units)}</span>
+        <div className="max-w-[180px] truncate rounded-full bg-black/65 px-2 py-0.5 text-[11.5px] font-semibold text-white shadow">
+          {player.name} <span className="font-normal tabular-nums text-white/75">· {formatDistance(meters, units)}</span>
         </div>
       </div>
     )
@@ -72,8 +76,8 @@ export function PingMarkers() {
     return (
       <div
         key={ping.id}
-        className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1"
-        style={{ left: screen.x, top: screen.y, opacity: fade }}
+        className="pointer-events-none absolute left-0 top-0 flex flex-col items-center gap-1"
+        style={{ transform: `translate3d(${screen.x}px, ${screen.y}px, 0) translate(-50%, -50%)`, opacity: fade }}
       >
         {screen.onScreen ? (
           <span className="relative grid size-7 place-items-center">
@@ -85,8 +89,8 @@ export function PingMarkers() {
             <path d="M15 2 L26 26 L15 20 L4 26 Z" fill="#56ccf2" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
           </svg>
         )}
-        <div className="whitespace-nowrap rounded-full bg-black/65 px-2 py-0.5 text-[11.5px] font-semibold text-white shadow">
-          {ping.from ?? 'Your ping'} <span className="font-normal text-white/75">· {formatDistance(meters, units)}</span>
+        <div className="max-w-[180px] truncate rounded-full bg-black/65 px-2 py-0.5 text-[11.5px] font-semibold text-white shadow">
+          {ping.from ?? 'Your ping'} <span className="font-normal tabular-nums text-white/75">· {formatDistance(meters, units)}</span>
         </div>
       </div>
     )
@@ -125,8 +129,8 @@ export function DangerAlert() {
           return (
             <span
               key={t.creature.id}
-              className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border-2 border-white bg-danger shadow-[0_0_8px_rgba(239,68,68,0.8)]"
-              style={{ left: screen.x, top: screen.y, opacity: strength }}
+              className="pointer-events-none absolute left-0 top-0 size-3.5 border-2 border-white bg-danger shadow-[0_0_8px_rgba(239,68,68,0.8)]"
+              style={{ transform: `translate3d(${screen.x}px, ${screen.y}px, 0) translate(-50%, -50%) rotate(45deg)`, opacity: strength }}
             />
           )
         }
@@ -135,10 +139,9 @@ export function DangerAlert() {
         return (
           <div key={t.creature.id}>
             <span
-              className="pointer-events-none absolute rounded-full"
+              className="pointer-events-none absolute left-0 top-0 rounded-full"
               style={{
-                left: screen.x - glow / 2,
-                top: screen.y - glow / 2,
+                transform: `translate3d(${screen.x - glow / 2}px, ${screen.y - glow / 2}px, 0)`,
                 width: glow,
                 height: glow,
                 background: `radial-gradient(circle, rgba(239,68,68,${0.38 * strength}) 0%, rgba(239,68,68,0) 70%)`,
@@ -149,8 +152,11 @@ export function DangerAlert() {
               height={size * 0.64}
               viewBox="0 0 44 28"
               aria-hidden="true"
-              className="pointer-events-none absolute drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
-              style={{ left: screen.x - size / 2, top: screen.y - (size * 0.64) / 2, opacity: strength, transform: `rotate(${screen.angle}deg)` }}
+              className="pointer-events-none absolute left-0 top-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
+              style={{
+                transform: `translate3d(${screen.x - size / 2}px, ${screen.y - (size * 0.64) / 2}px, 0) rotate(${screen.angle}deg)`,
+                opacity: strength,
+              }}
             >
               <path d="M4 24 L22 6 L40 24" fill="none" stroke="var(--color-danger)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>

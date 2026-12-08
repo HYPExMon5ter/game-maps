@@ -20,7 +20,7 @@ import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type
 import { hostPins, sharedLocations } from '../worldExtras'
 import { friendPin, MAX_PINS, SYNC_VERSION, toSharedPin, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
 import { rejoinDelay, shouldRejoin } from './rejoin'
-import { joinSyncRoom, type SyncHandlers, type SyncRoom } from './room'
+import type { SyncHandlers, SyncRoom } from './room'
 
 export interface Peer {
   id: string
@@ -324,11 +324,21 @@ export function shareTrack(target: SharedTarget) {
 export async function runConnectionCheck() {
   if (forwarded({ kind: 'check' }) || useSyncStore.getState().checking) return
   useSyncStore.setState({ checking: true })
-  const probePeers = Object.keys(useSyncStore.getState().peers).map(async (id): Promise<[string, PeerProbe]> => [id, (await room?.probe(id)) ?? { route: null, ms: null }])
-  const [relays, network, peers] = await Promise.all([probeRelays(), probeNetwork().catch(() => 'blocked' as const), Promise.all(probePeers)])
-  const report: ConnectionReport = { relays, network, peers: Object.fromEntries(peers) }
-  logUiInfo(`play together: check: ${relays.reached}/${relays.tried} servers, network ${network}, ${peers.length} peer(s) ${JSON.stringify(report.peers)}, ${useSyncStore.getState().failures.length} failed`)
-  useSyncStore.setState({ checking: false, report })
+  try {
+    const probePeers = Object.keys(useSyncStore.getState().peers).map(
+      async (id): Promise<[string, PeerProbe]> => [id, (await room?.probe(id).catch(() => null)) ?? { route: null, ms: null }],
+    )
+    const [relays, network, peers] = await Promise.all([
+      probeRelays().catch(() => ({ reached: 0, tried: 0 })),
+      probeNetwork().catch(() => 'blocked' as const),
+      Promise.all(probePeers),
+    ])
+    const report: ConnectionReport = { relays, network, peers: Object.fromEntries(peers) }
+    logUiInfo(`play together: check: ${relays.reached}/${relays.tried} servers, network ${network}, ${peers.length} peer(s) ${JSON.stringify(report.peers)}, ${useSyncStore.getState().failures.length} failed`)
+    useSyncStore.setState({ report })
+  } finally {
+    useSyncStore.setState({ checking: false })
+  }
 }
 
 /** A hosted world's locations for someone joining, if this player shares them. */
@@ -417,15 +427,17 @@ export function useSync() {
     let retry: ReturnType<typeof setTimeout> | undefined
     const joinedAt = Date.now()
     const rejoin = () => setAttempt((a) => a + 1)
-    void leaving.then(() => {
+    void leaving.then(async () => {
       if (!active) return
       // Never the session id: it's the room's password, and logs get shared.
       logUiInfo(`play together: joining the ${gameId} session`)
       try {
+        const { joinSyncRoom } = await import('./room')
+        if (!active) return
         attachRoom(joinSyncRoom(gameId, session, handlers), session)
       } catch (e) {
         logUiError(`play together: could not join: ${String(e)}`)
-        retry = setTimeout(rejoin, rejoinDelay(rejoins.current++))
+        if (active) retry = setTimeout(rejoin, rejoinDelay(rejoins.current++))
       }
     })
     // Connected to nobody with friends around: a link failed or they were missed.

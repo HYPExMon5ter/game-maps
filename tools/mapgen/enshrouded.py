@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
@@ -110,7 +111,32 @@ def projection() -> dict:
 
 
 def load_gray(path: str) -> np.ndarray:
-    return np.asarray(Image.open(path))
+    with Image.open(path) as im:
+        return np.asarray(im)
+
+
+def _load_mosaic(folder: str, prefix: str, count: int, channels: int | None = None) -> np.ndarray:
+    """Loads `count x count` north-up tiles into a single mosaic using worker threads."""
+    first = load_gray(os.path.join(folder, f"{prefix}_0_0.png"))
+    if channels is not None:
+        first = first[:, :, :channels]
+    side = first.shape[0]
+    out = np.empty((count * side, count * side) + first.shape[2:], dtype=first.dtype)
+    out[(count - 1) * side : count * side, 0:side] = first
+
+    def read_one(xy: tuple[int, int]) -> None:
+        x, y = xy
+        arr = load_gray(os.path.join(folder, f"{prefix}_{x}_{y}.png"))
+        if channels is not None:
+            arr = arr[:, :, :channels]
+        row = (count - 1 - y) * side
+        out[row : row + side, x * side : (x + 1) * side] = arr
+
+    coords = [(x, y) for x in range(count) for y in range(count) if not (x == 0 and y == 0)]
+    with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, 16)) as pool:
+        for _ in pool.map(read_one, coords):
+            pass
+    return out
 
 
 def tile_mosaic(tiles: dict[tuple[int, int], np.ndarray], count: int) -> np.ndarray:
@@ -130,8 +156,8 @@ def load(data: str) -> dict:
         world = json.load(f)
     count = world["mapTiles"][0]
     m = os.path.join(data, "map")
-    relief = tile_mosaic({(x, y): load_gray(os.path.join(m, f"detail_{x}_{y}.png")) for x in range(count) for y in range(count)}, count)
-    fog = tile_mosaic({(x, y): load_gray(os.path.join(m, f"fog_{x}_{y}.png"))[:, :, :2] for x in range(count) for y in range(count)}, count)
+    relief = _load_mosaic(m, "detail", count)
+    fog = _load_mosaic(m, "fog", count, channels=2)
     return {
         "world": world,
         "height": load_gray(os.path.join(m, "base_height.png")).astype(np.float32) * HEIGHT_STEP,
@@ -146,14 +172,15 @@ def tint(height: np.ndarray) -> np.ndarray:
     """Colour by height, linear between the `TINT` stops."""
     stops = np.array([h for h, _ in TINT], dtype=np.float32)
     colors = np.array([c for _, c in TINT], dtype=np.float32)
-    return np.stack([np.interp(height, stops, colors[:, i]) for i in range(3)], axis=-1)
+    return np.stack([np.interp(height, stops, colors[:, i]).astype(np.float32) for i in range(3)], axis=-1)
 
 
-def contour_alpha(height: np.ndarray, interval: float, width: float) -> np.ndarray:
+def contour_alpha(height: np.ndarray, interval: float, width: float, slope: np.ndarray | None = None) -> np.ndarray:
     """Antialiased lines `width` pixels wide where `height` crosses a multiple of
     `interval`: the distance to the nearest level, over the slope, in pixels."""
-    gy, gx = np.gradient(height)
-    slope = np.hypot(gx, gy) + 1e-6
+    if slope is None:
+        gy, gx = np.gradient(height)
+        slope = np.hypot(gx, gy) + 1e-6
     level = height / interval
     distance = np.abs(level - np.round(level)) * interval / slope
     return np.clip(1.0 - distance / width, 0.0, 1.0) * (slope > 0.002)
@@ -161,31 +188,43 @@ def contour_alpha(height: np.ndarray, interval: float, width: float) -> np.ndarr
 
 def upsample(a: np.ndarray, size: int, order: int = 3) -> np.ndarray:
     """A north-up grid resampled to `size` pixels, cell centres kept in place."""
-    scale = a.shape[0] / size
-    coords = (np.arange(size, dtype=np.float32) + 0.5) * scale - 0.5
-    return ndimage.map_coordinates(a.astype(np.float32), np.meshgrid(coords, coords, indexing="ij"), order=order, mode="nearest").astype(np.float32)
+    return ndimage.zoom(a.astype(np.float32, copy=False), size / a.shape[0], order=order, mode="nearest", grid_mode=True).astype(np.float32, copy=False)
 
 
 def blend(base: np.ndarray, color, alpha: np.ndarray) -> np.ndarray:
-    return base * (1 - alpha[..., None]) + np.asarray(color, dtype=np.float32) * alpha[..., None]
+    c = np.asarray(color, dtype=np.float32)
+    a = np.asarray(alpha, dtype=np.float32)
+    for ch in range(3):
+        base[..., ch] += (c[ch] - base[..., ch]) * a
+    return base
 
 
 def render(d: dict, size: int = CANVAS) -> Image.Image:
     """The map image, north up, `size` pixels for the world square."""
     height = upsample(d["height"], size)
     relief = np.asarray(Image.fromarray(d["relief"]).resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
-    fog = np.asarray(Image.fromarray(np.dstack([d["fog"][..., 0], d["fog"][..., 1], np.zeros_like(d["fog"][..., 0])])).resize((size, size), Image.NEAREST))
-    zone, inside = fog[..., 1], fog[..., 0].astype(np.float32) / 255.0
+    fog_src = d["fog"]
+    idx = (np.arange(size, dtype=np.int64) * fog_src.shape[0]) // size
+    zone = fog_src[idx[:, None], idx[None, :], 1]
+    inside = fog_src[idx[:, None], idx[None, :], 0].astype(np.float32) / 255.0
     outside = zone == OUTSIDE
 
     img = tint(height)
     # The game's relief: 0.5 is flat; lighter faces the light.
-    img *= np.clip(0.55 + (relief - 0.5) * 1.9 + 0.45, 0.35, 1.45)[..., None]
-    img = blend(img, (40, 34, 30), 0.22 * contour_alpha(height, CONTOUR, 0.9))
-    img = blend(img, (40, 34, 30), 0.45 * contour_alpha(height, INDEX_CONTOUR, 1.3))
+    shade = np.clip(0.55 + (relief - 0.5) * 1.9 + 0.45, 0.35, 1.45)
+    for ch in range(3):
+        img[..., ch] *= shade
+    del relief, shade
+    gy, gx = np.gradient(height)
+    slope = np.hypot(gx, gy) + 1e-6
+    del gx, gy
+    img = blend(img, (40, 34, 30), 0.22 * contour_alpha(height, CONTOUR, 0.9, slope))
+    img = blend(img, (40, 34, 30), 0.45 * contour_alpha(height, INDEX_CONTOUR, 1.3, slope))
+    del slope
     # Water cells are 8 m: softened a little so shores aren't stairs.
     water = np.clip(upsample(ndimage.gaussian_filter(d["water"].astype(np.float32), 0.7), size, order=1), 0, 1)
     img = blend(img, WATER_COLOR, 0.8 * np.clip((water - 0.25) * 2.0, 0, 1))
+    del water
     shroud = (zone > 0) & (zone < OUTSIDE)
     img = blend(img, SHROUD_COLOR, 0.35 * shroud * np.clip(inside * 1.5, 0.3, 1.0))
     img[outside] = OUTSIDE_COLOR

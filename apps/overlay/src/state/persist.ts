@@ -31,17 +31,25 @@ import {
   type WorldIndex,
 } from './worlds'
 
-let store: Store | null = null
+let storePromise: Promise<Store> | null = null
 
 /** The store, for reading. Change it with `setKey` and `deleteKey`. */
-export async function getStore(): Promise<Store> {
-  if (!store) {
-    store = await load('user-data.json', { defaults: {}, autoSave: false })
-    // A window that was closed or reloaded a moment after a change never wrote it: the
-    // store still has it, so it's written now.
-    saver.touch()
+export function getStore(): Promise<Store> {
+  if (!storePromise) {
+    storePromise = load('user-data.json', { defaults: {}, autoSave: false }).then(
+      (s) => {
+        // A window that was closed or reloaded a moment after a change never wrote it: the
+        // store still has it, so it's written now.
+        saver.touch()
+        return s
+      },
+      (e) => {
+        storePromise = null
+        throw e
+      },
+    )
   }
-  return store
+  return storePromise
 }
 
 function reportSaveFailure(e: unknown) {

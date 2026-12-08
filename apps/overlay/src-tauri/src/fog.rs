@@ -46,52 +46,86 @@ fn remove(path: &Path) -> Result<(), String> {
 }
 
 /// A world's saved fog; empty when it has none.
-#[tauri::command(async)]
-pub fn load_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, game: String, world: String) -> Result<Response, String> {
+#[tauri::command]
+pub async fn load_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, game: String, world: String) -> Result<Response, String> {
     known_game(&registry, &game)?;
-    let _files = FILES.lock().unwrap();
-    match std::fs::read(fog_file(&paths.fog, &game, &world)) {
-        Ok(bytes) => Ok(Response::new(bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Response::new(Vec::new())),
-        Err(e) => Err(e.to_string()),
-    }
+    let path = fog_file(&paths.fog, &game, &world);
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(Response::new(bytes))
 }
 
 /// Saves a world's fog: the request's body, with the game and the world (percent-encoded)
 /// in its `game` and `world` headers.
-#[tauri::command(async)]
-pub fn save_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, request: Request<'_>) -> Result<(), String> {
-    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(percent_decode).ok_or_else(|| format!("missing {name}"));
+#[tauri::command]
+pub async fn save_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, request: Request<'_>) -> Result<(), String> {
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(|v| percent_decode(v).into_owned()).ok_or_else(|| format!("missing {name}"));
     let (game, world) = (header("game")?, header("world")?);
     known_game(&registry, &game)?;
-    let bytes = match request.body() {
-        InvokeBody::Raw(bytes) => std::borrow::Cow::Borrowed(bytes.as_slice()),
+    let bytes: Vec<u8> = match request.body() {
+        InvokeBody::Raw(bytes) => {
+            if bytes.len() > MAX_BYTES {
+                return Err("the fog is too large".into());
+            }
+            bytes.clone()
+        }
         // How bytes arrive when the web view has had to fall back to its slower way of calling.
-        InvokeBody::Json(json) => std::borrow::Cow::Owned(serde_json::from_value::<Vec<u8>>(json.clone()).map_err(|_| "the fog must be sent as bytes")?),
+        InvokeBody::Json(json) => {
+            let arr = json.as_array().ok_or("the fog must be sent as bytes")?;
+            if arr.len() > MAX_BYTES {
+                return Err("the fog is too large".into());
+            }
+            let mut out = Vec::with_capacity(arr.len());
+            for v in arr {
+                let n = v.as_u64().filter(|&n| n <= 255).ok_or("the fog must be sent as bytes")?;
+                out.push(n as u8);
+            }
+            out
+        }
     };
-    if bytes.len() > MAX_BYTES {
-        return Err("the fog is too large".into());
-    }
-    let _files = FILES.lock().unwrap();
-    write_atomic(&fog_file(&paths.fog, &game, &world), &bytes).map_err(|e| e.to_string())
+    let path = fog_file(&paths.fog, &game, &world);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        write_atomic(&path, &bytes).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-#[tauri::command(async)]
-pub fn delete_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, game: String, world: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn delete_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, game: String, world: String) -> Result<(), String> {
     known_game(&registry, &game)?;
-    let _files = FILES.lock().unwrap();
-    remove(&fog_file(&paths.fog, &game, &world))
+    let path = fog_file(&paths.fog, &game, &world);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        remove(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Forgets the fog of every new game of `game` that was never saved.
-#[tauri::command(async)]
-pub fn delete_unsaved_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, game: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn delete_unsaved_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, game: String) -> Result<(), String> {
     known_game(&registry, &game)?;
-    let _files = FILES.lock().unwrap();
-    match std::fs::remove_dir_all(paths.fog.join(&game).join(UNSAVED_DIR)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
-    }
+    let dir = paths.fog.join(&game).join(UNSAVED_DIR);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

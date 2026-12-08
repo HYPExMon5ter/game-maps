@@ -1,16 +1,18 @@
-import { Check, Navigation, Pencil, Send, Timer, Trash2, X, Zap } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { findPin, teleportToPin } from '../lib/actions'
-import { compassReading, formatDistance } from '../lib/compass'
+import { Check, Copy, LocateFixed, Navigation, Pencil, Send, Timer, Trash2, Zap } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { findPin, flyToPin, teleportToPin } from '../lib/actions'
+import { compassReading, formatDistance, type Units } from '../lib/compass'
 import { depthText } from '../lib/depth'
 import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
+import type { Projection } from '../lib/projection'
+import type { Vec3 } from '../lib/protocol'
 import { readyPeers, shareTrack, targetOfPin, useSyncStore } from '../lib/sync/sync'
 import { formatRemaining } from '../lib/timers'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { linkedPortals } from '../lib/worldExtras'
 import { useStore } from '../state/store'
-import { Button, ButtonGrid, ConfirmButton } from './controls'
+import { Button, ButtonGrid, CloseButton, ConfirmButton } from './controls'
 import { PlaceDetails } from './PlaceDetails'
 import { CategoryIcon } from './Sidebar'
 import { useSettings } from '../settings/store'
@@ -18,13 +20,43 @@ import { useSettings } from '../settings/store'
 /** Countdowns offered on a pin, in minutes. */
 const TIMER_MINUTES = [5, 15, 30, 60]
 
+/** Live distance readout isolated from PinDetails so 30 Hz player movement doesn't re-render the card. */
+function PinDistance({ position, projection, unitsPerMeter, units }: { position: Vec3; projection: Projection; unitsPerMeter: number; units: Units }) {
+  const local = useStore((s) => s.snapshot?.local ?? null)
+  if (!local) return null
+  const reading = compassReading(projection, local, position, unitsPerMeter)
+  return <span className="tabular-nums"> · {formatDistance(reading.distance, units)} away</span>
+}
+
 /** The player's own note and countdown on a pin (any pin, not just their own). */
 function PinExtras({ pinId }: { pinId: string }) {
   const note = useStore((s) => s.user.notes[pinId] ?? '')
   const endsAt = useStore((s) => s.user.timers[pinId] ?? null)
   const { setPinNote, setPinTimer } = useStore.getState()
   const [draft, setDraft] = useState(note)
+  const draftRef = useRef(draft)
+  const savedRef = useRef(note)
   const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    draftRef.current = draft
+    savedRef.current = note
+  }, [draft, note])
+
+  useEffect(() => {
+    if (draft === note) return
+    const t = setTimeout(() => setPinNote(pinId, draft.trim()), 400)
+    return () => clearTimeout(t)
+  }, [draft, note, pinId, setPinNote])
+
+  useEffect(
+    () => () => {
+      const trimmed = draftRef.current.trim()
+      if (trimmed !== savedRef.current) setPinNote(pinId, trimmed)
+    },
+    [pinId, setPinNote],
+  )
+
   useEffect(() => {
     if (endsAt === null) return
     const id = setInterval(() => setNow(Date.now()), 1000)
@@ -38,16 +70,19 @@ function PinExtras({ pinId }: { pinId: string }) {
         placeholder="Add a note…"
         aria-label="Your note on this pin"
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft !== note && setPinNote(pinId, draft.trim())}
+        onBlur={() => {
+          const trimmed = draft.trim()
+          if (trimmed !== note) setPinNote(pinId, trimmed)
+        }}
         onKeyDown={(e) => e.stopPropagation()}
-        className="w-full resize-none rounded-lg border border-line bg-black/30 px-2.5 py-1.5 text-[12.5px] outline-none focus:border-accent/60"
+        className="w-full resize-none rounded-lg border border-line bg-black/30 px-2.5 py-1.5 text-[12.5px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
       />
       <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-faint">
         {endsAt !== null ? (
           <>
             <Timer className="size-3.5 text-accent" />
             <span className="tabular-nums text-ink">{formatRemaining(endsAt - now)}</span>
-            <button className="rounded-md px-1.5 py-0.5 hover:bg-panel-raised hover:text-ink" onClick={() => setPinTimer(pinId, null)}>
+            <button type="button" className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-panel-raised hover:text-ink" onClick={() => setPinTimer(pinId, null)}>
               Stop
             </button>
           </>
@@ -55,7 +90,13 @@ function PinExtras({ pinId }: { pinId: string }) {
           <>
             <Timer className="size-3.5" />
             {TIMER_MINUTES.map((m) => (
-              <button key={m} className="rounded-md px-1.5 py-0.5 tabular-nums hover:bg-panel-raised hover:text-ink" title={`Remind me in ${m} minutes`} onClick={() => setPinTimer(pinId, Date.now() + m * 60_000)}>
+              <button
+                key={m}
+                type="button"
+                className="cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums hover:bg-panel-raised hover:text-ink"
+                title={`Remind me in ${m} minutes`}
+                onClick={() => setPinTimer(pinId, Date.now() + m * 60_000)}
+              >
                 {m}m
               </button>
             ))}
@@ -76,7 +117,14 @@ function PortalLink({ pin, others }: { pin: Pin; others: Pin[] }) {
   if (others.length > 1) return <p className="mt-3 text-[12.5px] text-ink-dim">{others.length} other portals share this name, so it could link to any of them.</p>
   const distance = game && map ? Math.hypot(pin.position[map.projection.east] - others[0].position[map.projection.east], pin.position[map.projection.north] - others[0].position[map.projection.north]) / game.unitsPerMeter : null
   return (
-    <button className="mt-3 text-left text-[12.5px] text-accent hover:underline" onClick={() => selectPin(others[0].id)}>
+    <button
+      type="button"
+      className="mt-3 cursor-pointer text-left text-[12.5px] text-accent hover:underline"
+      onClick={() => {
+        selectPin(others[0].id)
+        flyToPin(others[0])
+      }}
+    >
       Linked to the portal {distance !== null ? `${formatDistance(distance, units)} away` : 'with this name'}
     </button>
   )
@@ -86,29 +134,40 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const id = useStore((s) => s.selectedPinId)
   const game = useStore((s) => s.game)
   const map = useStore((s) => s.map)
-  // Re-render when pins change (edits, found state).
-  useStore((s) => s.user)
+  // Re-render when custom pins change (edits/deletes), not on unrelated filter toggles.
+  useStore((s) => s.user.customPins)
   const found = useStore((s) => (id ? foundSet(s.user.found).has(id) : false))
   const tracked = useStore((s) => s.tracked)
   const units = useSettings((s) => s.ui.units)
-  const local = useStore((s) => s.snapshot?.local ?? null)
-  const live = local !== null
+  const live = useStore((s) => s.snapshot?.local != null)
   const gamePins = useStore((s) => s.gamePins)
   const teleportOffered = useTeleportOffered()
   const canTeleport = useCanTeleport()
   const together = useSyncStore((s) => readyPeers(s).length > 0)
-  const { selectPin, toggleFound, setTracked, deleteCustomPin } = useStore.getState()
+  const { selectPin, toggleFound, setTracked, deleteCustomPin, notify } = useStore.getState()
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const pin = id ? findPin(id) : undefined
+  const category = pin && game ? game.categories.find((c) => c.id === pin.category) : undefined
+  const portals = useMemo(() => (pin && category?.linksByName ? linkedPortals(pin, gamePins) : null), [pin, category?.linksByName, gamePins])
+
   if (!pin || !game || !map) return null
-  const category = game.categories.find((c) => c.id === pin.category)
+  const copied = copiedId === pin.id
   const isTracked = tracked?.kind === 'pin' && tracked.id === pin.id
-  const reading = local ? compassReading(map.projection, local, pin.position, game.unitsPerMeter) : null
   // A pin dropped on the map has no height of its own.
   const depth = pin.snapToGround ? null : depthText(game, map.projection, pin.position, units)
+  const coordsText = `${pin.position.x.toFixed(1)}, ${pin.snapToGround ? '—' : pin.position.y.toFixed(1)}, ${pin.position.z.toFixed(1)}`
+
+  const copyCoords = () => {
+    void navigator.clipboard.writeText(`${pin.position.x.toFixed(1)}, ${pin.position.z.toFixed(1)}`)
+    notify('Coordinates copied')
+    const currentId = pin.id
+    setCopiedId(currentId)
+    setTimeout(() => setCopiedId((prev) => (prev === currentId ? null : prev)), 1500)
+  }
 
   return (
-    <div className="glass scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
+    <div className="glass surface-in scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
       <div className="flex items-start gap-3">
         <CategoryIcon gameId={game.id} category={category} icon={pin.icon} color={pin.color} size={36} />
         <div className="min-w-0 flex-1">
@@ -117,15 +176,24 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
             {category?.name ?? pin.category}
             {pin.layer && pin.layer !== 'surface' ? ` · ${LAYER_LABELS[pin.layer]}` : ''}
             {depth ? ` · ${depth}` : ''}
-            {reading ? ` · ${formatDistance(reading.distance, units)} away` : ''}
+            <PinDistance position={pin.position} projection={map.projection} unitsPerMeter={game.unitsPerMeter} units={units} />
           </p>
         </div>
-        <button className="text-ink-faint hover:text-ink" onClick={() => selectPin(null)} aria-label="Close" title="Close">
-          <X className="size-4" />
-        </button>
+        <div className="-mr-1 -mt-1 flex items-center gap-0.5">
+          <button
+            type="button"
+            className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
+            onClick={() => flyToPin(pin)}
+            aria-label="Locate on map"
+            title="Locate on map"
+          >
+            <LocateFixed className="size-3.5" />
+          </button>
+          <CloseButton onClick={() => selectPin(null)} />
+        </div>
       </div>
       {pin.description && <p className="mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-dim">{pin.description}</p>}
-      {category?.linksByName && <PortalLink pin={pin} others={linkedPortals(pin, gamePins)} />}
+      {portals && <PortalLink pin={pin} others={portals} />}
       {category?.placeInfo && live && <PlaceDetails key={`place:${pin.id}`} position={pin.position} />}
       <PinExtras key={pin.id} pinId={pin.id} />
       <ButtonGrid className="mt-4">
@@ -162,9 +230,15 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
           </>
         )}
       </ButtonGrid>
-      <p className="mt-3 select-text font-mono text-[11px] text-ink-faint">
-        {pin.position.x.toFixed(1)}, {pin.snapToGround ? '—' : pin.position.y.toFixed(1)}, {pin.position.z.toFixed(1)}
-      </p>
+      <button
+        type="button"
+        onClick={copyCoords}
+        title="Copy coordinates"
+        className="mt-3 flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-[11px] text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
+      >
+        {copied ? <Check className="size-3 text-live" /> : <Copy className="size-3" />}
+        <span>{coordsText}</span>
+      </button>
     </div>
   )
 }

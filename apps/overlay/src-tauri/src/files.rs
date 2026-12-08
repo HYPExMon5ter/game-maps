@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// there before. The folder is made if it's missing.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
     }
     // A name of its own: two writes of the same file at once mustn't share their half-written one.
     static WRITES: AtomicU64 = AtomicU64::new(0);
@@ -19,8 +21,22 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()
     });
-    // Replaces the file in one step (on Windows too).
-    let result = written.and_then(|()| std::fs::rename(&partial, path));
+    // Replaces the file in one step (on Windows too). Brief retry handles transient AV or
+    // concurrent reader sharing violations without failing the save.
+    let result = written.and_then(|()| {
+        let mut last = Ok(());
+        for attempt in 0..8 {
+            match std::fs::rename(&partial, path) {
+                Ok(()) => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && attempt < 7 => {
+                    last = Err(e);
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        last
+    });
     if result.is_err() {
         let _ = std::fs::remove_file(&partial);
     }

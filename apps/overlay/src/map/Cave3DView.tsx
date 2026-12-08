@@ -1,9 +1,9 @@
 // The full map's underground 3D view (see `cave3d.ts`): fed from the same store as the 2D
 // map, and opening the same menus. Shown over the 2D map while 3D is on underground.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { shownPins } from '../lib/filters'
-import { selectAllPins, useStore } from '../state/store'
+import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { usePinFog } from '../state/fog'
 import { loadMesh, meshAt, meshContains, type Map3D, type MeshInfo } from '../lib/map3d'
 import { wholeMapTile } from '../lib/terrain'
@@ -14,9 +14,10 @@ import { trackPath } from '../lib/route'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
 import type { Vec3 } from '../lib/protocol'
-import type { BadgeShape, GameDefinition } from '../lib/game'
+import type { GameDefinition } from '../lib/game'
 import { clipHeight, useView3D } from '../state/view3d'
-import { badgeKey, renderBadge } from './badges'
+import { useSettings } from '../settings/store'
+import { badgeKey, getBadgeImage } from './badges'
 import { mapHandle, view3dHandle } from './handle'
 import type { MapContextMenuEvent } from './MapView'
 import type { Cave3D, PinMarker } from './cave3d'
@@ -30,19 +31,6 @@ const SHOW_DISTANCE = 120
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
 
-const badges = new Map<string, Promise<ImageData>>()
-
-function badge(gameId: string, key: string, color: string, icon: string, shape?: BadgeShape): Promise<ImageData> {
-  const id = `${gameId}/${key}`
-  let b = badges.get(id)
-  if (!b) {
-    b = renderBadge(gameId, color, icon, shape)
-    badges.set(id, b)
-    b.catch(() => badges.delete(id))
-  }
-  return b
-}
-
 /** The underground pins the 3D view shows: those inside a cave or bunker model. */
 function cavePins(game: GameDefinition, meshes: MeshInfo[], pins: ReturnType<typeof shownPins>): ReturnType<typeof shownPins> {
   const entrances = new Set(game.categories.filter((c) => c.entrance).map((c) => c.id))
@@ -51,11 +39,12 @@ function cavePins(game: GameDefinition, meshes: MeshInfo[], pins: ReturnType<typ
 
 export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu?: (e: MapContextMenuEvent) => void }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const tipRef = useRef<HTMLDivElement>(null)
   const [cave, setCave] = useState<Cave3D | null>(null)
-  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const active = useStore((s) => IS_MAP_WINDOW || s.mode === 'open')
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
+  const uiScale = useSettings((s) => s.ui.uiScale)
   const menuRef = useRef(onContextMenu)
   useEffect(() => {
     menuRef.current = onContextMenu
@@ -116,8 +105,13 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
       for (const info of order) {
         if (cave.hasMesh(info.id)) continue
         try {
-          cave.addMesh(info, await loadMesh(game.id, info.file, abort.signal))
-          if (info.water) cave.addWater(info.id, await loadMesh(game.id, info.water, abort.signal))
+          const [mesh, water] = await Promise.all([
+            loadMesh(game.id, info.file, abort.signal),
+            info.water ? loadMesh(game.id, info.water, abort.signal) : Promise.resolve(null),
+          ])
+          if (abort.signal.aborted) return
+          cave.addMesh(info, mesh)
+          if (water) cave.addWater(info.id, water)
         } catch (e) {
           if (!abort.signal.aborted) logUiError(`3D view: ${String(e)}`)
         }
@@ -222,18 +216,21 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
 
   // Pins, through the same filters as the 2D map.
   const gamePins = useStore((s) => s.gamePins)
-  const user = useStore((s) => s.user)
+  const customPins = useStore((s) => s.user.customPins)
+  const foundIds = useStore((s) => s.user.found)
+  const hiddenCategories = useStore((s) => s.user.hiddenCategories)
+  const shownCategories = useStore((s) => s.user.shownCategories)
   const friendPins = useStore((s) => s.friendPins)
   const selected = useStore((s) => s.selectedPinId)
   const showFound = useStore((s) => s.showFound)
   const hiddenByFog = usePinFog()
+  const allPins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
   useEffect(() => {
     if (!cave || !game || !active) return
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
-    const found = new Set(user.found)
-    const all = selectAllPins({ gamePins, user, friendPins })
-    const shown = cavePins(game, data.meshes, shownPins(all, categories, user, found, { selected, showFound, hiddenByFog }))
+    const found = new Set(foundIds)
+    const shown = cavePins(game, data.meshes, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, showFound, hiddenByFog }))
     const markers: PinMarker[] = shown.map((v) => ({
       id: v.pin.id,
       name: v.pin.name,
@@ -244,19 +241,37 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
     }))
     const needed = new Map(shown.map((v) => [badgeKey(v.color, v.icon, v.shape), v]))
     void Promise.all(
-      [...needed].map(([key, v]) => badge(game.id, key, v.color, v.icon, v.shape).then((img) => cave.setBadge(key, img), () => {})),
+      [...needed].map(([key, v]) => getBadgeImage(game.id, key, v.color, v.icon, v.shape).then((img) => cave.setBadge(key, img), () => {})),
     ).then(() => {
       if (!cancelled) cave.setPins(markers)
     })
     return () => {
       cancelled = true
     }
-  }, [cave, game, data, gamePins, user, friendPins, selected, showFound, hiddenByFog, active])
+  }, [cave, game, data, allPins, foundIds, hiddenCategories, shownCategories, selected, showFound, hiddenByFog, active])
 
-  // Clicks, the right-click menu and the hover tip.
+  // Clicks, the right-click menu and the hover tip (positioned directly via DOM ref so
+  // hovering never triggers React re-renders and stays clamped inside the viewport).
   useEffect(() => {
     if (!cave || !gameMap) return
     const canvas = cave.canvas
+    const hideTip = () => {
+      const el = tipRef.current
+      if (el) el.style.display = 'none'
+    }
+    const showTip = (x: number, y: number, text: string) => {
+      const el = tipRef.current
+      if (!el) return
+      el.textContent = text
+      el.style.display = 'block'
+      const w = el.offsetWidth || 120
+      const h = el.offsetHeight || 28
+      const maxX = canvas.clientWidth - w / 2 - 8
+      const minX = w / 2 + 8
+      const cx = Math.min(Math.max(x, minX), Math.max(minX, maxX))
+      const cy = y + 18 + h > canvas.clientHeight - 8 ? Math.max(8, y - h - 12) : y + 18
+      el.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0) translateX(-50%)`
+    }
     let down: { x: number; y: number; button: number } | null = null
     let moved = false
     let hover = 0
@@ -266,13 +281,14 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
     }
     const onMove = (e: PointerEvent) => {
       if (down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > CLICK_SLOP) moved = true
-      if (down) return setTip(null)
+      if (down) return hideTip()
       const { offsetX: x, offsetY: y } = e
       cancelAnimationFrame(hover)
       hover = requestAnimationFrame(() => {
         const name = cave.hoverName(x, y)
         canvas.style.cursor = name ? 'pointer' : ''
-        setTip(name ? { x, y, text: name } : null)
+        if (name) showTip(x, y, name)
+        else hideTip()
       })
     }
     const onUp = (e: PointerEvent) => {
@@ -301,21 +317,21 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
       if (hit.kind === 'pin') menuRef.current?.({ lngLat, x: e.offsetX, y: e.offsetY, pinId: hit.id })
       else if (hit.kind === 'ground') menuRef.current?.({ lngLat, x: e.offsetX, y: e.offsetY, world: hit.position })
     }
-    const onLeave = () => setTip(null)
     canvas.addEventListener('pointerdown', onDown)
     canvas.addEventListener('pointermove', onMove)
     canvas.addEventListener('pointerup', onUp)
     canvas.addEventListener('dblclick', onDouble)
     canvas.addEventListener('contextmenu', onMenu)
-    canvas.addEventListener('pointerleave', onLeave)
+    canvas.addEventListener('pointerleave', hideTip)
     return () => {
       cancelAnimationFrame(hover)
+      hideTip()
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
       canvas.removeEventListener('pointerup', onUp)
       canvas.removeEventListener('dblclick', onDouble)
       canvas.removeEventListener('contextmenu', onMenu)
-      canvas.removeEventListener('pointerleave', onLeave)
+      canvas.removeEventListener('pointerleave', hideTip)
     }
   }, [cave, gameMap])
 
@@ -327,14 +343,11 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" />
-      {tip && (
-        <div
-          className="glass pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg px-2 py-1 text-[12px] whitespace-nowrap"
-          style={{ left: tip.x, top: tip.y + 18 }}
-        >
-          {tip.text}
-        </div>
-      )}
+      <div
+        ref={tipRef}
+        style={{ display: 'none', left: 0, top: 0, zoom: uiScale ?? undefined }}
+        className="glass pointer-events-none absolute z-10 rounded-lg px-2.5 py-1 text-[12px] font-medium whitespace-nowrap"
+      />
     </div>
   )
 }

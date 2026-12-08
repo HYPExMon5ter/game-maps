@@ -178,13 +178,20 @@ def _outline(quads: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return sides, counts[inverse.reshape(-1)] == 1
 
 
-def _beyond(f: np.ndarray, node: np.ndarray, edge_height: np.ndarray) -> np.ndarray:
-    """For each outline side (4 per node, in order), the height (meters) of the floor
+def _beyond(f: np.ndarray, node: np.ndarray, edge_height: np.ndarray, mask: np.ndarray | None = None) -> np.ndarray:
+    """For each side (or only those in `mask`), the height (meters) of the floor
     across it nearest the side's height within STEP, or NaN if there's none."""
     layers, h, w = f.shape
-    rest = np.repeat(node % (h * w), 4)
+    if mask is None:
+        rest = np.repeat(node % (h * w), 4)
+        which = np.tile(np.arange(4), len(node))
+        heights = edge_height
+    else:
+        idx = np.flatnonzero(mask)
+        rest = (node[idx >> 2]) % (h * w)
+        which = idx & 3
+        heights = edge_height[idx]
     row, col = np.divmod(rest, w)
-    which = np.tile(np.arange(4), len(node))
     dr = np.array([d for d, _ in _ACROSS])[which]
     dc = np.array([d for _, d in _ACROSS])[which]
     r, c = row + dr, col + dc
@@ -195,11 +202,15 @@ def _beyond(f: np.ndarray, node: np.ndarray, edge_height: np.ndarray) -> np.ndar
         other = np.full(len(rest), NONE, np.int64)
         other[inside] = f[layer, r[inside], c[inside]]
         y = other / 10.0
-        d = np.abs(y - edge_height)
+        d = np.abs(y - heights)
         closer = (other != NONE) & (d <= STEP) & (d < gap)
         best[closer] = y[closer]
         gap[closer] = d[closer]
-    return best
+    if mask is None:
+        return best
+    out = np.full(len(edge_height), np.nan)
+    out[idx] = best
+    return out
 
 
 def _at_shore(positions, sides, water_level, origin_x, origin_z, cell) -> np.ndarray:
@@ -274,7 +285,7 @@ def build(floors: np.ndarray, keep: np.ndarray, swim: np.ndarray, water_level: n
     # Outline sides: a step's face down to the floor beyond, a wall where there's none
     # (the cave's edge), nothing at a shore or at the foot of a step.
     edge_height = positions[sides, 1].mean(axis=1)
-    beyond = _beyond(f, node, edge_height)
+    beyond = _beyond(f, node, edge_height, outline)
     wall = outline & np.isnan(beyond)
     wall[wall] = ~_at_shore(positions, sides[wall], water_level, origin_x, origin_z, cell)
     step = outline & ~np.isnan(beyond) & (beyond < edge_height - 0.05)

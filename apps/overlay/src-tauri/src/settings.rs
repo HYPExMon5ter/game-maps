@@ -195,7 +195,12 @@ pub fn get(app: &AppHandle) -> AppSettings {
 
 /// The key that opens `game`'s map. For what asks many times a second: nothing else is copied.
 pub fn map_hotkey(app: &AppHandle, game: &GameEntry) -> Option<Hotkey> {
-    app.state::<SettingsState>().0.lock().unwrap().game_keys(game).into_iter().find(|h| h.action == HotkeyAction::ToggleMap)
+    let state = app.state::<SettingsState>();
+    let settings = state.0.lock().unwrap();
+    if let Some(key) = settings.map_hotkeys.get(&game.id) {
+        return Some(key.clone());
+    }
+    game.default_hotkeys.iter().find(|h| h.action == HotkeyAction::ToggleMap).cloned()
 }
 
 /// Applies `change` and saves the result.

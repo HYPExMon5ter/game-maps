@@ -499,13 +499,19 @@ fn followed_front(real: Front, minimized: bool, just_minimized: bool, mode: Over
 fn poll_map_key(app: &AppHandle, in_front: bool) {
     static WAS_DOWN: AtomicBool = AtomicBool::new(false);
     let Some(link) = app.try_state::<Arc<AgentLink>>() else { return };
+    // Never touch GetAsyncKeyState while the agent is live: its low "tapped" bit is
+    // system-wide, so reading it here would steal quick map-key taps from the agent.
+    if !in_front || link.is_live() || mode(app) == OverlayMode::Open {
+        WAS_DOWN.store(false, Ordering::Relaxed);
+        return;
+    }
     let Some(registry) = app.try_state::<crate::Registry>() else { return };
     let Some(game) = link.status().game_id.and_then(|id| registry.0.iter().find(|g| g.id == id)) else { return };
     let Some(key) = settings::map_hotkey(app, game) else { return };
     let state = unsafe { GetAsyncKeyState(key.vk as i32) };
     let (down, tapped) = (state < 0, state & 1 != 0);
     let was_down = WAS_DOWN.swap(down, Ordering::Relaxed);
-    if !(down || tapped) || was_down || !in_front || link.is_live() || mode(app) == OverlayMode::Open {
+    if !(down || tapped) || was_down {
         return;
     }
     let held = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) < 0 };

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { companionAlerts } from './lib/companions'
 import { pinsReached, reachInputs, sameInputs } from './lib/autoFound'
 import { resolveTracked } from './lib/tracking'
-import { bagMoved, clearDeathPin, findPin, markBag, markDeath, quickMark, refreshBackSteps, trackNearestUnfound } from './lib/actions'
+import { bagMoved, centerOnPlayer, clearDeathPin, findPin, markBag, markDeath, quickMark, refreshBackSteps, trackNearestUnfound } from './lib/actions'
 import { caveAt, caveIndex, caveRoute } from './lib/caveNav'
 import { foundSet } from './lib/lookup'
 import { nearestEntrance, routeDestination } from './lib/route'
@@ -14,7 +14,7 @@ import { logUiError } from './lib/errors'
 import { loadGame } from './lib/game'
 import { matchesHotkey } from './lib/keys'
 import { steppedZoom } from './lib/zoom'
-import { mapHandle, view3dHandle } from './map/handle'
+import { fitMapHandle, mapHandle, view3dHandle } from './map/handle'
 import { reset3d } from './lib/map3d'
 import { applyUpdate } from './lib/snapshot'
 import { useView3D } from './state/view3d'
@@ -24,7 +24,7 @@ import { useTrail } from './state/trail'
 import { loadWorldView, useWorldTracking } from './state/useWorlds'
 import { useGamePins, useGameWaypoint, useWorldExtras, useWorldMaps } from './state/worldMaps'
 import { useFog } from './state/fog'
-import { selectAllPins, selectInShownWorld, useStore } from './state/store'
+import { selectAllPins, selectInShownWorld, selectViewLayer, useStore } from './state/store'
 import type { Hotkey } from './lib/protocol'
 import { FullMap } from './ui/FullMap'
 import { HUD_MARGIN, hudSize } from './lib/hudLayout'
@@ -111,16 +111,25 @@ function useBackendSync(windowed: boolean) {
       }),
     ]
     const stopPersist = startPersisting()
+    let cancelled = false
     void (async () => {
-      // Listening first: what's asked for below can't then be older than something missed.
-      await Promise.all(cleanups)
-      setStatus(await backend.status())
-      setMode(windowed ? 'open' : await backend.overlayMode())
-      await catchUp()
+      try {
+        // Listening first: what's asked for below can't then be older than something missed.
+        await Promise.all(cleanups)
+        if (cancelled) return
+        const [status, mode] = await Promise.all([backend.status(), windowed ? Promise.resolve('open' as const) : backend.overlayMode()])
+        if (cancelled) return
+        setStatus(status)
+        setMode(mode)
+        await catchUp()
+      } catch (e) {
+        if (!cancelled) logUiError(`startup sync failed: ${String(e)}`)
+      }
     })()
     return () => {
+      cancelled = true
       stopPersist()
-      cleanups.forEach((p) => void p.then((f) => f()))
+      cleanups.forEach((p) => void p.then((f) => f(), () => {}))
     }
   }, [windowed])
 }
@@ -166,6 +175,7 @@ function useRoute() {
       // cover caves), to the target if it's in this cave, else to the way out.
       if (local.layer === 'caves') {
         const cave = caveAt(await caveIndex(game.id), local.position)
+        if (cancelled) return
         if (cave) {
           const inCave = (p: Vec3) => caveAt([cave], p, 8) !== undefined
           const dest = inCave(target)
@@ -393,37 +403,98 @@ function zoomKeySteps(e: KeyboardEvent): number {
 }
 
 /**
- * While the full map has focus: `/` and Ctrl+F go to the search, the zoom keys zoom it
- * (the agent only sees keys while the game has focus), and over the game (`closes`) M (or
- * the configured key) and Esc close it. The map window is closed like any window.
+ * While the full map has focus: `/` and Ctrl+F go to the search, Esc dismisses open cards
+ * and panels before closing the overlay, the zoom keys zoom it, and single-key shortcuts
+ * (`C` center, `F` follow, `[` sidebar, `0` fit, `L` layer, `3` 2D/3D) control the map.
  */
 function useOverlayKeys(closes: boolean) {
   const mode = useStore((s) => s.mode)
   useEffect(() => {
     if (mode !== 'open') return
+    const zoomBy = (steps: number, repeat: boolean) => {
+      if (view3dHandle.current) {
+        view3dHandle.current.zoom(steps)
+        return true
+      }
+      const map = mapHandle.current
+      if (!map) return false
+      // Held keys repeat faster than an animation finishes; jump instead.
+      map.easeTo({ zoom: steppedZoom(map.getZoom(), steps, map.getMinZoom(), map.getMaxZoom()), duration: repeat ? 0 : 120 })
+      return true
+    }
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       if (target.closest('input, textarea, select, [contenteditable]')) return
       if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
         e.preventDefault()
-        document.getElementById('pin-search')?.focus()
+        // If the sidebar was collapsed, open it before focusing search.
+        const search = document.getElementById('pin-search')
+        if (search) {
+          search.focus()
+        } else {
+          window.dispatchEvent(new Event('gm:toggle-sidebar'))
+          requestAnimationFrame(() => document.getElementById('pin-search')?.focus())
+        }
+        return
+      }
+      if (e.key === 'Escape') {
+        const dismiss = new CustomEvent('gm:dismiss', { cancelable: true })
+        window.dispatchEvent(dismiss)
+        if (dismiss.defaultPrevented) {
+          e.preventDefault()
+          return
+        }
+        if (closes) {
+          e.preventDefault()
+          void backend.closeOverlay()
+        }
         return
       }
       const hotkey = mapHotkey(useSettings.getState().app, useStore.getState().game)
-      if (closes && (e.key === 'Escape' || (hotkey && matchesHotkey(e, hotkey)))) {
+      if (closes && hotkey && matchesHotkey(e, hotkey)) {
         e.preventDefault()
         void backend.closeOverlay()
         return
       }
       const steps = zoomKeySteps(e)
-      const map = mapHandle.current
-      if (steps && view3dHandle.current) {
+      if (steps && zoomBy(steps, e.repeat)) {
         e.preventDefault()
-        view3dHandle.current.zoom(steps)
-      } else if (steps && map) {
+        return
+      }
+      if (e.ctrlKey || e.altKey || e.metaKey) return
+      const key = e.key.toLowerCase()
+      if (key === '=' || key === '+') {
+        if (zoomBy(1, e.repeat)) e.preventDefault()
+      } else if (key === '-') {
+        if (zoomBy(-1, e.repeat)) e.preventDefault()
+      } else if (key === '0' && !view3dHandle.current) {
         e.preventDefault()
-        // Held keys repeat faster than an animation finishes; jump instead.
-        map.easeTo({ zoom: steppedZoom(map.getZoom(), steps, map.getMinZoom(), map.getMaxZoom()), duration: e.repeat ? 0 : 120 })
+        fitMapHandle.current?.()
+      } else if (key === '[') {
+        e.preventDefault()
+        window.dispatchEvent(new Event('gm:toggle-sidebar'))
+      } else if (key === 'c') {
+        if (useStore.getState().snapshot?.local) {
+          e.preventDefault()
+          centerOnPlayer()
+        }
+      } else if (key === 'f') {
+        const s = useStore.getState()
+        if (s.snapshot?.local) {
+          e.preventDefault()
+          s.setFollowPlayer(!s.followPlayer)
+        }
+      } else if (key === 'l') {
+        const s = useStore.getState()
+        if (s.map?.layers.includes('caves')) {
+          e.preventDefault()
+          const next = selectViewLayer(s) === 'caves' ? 'surface' : 'caves'
+          s.setViewLayer(s.viewLayerOverride === next ? null : next)
+        }
+      } else if (key === '3') {
+        const toggle = new CustomEvent('gm:toggle-3d', { cancelable: true })
+        window.dispatchEvent(toggle)
+        if (toggle.defaultPrevented) e.preventDefault()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -459,6 +530,12 @@ function MapWindowApp() {
   )
 }
 
+/** Isolated so HUD danger/notice flips never re-render FullMap or MapView. */
+function HudSync() {
+  useHudSync()
+  return null
+}
+
 function OverlayApp() {
   useBackendSync(false)
   useAutoFound()
@@ -476,7 +553,6 @@ function OverlayApp() {
   useGamePins()
   useGameWaypoint()
   useWorldExtras()
-  useHudSync()
   useTrackedCount()
   useOverlayKeys(true)
   const mode = useStore((s) => s.mode)
@@ -488,10 +564,11 @@ function OverlayApp() {
   // The same for the HUD: rebuilding the mini-map would land just as play resumes.
   const [hudMounted, setHudMounted] = useState(false)
   if (mode === 'pinned' && !hudMounted) setHudMounted(true)
-  if (!hasGame) return null
+  if (!hasGame) return <HudSync />
 
   return (
     <ErrorBoundary>
+      <HudSync />
       {fullMapMounted && (
         <div className={`absolute inset-0 ${mode === 'open' ? '' : 'invisible'}`} aria-hidden={mode !== 'open'}>
           <FullMap />

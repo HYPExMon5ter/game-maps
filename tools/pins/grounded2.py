@@ -110,15 +110,18 @@ class Pins:
     def __init__(self) -> None:
         self.pins: list[dict] = []
         self.ids: set[str] = set()
-        # The positions of the pins with each category and name: only those are looked
-        # through for a duplicate, not every pin there is.
-        self.by_name: dict[tuple[str, str], list[dict]] = {}
+        # Spatial grid by (category, name, cell_x, cell_z) for O(1) duplicate checks.
+        self.grid: dict[tuple[str, str, int, int], list[dict]] = {}
 
     def add(self, category: str, name: str, pos: dict, **extra) -> None:
-        same = self.by_name.setdefault((category, name), [])
-        if any(abs(q["x"] - pos["x"]) + abs(q["y"] - pos["y"]) + abs(q["z"] - pos["z"]) < DUPLICATE_RADIUS for q in same):
-            return
-        same.append(pos)
+        gx = int(pos["x"] // DUPLICATE_RADIUS)
+        gz = int(pos["z"] // DUPLICATE_RADIUS)
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                for q in self.grid.get((category, name, gx + dx, gz + dz), ()):
+                    if abs(q["x"] - pos["x"]) + abs(q["y"] - pos["y"]) + abs(q["z"] - pos["z"]) < DUPLICATE_RADIUS:
+                        return
+        self.grid.setdefault((category, name, gx, gz), []).append(pos)
         # Ids are by the meter, duplicates by the half meter: two of a kind within a meter
         # of each other are two pins, and each needs an id of its own (found state and
         # selection go by it). The first keeps the plain id, so marks made on it stand.
@@ -157,9 +160,9 @@ def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
             category, name = LITE_KINDS[props["lite"]]
             pins.add(category, name, pos)
         elif lod == "HarvestNodeLODActor" and props.get("drops"):
-            name = resource_name(props["drops"].split(","), items)
-            if name:
-                pins.add("resource", name, pos, description="Drops " + ", ".join(drop_names(props["drops"].split(","), items)))
+            drops = drop_names(props["drops"].split(","), items)
+            if drops:
+                pins.add("resource", drops[0], pos, description="Drops " + ", ".join(drops))
         elif "item" in props:
             row = props["item"]
             category = item_category(row, items.get(row))

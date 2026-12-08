@@ -110,6 +110,7 @@ class TopDownRenderer:
         self.vertex_total = 0
         self.textured: list[tuple[object, object]] = []  # (vao, texture) with their own image
         self.vao = None
+        self._fbo_cache: tuple[tuple[int, int], object, object, object, object] | None = None
 
     DTYPE = np.dtype([("pos", "f4", 3), ("uv", "f4", 2), ("layer", "f4"), ("tint", "f4", 4), ("clip", "f4")])
 
@@ -142,14 +143,14 @@ class TopDownRenderer:
     def add_textured(self, positions: np.ndarray, uv: np.ndarray, triangles: np.ndarray, rgba: np.ndarray):
         """Adds a mesh with its own (large) RGBA texture, e.g. a terrain's color map.
         Row 0 of `rgba` is v = 0."""
-        idx = triangles.reshape(-1)
-        v = np.empty(len(idx), dtype=self.DTYPE)
-        v["pos"], v["uv"], v["layer"], v["tint"], v["clip"] = positions[idx], uv[idx], 0.0, 1.0, 0.0
-        vbo = self.ctx.buffer(v.tobytes())
+        v = np.empty(len(positions), dtype=self.DTYPE)
+        v["pos"], v["uv"], v["layer"], v["tint"], v["clip"] = positions, uv, 0.0, 1.0, 0.0
+        vbo = self.ctx.buffer(np.ascontiguousarray(v))
+        ibo = self.ctx.buffer(np.ascontiguousarray(triangles, dtype="u4"))
         # `in_layer` is unused (compiled out) with a single texture; skip its bytes.
-        vao = self.ctx.vertex_array(self.single_prog, [(vbo, "3f 2f 4x 4f 1f", "in_pos", "in_uv", "in_tint", "in_clip")])
+        vao = self.ctx.vertex_array(self.single_prog, [(vbo, "3f 2f 4x 4f 1f", "in_pos", "in_uv", "in_tint", "in_clip")], ibo, index_element_size=4)
         h, w = rgba.shape[:2]
-        tex = self.ctx.texture((w, h), 4, np.ascontiguousarray(rgba).tobytes())
+        tex = self.ctx.texture((w, h), 4, np.ascontiguousarray(rgba))
         tex.build_mipmaps()
         self.textured.append((vao, tex))
 
@@ -159,10 +160,10 @@ class TopDownRenderer:
         For worlds built from thousands of copies of the same rocks."""
         if len(triangles) == 0 or len(matrices) == 0:
             return
-        vbo = self.ctx.buffer(np.ascontiguousarray(positions, dtype="f4").tobytes())
-        ibo = self.ctx.buffer(np.ascontiguousarray(triangles, dtype="u4").tobytes())
+        vbo = self.ctx.buffer(np.ascontiguousarray(positions, dtype="f4"))
+        ibo = self.ctx.buffer(np.ascontiguousarray(triangles, dtype="u4"))
         per_copy = np.concatenate([np.asarray(matrices, dtype="f4").reshape(len(matrices), 12), np.asarray(tints, dtype="f4").reshape(len(matrices), 4)], axis=1)
-        copies = self.ctx.buffer(np.ascontiguousarray(per_copy).tobytes())
+        copies = self.ctx.buffer(np.ascontiguousarray(per_copy))
         vao = self.ctx.vertex_array(
             self.instanced_prog,
             [(vbo, "3f", "in_pos"), (copies, "4f 4f 4f 4f /i", "in_row0", "in_row1", "in_row2", "in_tint")],
@@ -176,14 +177,14 @@ class TopDownRenderer:
         indices = np.concatenate(self.index_chunks) if self.index_chunks else np.zeros(3, np.uint32)
         self.chunks, self.index_chunks = [], []
         self.vertex_count, self.triangle_count = len(verts), len(indices) // 3
-        vbo = self.ctx.buffer(verts.tobytes())
-        ibo = self.ctx.buffer(indices.tobytes())
+        vbo = self.ctx.buffer(np.ascontiguousarray(verts))
+        ibo = self.ctx.buffer(np.ascontiguousarray(indices, dtype="u4"))
         del verts, indices
         self.vao = self.ctx.vertex_array(
             self.prog, [(vbo, "3f 2f 1f 4f 1f", "in_pos", "in_uv", "in_layer", "in_tint", "in_clip")], ibo, index_element_size=4
         )
         n = max(1, len(self.layers))
-        tex = self.ctx.texture_array((TEX_SIZE, TEX_SIZE, n), 4, np.stack(self.layers).tobytes() if self.layers else bytes(TEX_SIZE * TEX_SIZE * 4))
+        tex = self.ctx.texture_array((TEX_SIZE, TEX_SIZE, n), 4, np.ascontiguousarray(np.stack(self.layers)) if self.layers else bytes(TEX_SIZE * TEX_SIZE * 4))
         tex.build_mipmaps()
         tex.repeat_x = tex.repeat_y = True
         self.tex = tex
@@ -192,14 +193,46 @@ class TopDownRenderer:
             prog["u_sun"].value = tuple(sun / np.linalg.norm(sun))
             prog["u_height"].value = self.height_range
 
+    def _fbo(self, px: int, py: int):
+        if self._fbo_cache is not None and self._fbo_cache[0] == (px, py):
+            return self._fbo_cache[1:]
+        if self._fbo_cache is not None:
+            for r in self._fbo_cache[1:]:
+                r.release()
+        color = self.ctx.texture((px, py), 4)
+        heights = self.ctx.texture((px, py), 1, dtype="f4")
+        depth = self.ctx.depth_texture((px, py))
+        fbo = self.ctx.framebuffer([color, heights], depth)
+        self._fbo_cache = ((px, py), fbo, color, heights, depth)
+        return fbo, color, heights, depth
+
+    def release(self) -> None:
+        if self._fbo_cache is not None:
+            for r in self._fbo_cache[1:]:
+                r.release()
+            self._fbo_cache = None
+        for vao, tex in self.textured:
+            vao.release()
+            tex.release()
+        self.textured.clear()
+        for vao, _ in self.instanced:
+            vao.release()
+        self.instanced.clear()
+        if self.vao is not None:
+            self.vao.release()
+            self.vao = None
+        if getattr(self, "tex", None) is not None:
+            self.tex.release()
+            self.tex = None
+        if getattr(self, "ctx", None) is not None:
+            self.ctx.release()
+            self.ctx = None
+
     def render(self, min_east: float, min_north: float, width: float, height: float, px: int, py: int):
         """Renders the world rectangle into (color RGB uint8 [py, px, 3] with row 0 at
         max north, height float32 [py, px] with NaN where nothing was drawn)."""
         ctx = self.ctx
-        color = ctx.texture((px, py), 4)
-        heights = ctx.texture((px, py), 1, dtype="f4")
-        depth = ctx.depth_texture((px, py))
-        fbo = ctx.framebuffer([color, heights], depth)
+        fbo, color, heights, _ = self._fbo(px, py)
         fbo.use()
         fbo.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
         ctx.enable(ctx.DEPTH_TEST)
@@ -220,6 +253,4 @@ class TopDownRenderer:
         rgba = np.frombuffer(color.read(), dtype=np.uint8).reshape(py, px, 4)[::-1]
         h = np.frombuffer(heights.read(), dtype=np.float32).reshape(py, px)[::-1].copy()
         h[rgba[..., 3] == 0] = np.nan
-        for r in (fbo, color, heights, depth):
-            r.release()
         return rgba[..., :3].copy(), h

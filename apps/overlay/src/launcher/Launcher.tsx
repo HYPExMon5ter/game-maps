@@ -3,16 +3,17 @@
 
 import { getVersion } from '@tauri-apps/api/app'
 import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIcon, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, X, Zap } from 'lucide-react'
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events, type GameEntry, type PackStatus, type SetupChecks, type UpdateState } from '../lib/backend'
 import type { LinkStatus } from '../lib/protocol'
-import { SettingsView } from '../settings/SettingsView'
 import { hookMode, mapHotkey, useSettings } from '../settings/store'
 import { startSettings } from '../settings/sync'
 import { Button, IconButton, Segmented } from '../ui/controls'
 import { AnalyticsChoice, StarPrompt, Welcome } from '../ui/Onboarding'
 import { filterGames, gameView, packView, updateView, type GameFilter } from './view'
+
+const SettingsView = lazy(() => import('../settings/SettingsView').then((m) => ({ default: m.SettingsView })))
 
 function useLauncherData() {
   const games = useSettings((s) => s.games)
@@ -103,7 +104,9 @@ export function Launcher() {
 
       {settings ? (
         <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-panel-raised">
-          <SettingsView window="launcher" initialGameId={settings.gameId} onError={onSettingsError} />
+          <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-ink-faint">Loading settings…</div>}>
+            <SettingsView window="launcher" initialGameId={settings.gameId} onError={onSettingsError} />
+          </Suspense>
         </div>
       ) : (
         <GameList data={data} onAction={run} onSettings={(gameId) => setSettings({ gameId })} />
@@ -141,6 +144,17 @@ function GameList({
             aria-label="Search games"
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-faint"
           />
+          {query && (
+            <button
+              type="button"
+              className="shrink-0 cursor-pointer text-ink-faint hover:text-ink"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              title="Clear search"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </label>
         <Segmented
           label="Show games"

@@ -1,10 +1,51 @@
 // Keeping the world snapshot current from the agent's updates (see `SnapshotUpdate`).
 
-import type { SnapshotUpdate, WorldSnapshot } from './protocol'
+import type { CompanionStatus, Environment, SnapshotUpdate, Vec3, WorldSnapshot } from './protocol'
 
-/** `next`, or `prev` itself when it says the same: whatever draws it can tell nothing changed. */
-function kept<T>(prev: T, next: T): T {
-  return prev !== undefined && next !== undefined && JSON.stringify(prev) === JSON.stringify(next) ? prev : next
+function sameVec3(a: Vec3 | null, b: Vec3 | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.x === b.x && a.y === b.y && a.z === b.z
+}
+
+function sameCompanions(a: CompanionStatus[] | undefined, b: CompanionStatus[] | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const ca = a[i]
+    const cb = b[i]
+    if (
+      ca.id !== cb.id ||
+      ca.name !== cb.name ||
+      ca.alive !== cb.alive ||
+      ca.injured !== cb.injured ||
+      ca.activity !== cb.activity ||
+      !sameVec3(ca.position, cb.position) ||
+      ca.stats.length !== cb.stats.length
+    ) {
+      return false
+    }
+    for (let j = 0; j < ca.stats.length; j++) {
+      const sa = ca.stats[j]
+      const sb = cb.stats[j]
+      if (sa.name !== sb.name || sa.value !== sb.value || sa.max !== sb.max) return false
+    }
+  }
+  return true
+}
+
+function sameEnvironment(a: Environment | undefined, b: Environment | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.day === b.day &&
+    a.hour === b.hour &&
+    a.minute === b.minute &&
+    a.season === b.season &&
+    a.weather === b.weather &&
+    a.wind?.degrees === b.wind?.degrees &&
+    a.wind?.strength === b.wind?.strength
+  )
 }
 
 /**
@@ -23,7 +64,7 @@ export function applyUpdate(snapshot: WorldSnapshot, update: SnapshotUpdate): Wo
     dying: false,
     indoors: false,
     ...update,
-    companions: kept(snapshot.companions, update.companions),
-    environment: kept(snapshot.environment, update.environment),
+    companions: sameCompanions(snapshot.companions, update.companions) ? snapshot.companions : update.companions,
+    environment: sameEnvironment(snapshot.environment, update.environment) ? snapshot.environment : update.environment,
   }
 }

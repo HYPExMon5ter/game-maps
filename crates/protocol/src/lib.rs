@@ -668,9 +668,16 @@ pub enum AppMessage {
 
 /// Encodes one message as a single JSON line (with trailing `\n`).
 pub fn encode_line<T: Serialize>(msg: &T) -> Vec<u8> {
-    let mut buf = serde_json::to_vec(msg).expect("protocol messages always serialize");
-    buf.push(b'\n');
+    let mut buf = Vec::new();
+    encode_line_into(msg, &mut buf);
     buf
+}
+
+/// Encodes one message into an existing buffer as a single JSON line (with trailing `\n`).
+pub fn encode_line_into<T: Serialize>(msg: &T, buf: &mut Vec<u8>) {
+    buf.clear();
+    serde_json::to_writer(&mut *buf, msg).expect("protocol messages always serialize");
+    buf.push(b'\n');
 }
 
 /// Decodes one JSON line (trailing whitespace allowed).

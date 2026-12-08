@@ -41,6 +41,7 @@ import json
 import os
 import shutil
 import struct
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -204,8 +205,8 @@ def write_mesh(path: str, positions: np.ndarray, faces: np.ndarray) -> dict:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(data)
-    p, _, f_ = decode_mesh(data)
-    return {"min": [round(float(v), 2) for v in p.min(0)], "max": [round(float(v), 2) for v in p.max(0)], "triangles": int(len(f_))}
+    _, _, _, t, *bounds = HEADER.unpack_from(data, 0)
+    return {"min": [round(float(v), 2) for v in bounds[:3]], "max": [round(float(v), 2) for v in bounds[3:]], "triangles": int(t)}
 
 
 # --- floor scans --------------------------------------------------------------------
@@ -404,25 +405,36 @@ def floor_scan(tris: np.ndarray, cell: float = 1.0, layers: int = 3, floor_norma
     keep = rank < CANDIDATES
     fc, fy, rank = fc[keep], fy[keep], rank[keep]
     # Headroom: the first downward-facing surface above each floor, in the same cell.
+    # Pack (cell, height) into int64 with 0.1 mm height precision so extreme heights
+    # (±100 km) never overflow into an adjacent cell.
     down = ny < 0
-    key = lambda c, h: c.astype(np.float64) * 8192 + (h + 4096)  # noqa: E731
-    ck = np.sort(key(cells[down], y[down]))
+    _h_bits = 31
+    _h_mask = (1 << _h_bits) - 1
+    _h_bias = 1 << (_h_bits - 1)
+    _h_scale = 10000.0
+
+    def _pack(c: np.ndarray, h: np.ndarray) -> np.ndarray:
+        q = np.clip(np.round(h * _h_scale), -_h_bias, _h_bias - 1).astype(np.int64) + _h_bias
+        return (c.astype(np.int64) << _h_bits) | q
+
+    ck = np.sort(_pack(cells[down], y[down]))
 
     def headroom(c: np.ndarray, h: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Room over points (cell, height), and whether a surface ends it."""
-        i = np.searchsorted(ck, key(c, h + 0.1))
+        i = np.searchsorted(ck, _pack(c, h + 0.1))
         out = np.full(len(c), max_clearance)
         hit = i < len(ck)
         same = np.zeros(len(c), bool)
-        same[hit] = np.floor(ck[i[hit]] / 8192) == c[hit]
-        out[same] = np.minimum(ck[i[same]] - key(c[same], h[same] + 0.1) + 0.1, max_clearance)
+        same[hit] = (ck[i[hit]] >> _h_bits) == c[hit]
+        hit_h = ((ck[i[same]] & _h_mask) - _h_bias) / _h_scale
+        out[same] = np.minimum(hit_h - h[same], max_clearance)
         if surface is not None:
             out = np.minimum(out, np.maximum(surface[c] - h, 0.0))
         return out, same & (out < max_clearance)
 
     above, _ = headroom(fc, fy)
-    floors[rank, fc] = np.round(fy * 10).astype(np.int16)
-    room[rank, fc] = np.round(above * 10).astype(np.int16)
+    floors[rank, fc] = np.clip(np.round(fy * 10), NO_FLOOR + 1, 32767).astype(np.int16)
+    room[rank, fc] = np.clip(np.round(above * 10), 0, 32767).astype(np.int16)
     _bridge_seams(floors.reshape(CANDIDATES, height, width), room.reshape(CANDIDATES, height, width), headroom)
     floors, room = pick_floors(floors, room, layers)
     return {
@@ -447,22 +459,41 @@ def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: i
     """Writes Terrain-RGB tiles (lossless WebP) for a square heightmap covering one Web
     Mercator tile, `heights[row, col]` with row 0 at the north edge. Writes to
     `out_dir` (replaced). Returns (min_zoom, max_zoom) in absolute zooms."""
-    if os.path.isdir(out_dir):
-        shutil.rmtree(out_dir)
+    staging = f"{out_dir}.staging"
+    if os.path.isdir(staging):
+        shutil.rmtree(staging)
+    os.makedirs(staging, exist_ok=True)
     src = Image.fromarray(heights.astype(np.float32), mode="F")
-    for z in range(max_zoom - tile_zoom + 1):
-        n = 2**z
-        # Pixel centers line up with tile edges at the map's corners; bilinear is right
-        # for elevation (no ringing, unlike Lanczos).
-        level = np.asarray(src.resize((n * DEM_TILE, n * DEM_TILE), Image.BILINEAR), dtype=np.float32)
-        rgb = encode_dem(level)
-        abs_z = z + tile_zoom
-        for x in range(n):
-            col = os.path.join(out_dir, str(abs_z), str(tile_x * n + x))
-            os.makedirs(col, exist_ok=True)
-            for y in range(n):
-                tile = rgb[y * DEM_TILE : (y + 1) * DEM_TILE, x * DEM_TILE : (x + 1) * DEM_TILE]
-                Image.fromarray(tile, "RGB").save(os.path.join(col, f"{tile_y * n + y}.webp"), "WEBP", lossless=True, quality=100, method=6)
+    workers = min(os.cpu_count() or 4, 16)
+
+    def save_dem(tile: np.ndarray, path: str) -> None:
+        Image.fromarray(tile, "RGB").save(path, "WEBP", lossless=True, quality=100, method=6)
+
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for z in range(max_zoom - tile_zoom + 1):
+                n = 2**z
+                # Pixel centers line up with tile edges at the map's corners; bilinear is right
+                # for elevation (no ringing, unlike Lanczos).
+                level = np.asarray(src.resize((n * DEM_TILE, n * DEM_TILE), Image.BILINEAR), dtype=np.float32)
+                rgb = encode_dem(level)
+                abs_z = z + tile_zoom
+                futures = []
+                for x in range(n):
+                    col = os.path.join(staging, str(abs_z), str(tile_x * n + x))
+                    os.makedirs(col, exist_ok=True)
+                    for y in range(n):
+                        tile = rgb[y * DEM_TILE : (y + 1) * DEM_TILE, x * DEM_TILE : (x + 1) * DEM_TILE]
+                        futures.append(pool.submit(save_dem, tile, os.path.join(col, f"{tile_y * n + y}.webp")))
+                for fut in futures:
+                    fut.result()
+        if os.path.isdir(out_dir):
+            shutil.rmtree(out_dir)
+        os.replace(staging, out_dir)
+    except BaseException:
+        if os.path.isdir(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
     return tile_zoom, max_zoom
 
 

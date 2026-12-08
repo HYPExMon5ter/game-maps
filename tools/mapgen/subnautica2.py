@@ -237,18 +237,31 @@ def load_scene(data: str) -> TopDownRenderer:
     copies = np.fromfile(os.path.join(data, "instances.bin"), dtype=np.dtype([("mesh", "<i4"), ("matrix", "<f4", 12)]))
     matrices = map_matrices(copies["matrix"])
     inside = in_square(matrices[:, 0, 3], matrices[:, 2, 3], margin=200.0)
+    mesh_ids = copies["mesh"][inside]
+    matrices = matrices[inside]
+    order = np.argsort(mesh_ids, kind="mergesort")
+    mesh_ids = mesh_ids[order]
+    matrices = matrices[order]
+    uniq_ids, starts, counts = np.unique(mesh_ids, return_index=True, return_counts=True)
+    groups = {int(mid): (int(s), int(s + c)) for mid, s, c in zip(uniq_ids, starts, counts)}
     blob = np.memmap(os.path.join(data, "meshes.bin"), dtype=np.uint8, mode="r")
     drawn = dict.fromkeys(CLASS_TINT, 0)
     for index, mesh in enumerate(meshes):
+        if mesh["indices"] == 0:
+            continue
+        span = groups.get(index)
+        if span is None:
+            continue
         kind = mesh_class(mesh["name"])
-        which = inside & (copies["mesh"] == index)
-        if kind is None or mesh["indices"] == 0 or not which.any():
+        if kind is None:
             continue
         start = mesh["offset"]
         positions = np.frombuffer(blob, dtype="<f4", count=mesh["vertices"] * 3, offset=start).reshape(-1, 3)
         faces = np.frombuffer(blob, dtype="<u4", count=mesh["indices"], offset=start + mesh["vertices"] * 12)
-        renderer.add_instanced(positions, faces, matrices[which], np.tile(np.asarray(CLASS_TINT[kind], dtype=np.float32), (int(which.sum()), 1)))
-        drawn[kind] += int(which.sum())
+        a, b = span
+        count = b - a
+        renderer.add_instanced(positions, faces, matrices[a:b], np.tile(np.asarray(CLASS_TINT[kind], dtype=np.float32), (count, 1)))
+        drawn[kind] += count
     print("drawn:", ", ".join(f"{n} {k} meshes" for k, n in drawn.items()))
     renderer.build()
     return renderer
@@ -291,22 +304,26 @@ def tint(depth: np.ndarray) -> np.ndarray:
     return np.stack([np.interp(depth, stops, colors[:, i]).astype(np.float32) for i in range(3)], axis=-1)
 
 
-def hillshade(height: np.ndarray, per_pixel: float) -> np.ndarray:
+def hillshade(height: np.ndarray, per_pixel: float, grad: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
     """Relief shading, 1 on flat ground: lit from the north-west, as charts are."""
-    gy, gx = np.gradient(height, per_pixel)
+    if grad is None:
+        gy, gx = np.gradient(height, per_pixel)
+    else:
+        gy, gx = grad[0] / per_pixel, grad[1] / per_pixel
     # Row 0 is north: a height that grows with the row falls to the north.
-    normal = np.stack([-gx, gy, np.ones_like(gx)], axis=-1)
-    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
-    sun = np.array([-0.5, 0.5, 0.7])
+    inv_len = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
+    sun = np.array([-0.5, 0.5, 0.7], dtype=np.float32)
     sun /= np.linalg.norm(sun)
-    return np.clip((normal @ sun) / sun[2], 0.0, 2.0)
+    dot = (-gx * sun[0] + gy * sun[1] + sun[2]) * inv_len
+    return np.clip(dot / sun[2], 0.0, 2.0)
 
 
-def contour_alpha(height: np.ndarray, interval: float, width: float) -> np.ndarray:
+def contour_alpha(height: np.ndarray, interval: float, width: float, slope: np.ndarray | None = None) -> np.ndarray:
     """Antialiased lines `width` pixels wide where `height` crosses a multiple of
     `interval`: the distance to the nearest level, over the slope, in pixels."""
-    gy, gx = np.gradient(height)
-    slope = np.hypot(gx, gy) + 1e-6
+    if slope is None:
+        gy, gx = np.gradient(height)
+        slope = np.hypot(gx, gy) + 1e-6
     level = height / interval
     distance = np.abs(level - np.round(level)) * interval / slope
     # Walls are all contours: lines only where there's room between them.
@@ -314,7 +331,11 @@ def contour_alpha(height: np.ndarray, interval: float, width: float) -> np.ndarr
 
 
 def blend(base: np.ndarray, color, alpha: np.ndarray) -> np.ndarray:
-    return base * (1 - alpha[..., None]) + np.asarray(color, dtype=np.float32) * alpha[..., None]
+    c = np.asarray(color, dtype=np.float32)
+    a = np.asarray(alpha, dtype=np.float32)
+    for ch in range(3):
+        base[..., ch] += (c[ch] - base[..., ch]) * a
+    return base
 
 
 def fill_gaps(height: np.ndarray, known: np.ndarray) -> np.ndarray:
@@ -341,12 +362,19 @@ def compose(color: np.ndarray, height: np.ndarray, playable: np.ndarray) -> Imag
     img = blend(img, CORAL_COLOR, 0.45 * ndimage.gaussian_filter((coral & known).astype(np.float32), 0.8))
     img = blend(img, STRUCTURE_COLOR, 0.55 * ndimage.gaussian_filter((structure & known).astype(np.float32), 0.6))
     img = blend(img, TAR_COLOR, 0.8 * ndimage.gaussian_filter((tar & known).astype(np.float32), 0.6))
-    shade = hillshade(smooth, per_pixel)
-    img *= np.clip(0.42 + 0.58 * shade, 0.3, 1.5)[..., None]
+    gy, gx = np.gradient(smooth)
+    shade = hillshade(smooth, per_pixel, (gy, gx))
+    shade_scale = np.clip(0.42 + 0.58 * shade, 0.3, 1.5)
+    for ch in range(3):
+        img[..., ch] *= shade_scale
+    del shade, shade_scale
+    slope = np.hypot(gx, gy) + 1e-6
+    del gx, gy
     # Contours are pixels wide: drawn on the heights at the picture's own scale.
     scale = size / CANVAS
-    img = blend(img, (220, 240, 250), 0.16 * contour_alpha(smooth, CONTOUR, max(0.6, 0.9 * scale)))
-    img = blend(img, (220, 240, 250), 0.32 * contour_alpha(smooth, INDEX_CONTOUR, max(0.8, 1.3 * scale)))
+    img = blend(img, (220, 240, 250), 0.16 * contour_alpha(smooth, CONTOUR, max(0.6, 0.9 * scale), slope))
+    img = blend(img, (220, 240, 250), 0.32 * contour_alpha(smooth, INDEX_CONTOUR, max(0.8, 1.3 * scale), slope))
+    del slope
     # Open water with nothing under it, and everything past the edge of the world.
     edge = ndimage.gaussian_filter(known.astype(np.float32), 2.0 * scale + 0.5)
     img = blend(img, VOID_COLOR, 1.0 - np.clip(edge * 1.6, 0.0, 1.0))

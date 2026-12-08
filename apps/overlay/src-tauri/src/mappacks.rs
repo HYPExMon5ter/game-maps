@@ -181,6 +181,8 @@ pub struct MapPacks {
     requesting: Mutex<HashSet<String>>,
     /// Failed downloads in a row by game, and when to try again.
     failures: Mutex<HashMap<String, (u32, Instant)>>,
+    /// Serializes overlapping background/on-demand syncs so they don't race on the same pack.
+    sync_lock: tokio::sync::Mutex<()>,
 }
 
 /// Wait before trying a failed download again: 2 minutes, doubling up to 6 hours.
@@ -268,6 +270,7 @@ impl MapPacks {
             requested: Mutex::new(HashSet::new()),
             requesting: Mutex::new(HashSet::new()),
             failures: Mutex::new(HashMap::new()),
+            sync_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -316,6 +319,7 @@ impl MapPacks {
     /// maps the player has and gets the ones they asked for.
     /// Returns whether everything worked.
     pub async fn sync(&self, app: &AppHandle, max_age: Duration) -> bool {
+        let _sync = self.sync_lock.lock().await;
         let fresh = self.last_refresh.lock().unwrap().is_some_and(|t| t.elapsed() < max_age);
         if !fresh {
             if let Err(e) = self.refresh(app).await {
@@ -425,8 +429,11 @@ impl MapPacks {
             tauri::async_runtime::spawn_blocking(move || swap_into_place(&from, &to)).await.map_err(|e| e.to_string())?
         }
         .await;
-        let _ = std::fs::remove_file(&zip_path);
-        let _ = std::fs::remove_dir_all(&staging);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = std::fs::remove_file(&zip_path);
+            let _ = std::fs::remove_dir_all(&staging);
+        })
+        .await;
         result
     }
 
@@ -434,21 +441,35 @@ impl MapPacks {
         let err = |e: reqwest::Error| format!("download failed: {e}");
         let mut res = self.client.get(&remote.url).send().await.map_err(err)?.error_for_status().map_err(err)?;
         let total = res.content_length().unwrap_or(remote.size);
-        let mut file = std::fs::File::create(to).map_err(|e| e.to_string())?;
-        let mut hasher = Sha256::new();
+        let emit_step = (total / 100).max(65_536);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
+        let to_path = to.to_owned();
+        let writer = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+            let file = std::fs::File::create(&to_path).map_err(|e| e.to_string())?;
+            let mut buf = std::io::BufWriter::with_capacity(256 * 1024, file);
+            let mut hasher = Sha256::new();
+            while let Some(chunk) = rx.blocking_recv() {
+                buf.write_all(&chunk).map_err(|e| e.to_string())?;
+                hasher.update(&chunk);
+            }
+            buf.flush().map_err(|e| e.to_string())?;
+            buf.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(|e| e.to_string())?;
+            Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+        });
         let (mut received, mut last_emit) = (0u64, 0u64);
         while let Some(chunk) = res.chunk().await.map_err(err)? {
-            file.write_all(&chunk).map_err(|e| e.to_string())?;
-            hasher.update(&chunk);
             received += chunk.len() as u64;
-            // About one progress event per percent.
-            if received - last_emit >= total / 100 || received == total {
+            if tx.send(chunk.to_vec()).await.is_err() {
+                break;
+            }
+            // About one progress event per percent (at least 64 KiB apart).
+            if received - last_emit >= emit_step || (total > 0 && received == total) {
                 last_emit = received;
                 self.edit(app, id, |s| *part.fields(s).1 = Some(Progress { received, total }));
             }
         }
-        file.sync_all().map_err(|e| e.to_string())?;
-        let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        drop(tx);
+        let digest = writer.await.map_err(|e| e.to_string())??;
         if !digest.eq_ignore_ascii_case(&remote.sha256) {
             return Err("the downloaded map was corrupted; please try again".into());
         }
@@ -470,7 +491,7 @@ fn read_installed(dir: &Path, id: &str) -> Option<InstalledPack> {
 
 /// Extracts a pack into `out` (zip entries are confined to it) and marks it complete.
 fn extract(zip: &Path, out: &Path, version: &str, game_build: Option<&str>) -> Result<(), String> {
-    let file = std::fs::File::open(zip).map_err(|e| e.to_string())?;
+    let file = std::io::BufReader::with_capacity(256 * 1024, std::fs::File::open(zip).map_err(|e| e.to_string())?);
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("invalid map pack: {e}"))?;
     archive.extract(out).map_err(|e| format!("could not unpack the map: {e}"))?;
     let marker = serde_json::to_vec(&InstalledPack { version: version.to_owned(), game_build: game_build.map(str::to_owned) }).map_err(|e| e.to_string())?;
@@ -480,13 +501,17 @@ fn extract(zip: &Path, out: &Path, version: &str, game_build: Option<&str>) -> R
 /// Replaces `target` with `staging`. The old folder is renamed aside first, so a
 /// failure leaves the previous pack in place.
 fn swap_into_place(staging: &Path, target: &Path) -> Result<(), String> {
-    let old = target.with_extension("old");
+    let mut old_name = target.as_os_str().to_os_string();
+    old_name.push(".old");
+    let old = PathBuf::from(old_name);
     let _ = std::fs::remove_dir_all(&old);
     if target.exists() {
         retry(|| std::fs::rename(target, &old)).map_err(|e| format!("could not replace the old map: {e}"))?;
     }
     if let Err(e) = retry(|| std::fs::rename(staging, target)) {
-        let _ = std::fs::rename(&old, target);
+        if old.exists() {
+            let _ = retry(|| std::fs::rename(&old, target));
+        }
         return Err(format!("could not install the map: {e}"));
     }
     let _ = std::fs::remove_dir_all(&old);

@@ -90,9 +90,11 @@ def inside(polygon: list[tuple[float, float]] | None, x: float, y: float) -> boo
     if not polygon:
         return True
     hit = False
-    for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
+    ax, ay = polygon[-1]
+    for bx, by in polygon:
         if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
             hit = not hit
+        ax, ay = bx, by
     return hit
 
 
@@ -151,13 +153,17 @@ class Pins:
     def __init__(self) -> None:
         self.pins: list[dict] = []
         self.ids: set[str] = set()
-        self.by_name: dict[tuple[str, str], list[dict]] = {}
+        self.grid: dict[tuple[str, str, int, int], list[dict]] = {}
 
     def add(self, category: str, name: str, pos: dict, **extra) -> None:
-        same = self.by_name.setdefault((category, name), [])
-        if any(abs(q["x"] - pos["x"]) + abs(q["y"] - pos["y"]) + abs(q["z"] - pos["z"]) < DUPLICATE_RADIUS for q in same):
-            return
-        same.append(pos)
+        gx = int(pos["x"] // DUPLICATE_RADIUS)
+        gz = int(pos["z"] // DUPLICATE_RADIUS)
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                for q in self.grid.get((category, name, gx + dx, gz + dz), ()):
+                    if abs(q["x"] - pos["x"]) + abs(q["y"] - pos["y"]) + abs(q["z"] - pos["z"]) < DUPLICATE_RADIUS:
+                        return
+        self.grid.setdefault((category, name, gx, gz), []).append(pos)
         # Two of a kind within a meter of each other are two pins, and each needs an id of
         # its own. The first keeps the plain id, so marks made on it stand.
         base = pin_id(category, name, pos)

@@ -368,9 +368,15 @@ pub fn enable_pump_ticks(window_class: &'static str) {
 unsafe extern "system" fn find_game_thread(hwnd: HWND, found: LPARAM) -> BOOL {
     let mut pid = 0u32;
     let thread = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid != GetCurrentProcessId() || !IsWindowVisible(hwnd).as_bool() {
+        return BOOL(1);
+    }
+    let Some(expected) = PUMP_WINDOW_CLASS.get() else {
+        return BOOL(0);
+    };
     let mut class = [0u16; 32];
     let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-    if pid == GetCurrentProcessId() && IsWindowVisible(hwnd).as_bool() && Some(&String::from_utf16_lossy(&class[..len]).as_str()) == PUMP_WINDOW_CLASS.get() {
+    if class[..len].iter().copied().eq(expected.encode_utf16()) {
         *(found.0 as *mut u32) = thread;
         return BOOL(0);
     }
@@ -382,10 +388,14 @@ pub fn pump_tick() {
     if !PUMP_TICKS.load(Ordering::Relaxed) {
         return;
     }
+    // Reject non-game threads before touching QPC (`Instant::now`).
+    let thread = PUMP_THREAD.load(Ordering::Relaxed);
+    if thread != 0 && unsafe { GetCurrentThreadId() } != thread {
+        return;
+    }
     static START: OnceLock<Instant> = OnceLock::new();
     let now = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
     let last = PUMP_LAST_MS.load(Ordering::Relaxed);
-    let thread = PUMP_THREAD.load(Ordering::Relaxed);
     if thread == 0 {
         if now.saturating_sub(last) >= PUMP_SEARCH_MS {
             PUMP_LAST_MS.store(now, Ordering::Relaxed);
@@ -400,7 +410,7 @@ pub fn pump_tick() {
         }
         return;
     }
-    if unsafe { GetCurrentThreadId() } != thread || now.saturating_sub(last) < PUMP_INTERVAL_MS {
+    if now.saturating_sub(last) < PUMP_INTERVAL_MS {
         return;
     }
     PUMP_LAST_MS.store(now, Ordering::Relaxed);

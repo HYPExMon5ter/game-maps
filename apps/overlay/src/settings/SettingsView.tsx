@@ -3,6 +3,7 @@
 
 import { Search, X } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent } from 'react'
+import { CloseButton } from '../ui/controls'
 import { applicableSettings, CATEGORIES, categoryOf, GameIcon, type CategoryId, type SettingDef, type SettingsContext } from './registry'
 import { matchesQuery, queryWords } from './search'
 import { useSettings } from './store'
@@ -56,12 +57,19 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
             aria-label="Search settings"
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-faint"
           />
+          {query && (
+            <button
+              type="button"
+              className="shrink-0 cursor-pointer text-ink-faint hover:text-ink"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              title="Clear search"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </label>
-        {onClose && (
-          <button className="text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close settings" title="Close settings">
-            <X className="size-4" />
-          </button>
-        )}
+        {onClose && <CloseButton label="Close settings" onClick={onClose} />}
       </header>
 
       <div className="flex min-h-0 flex-1">

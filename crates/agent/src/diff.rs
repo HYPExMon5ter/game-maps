@@ -91,12 +91,13 @@ fn forward_changed(a: Option<Vec3>, b: Option<Vec3>) -> bool {
     match (a, b) {
         (None, None) => false,
         (Some(a), Some(b)) => {
-            let la = (a.x * a.x + a.y * a.y + a.z * a.z).sqrt();
-            let lb = (b.x * b.x + b.y * b.y + b.z * b.z).sqrt();
-            if la == 0.0 || lb == 0.0 {
-                return la != lb;
+            let la_sq = a.x * a.x + a.y * a.y + a.z * a.z;
+            let lb_sq = b.x * b.x + b.y * b.y + b.z * b.z;
+            if la_sq == 0.0 || lb_sq == 0.0 {
+                return (la_sq == 0.0) != (lb_sq == 0.0);
             }
-            (a.x * b.x + a.y * b.y + a.z * b.z) / (la * lb) < FORWARD_DOT_THRESHOLD
+            let dot = a.x * b.x + a.y * b.y + a.z * b.z;
+            dot <= 0.0 || dot * dot < (FORWARD_DOT_THRESHOLD * FORWARD_DOT_THRESHOLD) * la_sq * lb_sq
         }
         _ => true,
     }

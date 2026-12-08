@@ -153,7 +153,8 @@ def generate(game: str, definition: dict, steam: dict, oodle: str | None, usmap:
     folder = os.path.join(WORK, game)
     out, data = os.path.join(folder, "out"), os.path.join(folder, "data")
     for path in (out, data):
-        shutil.rmtree(path, ignore_errors=True)
+        if os.path.exists(path):
+            shutil.rmtree(path)
         os.makedirs(path)
     # game.json says which Steam app the map is for; publish.py doesn't pack it.
     shutil.copyfile(os.path.join(GAMES_DIR, game, "game.json"), os.path.join(out, "game.json"))
@@ -185,7 +186,13 @@ def generate(game: str, definition: dict, steam: dict, oodle: str | None, usmap:
             log.flush()
             try:
                 result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=STEP_TIMEOUT, creationflags=NO_WINDOW)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as e:
+                partial = (e.stdout or "") + (e.stderr or "")
+                if isinstance(partial, bytes):
+                    partial = partial.decode("utf-8", errors="replace")
+                if partial:
+                    log.write(partial + "\n")
+                    log.flush()
                 raise Failed(f"{definition['name']} {step} took over {STEP_TIMEOUT // 3600} hours")
             except OSError as e:
                 raise Failed(f"{step} could not start: {e}")
@@ -253,8 +260,12 @@ def regenerate(game: str, definition: dict, steam: dict, args) -> str:
         result = f"{'Would publish' if args.dry_run else 'Published'} a map for game build {build}."
     else:
         result = f"The map for game build {build} is the one published."
-    with open(os.path.join(out, "pins.json"), "rb") as a, open(os.path.join(GAMES_DIR, game, "pins.json"), "rb") as b:
-        pins_changed = a.read() != b.read()
+    repo_pins = os.path.join(GAMES_DIR, game, "pins.json")
+    if not os.path.exists(repo_pins):
+        pins_changed = True
+    else:
+        with open(os.path.join(out, "pins.json"), "rb") as a, open(repo_pins, "rb") as b:
+            pins_changed = a.read() != b.read()
     if args.dry_run:
         return result + (" Its pins changed: a pull request would be opened." if pins_changed else "")
     if changed and pins_changed:

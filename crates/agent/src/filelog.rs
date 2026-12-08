@@ -4,15 +4,18 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_BYTES: u64 = 256 * 1024;
+static LOG_LOCK: Mutex<()> = Mutex::new(());
 
 fn path() -> PathBuf {
     std::env::temp_dir().join("game-maps-agent.log")
 }
 
 pub fn write(message: &str) {
+    let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = path();
     let truncate = std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES);
     let file = std::fs::OpenOptions::new().create(true).append(!truncate).write(true).truncate(truncate).open(&path);

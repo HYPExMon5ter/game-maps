@@ -12,12 +12,32 @@ export interface Threat {
 export function nearbyHostiles(snapshot: WorldSnapshot | null, radius: number, max = 5): Threat[] {
   const p = snapshot?.local?.position
   if (!p || !snapshot?.creatures?.length) return []
+  const radiusSq = radius * radius
   const out: Threat[] = []
   for (const creature of snapshot.creatures) {
     if (creature.kind !== 'hostile') continue
     const c = creature.position
-    const distance = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z)
-    if (distance <= radius) out.push({ creature, distance })
+    const dx = c.x - p.x
+    const dy = c.y - p.y
+    const dz = c.z - p.z
+    const distSq = dx * dx + dy * dy + dz * dz
+    if (distSq <= radiusSq) out.push({ creature, distance: Math.sqrt(distSq) })
   }
   return out.sort((a, b) => a.distance - b.distance).slice(0, max)
+}
+
+/** Fast zero-allocation check for whether any hostile is within `radius` world units. */
+export function hasNearbyHostile(snapshot: WorldSnapshot | null, radius: number): boolean {
+  const p = snapshot?.local?.position
+  if (!p || !snapshot?.creatures?.length) return false
+  const radiusSq = radius * radius
+  for (const creature of snapshot.creatures) {
+    if (creature.kind !== 'hostile') continue
+    const c = creature.position
+    const dx = c.x - p.x
+    const dy = c.y - p.y
+    const dz = c.z - p.z
+    if (dx * dx + dy * dy + dz * dz <= radiusSq) return true
+  }
+  return false
 }

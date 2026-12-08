@@ -204,49 +204,64 @@ def rasterize_surfaces(triangles: list[np.ndarray], origin_x: float, origin_z: f
     return _rasterize(triangles, origin_x, origin_z, cell, width, height, np.fmax)
 
 
+def _rasterize_minmax(triangles: list[np.ndarray], origin_x: float, origin_z: float, cell: float, width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
+    """Highest and lowest triangle heights over each cell center (NaN where none)."""
+    max_x, max_z = origin_x + width * cell, origin_z + height * cell
+    kept = []
+    for tris in triangles:
+        if not len(tris):
+            continue
+        xs = tris[..., 0]
+        zs = tris[..., 2]
+        if xs.max() < origin_x or xs.min() > max_x or zs.max() < origin_z or zs.min() > max_z:
+            continue
+        kept.append(tris)
+    if not kept:
+        empty = np.full((height, width), np.nan, np.float32)
+        return empty, empty.copy()
+    all_tris = kept[0] if len(kept) == 1 else np.concatenate(kept, axis=0)
+    cells, y, _ = mesh3d.column_hits(all_tris, origin_x, origin_z, cell, width, height)
+    if not len(cells):
+        empty = np.full((height, width), np.nan, np.float32)
+        return empty, empty.copy()
+    y32 = y.astype(np.float32)
+    top = np.full(height * width, -np.inf, np.float32)
+    bot = np.full(height * width, np.inf, np.float32)
+    np.maximum.at(top, cells, y32)
+    np.minimum.at(bot, cells, y32)
+    top = np.where(np.isfinite(top), top, np.nan).reshape(height, width)
+    bot = np.where(np.isfinite(bot), bot, np.nan).reshape(height, width)
+    return top, bot
+
+
 def _rasterize(triangles: list[np.ndarray], origin_x: float, origin_z: float, cell: float, width: int, height: int, combine) -> np.ndarray:
     """Heights of the triangles over each cell center, `combine`d where several are over
     one (NaN where there's none)."""
-    out = np.full((height, width), np.nan, np.float32)
-    for tris in triangles:
-        for t in tris:
-            xs, zs = (t[:, 0] - origin_x) / cell - 0.5, (t[:, 2] - origin_z) / cell - 0.5
-            c0, c1 = max(int(np.ceil(xs.min())), 0), min(int(np.floor(xs.max())), width - 1)
-            r0, r1 = max(int(np.ceil(zs.min())), 0), min(int(np.floor(zs.max())), height - 1)
-            if c0 > c1 or r0 > r1:
-                continue
-            cs, rs = np.meshgrid(np.arange(c0, c1 + 1), np.arange(r0, r1 + 1))
-            # Barycentric test of the cell centers against the triangle (x, z).
-            (ax, bx, cx), (az, bz, cz) = xs, zs
-            d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
-            if abs(d) < 1e-12:
-                continue
-            l1 = ((bz - cz) * (cs - cx) + (cx - bx) * (rs - cz)) / d
-            l2 = ((cz - az) * (cs - cx) + (ax - cx) * (rs - cz)) / d
-            inside = (l1 >= -1e-6) & (l2 >= -1e-6) & (1 - l1 - l2 >= -1e-6)
-            if not inside.any():
-                continue
-            y = l1 * t[0, 1] + l2 * t[1, 1] + (1 - l1 - l2) * t[2, 1]
-            r, c = rs[inside], cs[inside]
-            out[r, c] = combine(out[r, c], y[inside])
-    return out
+    top, bot = _rasterize_minmax(triangles, origin_x, origin_z, cell, width, height)
+    return bot if combine is np.fmin else top
 
 
 def dive_floors(floors: np.ndarray, room: np.ndarray, under: np.ndarray, volumes: list[np.ndarray], origin_x: float, origin_z: float, cell: float) -> np.ndarray:
     """Which nodes (layers x rows x columns) are swum underwater: floors inside a water
     volume, deep enough to be under, that aren't open water (`under`: swum at the top)."""
+    dive, _ = _dive_floors_with_top(floors, room, under, volumes, origin_x, origin_z, cell)
+    return dive
+
+
+def _dive_floors_with_top(floors: np.ndarray, room: np.ndarray, under: np.ndarray, volumes: list[np.ndarray], origin_x: float, origin_z: float, cell: float) -> tuple[np.ndarray, np.ndarray]:
     layers, h, w = floors.shape
     has = (floors != NONE) & (room >= SWIM_HEADROOM_DM) & ~under
     y = floors / 10.0
     dive = np.zeros(floors.shape, bool)
+    volume_top = np.full((h, w), np.nan, np.float32)
     for tris in volumes:
-        top = _rasterize([tris], origin_x, origin_z, cell, w, h, np.fmax)
+        top, bottom = _rasterize_minmax([tris], origin_x, origin_z, cell, w, h)
         if np.isnan(top).all():
             continue
-        bottom = _rasterize([tris], origin_x, origin_z, cell, w, h, np.fmin)
+        volume_top = np.fmax(volume_top, top)
         bottom = np.where(top - bottom < SINGLE_FACE, tris[..., 1].min(), bottom)
         dive |= has & (y + HEAD_UNDER <= top[None]) & (y >= bottom[None] - HEAD_UNDER)
-    return dive
+    return dive, volume_top
 
 
 def snap(floors: np.ndarray, scan: dict, p, below: float) -> int | None:
@@ -403,7 +418,11 @@ def load_traversal(game_dir: str) -> tuple[dict, list[np.ndarray]]:
                 for kind in found:
                     found[kind] += cave[kind]
     path = os.path.join(build, "water-volumes.npz")
-    volumes = list(np.load(path).values()) if os.path.exists(path) else []
+    if os.path.exists(path):
+        with np.load(path) as d:
+            volumes = [d[k] for k in d.files]
+    else:
+        volumes = []
     return found, volumes
 
 
@@ -445,11 +464,10 @@ def cave_grids(scan: dict, water: list[np.ndarray], traversal: dict, volumes: li
     room = np.frombuffer(base64.b64decode(scan["clearance"]), "<i2").reshape(layers, h, w)
     surface = rasterize_surfaces(water, ox, oz, cell, w, h)
     walkable, swim = swim_floors(floors, room, surface)
-    dive = dive_floors(floors, room, swim, volumes, ox, oz, cell)
+    dive, volume_top = _dive_floors_with_top(floors, room, swim, volumes, ox, oz, cell)
     walkable = np.where(dive, floors, walkable).astype("<i2")
     level = surface
     if dive.any():
-        volume_top = _rasterize(volumes, ox, oz, cell, w, h, np.fmax)
         level = np.where(np.isnan(surface) & dive.any(axis=0), volume_top, surface)
     return {
         "scan": scan,
