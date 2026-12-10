@@ -4,7 +4,7 @@ members = ["crates/protocol", "crates/unity-runtime", "crates/unreal-runtime", "
 
 [workspace.package]
 edition = "2021"
-version = "0.7.2"
+version = "0.8.0"
 license = "GPL-3.0-only"
 publish = false
 
