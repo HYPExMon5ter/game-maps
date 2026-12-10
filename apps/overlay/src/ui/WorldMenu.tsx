@@ -43,7 +43,8 @@ export function WorldMenu() {
         <ChevronDown className="size-3 shrink-0" />
       </button>
       {open && (
-        <div data-menu className="glass surface-in scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5">
+        // Solid: inside the top bar's glass, its own blur doesn't hide what it covers.
+        <div data-menu className="glass surface-in scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5" style={{ background: 'var(--color-panel-solid)' }}>
           <p className="px-2 pb-1.5 pt-1 text-[11px] text-ink-faint">
             {locked
               ? 'Each world keeps its own pins, found items and explored areas. The map follows the world loaded in the game.'

@@ -501,7 +501,7 @@ fn poll_map_key(app: &AppHandle, in_front: bool) {
     let Some(link) = app.try_state::<Arc<AgentLink>>() else { return };
     // Never touch GetAsyncKeyState while the agent is live: its low "tapped" bit is
     // system-wide, so reading it here would steal quick map-key taps from the agent.
-    if !in_front || link.is_live() || mode(app) == OverlayMode::Open {
+    if link.is_live() {
         WAS_DOWN.store(false, Ordering::Relaxed);
         return;
     }
@@ -510,8 +510,9 @@ fn poll_map_key(app: &AppHandle, in_front: bool) {
     let Some(key) = settings::map_hotkey(app, game) else { return };
     let state = unsafe { GetAsyncKeyState(key.vk as i32) };
     let (down, tapped) = (state < 0, state & 1 != 0);
+    // Followed while the map is open too: the press that closes it may still be held after.
     let was_down = WAS_DOWN.swap(down, Ordering::Relaxed);
-    if !(down || tapped) || was_down {
+    if !(down || tapped) || was_down || !in_front || mode(app) == OverlayMode::Open {
         return;
     }
     let held = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) < 0 };

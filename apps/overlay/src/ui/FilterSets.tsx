@@ -40,7 +40,7 @@ export function FilterSets() {
           {/* Out of the way until the view is pointed at: it sits right beside the name. */}
           <button
             type="button"
-            className="hidden cursor-pointer pr-1.5 text-ink-faint hover:text-ink focus-visible:inline-flex group-hover:inline-flex"
+            className="hidden cursor-pointer pr-1.5 text-ink-faint hover:text-ink group-hover:inline-flex group-has-focus-visible:inline-flex"
             aria-label={`Delete ${set.name}`}
             title={`Delete ${set.name}`}
             onClick={() => deleteFilterSet(set.id)}

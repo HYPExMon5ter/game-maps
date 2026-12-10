@@ -65,9 +65,10 @@ fn client_pid(server: &NamedPipeServer) -> u32 {
 /// Runs one client session. Returns true if the app asked the agent to detach.
 async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut mpsc::Receiver<Outgoing>) -> bool {
     let (read_half, mut write_half) = tokio::io::split(server);
-    let mut reader = BufReader::new(read_half);
+    // `next_line` keeps a half-read line when the other branch of the select below wins;
+    // `read_line` would lose it.
+    let mut lines = BufReader::new(read_half).lines();
     let mut write_buf = Vec::with_capacity(4096);
-    let mut read_buf = String::with_capacity(1024);
 
     encode_line_into(&shared.hello(), &mut write_buf);
     if !matches!(tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(&write_buf)).await, Ok(Ok(()))) {
@@ -76,7 +77,6 @@ async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut 
     shared.set_connected(true);
 
     loop {
-        read_buf.clear();
         tokio::select! {
             msg = outbox.recv() => {
                 let Some(msg) = msg else { return true };
@@ -94,13 +94,12 @@ async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut 
                     return false;
                 }
             }
-            read = reader.read_line(&mut read_buf) => {
-                match read {
-                    Ok(0) | Err(_) => return false,
-                    Ok(_) => {}
-                }
-                let trimmed = read_buf.trim_end_matches(['\r', '\n']);
-                match decode_line::<AppMessage>(trimmed.as_bytes()) {
+            line = lines.next_line() => {
+                let line = match line {
+                    Ok(Some(l)) => l,
+                    _ => return false,
+                };
+                match decode_line::<AppMessage>(line.as_bytes()) {
                     Ok(AppMessage::Hello { protocol_version }) if protocol_version != PROTOCOL_VERSION => {
                         shared.log(LogLevel::Error, format!("app protocol {protocol_version} != agent protocol {PROTOCOL_VERSION}"));
                     }
@@ -123,9 +122,6 @@ async fn session(shared: &'static Shared, server: NamedPipeServer, outbox: &mut 
                     Ok(AppMessage::SetGameOptions { options }) => shared.push_command(Command::SetGameOptions(options)),
                     Ok(AppMessage::Detach) => return true,
                     Err(e) => shared.log(LogLevel::Warn, format!("bad message from app: {e}")),
-                }
-                if read_buf.capacity() > MAX_RETAINED_BUF {
-                    read_buf.shrink_to(1024);
                 }
             }
         }

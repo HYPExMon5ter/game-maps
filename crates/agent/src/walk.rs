@@ -68,7 +68,7 @@ pub struct Block {
 }
 
 /// Which legs between consecutive `points` (on the floor, about a meter apart) a player
-/// can't walk now. Stops when `budget` runs out; `checked` tells how far it got.
+/// can't walk now. Stops after the leg `budget` runs out in; `checked` tells how far it got.
 pub fn check_route(world: &(impl World + ?Sized), points: &[Vector3], budget: Duration) -> (RouteCheck, Vec<Block>) {
     let started = Instant::now();
     let mut check = RouteCheck { blocked: Vec::new(), checked: 0 };
@@ -77,12 +77,9 @@ pub fn check_route(world: &(impl World + ?Sized), points: &[Vector3], budget: Du
         if started.elapsed() > budget {
             break;
         }
-        if let Some((blocker, at)) = leg_blocker(world, leg[0], leg[1], started, budget).filter(|_| sides_blocked(world, leg[0], leg[1], started, budget)) {
+        if let Some((blocker, at)) = leg_blocker(world, leg[0], leg[1]).filter(|_| sides_blocked(world, leg[0], leg[1])) {
             check.blocked.push(i as u32);
             blocks.push(Block { blocker, at });
-        }
-        if started.elapsed() > budget {
-            break;
         }
         check.checked = i as u32 + 1;
     }
@@ -91,13 +88,10 @@ pub fn check_route(world: &(impl World + ?Sized), points: &[Vector3], budget: Du
 
 /// Walks the floor from `a` to `b` in short steps: blocked by a ledge too high to step
 /// up, or by anything solid at body height.
-fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3, started: Instant, budget: Duration) -> Option<(Blocker, Vector3)> {
+fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> Option<(Blocker, Vector3)> {
     let mut prev = Vector3 { y: floor_below(world, a).unwrap_or(a.y), ..a };
     let steps = (horizontal(a, b) / SAMPLE).ceil().max(1.0) as usize;
     for k in 1..=steps {
-        if k > 1 && (k & 7) == 0 && started.elapsed() > budget {
-            return None;
-        }
         let q = lerp(a, b, k as f32 / steps as f32);
         // No floor found: not loaded or a deep drop; trust the route's height.
         let y = floor_below(world, Vector3 { y: prev.y, ..q }).unwrap_or(q.y);
@@ -117,13 +111,13 @@ fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3, started: I
 }
 
 /// Whether lines `SIDE_STEP` to the left and right of the leg are both blocked.
-fn sides_blocked(world: &(impl World + ?Sized), a: Vector3, b: Vector3, started: Instant, budget: Duration) -> bool {
+fn sides_blocked(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> bool {
     let length = horizontal(a, b);
     if length < 1e-4 {
         return true;
     }
     let side = Vector3 { x: -(b.z - a.z) / length * SIDE_STEP, y: 0.0, z: (b.x - a.x) / length * SIDE_STEP };
-    [side, scale(side, -1.0)].iter().all(|&o| leg_blocker(world, add(a, o), add(b, o), started, budget).is_some())
+    [side, scale(side, -1.0)].iter().all(|&o| leg_blocker(world, add(a, o), add(b, o)).is_some())
 }
 
 /// Height of the first surface below `LIFT` above `p`, down to `MAX_DROP` below it.

@@ -457,19 +457,29 @@ impl MapPacks {
             Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
         });
         let (mut received, mut last_emit) = (0u64, 0u64);
-        while let Some(chunk) = res.chunk().await.map_err(err)? {
+        let failed = loop {
+            let chunk = match res.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break None,
+                Err(e) => break Some(err(e)),
+            };
             received += chunk.len() as u64;
             if tx.send(chunk.to_vec()).await.is_err() {
-                break;
+                break None; // writing failed: the writer says why
             }
             // About one progress event per percent (at least 64 KiB apart).
             if received - last_emit >= emit_step || (total > 0 && received == total) {
                 last_emit = received;
                 self.edit(app, id, |s| *part.fields(s).1 = Some(Progress { received, total }));
             }
-        }
+        };
+        // Waited for even when the download failed: the file can't be deleted while it's open.
         drop(tx);
-        let digest = writer.await.map_err(|e| e.to_string())??;
+        let written = writer.await.map_err(|e| e.to_string())?;
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        let digest = written?;
         if !digest.eq_ignore_ascii_case(&remote.sha256) {
             return Err("the downloaded map was corrupted; please try again".into());
         }

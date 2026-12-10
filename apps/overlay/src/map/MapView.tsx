@@ -30,6 +30,7 @@ import { applyPinDisplay, buildStyle, CAVES_LAYER, insetBounds, LABEL_ZOOM } fro
 import { mapZoom } from '../lib/projection'
 import { gameAssetUrl, trueScaleExaggeration } from '../lib/map3d'
 import { START_PITCH, use3DMode, useMap3D } from '../state/view3d'
+import { useUiScale } from '../lib/uiScale'
 import { useGameSetting, useSettings } from '../settings/store'
 
 export interface MapContextMenuEvent {
@@ -118,7 +119,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   const [map, setMap] = useState<MlMap | null>(null)
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
-  const uiScale = useSettings((s) => s.ui.uiScale)
+  const uiScale = useUiScale()
   const contextMenuRef = useRef(onContextMenu)
   const fitPaddingRef = useRef(fitPadding)
   useEffect(() => {
@@ -312,8 +313,9 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       {variant === 'full' && (
         <div
           ref={tipRef}
-          style={{ display: 'none', left: 0, top: 0, zoom: uiScale ?? undefined }}
-          className="glass pointer-events-none absolute z-10 rounded-lg px-2.5 py-1 text-[12px] font-medium whitespace-nowrap"
+          // Not `zoom`: it would scale where the tip is put as well.
+          style={{ display: 'none', left: 0, top: 0, fontSize: 12 * uiScale }}
+          className="glass pointer-events-none absolute z-10 rounded-lg px-[0.8em] py-[0.3em] font-medium whitespace-nowrap"
         />
       )}
     </div>

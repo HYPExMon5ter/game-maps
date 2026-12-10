@@ -16,7 +16,7 @@ import { IS_MAP_WINDOW } from '../lib/view'
 import type { Vec3 } from '../lib/protocol'
 import type { GameDefinition } from '../lib/game'
 import { clipHeight, useView3D } from '../state/view3d'
-import { useSettings } from '../settings/store'
+import { useUiScale } from '../lib/uiScale'
 import { badgeKey, getBadgeImage } from './badges'
 import { mapHandle, view3dHandle } from './handle'
 import type { MapContextMenuEvent } from './MapView'
@@ -44,7 +44,7 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
   const active = useStore((s) => IS_MAP_WINDOW || s.mode === 'open')
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
-  const uiScale = useSettings((s) => s.ui.uiScale)
+  const uiScale = useUiScale()
   const menuRef = useRef(onContextMenu)
   useEffect(() => {
     menuRef.current = onContextMenu
@@ -107,7 +107,13 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
         try {
           const [mesh, water] = await Promise.all([
             loadMesh(game.id, info.file, abort.signal),
-            info.water ? loadMesh(game.id, info.water, abort.signal) : Promise.resolve(null),
+            // A cave is worth showing without its water.
+            info.water
+              ? loadMesh(game.id, info.water, abort.signal).catch((e: unknown) => {
+                  if (!abort.signal.aborted) logUiError(`3D view: ${String(e)}`)
+                  return null
+                })
+              : null,
           ])
           if (abort.signal.aborted) return
           cave.addMesh(info, mesh)
@@ -345,8 +351,9 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
       <div ref={containerRef} className="h-full w-full" />
       <div
         ref={tipRef}
-        style={{ display: 'none', left: 0, top: 0, zoom: uiScale ?? undefined }}
-        className="glass pointer-events-none absolute z-10 rounded-lg px-2.5 py-1 text-[12px] font-medium whitespace-nowrap"
+        // Not `zoom`: it would scale where the tip is put as well.
+        style={{ display: 'none', left: 0, top: 0, fontSize: 12 * uiScale }}
+        className="glass pointer-events-none absolute z-10 rounded-lg px-[0.8em] py-[0.3em] font-medium whitespace-nowrap"
       />
     </div>
   )

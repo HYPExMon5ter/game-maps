@@ -51,7 +51,7 @@ function Item({ item, gameId }: { item: FilterItem; gameId: string }) {
       </button>
       <button
         type="button"
-        className={`shrink-0 cursor-pointer px-1.5 text-[11px] hover:underline focus-visible:inline-flex group-hover/item:inline-flex ${
+        className={`shrink-0 cursor-pointer px-1.5 text-[11px] hover:underline group-hover/item:inline-flex group-has-focus-visible/item:inline-flex ${
           solo ? 'inline-flex font-semibold text-accent' : 'hidden text-ink-dim hover:text-ink'
         }`}
         onClick={() => (solo ? showAllAgain() : showOnly(item))}

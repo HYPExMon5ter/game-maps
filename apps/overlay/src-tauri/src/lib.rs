@@ -517,9 +517,10 @@ fn resolve_paths(app: &AppHandle) -> (Paths, PathBuf) {
     (Paths { games, user, worlds: data.join("worlds"), fog: data.join("fog") }, agent)
 }
 
+/// Files whose contents never change under the same name: pin icons are named by their hash.
+/// (A world's tiles aren't: they're made again in place.)
 fn is_immutable_asset(decoded_path: &str) -> bool {
-    let trimmed = decoded_path.trim_start_matches('/');
-    trimmed.starts_with("user/icons/") || (trimmed.starts_with("worlds/") && trimmed.contains("/tiles/"))
+    decoded_path.trim_start_matches('/').starts_with("user/icons/")
 }
 
 fn file_etag(meta: &std::fs::Metadata) -> String {
@@ -540,11 +541,11 @@ fn serve_asset(app: &AppHandle, uri_path: &str, is_head: bool, if_none_match: Op
         let meta = std::fs::metadata(&f).ok()?;
         meta.is_file().then_some((f, meta))
     });
-    let cache_control = if is_immutable_asset(&decoded) { "public, max-age=31536000, immutable" } else { "no-cache" };
-    let builder = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, cache_control);
-    let Some((file, meta)) = found else {
-        return builder.status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
-    };
+    let response = |cache_control: &str| Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, cache_control);
+    // What's missing now may be downloaded or made in a moment.
+    let missing = || response("no-cache").status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
+    let Some((file, meta)) = found else { return missing() };
+    let builder = response(if is_immutable_asset(&decoded) { "public, max-age=31536000, immutable" } else { "no-cache" });
     let etag = file_etag(&meta);
     if if_none_match.is_some_and(|tag| tag.trim() == etag) {
         return builder.status(StatusCode::NOT_MODIFIED).header(header::ETAG, etag).body(Vec::new()).unwrap();
@@ -558,12 +559,7 @@ fn serve_asset(app: &AppHandle, uri_path: &str, is_head: bool, if_none_match: Op
     }
     match std::fs::read(&file) {
         Ok(bytes) => builder.body(bytes).unwrap(),
-        Err(_) => Response::builder()
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(header::CACHE_CONTROL, "no-cache")
-            .status(StatusCode::NOT_FOUND)
-            .body(Vec::new())
-            .unwrap(),
+        Err(_) => missing(),
     }
 }
 
