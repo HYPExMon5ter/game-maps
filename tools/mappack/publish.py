@@ -80,42 +80,23 @@ def pack_files(game_dir: str, extra: str | None = None) -> list[tuple[str, str]]
     return files
 
 
-class _HashingWriter:
-    """File wrapper that computes SHA-256 while ZipFile writes sequentially."""
-
-    def __init__(self, f) -> None:
-        self._f = f
-        self.digest = hashlib.sha256()
-        self.size = 0
-
-    def write(self, data: bytes | bytearray | memoryview) -> int:
-        n = self._f.write(data)
-        self.digest.update(data)
-        self.size += n
-        return n
-
-    def tell(self) -> int:
-        return self._f.tell()
-
-    def flush(self) -> None:
-        self._f.flush()
-
-
 def build_pack(game_dir: str, out_path: str, extra: str | None = None) -> dict:
     files = pack_files(game_dir, extra)
     if extra is None and not any(rel.startswith("tiles/") for _, rel in files):
         raise SystemExit(f"{game_dir} has no tiles/; generate them with tools/mapgen first")
-    with open(out_path, "wb") as raw:
-        writer = _HashingWriter(raw)
-        with zipfile.ZipFile(writer, "w") as zf:
-            for path, rel in files:
-                ext = os.path.splitext(rel)[1].lower()
-                info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
-                info.compress_type = zipfile.ZIP_STORED if ext in STORED_EXTENSIONS else zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
-                with open(path, "rb") as f:
-                    zf.writestr(info, f.read())
-    return {"sha256": writer.digest.hexdigest(), "size": writer.size, "files": len(files)}
+    # Written to the file itself and hashed afterwards: zipfile lays entries out differently
+    # in something it can't seek in, which would make every unchanged pack look new.
+    with zipfile.ZipFile(out_path, "w") as zf:
+        for path, rel in files:
+            ext = os.path.splitext(rel)[1].lower()
+            info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
+            info.compress_type = zipfile.ZIP_STORED if ext in STORED_EXTENSIONS else zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            with open(path, "rb") as f:
+                zf.writestr(info, f.read())
+    with open(out_path, "rb") as f:
+        digest = hashlib.file_digest(f, "sha256")
+    return {"sha256": digest.hexdigest(), "size": os.path.getsize(out_path), "files": len(files)}
 
 
 # A category that loses more than this share of its pins stops the publish.
