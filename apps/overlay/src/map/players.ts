@@ -2,8 +2,8 @@
 // such as Kelvin (colored dot + name). Markers are moved in place on each snapshot; no React re-render involved.
 
 import { Marker, type Map as MlMap } from 'maplibre-gl'
-import { movers } from '../lib/movers'
-import type { WorldSnapshot } from '../lib/protocol'
+import { eachMover } from '../lib/movers'
+import type { Vec3, WorldSnapshot } from '../lib/protocol'
 import { bearingOf, toLngLat, type Projection } from '../lib/projection'
 
 function localElement(mini: boolean): HTMLElement {
@@ -43,7 +43,9 @@ export class PlayerMarkers {
   #projection: Projection
   #mini: boolean
   #local: { marker: Marker; lng: number; lat: number; heading: number | null } | null = null
-  #remote = new Map<string, { marker: Marker; name: string; color: string; lng: number; lat: number }>()
+  #remote = new Map<string, { marker: Marker; name: string; color: string; lng: number; lat: number; seen: number }>()
+  /** Counts updates: markers the last one didn't mention have gone. */
+  #update = 0
   #onSelect?: (id: string) => void
 
   /** `onSelect`: called with a player's or companion's id when its marker is clicked. */
@@ -79,34 +81,34 @@ export class PlayerMarkers {
       this.#local = null
     }
 
-    const seen = new Set<string>()
-    for (const other of movers(snapshot)) {
-      seen.add(other.id)
-      const color = other.color
-      const ll = toLngLat(this.#projection, other.position)
-      let entry = this.#remote.get(other.id)
-      if (entry && (entry.name !== other.name || entry.color !== color)) {
-        entry.marker.remove()
-        entry = undefined
-      }
-      if (!entry) {
-        const id = other.id
-        const onClick = this.#onSelect && (() => this.#onSelect?.(id))
-        const marker = new Marker({ element: remoteElement(other.name, color, onClick) }).setLngLat(ll).addTo(this.#map)
-        entry = { marker, name: other.name, color, lng: ll.lng, lat: ll.lat }
-        this.#remote.set(other.id, entry)
-      } else if (Math.abs(entry.lng - ll.lng) > POS_EPS || Math.abs(entry.lat - ll.lat) > POS_EPS) {
-        entry.marker.setLngLat(ll)
-        entry.lng = ll.lng
-        entry.lat = ll.lat
-      }
-    }
+    this.#update++
+    eachMover(snapshot, this.#place)
     for (const [id, entry] of this.#remote) {
-      if (!seen.has(id)) {
+      if (entry.seen !== this.#update) {
         entry.marker.remove()
         this.#remote.delete(id)
       }
     }
+  }
+
+  #place = (id: string, name: string, _kind: string, color: string, position: Vec3) => {
+    const ll = toLngLat(this.#projection, position)
+    let entry = this.#remote.get(id)
+    if (entry && (entry.name !== name || entry.color !== color)) {
+      entry.marker.remove()
+      entry = undefined
+    }
+    if (!entry) {
+      const onClick = this.#onSelect && (() => this.#onSelect?.(id))
+      const marker = new Marker({ element: remoteElement(name, color, onClick) }).setLngLat(ll).addTo(this.#map)
+      entry = { marker, name, color, lng: ll.lng, lat: ll.lat, seen: this.#update }
+      this.#remote.set(id, entry)
+    } else if (Math.abs(entry.lng - ll.lng) > POS_EPS || Math.abs(entry.lat - ll.lat) > POS_EPS) {
+      entry.marker.setLngLat(ll)
+      entry.lng = ll.lng
+      entry.lat = ll.lat
+    }
+    entry.seen = this.#update
   }
 
   remove() {

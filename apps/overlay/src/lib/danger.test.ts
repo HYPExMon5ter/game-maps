@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nearbyHostiles } from './danger'
+import { hasNearbyHostile, nearbyHostiles } from './danger'
 import type { Creature, WorldSnapshot } from './protocol'
 
 const creature = (id: string, kind: Creature['kind'], x: number): Creature => ({ id, kind, name: id, position: { x, y: 0, z: 0 } })
@@ -19,6 +19,14 @@ describe('nearbyHostiles', () => {
       ['a', 5],
       ['b', 20],
     ])
+  })
+
+  it('answers for the snapshot and radius asked about, not the last ones', () => {
+    const near = snap([creature('a', 'hostile', 5)])
+    expect(hasNearbyHostile(near, 10)).toBe(true)
+    expect(hasNearbyHostile(near, 4)).toBe(false)
+    expect(hasNearbyHostile(snap([creature('a', 'hostile', 50)]), 10)).toBe(false)
+    expect(hasNearbyHostile(near, 10)).toBe(true)
   })
 
   it('caps how many it returns and handles no data', () => {

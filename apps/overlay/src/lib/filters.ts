@@ -114,8 +114,18 @@ function itemsOf(category: Category, pins: Pin[], found: ReadonlySet<string>): F
   return kinds.length > 0 ? kinds.map((k) => ({ ...k, icon: undefined, color: undefined })) : [{ key: category.id, category, label: category.name, total: 0, found: 0 }]
 }
 
-/** The game's categories as the sidebar lists them, with what's in each. */
+let lastGroups: { game: GameDefinition; pins: Pin[]; found: ReadonlySet<string>; groups: FilterGroup[] } | null = null
+
+/**
+ * The game's categories as the sidebar lists them, with what's in each. Goes through every
+ * pin, so the last answer is kept: the list and the search both ask, each time they open.
+ */
 export function filterGroups(game: GameDefinition, pins: Pin[], found: ReadonlySet<string>): FilterGroup[] {
+  if (lastGroups?.game !== game || lastGroups.pins !== pins || lastGroups.found !== found) lastGroups = { game, pins, found, groups: groupPins(game, pins, found) }
+  return lastGroups.groups
+}
+
+function groupPins(game: GameDefinition, pins: Pin[], found: ReadonlySet<string>): FilterGroup[] {
   const byCategory = new Map<string, Pin[]>()
   for (const pin of pins) {
     let list = byCategory.get(pin.category)
@@ -152,7 +162,7 @@ export function shownPins(
   pins: Pin[],
   categories: Map<string, Category>,
   filters: Filters,
-  found: Set<string>,
+  found: ReadonlySet<string>,
   options: { selected: string | null; showFound: boolean; hiddenByFog?: ((pin: Pin) => boolean) | null },
 ): ShownPin[] {
   const out: ShownPin[] = []

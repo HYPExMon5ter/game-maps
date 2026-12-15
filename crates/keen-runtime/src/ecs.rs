@@ -14,6 +14,8 @@
 //! system, and moves component data between frames. Nothing read here may be kept past
 //! the call it was read in.
 
+use std::cell::Cell;
+
 use crate::code::{DescriptorLayout, EntityRecords, ResourceLayout};
 use crate::mem;
 
@@ -116,10 +118,19 @@ impl SystemQuery {
                 records[at] = (first + column) as u8;
             }
         }
-        let view = QueryView { q: self, desc, rows, lookups, columns, written, records };
-        let sizes_match = self.components.iter().enumerate().all(|(at, c)| view.records[at] == NO_RECORD || stride(view.records[at] as usize).is_some_and(|s| s == c.size));
-        (rows <= MAX_ROWS && sizes_match).then_some(view)
+        // Every component's stride is its size here: both ways of finding its column are by it.
+        (rows <= MAX_ROWS).then(|| QueryView { q: self, desc, rows, lookups, columns, written, records, entities: Cell::new(Start::Unchecked), cells: [const { Cell::new(Start::Unchecked) }; MAX_COLUMNS] })
     }
+}
+
+/// Where a column starts, once its rows have been looked at.
+#[derive(Debug, Clone, Copy)]
+enum Start {
+    Unchecked,
+    /// It doesn't read.
+    Missing,
+    /// All of its rows can be read from here.
+    At(usize),
 }
 
 /// One call's rows.
@@ -133,6 +144,10 @@ pub struct QueryView<'a> {
     /// The record (counting read columns, then written ones) of each component, by its
     /// place in [`SystemQuery::components`].
     records: [u8; MAX_COLUMNS],
+    /// The entity records, and each component's column, checked the first time they're
+    /// read: whole, so that a row after that is only an addition.
+    entities: Cell<Start>,
+    cells: [Cell<Start>; MAX_COLUMNS],
 }
 
 impl QueryView<'_> {
@@ -140,21 +155,26 @@ impl QueryView<'_> {
         self.rows
     }
 
-
-    /// The address of column `record` (counting read columns, then written ones) in `row`.
-    fn cell(&self, record: usize, row: usize) -> Option<usize> {
-        let r = self.desc + self.q.desc.records + record * RECORD;
-        let base = mem::try_read::<usize>(r).and_then(user_pointer)?;
-        let stride = mem::try_read::<u16>(r + 8)? as usize;
-        (base != 0).then(|| base + row * stride)
+    /// Where the column whose address is at `pointer` starts, if all its rows read: `len`
+    /// bytes every `stride`.
+    fn start(&self, known: &Cell<Start>, pointer: usize, stride: usize, len: usize) -> Option<usize> {
+        if let Start::Unchecked = known.get() {
+            let start = mem::try_read::<usize>(pointer).and_then(user_pointer).filter(|&p| mem::readable(p, self.rows.saturating_sub(1) * stride + len));
+            known.set(start.map_or(Start::Missing, Start::At));
+        }
+        match known.get() {
+            Start::At(start) => Some(start),
+            _ => None,
+        }
     }
 
     pub fn entity(&self, row: usize) -> Option<u32> {
         if row >= self.rows {
             return None;
         }
-        let records = mem::try_read::<usize>(self.desc + self.q.entities.offset).and_then(user_pointer)?;
-        mem::try_read::<u32>(records + row * self.q.entities.stride)
+        let stride = self.q.entities.stride;
+        let start = self.start(&self.entities, self.desc + self.q.entities.offset, stride, std::mem::size_of::<u32>())?;
+        Some(unsafe { mem::read(start + row * stride) })
     }
 
     /// The address of component `index` (see [`SystemQuery::index`]) in `row`.
@@ -167,7 +187,8 @@ impl QueryView<'_> {
         if record == NO_RECORD {
             return None;
         }
-        self.cell(record as usize, row).filter(|&p| mem::readable(p, c.size))
+        let pointer = self.desc + self.q.desc.records + record as usize * RECORD;
+        Some(self.start(&self.cells[index], pointer, c.size, c.size)? + row * c.size)
     }
 
     /// The address of component `index` in `row`, for writing: only a component the system
@@ -334,6 +355,29 @@ mod tests {
         let without = fake(&[2, 40, 0, 8, 176, 56]);
         let view = unsafe { q.view(&*without.ctx as *const usize as usize) }.expect("the named components still read");
         assert_eq!((column_of(&view, 0), column_of(&view, 1), column_of(&view, 2)), (Some(1), Some(4), None));
+    }
+
+    #[test]
+    fn every_row_is_at_its_stride() {
+        let q = query(vec![read("A", 8, 0)]);
+        let mut f = fake(&[8]);
+        let cells: Vec<u64> = (10..13).collect();
+        let entities: Vec<[u32; 4]> = (20..23).map(|id| [id, 0, 0, 0]).collect();
+        f.desc[ROWS..ROWS + 8].copy_from_slice(&3u64.to_le_bytes());
+        f.desc[RECORDS..RECORDS + 8].copy_from_slice(&(cells.as_ptr() as usize).to_le_bytes());
+        f.desc[ENTITIES..ENTITIES + 8].copy_from_slice(&(entities.as_ptr() as usize).to_le_bytes());
+        let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
+        let rows: Vec<_> = (0..4).map(|r| (view.entity(r), view.component(r, 0).map(|at| unsafe { *(at as *const u64) }))).collect();
+        assert_eq!(rows, [(Some(20), Some(10)), (Some(21), Some(11)), (Some(22), Some(12)), (None, None)]);
+    }
+
+    #[test]
+    fn a_column_that_is_not_there_reads_as_missing() {
+        let q = query(vec![read("A", 40, 0), read("B", 176, 1)]);
+        let mut f = fake(&[40, 176]);
+        f.desc[RECORDS..RECORDS + 8].copy_from_slice(&0u64.to_le_bytes());
+        let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
+        assert_eq!((view.component(0, 0), column_of(&view, 1)), (None, Some(1)));
     }
 
     #[test]

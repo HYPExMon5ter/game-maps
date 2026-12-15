@@ -167,9 +167,19 @@ export const DEFAULT_SETTINGS: Settings = {
   games: {},
 }
 
+/** Settings with the defaults filled in, by what the user chose: asked with every snapshot. */
+const filledIn = new WeakMap<Partial<GameSettings>, Readonly<GameSettings>>()
+
 /** A game's settings, defaults filled in. */
-export function gameSettings(settings: Settings, gameId: string | null | undefined): GameSettings {
-  return { ...DEFAULT_GAME_SETTINGS, ...(gameId ? settings.games[gameId] : undefined) }
+export function gameSettings(settings: Settings, gameId: string | null | undefined): Readonly<GameSettings> {
+  const own = gameId ? settings.games[gameId] : undefined
+  if (!own) return DEFAULT_GAME_SETTINGS
+  let filled = filledIn.get(own)
+  if (!filled) {
+    filled = { ...DEFAULT_GAME_SETTINGS, ...own }
+    filledIn.set(own, filled)
+  }
+  return filled
 }
 
 /** The HUD settings for a game: its own mini-map placement over the shared ones. */

@@ -5,10 +5,13 @@
 //! managed objects.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 
 use game_maps_protocol::{WorldMap, WorldPin};
+
+use crate::lock;
 
 /// What a provider read from the game, ready to leave the main thread.
 pub struct WorldMapCapture {
@@ -35,7 +38,7 @@ static SAVES: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 /// Writes `capture` into `dir` in the background, then calls `done`.
 pub fn save(capture: WorldMapCapture, dir: String, done: impl FnOnce(Result<WorldMap, String>) + Send + 'static) {
     let handle = std::thread::spawn(move || done(write(capture, Path::new(&dir))));
-    let mut saves = SAVES.lock().unwrap();
+    let mut saves = lock(&SAVES);
     // Earlier ones that are done are let go of here, or a long session would hold a thread
     // handle for every map it read. Joined, not dropped: a thread whose work is done may
     // still be on its way out through this module's code, and that takes no time to wait for.
@@ -47,14 +50,16 @@ pub fn save(capture: WorldMapCapture, dir: String, done: impl FnOnce(Result<Worl
     saves.push(handle);
 }
 
+/// Writes a file so that it's never seen half written. Two saves of one world can run at
+/// once, so each write goes by a name of its own until it's whole.
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
-    if let Err(e) = std::fs::rename(&tmp, path) {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+    let written = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e);
     }
-    Ok(())
+    written
 }
 
 fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {
@@ -73,13 +78,36 @@ fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {
 
 /// Whether any save is still running.
 pub fn saving() -> bool {
-    SAVES.lock().unwrap().iter().any(|s| !s.is_finished())
+    lock(&SAVES).iter().any(|s| !s.is_finished())
 }
 
 /// Waits for the threads of the saves to end. Call once none is [`saving`]: this then
 /// only takes as long as a thread needs to leave.
 pub fn join_saves() {
-    for save in std::mem::take(&mut *SAVES.lock().unwrap()) {
+    for save in std::mem::take(&mut *lock(&SAVES)) {
         let _ = save.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saves_at_once_leave_one_whole_file() {
+        let dir = std::env::temp_dir().join(format!("game-maps-worldmap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("explored.bin");
+        std::thread::scope(|s| {
+            for byte in 0..8u8 {
+                let path = &path;
+                // Replacing a file someone else is replacing may be refused; what's there has to be whole.
+                s.spawn(move || (0..20).for_each(|_| drop(write_atomic(path, &vec![byte; 100_000]))));
+            }
+        });
+        let data = std::fs::read(&path).unwrap();
+        assert!(data.len() == 100_000 && data.iter().all(|&b| b == data[0]));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing left behind");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

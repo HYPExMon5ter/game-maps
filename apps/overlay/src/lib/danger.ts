@@ -8,8 +8,12 @@ export interface Threat {
   distance: number
 }
 
+/** How many hostiles are marked at once. */
+export const MAX_THREATS = 5
+
 /** Hostiles within `radius` world units of the player, nearest first, at most `max`. */
-export function nearbyHostiles(snapshot: WorldSnapshot | null, radius: number, max = 5): Threat[] {
+export function nearbyHostiles(snapshot: WorldSnapshot | null, radius: number, max = MAX_THREATS): Threat[] {
+  if (!hasNearbyHostile(snapshot, radius)) return []
   const p = snapshot?.local?.position
   if (!p || !snapshot?.creatures?.length) return []
   const radiusSq = radius * radius
@@ -26,8 +30,16 @@ export function nearbyHostiles(snapshot: WorldSnapshot | null, radius: number, m
   return out.sort((a, b) => a.distance - b.distance).slice(0, max)
 }
 
-/** Fast zero-allocation check for whether any hostile is within `radius` world units. */
+/** The last answer: the HUD, its window and the markers all ask about the same snapshot. */
+let asked: { snapshot: WorldSnapshot | null; radius: number; near: boolean } | null = null
+
+/** Whether any hostile is within `radius` world units. */
 export function hasNearbyHostile(snapshot: WorldSnapshot | null, radius: number): boolean {
+  if (asked?.snapshot !== snapshot || asked.radius !== radius) asked = { snapshot, radius, near: anyWithin(snapshot, radius) }
+  return asked.near
+}
+
+function anyWithin(snapshot: WorldSnapshot | null, radius: number): boolean {
   const p = snapshot?.local?.position
   if (!p || !snapshot?.creatures?.length) return false
   const radiusSq = radius * radius

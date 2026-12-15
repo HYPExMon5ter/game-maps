@@ -4,9 +4,10 @@
 
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import { backend, events, type PackStatus } from '../lib/backend'
+import type { PackStatus } from '../lib/backend'
 import { load3d, type Map3D } from '../lib/map3d'
 import { useSettings } from '../settings/store'
+import { useMapPacks } from './backendState'
 import { selectViewLayer, useStore } from './store'
 
 /** How much of the underground is cut away from above. */
@@ -125,22 +126,5 @@ export function download3d(pack: PackStatus | undefined): Download3D {
 /** The current game's 3D data download (see `download3d`), kept up to date. */
 export function use3DDownload(): Download3D {
   const gameId = useStore((s) => s.game?.id)
-  const [packs, setPacks] = useState<PackStatus[]>([])
-  useEffect(() => {
-    let cancelled = false
-    const unlisten = events.mapPacks((p) => {
-      if (!cancelled) setPacks(p)
-    })
-    void backend.mapPacks().then(
-      (p) => {
-        if (!cancelled) setPacks(p)
-      },
-      () => {},
-    )
-    return () => {
-      cancelled = true
-      void unlisten.then((f) => f(), () => {})
-    }
-  }, [])
-  return download3d(packs.find((p) => p.game_id === gameId))
+  return download3d(useMapPacks().find((p) => p.game_id === gameId))
 }

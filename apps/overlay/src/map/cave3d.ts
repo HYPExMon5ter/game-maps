@@ -103,6 +103,14 @@ const ROUTE_RADIUS = 0.35
 const ROUTE_LIFT = 0.6
 /** Squared distance (5 cm) a marker has to move before the scene is drawn again. */
 const MOVED_SQ = 0.05 ** 2
+/** Degrees the player has to turn before it is. */
+const TURNED = 0.25
+
+function turned(from: number | null, to: number | null): boolean {
+  if (from === null || to === null) return from !== to
+  const d = Math.abs(from - to) % 360
+  return Math.min(d, 360 - d) >= TURNED
+}
 
 const vertexShader = /* glsl */ `
   varying vec3 vWorld;
@@ -228,12 +236,14 @@ export class Cave3D {
   #frame = 0
   #raycaster = new Raycaster()
   #textures = new Map<string, Texture>()
+  /** Pin materials, shared by the pins that look the same. */
+  #pinMaterials = new Map<string, SpriteMaterial>()
   #pins = new Map<string, { sprite: Sprite; key: string; px: number }>()
   #players = new Map<string, { dot: Sprite; label: Sprite; key: string }>()
   #local: { arrow: Sprite; heading: number | null; drawn: boolean } | null = null
   #target: Sprite | null = null
-  #route: Mesh[] = []
-  #routeKey = ''
+  /** The route's tubes, by what they show. */
+  #route = new Map<string, Mesh<TubeGeometry, MeshBasicMaterial>>()
   #ground: Mesh | null = null
   #groundVisible = true
   #water = new Map<string, Mesh<BufferGeometry, ShaderMaterial>>()
@@ -249,6 +259,9 @@ export class Cave3D {
     this.canvas = this.#renderer.domElement
     this.canvas.style.display = 'block'
     container.appendChild(this.canvas)
+    // three.js gives a new context everything it needs with the next draw, but nothing
+    // here draws on its own.
+    this.canvas.addEventListener('webglcontextrestored', () => this.requestRender())
 
     const c = new OrbitControls(this.#camera, this.canvas)
     // Like most 3D viewers: drag turns around the middle of the view, right-drag (or
@@ -372,6 +385,7 @@ export class Cave3D {
 
   /** A translucent ground surface for orientation, from a heightmap (row 0 north). */
   setGround(heights: Float32Array | null, size: number, west: number, east: number, south: number, north: number) {
+    if (this.#disposed) return
     if (this.#ground) {
       this.#scene.remove(this.#ground)
       this.#ground.geometry.dispose()
@@ -508,7 +522,7 @@ export class Cave3D {
       const key = `${p.badge}|${p.found}|${p.selected}`
       let entry = this.#pins.get(p.id)
       if (!entry) {
-        const sprite = new Sprite(new SpriteMaterial({ map: texture, sizeAttenuation: false, transparent: true, depthWrite: false }))
+        const sprite = new Sprite(this.#pinMaterial(key, texture, p))
         sprite.userData = { kind: 'pin', id: p.id, name: p.name }
         sprite.center.set(0.5, 0.5)
         this.#scene.add(sprite)
@@ -525,10 +539,7 @@ export class Cave3D {
       }
       s.userData.name = p.name
       if (entry.key !== key) {
-        s.material.map = texture
-        s.material.opacity = p.found ? 0.45 : 1
-        // Pins hidden by rock still show, faintly; the selected one always shows.
-        s.material.depthTest = !p.selected
+        s.material = this.#pinMaterial(key, texture, p)
         s.renderOrder = p.selected ? 10 : 2
         entry.px = p.selected ? SELECTED_PX : PIN_PX
         entry.key = key
@@ -544,11 +555,27 @@ export class Cave3D {
     for (const [id, e] of this.#pins) {
       if (seen.has(id)) continue
       this.#scene.remove(e.sprite)
-      e.sprite.material.dispose()
       this.#pins.delete(id)
       changed = true
     }
     if (changed) this.requestRender()
+  }
+
+  #pinMaterial(key: string, map: Texture, look: PinMarker): SpriteMaterial {
+    let m = this.#pinMaterials.get(key)
+    if (!m) {
+      m = new SpriteMaterial({
+        map,
+        sizeAttenuation: false,
+        transparent: true,
+        depthWrite: false,
+        opacity: look.found ? 0.45 : 1,
+        // Pins hidden by rock still show, faintly; the selected one always shows.
+        depthTest: !look.selected,
+      })
+      this.#pinMaterials.set(key, m)
+    }
+    return m
   }
 
   setLocal(local: LocalMarker | null) {
@@ -575,7 +602,7 @@ export class Cave3D {
     const at = this.toScene(local.position)
     at.y += 1
     const arrow = this.#local.arrow
-    if (arrow.position.distanceToSquared(at) < MOVED_SQ && this.#local.heading === local.heading && this.#local.drawn) return
+    if (this.#local.drawn && arrow.position.distanceToSquared(at) < MOVED_SQ && !turned(this.#local.heading, local.heading)) return
     this.#local.drawn = true
     arrow.position.copy(at)
     this.#local.heading = local.heading
@@ -667,23 +694,26 @@ export class Cave3D {
     const points = route?.points ?? []
     const walkable = route?.walkable ?? 0
     // Whole units, as on the 2D map: finer, and every step walked would rebuild the tubes.
-    const key = `${walkable}|${route?.moves.join() ?? ''}|${points.map((p) => `${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`).join('|')}`
-    if (key === this.#routeKey) return
-    this.#routeKey = key
-    for (const tube of this.#route) {
-      this.#scene.remove(tube)
-      tube.geometry.dispose()
-      ;(tube.material as MeshBasicMaterial).dispose()
-    }
-    this.#route = []
-    const scene = points.map((p) => {
-      const v = this.toScene(p)
-      v.y += ROUTE_LIFT
-      return v
-    })
+    const at = points.map((p) => `${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`)
+    const old = this.#route
+    const tubes = new Map<string, Mesh<TubeGeometry, MeshBasicMaterial>>()
+    let changed = false
     const tube = (from: number, to: number, radius: number, opacity: number, color = MOVE_COLORS.walk) => {
+      const key = `${color}|${radius}|${at.slice(from, to + 1).join('|')}`
+      if (tubes.has(key)) return
+      const kept = old.get(key)
+      if (kept) {
+        old.delete(key)
+        tubes.set(key, kept)
+        return
+      }
+      const scene = points.slice(from, to + 1).map((p) => {
+        const v = this.toScene(p)
+        v.y += ROUTE_LIFT
+        return v
+      })
       const path = new CurvePath<Vector3>()
-      for (let i = from + 1; i <= to; i++) if (scene[i].distanceToSquared(scene[i - 1]) > 1e-4) path.add(new LineCurve3(scene[i - 1], scene[i]))
+      for (let i = 1; i < scene.length; i++) if (scene[i].distanceToSquared(scene[i - 1]) > 1e-4) path.add(new LineCurve3(scene[i - 1], scene[i]))
       if (!path.curves.length) return
       const g = new TubeGeometry(path, Math.min(path.curves.length * 2, 2000), radius, 6, false)
       // Drawn over the rock, so a route through a wall or down a level still shows.
@@ -691,13 +721,29 @@ export class Cave3D {
       const mesh = new Mesh(g, m)
       mesh.renderOrder = 5
       this.#scene.add(mesh)
-      this.#route.push(mesh)
+      tubes.set(key, mesh)
+      changed = true
     }
     const end = points.length - 1
     const split = Math.min(Math.max(walkable, 0), end)
-    if (route) for (const run of moveRuns(route)) tube(run.from, run.to, ROUTE_RADIUS, 0.9, MOVE_COLORS[run.move])
+    if (route) {
+      for (const run of moveRuns(route)) {
+        // The leg the player is on changes with every step: on its own, so the rest of
+        // a long route isn't built again for each.
+        const rest = run.from === 0 && run.to > 1 ? 1 : run.from
+        if (rest > run.from) tube(run.from, rest, ROUTE_RADIUS, 0.9, MOVE_COLORS[run.move])
+        tube(rest, run.to, ROUTE_RADIUS, 0.9, MOVE_COLORS[run.move])
+      }
+    }
     if (split < end) tube(split, end, ROUTE_RADIUS * 0.5, 0.45)
-    this.requestRender()
+    for (const gone of old.values()) {
+      this.#scene.remove(gone)
+      gone.geometry.dispose()
+      gone.material.dispose()
+      changed = true
+    }
+    this.#route = tubes
+    if (changed) this.requestRender()
   }
 
   #texture(key: string, draw: () => HTMLCanvasElement): Texture {
@@ -800,6 +846,7 @@ export class Cave3D {
       const mat = m.material as { dispose?: () => void } | undefined
       mat?.dispose?.()
     })
+    for (const m of this.#pinMaterials.values()) m.dispose()
     for (const t of this.#textures.values()) t.dispose()
     this.#renderer.dispose()
     this.#renderer.forceContextLoss()

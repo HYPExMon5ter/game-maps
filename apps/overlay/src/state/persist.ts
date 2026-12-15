@@ -1,19 +1,17 @@
 // Persists per-game filters and per-world data (custom pins, found pins, map session; see
-// `state/worlds` for the keys) with the Tauri store plugin. Settings are saved in the same
-// store (see `settings/sync`). Changes go through `setKey` and `deleteKey`, which write the
-// file a moment later: the plugin's own autosave doesn't say when a write fails.
+// `state/worlds` for the keys) in the app's store (see `state/kv`), where settings are saved
+// too (see `settings/sync`).
 //
 // Explored areas (fog of war) are a file per world, kept by the backend (`src-tauri/src/fog.rs`).
 // Older versions had them in the store, under `keys.fog`; they move when first read.
 
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { load, type Store } from '@tauri-apps/plugin-store'
 import { backend } from '../lib/backend'
-import { logUiError } from '../lib/errors'
 import { encodeFog, joinFogFiles, savedToFog, type SavedFog } from '../lib/fog'
 import type { GameWorld } from '../lib/protocol'
-import { createSaver } from './saver'
+import { unlisten } from '../lib/unlisten'
+import { deleteKey, getStore, onSaveFailure, reportSaveFailure, setKey } from './kv'
 import { EMPTY_SESSION, selectSession, useStore, type GameUserData, type MapSession, type SavedMapView, type TrackTarget } from './store'
 import {
   DEFAULT_WORLD,
@@ -31,44 +29,7 @@ import {
   type WorldIndex,
 } from './worlds'
 
-let storePromise: Promise<Store> | null = null
-
-/** The store, for reading. Change it with `setKey` and `deleteKey`. */
-export function getStore(): Promise<Store> {
-  if (!storePromise) {
-    storePromise = load('user-data.json', { defaults: {}, autoSave: false }).then(
-      (s) => {
-        // A window that was closed or reloaded a moment after a change never wrote it: the
-        // store still has it, so it's written now.
-        saver.touch()
-        return s
-      },
-      (e) => {
-        storePromise = null
-        throw e
-      },
-    )
-  }
-  return storePromise
-}
-
-function reportSaveFailure(e: unknown) {
-  logUiError(`could not save: ${String(e)}`)
-  useStore.getState().notify('Could not save your map data. It stays here while the app is open', 'error')
-}
-
-const saver = createSaver(async () => (await getStore()).save(), { delayMs: 400, retryMs: 5000, onFailure: reportSaveFailure })
-
-// The file is written once the store has the change: a save before that would miss it.
-export async function setKey(key: string, value: unknown): Promise<void> {
-  await (await getStore()).set(key, value)
-  saver.touch()
-}
-
-export async function deleteKey(key: string): Promise<void> {
-  await (await getStore()).delete(key)
-  saver.touch()
-}
+onSaveFailure(() => useStore.getState().notify('Could not save your map data. It stays here while the app is open', 'error'))
 
 /** Category filters. Older versions kept them with the pins under `game:<id>`. */
 export async function loadPrefs(gameId: string): Promise<GamePrefs> {
@@ -309,7 +270,7 @@ export function startPersisting(): () => void {
   // Changes from the other window aren't sent back. They're saved again here, merged with
   // this window's, so a save from the other window's older copy can't be the last word.
   let applyingRemote = false
-  const unlisten = listen<Changed>(CHANGED, ({ payload: c }) => {
+  const changes = listen<Changed>(CHANGED, ({ payload: c }) => {
     const s = useStore.getState()
     if (c.from === self || s.game?.id !== c.gameId || s.world.id !== c.worldId) return
     applyingRemote = true
@@ -338,6 +299,6 @@ export function startPersisting(): () => void {
   })
   return () => {
     unsubscribe()
-    void unlisten.then((f) => f())
+    unlisten(changes)
   }
 }

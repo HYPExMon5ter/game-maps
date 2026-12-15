@@ -5,6 +5,7 @@
 //! them off, the user is asked (once per version, also only while no game runs) and
 //! the launcher keeps offering it.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,13 +17,15 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::analytics::{self, Problem};
 use crate::link::{AgentLink, LinkState};
-use crate::settings;
+use crate::{lock, settings, worldmaps};
 
 pub const EVENT: &str = "update-state";
 const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const TICK: Duration = Duration::from_secs(60);
 /// A stalled server mustn't hold up checks and installs for good.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+/// A download that gets nothing for this long has failed.
+const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -54,16 +57,16 @@ impl Default for Updates {
 
 impl Updates {
     pub fn state(&self) -> UpdateState {
-        self.state.lock().unwrap().clone()
+        lock(&self.state).clone()
     }
 
     fn set(&self, app: &AppHandle, state: UpdateState) {
-        *self.state.lock().unwrap() = state.clone();
+        *lock(&self.state) = state.clone();
         let _ = app.emit(EVENT, state);
     }
 
     fn pending_version(&self) -> Option<String> {
-        self.pending.lock().unwrap().as_ref().map(|u| u.version.clone())
+        lock(&self.pending).as_ref().map(|u| u.version.clone())
     }
 
     /// Looks for a newer version. `manual`: the user asked, so show progress and
@@ -97,11 +100,11 @@ impl Updates {
             Ok(Some(update)) => {
                 log::info!("update available: {}", update.version);
                 self.set(app, UpdateState::Available { version: update.version.clone(), notes: update.body.clone() });
-                *self.pending.lock().unwrap() = Some(update);
+                *lock(&self.pending) = Some(update);
                 Ok(())
             }
             Ok(None) => {
-                *self.pending.lock().unwrap() = None;
+                *lock(&self.pending) = None;
                 self.set(app, UpdateState::UpToDate);
                 Ok(())
             }
@@ -118,23 +121,36 @@ impl Updates {
     /// Downloads and installs the pending update, then restarts the app.
     pub async fn install(&self, app: &AppHandle) -> Result<(), String> {
         let _busy = self.busy.lock().await;
-        let update = self.pending.lock().unwrap().take().ok_or("no update to install")?;
-        let mut received = 0u64;
+        let update = lock(&self.pending).take().ok_or("no update to install")?;
+        let so_far = AtomicU64::new(0);
         let mut last_emit: Option<Instant> = None;
         self.set(app, UpdateState::Downloading { received: 0, total: None });
-        let downloaded = update
-            .download(
-                |chunk, total| {
-                    received += chunk as u64;
-                    if last_emit.is_none_or(|t| t.elapsed() > Duration::from_millis(150)) {
-                        last_emit = Some(Instant::now());
-                        self.set(app, UpdateState::Downloading { received, total });
-                    }
-                },
-                || {},
-            )
-            .await
-            .map_err(|e| e.to_string());
+        let download = update.download(
+            |chunk, total| {
+                let received = so_far.fetch_add(chunk as u64, Ordering::Relaxed) + chunk as u64;
+                if last_emit.is_none_or(|t| t.elapsed() > Duration::from_millis(150)) {
+                    last_emit = Some(Instant::now());
+                    self.set(app, UpdateState::Downloading { received, total });
+                }
+            },
+            || {},
+        );
+        // However long it takes, as long as something comes: a limit on the whole download
+        // would never let a slow connection finish.
+        let stalled = async {
+            let mut before = None;
+            loop {
+                let now = so_far.load(Ordering::Relaxed);
+                if before.replace(now) == Some(now) {
+                    break;
+                }
+                tokio::time::sleep(STALL_TIMEOUT).await;
+            }
+        };
+        let downloaded = tokio::select! {
+            done = download => done.map_err(|e| e.to_string()),
+            () = stalled => Err("the download stopped".into()),
+        };
         // Installing ends the app: nothing the player did may still be unsaved by then.
         let (update, result) = match downloaded {
             Ok(bytes) => {
@@ -166,7 +182,7 @@ impl Updates {
                 analytics::problem(app, Problem::UpdateInstall);
                 self.set(app, UpdateState::Error { message: format!("The update failed to install: {e}") });
                 if let Some(u) = update {
-                    *self.pending.lock().unwrap() = Some(u);
+                    *lock(&self.pending) = Some(u);
                 }
                 Err(e)
             }
@@ -177,8 +193,10 @@ impl Updates {
 /// The windows' save file (see `state/persist` in the UI).
 const USER_DATA: &str = "user-data.json";
 
-/// Writes what the windows have changed to disk. Nothing to do if no window opened it.
+/// Writes what the windows have changed to disk (nothing to do if no window opened it), and
+/// what was seen in the world just now.
 fn save_user_data(app: &AppHandle) -> Result<(), String> {
+    worldmaps::save_all_remembered();
     app.get_store(USER_DATA).map_or(Ok(()), |store| store.save().map_err(|e| e.to_string()))
 }
 

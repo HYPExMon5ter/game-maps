@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeFog, emptyFog, encodeFog, exploredAt, exploredFraction, fogPixels, isExplored, loadFog, mergeFog, reveal, saveFog, savedToFog } from './fog'
+import { changedCells, clearFog, copyFog, decodeFog, emptyFog, encodeFog, exploredAt, exploredCount, exploredFraction, isExplored, loadFog, mergeFog, reveal, saveFog, savedToFog, type Fog } from './fog'
 import type { Projection } from './projection'
 
 const p: Projection = { east: 'x', north: 'z', up: 'y', minEast: -400, maxEast: 400, minNorth: -400, maxNorth: 400 }
@@ -62,12 +62,44 @@ describe('fog of war', () => {
     expect(exploredFraction(decodeFog(null, emptyFog(p, 1)))).toBe(0)
   })
 
-  it('draws north up with explored cells clear', () => {
+  it('takes damaged saves and messages as nothing explored', () => {
     const fog = emptyFog(p, 1)
+    const damaged = { ...saveFog(fog), bits: 'not base64!' }
+    expect(exploredFraction(loadFog(damaged, emptyFog(p, 1)))).toBe(0)
+    expect(savedToFog(damaged).bits).toEqual(fog.bits)
+  })
+
+  it('keeps count of what has been explored', () => {
+    const count = (fog: Fog) => {
+      let n = 0
+      for (let row = 0; row < fog.height; row++) for (let col = 0; col < fog.width; col++) if (isExplored(fog, col, row)) n++
+      return n
+    }
+    const fog = emptyFog(p, 1)
+    for (let i = 0; i < 20; i++) {
+      reveal(fog, i * 30 - 300, i * 17 - 200, 45)
+      expect(exploredCount(fog)).toBe(count(fog))
+    }
+    const copy = copyFog(fog)
+    const theirs = emptyFog(p, 1)
+    reveal(theirs, 300, -300, 80)
+    mergeFog(fog, theirs)
+    expect(exploredCount(fog)).toBe(count(fog))
+    expect(exploredCount(copy)).toBe(count(copy))
+    expect(exploredCount(copy)).toBeLessThan(exploredCount(fog))
+    clearFog(fog)
+    expect([exploredCount(fog), count(fog)]).toEqual([0, 0])
+  })
+
+  it('finds the cells that changed', () => {
+    const fog = emptyFog(p, 1)
+    const before = copyFog(fog)
+    expect(changedCells(before.bits, fog.bits, fog.width, fog.height)).toBeNull()
     reveal(fog, -396, 396, 1) // the north-west corner cell
-    const px = fogPixels(fog, [10, 20, 30])
-    expect(Array.from(px.subarray(0, 4))).toEqual([10, 20, 30, 0])
-    expect(px[(99 * 100) * 4 + 3]).toBe(255)
+    expect(changedCells(before.bits, fog.bits, fog.width, fog.height)).toEqual({ left: 0, top: 99, right: 1, bottom: 100 })
+    reveal(fog, 0, 0, 40)
+    const all = changedCells(before.bits, fog.bits, fog.width, fog.height)
+    expect(all).toEqual({ left: 0, top: 45, right: 55, bottom: 100 })
   })
 
   it('looks up whether a world point is explored', () => {

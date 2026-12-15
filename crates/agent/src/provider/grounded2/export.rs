@@ -16,6 +16,9 @@ use unreal_runtime::{Args, FName, FVector, Obj, TArray};
 
 use crate::unreal::{to_proto, UeCx};
 
+/// More drops than this on one thing is a list that isn't one.
+const MAX_DROPS: i32 = 4096;
+
 /// `DataTableRowHandle`: data table, then row name.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -140,7 +143,10 @@ unsafe fn lite_assets(cx: &UeCx) -> Result<HashMap<Obj, Vec<Lite>>, String> {
             }
             in_resource_finder |= in_finder.as_ref().is_some_and(|p| ue.get_bool(component, p));
             let array: TArray<u8> = ue.get(component, ld);
-            for i in 0..array.num.max(0) as usize {
+            if loot_size == 0 || array.data.is_null() || !(1..=MAX_DROPS).contains(&array.num) || array.num > array.max {
+                continue;
+            }
+            for i in 0..array.num as usize {
                 let handle: RowHandle = std::ptr::read_unaligned((array.data as usize + i * loot_size + li.offset) as *const RowHandle);
                 let row = ue.fname(handle.row);
                 if !row.is_empty() && row != "None" && !drops.contains(&row) {

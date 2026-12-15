@@ -32,7 +32,7 @@ use unity_runtime::{read_object_array, read_string, read_value_array, Class, Fie
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
 use crate::worldmap::{Terrain, WorldMapCapture};
-use scan::{LoadedZone, Scanner, TransformMembers};
+use scan::{distance_sq, LoadedZone, Scanner, TransformMembers};
 use terrain::ZoneTerrain;
 
 const GAME_ID: &str = "stranded-deep";
@@ -190,6 +190,14 @@ struct EnvMembers {
     storm: Option<(Class, Field, Field)>,
 }
 
+/// What tells a loaded world from others (see [`StrandedDeep::loaded_save`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SaveKey {
+    mode: i32,
+    seed: i32,
+    slot: i32,
+}
+
 /// One zone's details that don't change in a world.
 #[derive(Clone)]
 struct ZoneInfo {
@@ -226,6 +234,8 @@ pub struct StrandedDeep {
     names: HashMap<String, String>,
     spawned: bool,
     game_world: Option<GameWorld>,
+    /// What `game_world` was told by.
+    game_save: Option<SaveKey>,
     session: Option<MultiplayerSession>,
     environment: Option<Environment>,
     others: Vec<RemotePlayer>,
@@ -401,6 +411,7 @@ impl StrandedDeep {
             names: HashMap::new(),
             spawned: false,
             game_world: None,
+            game_save: None,
             session: None,
             environment: None,
             others: Vec::new(),
@@ -571,9 +582,9 @@ impl StrandedDeep {
         self.peer_name(peer)
     }
 
-    /// Which world is loaded right now: its kind and id, and the game's mode, seed and
-    /// server peer they come from.
-    unsafe fn world_identity(&self, cx: &Cx) -> Option<(WorldKind, String, i32, i32, *mut ManagedObject)> {
+    /// What tells the world that's loaded right now from others: the game's mode, seed and
+    /// save slot, and the server peer.
+    unsafe fn loaded_save(&self, cx: &Cx) -> Option<(SaveKey, *mut ManagedObject)> {
         let mode: i32 = cx.rt.static_value(self.game.mode);
         let server_peer: *mut ManagedObject = self.player.server_peer.map_or(std::ptr::null_mut(), |f| cx.rt.static_value(f));
         let seed = if mode == MODE_SERVER || mode == MODE_CLIENT {
@@ -589,26 +600,39 @@ impl StrandedDeep {
             let general: *mut ManagedObject = cx.rt.static_value(settings);
             (!general.is_null()).then(|| slot.get::<i32>(general))
         });
+        Some((SaveKey { mode, seed, slot: slot.unwrap_or(0) }, server_peer))
+    }
+
+    /// Which world is loaded right now: its kind and id, and what they come from.
+    unsafe fn world_identity(&self, cx: &Cx) -> Option<(WorldKind, String, SaveKey, *mut ManagedObject)> {
+        let (key, server_peer) = self.loaded_save(cx)?;
+        let SaveKey { mode, seed, slot } = key;
         let (kind, id) = match mode {
             MODE_CLIENT => {
                 // Someone else's save: their name and the seed tell it from others.
                 let host = self.peer_name(server_peer).unwrap_or_default();
                 (WorldKind::Joined, format!("joined-{seed:x}-{:x}", fnv1a(host.as_bytes())))
             }
-            _ => (if mode == MODE_SERVER { WorldKind::Hosted } else { WorldKind::SinglePlayer }, format!("slot{}-{seed:x}", slot.unwrap_or(0))),
+            _ => (if mode == MODE_SERVER { WorldKind::Hosted } else { WorldKind::SinglePlayer }, format!("slot{slot}-{seed:x}")),
         };
-        Some((kind, id, mode, seed, server_peer))
+        Some((kind, id, key, server_peer))
     }
 
     /// Whether the game is still in the world snapshots last reported: they only catch up
     /// with another one every so often.
     unsafe fn in_reported_world(&self, cx: &Cx) -> bool {
-        self.world_identity(cx).map(|(_, id, ..)| id) == self.game_world.as_ref().map(|w| w.id.clone())
+        let loaded = self.loaded_save(cx).map(|(key, _)| key);
+        if loaded != self.game_save {
+            return false;
+        }
+        // Someone else's world is also known by their name.
+        loaded.is_none_or(|key| key.mode != MODE_CLIENT) || self.world_identity(cx).map(|(_, id, ..)| id) == self.game_world.as_ref().map(|w| w.id.clone())
     }
 
-    /// The world that's loaded, and the session that goes with it.
-    unsafe fn read_world(&self, cx: &Cx) -> Option<(GameWorld, Option<MultiplayerSession>)> {
-        let (kind, id, mode, seed, server_peer) = self.world_identity(cx)?;
+    /// The world that's loaded, what it's told by, and the session that goes with it.
+    unsafe fn read_world(&self, cx: &Cx) -> Option<(SaveKey, GameWorld, Option<MultiplayerSession>)> {
+        let (kind, id, key, server_peer) = self.world_identity(cx)?;
+        let SaveKey { mode, seed, .. } = key;
         let local_peer: *mut ManagedObject = self.player.local_peer.map_or(std::ptr::null_mut(), |f| cx.rt.static_value(f));
         let player_name = if cx.unity.is_alive(local_peer) { self.peer_name(local_peer) } else { None };
         let session = (mode == MODE_SERVER || mode == MODE_CLIENT).then(|| {
@@ -616,7 +640,7 @@ impl StrandedDeep {
             let id = self.session_id(cx).unwrap_or_else(|| format!("{seed:x}-{:x}", fnv1a(self.peer_name(server_peer).unwrap_or_default().as_bytes())));
             MultiplayerSession { id, player_name: player_name.clone() }
         });
-        Some((GameWorld { id, name: None, kind }, session))
+        Some((key, GameWorld { id, name: None, kind }, session))
     }
 
     /// The online session's id, which host and client share.
@@ -693,7 +717,7 @@ impl StrandedDeep {
         let boss_classes: Vec<Class> = m.bosses.iter().map(|(c, _)| *c).collect();
         let mut out = Vec::new();
         // Bosses aren't on the game's list: they're looked for in the scene, only in an arena.
-        let in_arena = self.zones.iter().any(|z| z.biome == BIOME_MISSION && (z.center.x - around.x).hypot(z.center.z - around.z) < ARENA_RADIUS);
+        let in_arena = self.zones.iter().any(|z| z.biome == BIOME_MISSION && distance_sq(z.center, to_proto(around)) < ARENA_RADIUS * ARENA_RADIUS);
         let boss = self.boss.as_ref().map_or(std::ptr::null_mut(), |b| b.get());
         if !in_arena {
             self.boss = None;
@@ -728,7 +752,7 @@ impl StrandedDeep {
         for c in objects {
             let Ok(transform) = cx.unity.component_transform(cx.rt, c) else { continue };
             let Ok(p) = cx.unity.position(cx.rt, transform) else { continue };
-            if (p.x - around.x).hypot(p.z - around.z) > CREATURE_RADIUS {
+            if distance_sq(to_proto(p), to_proto(around)) > CREATURE_RADIUS * CREATURE_RADIUS {
                 continue;
             }
             let Some(own) = cx.rt.class_of(c) else { continue };
@@ -759,19 +783,25 @@ impl StrandedDeep {
     }
 
     /// The zones the game has loaded, for the scanner, and the zone of what's new since
-    /// (read as zone `WORLD_ZONES`, as if it were always next to the player).
+    /// (read as zone `WORLD_ZONES`, as if it were always next to the player). With one being
+    /// read, only that one.
     unsafe fn loaded_zones(&mut self, cx: &Cx, around: Vec3) -> Vec<LoadedZone> {
         let (Some(loaded), Some(container)) = (self.zone_fields.loaded, self.zone_fields.container) else { return Vec::new() };
+        let reading = self.scanner.as_ref().and_then(Scanner::reading);
+        let wanted = |index: usize| reading.is_none_or(|zone| zone == index);
         let centers: Vec<Vec3> = self.zones.iter().map(|z| z.center).collect();
         let mut zones: Vec<LoadedZone> = self
             .zone_objects(cx)
             .into_iter()
-            .filter(|(_, z)| loaded.get::<bool>(*z))
+            .filter(|(index, z)| wanted(*index) && loaded.get::<bool>(*z))
             .filter_map(|(index, z)| {
                 let container: *mut ManagedObject = container.get(z);
                 cx.unity.is_alive(container).then(|| LoadedZone { index, container, center: centers.get(index).copied().unwrap_or(Vec3::ZERO) })
             })
             .collect();
+        if !wanted(WORLD_ZONES) {
+            return zones;
+        }
         let nml = self.world_members.nml_zone.zip(self.world_object(cx)).map(|(f, world)| f.get::<*mut ManagedObject>(world)).filter(|z| cx.unity.is_alive(*z));
         if let Some(nml) = nml {
             let nml_container: *mut ManagedObject = container.get(nml);
@@ -890,17 +920,20 @@ fn fnv1a(bytes: &[u8]) -> u32 {
 /// The land nearest a zone's middle, where its pin goes, at ground height.
 fn land_near_middle(terrain: &ZoneTerrain, center: Vec3) -> Option<Vec3> {
     let n = terrain.resolution;
+    if n < 2 || terrain.heights.len() != n * n {
+        return None;
+    }
     let mut best: Option<(f32, Vec3)> = None;
-    for row in (0..n).step_by(2) {
-        for col in (0..n).step_by(2) {
-            let x = terrain.origin_x + col as f32 / (n - 1) as f32 * terrain.size_x;
-            let z = terrain.origin_z + row as f32 / (n - 1) as f32 * terrain.size_z;
-            let Some(h) = terrain.height_at(x, z) else { continue };
+    for (row, heights) in terrain.heights.chunks_exact(n).enumerate().step_by(2) {
+        let z = terrain.origin_z + row as f32 / (n - 1) as f32 * terrain.size_z;
+        for (col, sample) in heights.iter().enumerate().step_by(2) {
+            let h = terrain.base_y + sample * terrain.scale_y;
             // Above the surf, so the pin isn't on a wave-washed sandbar.
             if h < terrain::SEA_LEVEL + 1.0 {
                 continue;
             }
-            let d = (x - center.x).hypot(z - center.z);
+            let x = terrain.origin_x + col as f32 / (n - 1) as f32 * terrain.size_x;
+            let d = distance_sq(Vec3::new(x, h, z), center);
             if best.is_none_or(|(b, _)| d < b) {
                 best = Some((d, Vec3::new(x, h, z)));
             }
@@ -1002,7 +1035,8 @@ impl Provider for StrandedDeep {
         if self.last_world_refresh.is_none_or(|t| now - t >= WORLD_REFRESH) {
             self.last_world_refresh = Some(now);
             let read = if player.is_null() { None } else { self.read_world(cx) };
-            let (world, session) = read.map_or((None, None), |(w, s)| (Some(w), s));
+            let (save, world, session) = read.map_or((None, None, None), |(key, w, s)| (Some(key), Some(w), s));
+            self.game_save = save;
             if session != self.session {
                 self.notes.push(match &session {
                     // Never the id: it's the room's password, and logs get shared.

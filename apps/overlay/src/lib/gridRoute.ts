@@ -22,6 +22,13 @@ export interface CaveGrid {
   links?: Link[]
 }
 
+/** A grid's floors from its file (little-endian i16 per node), which has to cover the whole grid. */
+export function readFloors(bytes: ArrayBuffer, g: Pick<CaveGrid, 'width' | 'height' | 'layers'>): Int16Array {
+  const nodes = g.width * g.height * g.layers
+  if (bytes.byteLength < nodes * 2) throw new Error(`truncated cave grid: ${bytes.byteLength} bytes for ${nodes} nodes`)
+  return new Int16Array(bytes, 0, nodes)
+}
+
 /** A way between two nodes that isn't a step across the floor. */
 export interface Link {
   from: number
@@ -120,9 +127,11 @@ export class GridSearch {
   #from: Int32Array
   /** How each node was reached: 0 across the floor, else a link (`LINK_CODES`). */
   #via: Uint8Array
-  #seen: Uint32Array
-  /** Nodes already expanded in this pass (the heap may hold stale duplicates). */
-  #done: Uint32Array
+  /**
+   * What the current search has done with each node: its pass once reached, its pass + 1
+   * once expanded (the heap may hold stale duplicates), anything else for not yet.
+   */
+  #marks: Uint32Array
   #pass = 0
   #heap = new Heap()
   /** Links by the node they start from, with their cost. */
@@ -134,8 +143,7 @@ export class GridSearch {
     this.#cost = new Float32Array(n)
     this.#from = new Int32Array(n)
     this.#via = new Uint8Array(n)
-    this.#seen = new Uint32Array(n)
-    this.#done = new Uint32Array(n)
+    this.#marks = new Uint32Array(n)
     for (const link of g.links ?? []) {
       if (g.floors[link.from] === NONE || g.floors[link.to] === NONE) continue
       const a = nodePosition(g, link.from)
@@ -163,30 +171,35 @@ export class GridSearch {
     if (a === null || (found === null && !partial)) return null
     // No node to reach: search toward the goal point, ending at the closest node.
     const b = found ?? -1
-    const plane = g.width * g.height
-    const pass = ++this.#pass
+    const { floors, width, height, layers, water: waterBits, dive: diveBits } = g
+    const plane = width * height
+    const seen = this.#nextPass()
+    const done = seen + 1
+    const marks = this.#marks
     const cost = this.#cost
     const from = this.#from
-    const seen = this.#seen
-    const done = this.#done
     const via = this.#via
     const heap = this.#heap
+    const links = this.#links
+    const hasLinks = links.size > 0
     heap.clear()
     const bRest = b % plane
-    const br = b >= 0 ? Math.floor(bRest / g.width) : (goal.z - g.originZ) / g.cell - 0.5
-    const bc = b >= 0 ? bRest % g.width : (goal.x - g.originX) / g.cell - 0.5
+    const br = b >= 0 ? Math.floor(bRest / width) : (goal.z - g.originZ) / g.cell - 0.5
+    const bc = b >= 0 ? bRest % width : (goal.x - g.originX) / g.cell - 0.5
     const goalDm = goal.y * 10
     // The nearest node to the goal reached so far (squared meters, height included).
     let closest = a
     let closestGapSq = Infinity
     const cellSq = g.cell * g.cell
     const hasBlocked = blocked.size > 0
+    const climbDm = MAX_CLIMB_DM_PER_M * g.cell
+    const diveEntry = DIVE_ENTRY / g.cell
     const estimate = (r: number, c: number) => {
       const dr = Math.abs(r - br)
       const dc = Math.abs(c - bc)
       return Math.max(dr, dc) + (Math.SQRT2 - 1) * Math.min(dr, dc)
     }
-    seen[a] = pass
+    marks[a] = seen
     cost[a] = 0
     from[a] = -1
     via[a] = 0
@@ -195,12 +208,12 @@ export class GridSearch {
     while (heap.size > 0 && expansions++ < MAX_EXPANSIONS) {
       const node: number = heap.pop()
       if (node === b) return this.#path(b, true)
-      if (done[node] === pass) continue
-      done[node] = pass
+      if (marks[node] === done) continue
+      marks[node] = done
       const rest: number = node % plane
-      const r: number = Math.floor(rest / g.width)
-      const c: number = rest % g.width
-      const h: number = g.floors[node]
+      const c: number = rest % width
+      const r: number = (rest - c) / width
+      const h: number = floors[node]
       if (partial) {
         const dr = r - br
         const dc = c - bc
@@ -212,46 +225,65 @@ export class GridSearch {
         }
       }
       const base: number = cost[node]
-      const diving = isDive(g, node)
+      const diving = bit(diveBits, node)
       for (let d = 0; d < DIRS.length; d++) {
         const dir = DIRS[d]
         const nr: number = r + dir[1]
         const nc: number = c + dir[0]
-        if (nr < 0 || nc < 0 || nr >= g.height || nc >= g.width) continue
+        if (nr < 0 || nc < 0 || nr >= height || nc >= width) continue
         const step = dir[2]
-        for (let l = 0; l < g.layers; l++) {
-          const next = l * plane + nr * g.width + nc
-          const nh = g.floors[next]
-          if (nh === NONE || (hasBlocked && blocked.has(next) && next !== b)) continue
+        const maxRise = climbDm * step
+        // The same cell on each layer in turn.
+        let next = nr * width + nc
+        for (let l = 0; l < layers; l++, next += plane) {
+          const nh = floors[next]
+          // Most cells have floor on one layer only, and most neighbors are done already.
+          if (nh === NONE) continue
+          const mark = marks[next]
+          if (mark === done || (hasBlocked && blocked.has(next) && next !== b)) continue
           const rise = nh - h
-          const water = isWater(g, next)
-          const under = isDive(g, next)
+          const water = bit(waterBits, next)
+          const under = bit(diveBits, next)
           // Underwater, swimming up or down is as easy as along.
           const free = water && (diving || under)
-          if (!free && (rise > MAX_CLIMB_DM_PER_M * step * g.cell || (rise < -MAX_DROP_DM && !water))) continue
-          const total = base + step + Math.abs(rise) * 0.05 + (under && !diving ? DIVE_ENTRY / g.cell : 0)
-          if (done[next] === pass || (seen[next] === pass && cost[next] <= total)) continue
-          seen[next] = pass
+          if (!free && (rise > maxRise || (rise < -MAX_DROP_DM && !water))) continue
+          const total = base + step + Math.abs(rise) * 0.05 + (under && !diving ? diveEntry : 0)
+          if (mark === seen && cost[next] <= total) continue
+          marks[next] = seen
           cost[next] = total
           from[next] = node
           via[next] = 0
           heap.push(next, total + estimate(nr, nc))
         }
       }
-      for (const link of this.#links.get(node) ?? NO_LINKS) {
+      const out = hasLinks ? links.get(node) : undefined
+      if (!out) continue
+      for (const link of out) {
         const next = link.to
         if (hasBlocked && blocked.has(next) && next !== b) continue
         const total = base + link.cost
-        if (done[next] === pass || (seen[next] === pass && cost[next] <= total)) continue
-        seen[next] = pass
+        const mark = marks[next]
+        if (mark === done || (mark === seen && cost[next] <= total)) continue
+        marks[next] = seen
         cost[next] = total
         from[next] = node
         via[next] = link.code
         const nRest = next % plane
-        heap.push(next, total + estimate(Math.floor(nRest / g.width), nRest % g.width))
+        heap.push(next, total + estimate(Math.floor(nRest / width), nRest % width))
       }
     }
     return partial ? this.#path(closest, false) : null
+  }
+
+  /** This search's "seen" mark; one more is its "done" mark. */
+  #nextPass(): number {
+    // The marks would start over as ones still on the grid.
+    if (this.#pass >= LAST_PASS) {
+      this.#marks.fill(0)
+      this.#pass = 0
+    }
+    this.#pass += 2
+    return this.#pass
   }
 
   #path(goal: number, complete: boolean): GridRoute {
@@ -271,7 +303,8 @@ export class GridSearch {
 }
 
 const NO_NODES: ReadonlySet<number> = new Set()
-const NO_LINKS: readonly { to: number; code: number; cost: number }[] = []
+/** The last pass whose marks fit in 32 bits. */
+const LAST_PASS = 0xffff_fffc
 
 /** A route on a cave grid. */
 export interface GridRoute {

@@ -88,9 +88,10 @@ impl Unreal {
         let (struct_class, enum_class, function_class) = (core("Struct")?, core("Enum")?, core("Function")?);
         let mut enums = Vec::new();
         let mut structs = Vec::new();
-        for o in (0..self.object_count()).filter_map(|i| self.object(i)) {
-            if self.flags(o) & 0x10 != 0 {
-                continue; // class default objects
+        for o in self.objects.range(0, usize::MAX) {
+            // Off the game thread, objects can go while this runs.
+            if mem::try_read::<u32>(o + crate::layout::OBJECT_FLAGS).is_none_or(|flags| flags & crate::RF_CLASS_DEFAULT_OBJECT != 0) {
+                continue;
             }
             if self.is_a(o, enum_class) {
                 enums.push(o);

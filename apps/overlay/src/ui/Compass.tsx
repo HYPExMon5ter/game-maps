@@ -1,9 +1,11 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
-import { useLayoutEffect, useRef } from 'react'
-import { compassReading, formatDistance, formatHeight, type Units } from '../lib/compass'
+import { useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { compassReading, formatDistance, formatHeight, type CompassReading, type Units } from '../lib/compass'
 import { resolveTracked } from '../lib/tracking'
 import { findPin } from '../lib/actions'
 import { MOVE_COLORS, nextStep, pathLength, trackPath, type RouteStep } from '../lib/route'
+import { useDrawn, useStoreWhile } from '../state/live'
 import { useStore } from '../state/store'
 import { useSettings } from '../settings/store'
 import { CloseButton } from './controls'
@@ -29,53 +31,83 @@ function stepText(step: RouteStep, units: Units, unitsPerMeter: number): string 
   return `${what} ${at < STEP_NOW_METERS ? 'now' : `in ${formatDistance(at, units)}`}`
 }
 
-/** Direction + distance to the tracked pin or player, relative to the camera. */
-export function Compass({ compact = false, interactive = true }: { compact?: boolean; interactive?: boolean }) {
-  const tracked = useStore((s) => s.tracked)
-  const game = useStore((s) => s.game)
-  const map = useStore((s) => s.map)
-  const local = useStore((s) => s.snapshot?.local ?? null)
-  const snapshot = useStore((s) => s.snapshot)
-  const route = useStore((s) => s.route)
-  useStore((s) => s.user.customPins) // custom pin edits
-  const setTracked = useStore((s) => s.setTracked)
-  const units = useSettings((s) => s.ui.units)
-  const arrowRef = useRef<SVGSVGElement>(null)
-  const unwrappedAngle = useRef<number | null>(null)
-  const resolved = tracked && game && map ? resolveTracked(tracked, snapshot) : null
-  const target = resolved?.position ?? null
-  const reading = local && target && map && game ? compassReading(map.projection, local, target, game.unitsPerMeter) : null
-  const rawAngle = reading ? (reading.relative ?? reading.bearing) : null
+type State = ReturnType<typeof useStore.getState>
 
-  // Unwrap angle continuously in a layout effect so crossing 0°/360° spins the short way
-  // instead of 355° backwards, without reading/writing refs during render.
-  useLayoutEffect(() => {
-    const svg = arrowRef.current
-    if (rawAngle === null || !svg) {
-      unwrappedAngle.current = null
-      return
-    }
-    if (unwrappedAngle.current === null) {
-      unwrappedAngle.current = rawAngle
-    } else {
-      const delta = ((((rawAngle - unwrappedAngle.current) % 360) + 540) % 360) - 180
-      unwrappedAngle.current += delta
-    }
-    svg.style.transform = `rotate(${unwrappedAngle.current}deg)`
-  }, [rawAngle])
+/** The way to the tracked target and how far, or null with either end unknown. */
+function readingTo({ tracked, snapshot, game, map }: State): CompassReading | null {
+  const target = tracked && resolveTracked(tracked, snapshot).position
+  const local = snapshot?.local
+  return local && target && map && game ? compassReading(map.projection, local, target, game.unitsPerMeter) : null
+}
 
-  if (!tracked || !game || !map || !resolved) return null
-  const { name } = resolved
+/**
+ * What the compass says, as text: the player moving changes that a few times a second, and
+ * where it points with every snapshot (see the arrow below). Flat, to compare it cheaply.
+ */
+function compassText(s: State, units: Units) {
+  const { tracked, game, map, snapshot, route } = s
+  if (!tracked || !game || !map) return null
+  const local = snapshot?.local ?? null
+  const { name, position: target } = resolveTracked(tracked, snapshot)
+  const reading = readingTo(s)
+  if (!local || !target || !reading) return { name, state: local ? ('lost' as const) : ('waiting' as const) }
+  // Right under or over it (a ledge up a rope, a cave below) isn't there yet.
+  const nearby = reading.distance < NEARBY_METERS && Math.abs(reading.rise) < NEARBY_RISE_METERS
+  const points = (reading.relative ?? reading.bearing) !== null
+  if (nearby) return { name, state: 'nearby' as const, points }
   // The walk along the route, and whether the route stops short of the target.
-  const path = local && target && route ? trackPath(local.position, target, route, game.unitsPerMeter) : null
+  const path = route && trackPath(local.position, target, route, game.unitsPerMeter)
   const walk = path && path.walkable > 0 ? pathLength(path.points, path.walkable) / game.unitsPerMeter : null
   const short = !!path && path.walkable < path.points.length - 1
   // From the surface, routes to an underground target end at its entrance on purpose.
-  const targetLayer = tracked.kind === 'pin' ? findPin(tracked.id)?.layer : tracked.kind === 'point' ? tracked.layer : undefined
-  const viaEntrance = short && local?.layer !== 'caves' && targetLayer === 'caves'
-  // Right under or over it (a ledge up a rope, a cave below) isn't there yet.
-  const nearby = reading !== null && reading.distance < NEARBY_METERS && Math.abs(reading.rise) < NEARBY_RISE_METERS
-  const step = path && !nearby ? nextStep(path) : null
+  const toCave = () => (tracked.kind === 'pin' ? findPin(tracked.id)?.layer : tracked.kind === 'point' ? tracked.layer : undefined) === 'caves'
+  const step = path && nextStep(path)
+  return {
+    name,
+    state: 'away' as const,
+    points,
+    /** No heading: the arrow goes by north. */
+    north: reading.relative === null,
+    distance: formatDistance(reading.distance, units),
+    walk: walk !== null && !short && walk > reading.distance * DETOUR ? formatDistance(walk, units) : null,
+    climb: Math.abs(reading.rise) >= 5 ? formatHeight(Math.abs(reading.rise), units) : null,
+    up: reading.rise > 0,
+    step: step && stepText(step, units, game.unitsPerMeter),
+    move: step && step.move,
+    short,
+    viaEntrance: short && local.layer !== 'caves' && toCave(),
+  }
+}
+
+/**
+ * Direction + distance to the tracked pin or player, relative to the camera. While not
+ * `active` (kept on the page out of sight) it stays as it was.
+ */
+export function Compass({ compact = false, interactive = true, active = true }: { compact?: boolean; interactive?: boolean; active?: boolean }) {
+  const units = useSettings((s) => s.ui.units)
+  const setTracked = useStore((s) => s.setTracked)
+  const text = useStoreWhile(active, useShallow((s: State) => compassText(s, units)))
+  const arrowRef = useRef<SVGSVGElement>(null)
+  const unwrappedAngle = useRef<number | null>(null)
+
+  useDrawn((s) => {
+    if (!active) return
+    const svg = arrowRef.current
+    const reading = svg && readingTo(s)
+    const angle = reading ? (reading.relative ?? reading.bearing) : null
+    if (!svg || angle === null) {
+      unwrappedAngle.current = null
+      return
+    }
+    // Never back to 0 past north: crossing it would spin the arrow the long way round.
+    const last = unwrappedAngle.current
+    unwrappedAngle.current = last === null ? angle : last + ((((angle - last) % 360) + 540) % 360) - 180
+    svg.style.transform = `rotate(${unwrappedAngle.current}deg)`
+  })
+
+  if (!text) return null
+  const { name, state, points, north, distance, walk, climb, up, step, move, short, viaEntrance } = text
+  const nearby = state === 'nearby'
   const dial = compact ? 52 : 76
 
   return (
@@ -83,48 +115,48 @@ export function Compass({ compact = false, interactive = true }: { compact?: boo
       <div className="relative grid shrink-0 place-items-center rounded-full border border-white/15 bg-white/5" style={{ width: dial, height: dial }}>
         {nearby ? (
           <span className="size-1/2 rounded-full bg-accent shadow-[0_0_18px_var(--color-accent)]" />
-        ) : rawAngle !== null ? (
+        ) : points ? (
           <svg ref={arrowRef} viewBox="0 0 40 40" className="size-[78%] transition-transform duration-150" aria-hidden="true">
             <path d="M20 3 L31 33 L20 26 L9 33 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
         ) : (
           <span className="text-[10px] text-ink-faint">…</span>
         )}
-        {reading?.relative === null && !nearby && <span className="absolute -top-0.5 text-[9px] font-bold text-ink-faint">N</span>}
+        {north && <span className="absolute -top-0.5 text-[9px] font-bold text-ink-faint">N</span>}
       </div>
       <div className="min-w-0">
         <div className={`truncate font-semibold ${compact ? 'max-w-[150px] text-[13px]' : 'max-w-[200px] text-[15px]'}`}>{name}</div>
         <div className="flex items-center gap-2 text-[12px] text-ink-dim">
-          {!local ? (
+          {state === 'waiting' ? (
             'Waiting for location…'
-          ) : !reading ? (
+          ) : state === 'lost' ? (
             'Target unavailable'
           ) : nearby ? (
             'You are here'
           ) : (
             <>
-              <span className="tabular-nums">{formatDistance(reading.distance, units)}</span>
-              {walk !== null && !short && walk > reading.distance * DETOUR && (
+              <span className="tabular-nums">{distance}</span>
+              {walk && (
                 <span className="tabular-nums text-ink-faint" title="Along the route">
-                  {formatDistance(walk, units)} by route
+                  {walk} by route
                 </span>
               )}
-              {Math.abs(reading.rise) >= 5 && (
+              {climb && (
                 <span className="flex items-center tabular-nums text-ink-faint">
-                  {reading.rise > 0 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
-                  {formatHeight(Math.abs(reading.rise), units)}
+                  {up ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
+                  {climb}
                 </span>
               )}
             </>
           )}
         </div>
-        {step && reading && (
+        {step && move && (
           <div className="flex items-center gap-1.5 text-[11px] text-ink-dim">
-            <span className="size-2 shrink-0 rounded-full" style={{ background: MOVE_COLORS[step.move] }} aria-hidden="true" />
-            {stepText(step, units, game.unitsPerMeter)}
+            <span className="size-2 shrink-0 rounded-full" style={{ background: MOVE_COLORS[move] }} aria-hidden="true" />
+            {step}
           </div>
         )}
-        {short && reading && !nearby && (
+        {short && (
           <div
             className="text-[11px] text-ink-faint"
             title={viaEntrance ? 'The route leads to the way in; inside, it carries on from there' : "There's no walking route the rest of the way: it may take a climb, a rope or a jump"}

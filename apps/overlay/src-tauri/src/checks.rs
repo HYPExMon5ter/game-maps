@@ -3,7 +3,6 @@
 //! - the game uses exclusive fullscreen (no window can be drawn over it).
 
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -14,6 +13,7 @@ use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_F
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 use crate::link::AgentLink;
+use crate::lock;
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct SetupChecks {
@@ -44,9 +44,9 @@ static PROCESS_CACHE: LazyLock<Mutex<Option<CachedProcess>>> = LazyLock::new(Mut
 pub fn current(app: &AppHandle) -> SetupChecks {
     let status = app.state::<Arc<AgentLink>>().status();
     let Some(pid) = status.pid else { return SetupChecks::default() };
-    let exclusive_fullscreen = matches!(*app.state::<FullscreenWatch>().0.lock().unwrap_or_else(|e| e.into_inner()), Some((p, true)) if p == pid);
+    let exclusive_fullscreen = matches!(*lock(&app.state::<FullscreenWatch>().0), Some((p, true)) if p == pid);
     let (needs_admin, steam_build) = {
-        let mut cache = PROCESS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = lock(&PROCESS_CACHE);
         if cache.as_ref().is_none_or(|c| c.pid != pid) {
             let needs_admin = !*SELF_ELEVATED && is_elevated(pid).unwrap_or(false);
             let app_id = status.game_id.as_deref().and_then(|id| app.state::<crate::Registry>().0.iter().find(|g| g.id == id)?.steam_app_id);
@@ -64,21 +64,14 @@ pub fn current(app: &AppHandle) -> SetupChecks {
     SetupChecks { needs_admin, exclusive_fullscreen, map_outdated }
 }
 
-pub fn start_fullscreen_watch(app: AppHandle) {
-    std::thread::Builder::new()
-        .name("fullscreen-watch".into())
-        .spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(1));
-            let Some(pid) = app.state::<Arc<AgentLink>>().status().pid else { continue };
-            if foreground_pid() == Some(pid) {
-                let exclusive = unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
-                *app.state::<FullscreenWatch>().0.lock().unwrap() = Some((pid, exclusive));
-            }
-        })
-        .expect("spawn fullscreen watcher");
+/// Notes whether the game `pid`, which is in front now, uses exclusive fullscreen.
+pub fn sample_fullscreen(app: &AppHandle, pid: u32) {
+    let exclusive = unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
+    *lock(&app.state::<FullscreenWatch>().0) = Some((pid, exclusive));
 }
 
-fn foreground_pid() -> Option<u32> {
+/// The process whose window is in front.
+pub fn foreground_pid() -> Option<u32> {
     let fg = unsafe { GetForegroundWindow() };
     if fg.is_invalid() {
         return None;

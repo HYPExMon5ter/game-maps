@@ -39,6 +39,47 @@ export function emptyFog(p: Projection, unitsPerMeter: number): Fog {
   return { cell, minEast: p.minEast, minNorth: p.minNorth, width, height, bits: new Uint8Array(Math.ceil((width * height) / 8)) }
 }
 
+/**
+ * How many cells each bitmap has explored, kept up to date by what changes one (`reveal`,
+ * `mergeFog`, `clearFog`): counting half a megabyte of bits again for every step is wasted.
+ */
+const exploredCounts = new WeakMap<Uint8Array, number>()
+
+function countBits(bits: Uint8Array): number {
+  let n = 0
+  for (let i = 0; i < bits.length; i++) {
+    let b = bits[i]
+    if (b === 0) continue
+    b -= (b >> 1) & 0x55
+    b = (b & 0x33) + ((b >> 2) & 0x33)
+    n += (b + (b >> 4)) & 0x0f
+  }
+  return n
+}
+
+/** How many cells have been explored. Counted once per bitmap, then kept. */
+export function exploredCount(fog: Fog): number {
+  let count = exploredCounts.get(fog.bits)
+  if (count === undefined) {
+    count = countBits(fog.bits)
+    exploredCounts.set(fog.bits, count)
+  }
+  return count
+}
+
+/** A copy that stays as it is while `fog` goes on changing. */
+export function copyFog(fog: Fog): Fog {
+  const bits = fog.bits.slice()
+  exploredCounts.set(bits, exploredCount(fog))
+  return { ...fog, bits }
+}
+
+/** Forgets everything explored, in place. */
+export function clearFog(fog: Fog) {
+  fog.bits.fill(0)
+  exploredCounts.set(fog.bits, 0)
+}
+
 export function isExplored(fog: Fog, col: number, row: number): boolean {
   if (col < 0 || row < 0 || col >= fog.width || row >= fog.height) return false
   const i = row * fog.width + col
@@ -53,7 +94,8 @@ export function reveal(fog: Fog, east: number, north: number, radius: number): b
   const cx = (east - fog.minEast) / fog.cell
   const cy = (north - fog.minNorth) / fog.cell
   const r = radius / fog.cell
-  let changed = false
+  const before = exploredCount(fog)
+  let revealed = 0
   for (let row = Math.max(0, Math.floor(cy - r)); row <= Math.min(fog.height - 1, Math.ceil(cy + r)); row++) {
     for (let col = Math.max(0, Math.floor(cx - r)); col <= Math.min(fog.width - 1, Math.ceil(cx + r)); col++) {
       const dx = col + 0.5 - cx
@@ -63,11 +105,12 @@ export function reveal(fog: Fog, east: number, north: number, radius: number): b
       const mask = 1 << (i & 7)
       if (!(fog.bits[i >> 3] & mask)) {
         fog.bits[i >> 3] |= mask
-        changed = true
+        revealed++
       }
     }
   }
-  return changed
+  if (revealed > 0) exploredCounts.set(fog.bits, before + revealed)
+  return revealed > 0
 }
 
 /** Whether the world point (east, north) is in an explored cell. Outside the map counts as unexplored. */
@@ -77,15 +120,7 @@ export function exploredAt(fog: Fog, east: number, north: number): boolean {
 
 /** Fraction of the map revealed, 0..1. */
 export function exploredFraction(fog: Fog): number {
-  let n = 0
-  for (const byte of fog.bits) {
-    let b = byte
-    while (b) {
-      b &= b - 1
-      n++
-    }
-  }
-  return n / (fog.width * fog.height)
+  return exploredCount(fog) / (fog.width * fog.height)
 }
 
 export function saveFog(fog: Fog): SavedFog {
@@ -94,11 +129,22 @@ export function saveFog(fog: Fog): SavedFog {
   return { cell: fog.cell, minEast: fog.minEast, minNorth: fog.minNorth, width: fog.width, height: fog.height, bits: btoa(binary) }
 }
 
-/** A saved fog as it was saved, whatever map it fits. */
+/** Base64 as bytes, or null if it isn't base64: it may have come from another player. */
+function base64Bytes(text: string): Uint8Array<ArrayBuffer> | null {
+  let binary: string
+  try {
+    binary = atob(text)
+  } catch {
+    return null
+  }
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/** A saved fog as it was saved, whatever map it fits. Damaged bits count as nothing explored. */
 export function savedToFog(saved: SavedFog): Fog {
-  const binary = atob(saved.bits)
-  const bits = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bits[i] = binary.charCodeAt(i)
+  const bits = base64Bytes(saved.bits) ?? new Uint8Array(Math.ceil((saved.width * saved.height) / 8))
   return { cell: saved.cell, minEast: saved.minEast, minNorth: saved.minNorth, width: saved.width, height: saved.height, bits }
 }
 
@@ -152,15 +198,17 @@ export function joinFogFiles(file: Uint8Array<ArrayBuffer>, other: Uint8Array): 
 
 /** Adds what `other` has explored to `fog`; true if that revealed anything. */
 export function mergeFog(fog: Fog, other: Fog): boolean {
-  if (other.bits.length !== fog.bits.length) return false
+  const { bits } = fog
+  if (other.bits.length !== bits.length) return false
   let changed = false
-  for (let i = 0; i < fog.bits.length; i++) {
-    const merged = fog.bits[i] | other.bits[i]
-    if (merged !== fog.bits[i]) {
-      fog.bits[i] = merged
+  for (let i = 0; i < bits.length; i++) {
+    const merged = bits[i] | other.bits[i]
+    if (merged !== bits[i]) {
+      bits[i] = merged
       changed = true
     }
   }
+  if (changed) exploredCounts.delete(bits)
   return changed
 }
 
@@ -169,34 +217,39 @@ export function loadFog(saved: SavedFog | null | undefined, blank: Fog): Fog {
   if (!saved || saved.cell !== blank.cell || saved.minEast !== blank.minEast || saved.minNorth !== blank.minNorth || saved.width !== blank.width || saved.height !== blank.height) {
     return blank
   }
-  const binary = atob(saved.bits)
-  if (binary.length !== blank.bits.length) return blank
-  const bits = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bits[i] = binary.charCodeAt(i)
-  return { ...blank, bits }
+  const bits = base64Bytes(saved.bits)
+  return bits && bits.length === blank.bits.length ? { ...blank, bits } : blank
+}
+
+/** A block of cells: `right` and `bottom` are one past the last. Row 0 is the south edge. */
+export interface CellRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
 }
 
 /**
- * The fog as RGBA pixels, north up (row 0 is the map's north edge): unexplored cells
- * opaque, explored ones clear.
+ * The smallest block holding every cell that differs between two bitmaps of the same grid,
+ * or null when none does.
  */
-export function fogPixels(fog: Fog, rgb: [number, number, number], target?: Uint8ClampedArray<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> {
-  const { width, height, bits } = fog
-  const out = target ?? new Uint8ClampedArray(new ArrayBuffer(width * height * 4))
-  const r = rgb[0]
-  const g = rgb[1]
-  const b = rgb[2]
-  for (let row = 0; row < height; row++) {
-    const bitRow = row * width
-    let o = (height - 1 - row) * width * 4
-    for (let col = 0; col < width; col++) {
-      const idx = bitRow + col
-      out[o] = r
-      out[o + 1] = g
-      out[o + 2] = b
-      out[o + 3] = (bits[idx >> 3] & (1 << (idx & 7))) !== 0 ? 0 : 255
-      o += 4
+export function changedCells(a: Uint8Array, b: Uint8Array, width: number, height: number): CellRect | null {
+  let left = width
+  let right = 0
+  let top = height
+  let bottom = 0
+  for (let i = 0; i < a.length; i++) {
+    let diff = a[i] ^ b[i]
+    for (let cell = i * 8; diff !== 0; diff >>= 1, cell++) {
+      if (!(diff & 1)) continue
+      const col = cell % width
+      const row = (cell - col) / width
+      if (row >= height) break // padding after the last cell
+      if (col < left) left = col
+      if (col >= right) right = col + 1
+      if (row < top) top = row
+      if (row >= bottom) bottom = row + 1
     }
   }
-  return out
+  return right > left ? { left, top, right, bottom } : null
 }

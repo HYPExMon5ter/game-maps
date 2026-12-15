@@ -7,25 +7,27 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{
     PlaceInfo,
-    decode_line, encode_line, pipe_name, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, TeleportTarget,
+    decode_line, encode_line_into, pipe_name, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, TeleportTarget,
     GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::analytics::{self, Feature, HookFailure};
 use crate::games::{self, GameEntry};
 use crate::injector::{self, InjectError};
+use crate::lock;
 use crate::map_window;
+use crate::mappacks;
 use crate::overlay;
 use crate::settings::{self, HookMode};
 use crate::worldmaps;
@@ -33,9 +35,14 @@ use crate::worldmaps;
 pub const SNAPSHOT_HZ: u32 = 30;
 /// Sampling while nothing is on screen: the agent samples on the game's main thread.
 pub const HIDDEN_SNAPSHOT_HZ: u32 = 2;
-/// How often running games are looked for while none is: walking the process list is the
-/// one thing the app does all the time.
-const GAME_SCAN_INTERVAL: Duration = Duration::from_secs(3);
+/// How often running games are looked for while none is. Mostly they're found as soon as
+/// their window comes to the front (see [`AgentLink::look_for_games`]); this is for one that
+/// starts behind something else.
+const GAME_SCAN_INTERVAL: Duration = Duration::from_secs(15);
+/// How much of what the agent sends is read at once: most messages fit.
+const READ_BUFFER: usize = 64 * 1024;
+/// A world export runs to many megabytes: the room it took isn't kept past this.
+const MAX_RETAINED_BUFFER: usize = 1024 * 1024;
 /// How long a write to the agent may take before the session counts as lost.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const TELEPORT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -114,15 +121,36 @@ impl Feed {
 }
 
 /// The windows that hear about what the agent just sent, and how.
-fn deliveries(app: &AppHandle, inner: &mut Inner) -> Vec<(&'static str, Delivery)> {
+type Deliveries = [(&'static str, Option<Delivery>); 2];
+
+fn deliveries(app: &AppHandle, inner: &mut Inner) -> Deliveries {
     let now = Instant::now();
     // Out of sight, a slow trickle keeps the overlay's background features (marking
     // collectibles found, recording explored areas) working without busy-updating it.
-    let overlay = inner.overlay_feed.next(overlay::is_visible(app), Some(HIDDEN_SNAPSHOT_INTERVAL), now);
+    let overlay = inner.overlay_feed.next(overlay::is_shown(app), Some(HIDDEN_SNAPSHOT_INTERVAL), now);
     // The same for the map window while it's minimized: it records the path walked, and
     // comes back showing where the player is even if the game says nothing more just then.
-    let map_window = inner.map_window_feed.next(map_window::is_shown(app), map_window::is_open(app).then_some(HIDDEN_SNAPSHOT_INTERVAL), now);
-    [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)].into_iter().filter_map(|(label, how)| Some((label, how?))).collect()
+    let map_window = inner.map_window_feed.next(map_window::is_shown(), map_window::is_open().then_some(HIDDEN_SNAPSHOT_INTERVAL), now);
+    [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)]
+}
+
+/// Sends `windows` what they're due: the update as the agent wrote it, `as_sent`, or the
+/// world as it is now. Each is put into words once, however many windows get it.
+fn deliver(app: &AppHandle, windows: Deliveries, as_sent: Option<&[u8]>, whole: &WorldSnapshot) {
+    let mut written = None;
+    for (window, how) in windows {
+        let Some(how) = how else { continue };
+        let sent = match (how, as_sent) {
+            (Delivery::AsSent, Some(update)) => app.emit_str_to(window, UPDATE_EVENT, String::from_utf8_lossy(update).into_owned()),
+            _ => {
+                let whole: &String = written.get_or_insert_with(|| serde_json::to_string(whole).expect("a snapshot always serializes"));
+                app.emit_str_to(window, SNAPSHOT_EVENT, whole.clone())
+            }
+        };
+        if let Err(e) = sent {
+            log::warn!("could not update {window}: {e}");
+        }
+    }
 }
 
 /// The world the game has loaded.
@@ -198,8 +226,8 @@ pub struct AgentLog {
 
 struct Inner {
     status: LinkStatus,
-    snapshot: Option<WorldSnapshot>,
-    sender: Option<mpsc::UnboundedSender<AppMessage>>,
+    snapshot: Option<Arc<WorldSnapshot>>,
+    sender:Option<mpsc::UnboundedSender<AppMessage>>,
     /// Where the player was before each teleport this session (most recent last).
     teleported_from: Vec<(Vec3, WorldLayer)>,
     /// Counts the times `teleported_from` started over (another world, another session):
@@ -208,8 +236,6 @@ struct Inner {
     /// What the overlay and the map window have been sent of `snapshot`.
     overlay_feed: Feed,
     map_window_feed: Feed,
-    /// Last message from the agent.
-    last_message: Option<Instant>,
     /// The world the player is in, for telling when they're in another one.
     world: Option<LoadedWorld>,
     /// Outlives the agent connection (see `keep_joined_world`).
@@ -263,6 +289,9 @@ pub struct AgentLink {
     staged: Mutex<Option<PathBuf>>,
     /// Wakes the link loop early (connect requests, hook mode changes).
     wake: Notify,
+    started: Instant,
+    /// When the agent last sent something, in milliseconds after `started`.
+    heard_at: AtomicU64,
     /// Each answer is the note on what the game did instead, if anything.
     teleports: Pending<Option<String>>,
     exports: Pending<WorldExport>,
@@ -288,13 +317,13 @@ impl<T> Default for Pending<T> {
 impl<T> Pending<T> {
     /// Hands the agent's answer to whoever is waiting for it (unless they gave up).
     fn resolve(&self, request_id: u32, result: Option<T>, error: Option<String>, fallback: &str) {
-        if let Some(tx) = self.0.lock().unwrap().remove(&request_id) {
+        if let Some(tx) = lock(&self.0).remove(&request_id) {
             let _ = tx.send(result.ok_or_else(|| error.unwrap_or_else(|| fallback.into())));
         }
     }
 
     fn fail_all(&self, error: &str) {
-        for (_, tx) in self.0.lock().unwrap().drain() {
+        for (_, tx) in lock(&self.0).drain() {
             let _ = tx.send(Err(error.into()));
         }
     }
@@ -318,7 +347,6 @@ impl AgentLink {
                 history_of: 0,
                 overlay_feed: Feed::default(),
                 map_window_feed: Feed::default(),
-                last_message: None,
                 world: None,
                 joined_world: None,
                 route: None,
@@ -326,6 +354,8 @@ impl AgentLink {
             control: Mutex::new(Control::default()),
             staged: Mutex::new(None),
             wake: Notify::new(),
+            started: Instant::now(),
+            heard_at: AtomicU64::new(0),
             teleports: Pending::default(),
             exports: Pending::default(),
             world_maps: Pending::default(),
@@ -338,6 +368,7 @@ impl AgentLink {
             next_request: AtomicU32::new(1),
         });
         let l = link.clone();
+        let config = Arc::new(config);
         // The link is what everything live depends on: if it ever panics, start it again.
         tauri::async_runtime::spawn(async move {
             loop {
@@ -353,17 +384,17 @@ impl AgentLink {
     }
 
     pub fn status(&self) -> LinkStatus {
-        self.inner.lock().unwrap().status.clone()
+        lock(&self.inner).status.clone()
     }
 
-    pub fn last_snapshot(&self) -> Option<WorldSnapshot> {
-        self.inner.lock().unwrap().snapshot.clone()
+    pub fn last_snapshot(&self) -> Option<Arc<WorldSnapshot>> {
+        lock(&self.inner).snapshot.clone()
     }
 
     /// Connects to the running game now, injecting the agent if needed.
     pub fn request_connect(&self) -> Result<(), String> {
         let pid = self.status().pid.ok_or("the game is not running")?;
-        let mut control = self.control.lock().unwrap();
+        let mut control = lock(&self.control);
         control.connect_requested = Some(pid);
         // Retry after a failed injection (`connect` won't load a copy that's still there).
         control.injected.remove(&pid);
@@ -376,27 +407,36 @@ impl AgentLink {
     pub fn disconnect(&self) -> Result<(), String> {
         let pid = self.status().pid.ok_or("the game is not running")?;
         {
-            let mut control = self.control.lock().unwrap();
+            let mut control = lock(&self.control);
             control.detached.insert(pid);
             control.injected.remove(&pid);
             control.connect_requested = None;
         }
-        if let Some(tx) = &self.inner.lock().unwrap().sender {
+        if let Some(tx) = &lock(&self.inner).sender {
             let _ = tx.send(AppMessage::Detach);
         }
         self.wake.notify_one();
         Ok(())
     }
 
-    /// How often the agent should sample the game.
-    pub fn set_stream_rate(&self, max_hz: u32) {
-        if let Some(tx) = &self.inner.lock().unwrap().sender {
+    /// What's on screen changed: `max_hz` is how often the agent should sample the game now.
+    /// A window that comes back gets what it missed right away, as a player standing still
+    /// gives the agent nothing more to say.
+    pub fn shown_changed(&self, app: &AppHandle, max_hz: u32) {
+        let mut inner = lock(&self.inner);
+        if let Some(tx) = &inner.sender {
             let _ = tx.send(AppMessage::SetStreamRate { max_hz });
         }
+        let Some(snapshot) = inner.snapshot.clone() else { return };
+        let mut missed = |feed: fn(&mut Inner) -> &mut Feed, shown: bool| (shown && feed(&mut inner).behind).then(|| feed(&mut inner).next(true, None, Instant::now())).flatten();
+        let overlay = missed(|i| &mut i.overlay_feed, overlay::is_shown(app));
+        let map_window = missed(|i| &mut i.map_window_feed, map_window::is_shown());
+        // Sent before letting go of the lock: the next update builds on this.
+        deliver(app, [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)], None, &snapshot);
     }
 
     pub fn map_opened(&self) {
-        if let Some(tx) = &self.inner.lock().unwrap().sender {
+        if let Some(tx) = &lock(&self.inner).sender {
             let _ = tx.send(AppMessage::MapOpened);
         }
     }
@@ -404,6 +444,23 @@ impl AgentLink {
     /// Re-evaluates hooking right away (e.g. after a hook mode change).
     pub fn wake(&self) {
         self.wake.notify_one();
+    }
+
+    /// A game's window came to the front: looks for it now, if none has been found yet.
+    /// (With one found, the wait may be for an attempt that failed, and means something.)
+    pub fn look_for_games(&self) {
+        if self.status().state == LinkState::WaitingForGame {
+            self.wake();
+        }
+    }
+
+    fn heard(&self) {
+        self.heard_at.store(self.started.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// How long the agent has been silent.
+    fn silent_for(&self) -> Duration {
+        self.started.elapsed().saturating_sub(Duration::from_millis(self.heard_at.load(Ordering::Relaxed)))
     }
 
     async fn idle(&self, duration: Duration) {
@@ -416,7 +473,7 @@ impl AgentLink {
     /// Sends new hotkeys to the agent if it is connected to `game_id`. New sessions
     /// read them from the settings.
     pub fn apply_hotkeys(&self, game_id: &str, hotkeys: Vec<Hotkey>) {
-        let inner = self.inner.lock().unwrap();
+        let inner = lock(&self.inner);
         if let (Some(tx), Some(current)) = (&inner.sender, &inner.status.game_id) {
             if current == game_id {
                 let _ = tx.send(AppMessage::SetHotkeys { hotkeys });
@@ -427,21 +484,20 @@ impl AgentLink {
     /// Whether the agent is connected and working (it can be connected with its frame
     /// hooks failing, or stuck). Without it, the map still opens as a plain map.
     pub fn is_live(&self) -> bool {
-        let inner = self.inner.lock().unwrap();
-        inner.status.state == LinkState::Connected && inner.last_message.is_some_and(|t| t.elapsed() < LIVE_TIMEOUT)
+        self.silent_for() < LIVE_TIMEOUT && lock(&self.inner).status.state == LinkState::Connected
     }
 
     /// Teleports the player, remembering where they were for [`AgentLink::teleport_back`].
     /// Answers with the game's note on what it did instead of an exact teleport, if any.
     pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<Option<String>, String> {
         let (from, world) = {
-            let inner = self.inner.lock().unwrap();
+            let inner = lock(&self.inner);
             (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer)), inner.history_of)
         };
         let note = self.send_teleport(target).await?;
         analytics::count(app, Feature::Teleport);
         if let Some(from) = from {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = lock(&self.inner);
             // Where they were is somewhere in the world they were in then.
             if inner.history_of == world {
                 if inner.teleported_from.len() == TELEPORT_HISTORY {
@@ -457,13 +513,13 @@ impl AgentLink {
     /// one teleport further back.
     pub async fn teleport_back(&self) -> Result<Option<String>, String> {
         let (from, world) = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = lock(&self.inner);
             (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
         };
         let (position, layer) = from;
         let result = self.send_teleport(TeleportTarget::Position { position, snap_to_ground: false, layer }).await;
         if result.is_err() {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = lock(&self.inner);
             // Still somewhere to go back to, unless the history has started over since.
             if inner.history_of == world {
                 inner.teleported_from.push(from);
@@ -474,11 +530,11 @@ impl AgentLink {
 
     /// How many teleports can be undone with [`AgentLink::teleport_back`].
     pub fn teleport_back_steps(&self) -> usize {
-        self.inner.lock().unwrap().teleported_from.len()
+        lock(&self.inner).teleported_from.len()
     }
 
     async fn send_teleport(&self, target: TeleportTarget) -> Result<Option<String>, String> {
-        if !self.inner.lock().unwrap().status.capabilities.is_some_and(|c| c.teleport) {
+        if !lock(&self.inner).status.capabilities.is_some_and(|c| c.teleport) {
             return Err("teleport is not supported for this game".into());
         }
         self.request(&self.teleports, TELEPORT_TIMEOUT, |request_id| AppMessage::Teleport { request_id, target }).await
@@ -491,7 +547,7 @@ impl AgentLink {
 
     /// The world the player is in.
     pub fn world(&self) -> Option<LoadedWorld> {
-        self.inner.lock().unwrap().world.clone()
+        lock(&self.inner).world.clone()
     }
 
     /// The world the player is in, as the map knows it.
@@ -526,7 +582,7 @@ impl AgentLink {
     }
 
     fn send(&self, message: AppMessage) -> Result<(), String> {
-        let inner = self.inner.lock().unwrap();
+        let inner = lock(&self.inner);
         let sender = inner.sender.as_ref().ok_or("not connected to the game")?;
         sender.send(message).map_err(|_| "connection closed".to_owned())
     }
@@ -534,11 +590,11 @@ impl AgentLink {
     /// A walking route from the player to `to` on the game's navigation mesh.
     pub async fn find_path(&self, to: Vec3) -> Result<PathInfo, String> {
         // Finding a route blocks the game's main thread: two windows can share one.
-        if let Some((_, _, path)) = self.inner.lock().unwrap().route.as_ref().filter(|(target, at, _)| *target == to && at.elapsed() < ROUTE_SHARED_FOR) {
+        if let Some((_, _, path)) = lock(&self.inner).route.as_ref().filter(|(target, at, _)| *target == to && at.elapsed() < ROUTE_SHARED_FOR) {
             return Ok(path.clone());
         }
         let path = self.request(&self.paths, PATH_TIMEOUT, |request_id| AppMessage::FindPath { request_id, to }).await?;
-        self.inner.lock().unwrap().route = Some((to, Instant::now(), path.clone()));
+        lock(&self.inner).route = Some((to, Instant::now(), path.clone()));
         Ok(path)
     }
 
@@ -573,18 +629,18 @@ impl AgentLink {
         impl<T> Drop for PendingGuard<'_, T> {
             fn drop(&mut self) {
                 if self.2 {
-                    self.0 .0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+                    lock(&self.0 .0).remove(&self.1);
                 }
             }
         }
         let request_id = self.next_request.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         {
-            let inner = self.inner.lock().unwrap();
+            let inner = lock(&self.inner);
             let sender = inner.sender.as_ref().ok_or("not connected to the game")?;
-            pending.0.lock().unwrap().insert(request_id, tx);
+            lock(&pending.0).insert(request_id, tx);
             if sender.send(make(request_id)).is_err() {
-                pending.0.lock().unwrap().remove(&request_id);
+                lock(&pending.0).remove(&request_id);
                 return Err("connection closed".into());
             }
         }
@@ -605,15 +661,16 @@ impl AgentLink {
 
     /// Counts `failure` once per game process.
     fn count_failure(&self, app: &AppHandle, game: &GameEntry, pid: u32, failure: HookFailure) {
-        if self.control.lock().unwrap().counted_failures.insert((pid, failure)) {
+        if lock(&self.control).counted_failures.insert((pid, failure)) {
             analytics::hook_failed(app, &game.id, failure);
         }
     }
 
     fn set_status(&self, app: &AppHandle, status: LinkStatus) {
         let changed = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = lock(&self.inner);
             let changed = inner.status.state != status.state
+                || inner.status.pid != status.pid
                 || inner.status.game_id != status.game_id
                 || inner.status.message != status.message
                 || inner.status.capabilities != status.capabilities;
@@ -622,32 +679,43 @@ impl AgentLink {
         };
         if changed {
             log::info!("agent link: {:?} {:?}", status.state, status.message);
+            if let (LinkState::Connecting | LinkState::Ready, Some(game)) = (status.state, &status.game_id) {
+                // A game just started: pick up a map published since the last check, and its
+                // map if there is none yet and the player wants the app connecting to it.
+                mappacks::sync_soon(app);
+                if settings::get(app).hook_mode(game) == HookMode::Auto {
+                    mappacks::request(app, game);
+                }
+            }
             let _ = app.emit("agent-status", status);
         }
     }
 
-    async fn run(self: Arc<Self>, app: AppHandle, config: LinkConfig) {
+    async fn run(self: Arc<Self>, app: AppHandle, config: Arc<LinkConfig>) {
         // Failed attempts in a row.
         let mut failures: u32 = 0;
         // The anti-cheat found in the running game's folder.
         let mut protection: Option<(u32, Option<&'static str>)> = None;
+        let names: Arc<[String]> = config.games.iter().map(|g| g.process.clone()).collect();
         loop {
-            let names: Vec<&str> = config.games.iter().map(|g| g.process.as_str()).collect();
-            let found = injector::find_first(&names).map(|(index, pid)| (&config.games[index], pid));
+            let found = {
+                let names = names.clone();
+                blocking(move || injector::find_first(&names)).await.map(|(index, pid)| (&config.games[index], pid))
+            };
             let Some((game, pid)) = found else {
                 analytics::game_closed(&app);
                 // The next game starts with a clean slate, not this one's long waits.
                 failures = 0;
-                *self.control.lock().unwrap() = Control::default();
+                *lock(&self.control) = Control::default();
                 // Places from a game that's gone mean nothing in the next one.
-                self.inner.lock().unwrap().teleported_from.clear();
+                lock(&self.inner).teleported_from.clear();
                 self.set_status(&app, LinkStatus { state: LinkState::WaitingForGame, game_id: None, pid: None, capabilities: None, message: None });
                 self.idle(GAME_SCAN_INTERVAL).await;
                 continue;
             };
             overlay::set_game_window(&app, pid);
             if protection.is_none_or(|(p, _)| p != pid) {
-                let found = injector::exe_path(pid).and_then(|exe| games::anti_cheat_for(&exe));
+                let found = blocking(move || injector::exe_path(pid).and_then(|exe| games::anti_cheat_for(&exe))).await;
                 if let Some(product) = found {
                     log::warn!("{}: {product} found, not connecting", game.id);
                 }
@@ -668,7 +736,7 @@ impl AgentLink {
             };
 
             let (may_inject, detached, requested) = {
-                let mut control = self.control.lock().unwrap();
+                let mut control = lock(&self.control);
                 if control.connect_requested.take() == Some(pid) {
                     control.detached.remove(&pid);
                     (true, false, true)
@@ -693,7 +761,7 @@ impl AgentLink {
                     let end = self.session(&app, game, pid, pipe, &expected_module).await;
                     if end == SessionEnd::AgentReplaced {
                         // The outdated agent unloads itself; inject the current one next.
-                        self.control.lock().unwrap().injected.remove(&pid);
+                        lock(&self.control).injected.remove(&pid);
                     }
                     let stable = started.elapsed() >= STABLE_SESSION;
                     if stable {
@@ -716,7 +784,7 @@ impl AgentLink {
                 Err(ConnectError::Starting) => {
                     // Keeps a Connect click waiting too, in games connected by hand.
                     if requested {
-                        self.control.lock().unwrap().connect_requested = Some(pid);
+                        lock(&self.control).connect_requested = Some(pid);
                     }
                     self.idle(Duration::from_secs(1)).await;
                     continue;
@@ -731,7 +799,7 @@ impl AgentLink {
                     self.set_status(&app, status(LinkState::Error, Some(message)));
                     // Keep trying, less often the longer it fails. The agent may have died:
                     // inject it again (`connect` skips this if it's still loaded).
-                    self.control.lock().unwrap().injected.remove(&pid);
+                    lock(&self.control).injected.remove(&pid);
                     self.idle(retry_delay(failures)).await;
                     failures = failures.saturating_add(1);
                 }
@@ -742,7 +810,7 @@ impl AgentLink {
 
     /// The agent build to inject, staged once: hashing it on every poll is wasted work.
     fn staged_agent(&self, config: &LinkConfig) -> Result<PathBuf, InjectError> {
-        let mut staged = self.staged.lock().unwrap();
+        let mut staged = lock(&self.staged);
         if let Some(dll) = staged.as_ref().filter(|p| p.exists()) {
             return Ok(dll.clone());
         }
@@ -754,7 +822,7 @@ impl AgentLink {
     /// Whether the game has been up long enough to inject into. An agent injected the
     /// moment the process starts can hang the game before its window ever opens.
     fn game_settled(&self, pid: u32) -> bool {
-        let mut control = self.control.lock().unwrap();
+        let mut control = lock(&self.control);
         if injector::main_window(pid).is_none() {
             control.window_seen = None;
             return false;
@@ -770,14 +838,17 @@ impl AgentLink {
 
     /// Connects to the agent in `pid`, injecting it first if allowed and needed. Also
     /// returns the file name of the current agent build, to detect outdated agents.
-    async fn connect(&self, pid: u32, config: &LinkConfig, may_inject: bool) -> Result<(NamedPipeClient, String), ConnectError> {
+    async fn connect(self: &Arc<Self>, pid: u32, config: &Arc<LinkConfig>, may_inject: bool) -> Result<(NamedPipeClient, String), ConnectError> {
         let name = pipe_name(pid);
-        let dll = self.staged_agent(config)?;
+        let dll = {
+            let (link, config) = (self.clone(), config.clone());
+            blocking(move || link.staged_agent(&config)).await?
+        };
         let expected = dll.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut deadline = Instant::now() + Duration::from_secs(2);
         loop {
             // The player disconnected while this was waiting.
-            if self.control.lock().unwrap().detached.contains(&pid) {
+            if lock(&self.control).detached.contains(&pid) {
                 return Err(ConnectError::NotLoaded);
             }
             match ClientOptions::new().open(&name) {
@@ -787,15 +858,19 @@ impl AgentLink {
                     if !may_inject {
                         return Err(ConnectError::NotLoaded);
                     }
-                    let injected = self.control.lock().unwrap().injected.contains(&pid);
-                    if !injected && !self.game_settled(pid) {
-                        return Err(ConnectError::Starting);
+                    let injected = lock(&self.control).injected.contains(&pid);
+                    if !injected {
+                        let link = self.clone();
+                        if !blocking(move || link.game_settled(pid)).await {
+                            return Err(ConnectError::Starting);
+                        }
                     }
-                    let first = self.control.lock().unwrap().injected.insert(pid);
+                    let first = lock(&self.control).injected.insert(pid);
                     if first {
                         // A second load of a loaded DLL does nothing but keep it from ever
                         // unloading. It may be waiting for the game's runtime: give it time.
-                        if injector::module_loaded(pid, &expected) == Some(true) {
+                        let module = expected.clone();
+                        if blocking(move || injector::module_loaded(pid, &module)).await == Some(true) {
                             log::info!("the agent is already in pid {pid}; waiting for it");
                         } else {
                             let dll = dll.clone();
@@ -821,9 +896,13 @@ impl AgentLink {
     }
 
     async fn session(&self, app: &AppHandle, game: &GameEntry, pid: u32, pipe: NamedPipeClient, expected_module: &str) -> SessionEnd {
-        let (read_half, mut write_half) = tokio::io::split(pipe);
-        let mut lines = BufReader::new(read_half).lines();
-        let (tx, mut rx) = mpsc::unbounded_channel::<AppMessage>();
+        let (read_half, write_half) = tokio::io::split(pipe);
+        let mut reader = BufReader::with_capacity(READ_BUFFER, read_half);
+        // What's been read of the next message. Kept when something else comes up before the
+        // rest of it does: only a whole one is ever cleared.
+        let mut line: Vec<u8> = Vec::new();
+        let (tx, rx) = mpsc::unbounded_channel::<AppMessage>();
+        let mut writer = tokio::spawn(write_messages(write_half, rx));
 
         let hotkeys = settings::get(app).hotkeys(game);
         for msg in [
@@ -833,11 +912,8 @@ impl AgentLink {
         ] {
             let _ = tx.send(msg);
         }
-        {
-            let mut inner = self.inner.lock().unwrap();
-            inner.sender = Some(tx);
-            inner.last_message = Some(Instant::now());
-        }
+        self.heard();
+        lock(&self.inner).sender = Some(tx);
 
         let mut end = SessionEnd::Disconnected;
         let mut replaced_module = None;
@@ -848,8 +924,8 @@ impl AgentLink {
                 _ = watchdog.tick() => {
                     // Only once snapshots have come: an agent that can't tick at all (an
                     // unknown game version) is connected, just not live.
-                    let inner = self.inner.lock().unwrap();
-                    let silent = inner.snapshot.as_ref().and(inner.last_message).map(|t| t.elapsed());
+                    let inner = lock(&self.inner);
+                    let silent = inner.snapshot.is_some().then(|| self.silent_for());
                     // A game it doesn't recognize is counted as that, on hello.
                     let no_data = inner.snapshot.is_none() && inner.status.state == LinkState::Connected && inner.status.message.is_none();
                     drop(inner);
@@ -858,39 +934,45 @@ impl AgentLink {
                     }
                     // Long main-thread operations (world map read, world export) legitimately
                     // pause snapshots past STALL_TIMEOUT.
-                    let busy_long_op = !self.exports.0.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
-                        || !self.world_maps.0.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+                    let busy_long_op = !lock(&self.exports.0).is_empty() || !lock(&self.world_maps.0).is_empty();
                     if !busy_long_op && silent.is_some_and(|t| t >= STALL_TIMEOUT) {
                         log::warn!("no word from the agent in {}: reconnecting", game.id);
                         end = SessionEnd::Stalled;
                         break;
                     }
                 }
-                msg = rx.recv() => {
-                    let Some(msg) = msg else { break };
-                    if !matches!(tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(&encode_line(&msg))).await, Ok(Ok(()))) {
+                // The game stopped taking what it's sent.
+                _ = &mut writer => break,
+                read = reader.read_until(b'\n', &mut line) => {
+                    if read.is_err() || line.last() != Some(&b'\n') {
                         break;
                     }
-                }
-                line = lines.next_line() => {
-                    let Ok(Some(line)) = line else { break };
-                    match decode_line::<AgentMessage>(line.as_bytes()) {
+                    match decode_line::<AgentMessage>(&line) {
                         Ok(AgentMessage::Hello { module, agent_version, .. }) if module.as_deref() != Some(expected_module) => {
                             log::info!("replacing outdated agent {agent_version} ({module:?}) with {expected_module}");
-                            let _ = tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(&encode_line(&AppMessage::Detach))).await;
+                            let _ = self.send(AppMessage::Detach);
                             end = SessionEnd::AgentReplaced;
                             replaced_module = module;
                             break;
                         }
-                        Ok(msg) => self.handle(app, game, pid, msg),
+                        Ok(msg) => self.handle(app, game, pid, msg, line.trim_ascii_end()),
                         Err(e) => log::warn!("bad agent message: {e}"),
+                    }
+                    line.clear();
+                    if line.capacity() > MAX_RETAINED_BUFFER {
+                        line.shrink_to(READ_BUFFER);
                     }
                 }
             }
         }
 
+        // An outdated agent still has to hear that it's to go. Otherwise nothing that's left
+        // matters, and a write that's stuck would keep the pipe from being opened again.
+        if end != SessionEnd::AgentReplaced {
+            writer.abort();
+        }
         {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = lock(&self.inner);
             inner.sender = None;
             inner.snapshot = None;
             // Whatever the next agent reports first, it isn't in this world until it says so.
@@ -914,8 +996,8 @@ impl AgentLink {
             let deadline = Instant::now() + AGENT_UNLOAD_TIMEOUT;
             loop {
                 tokio::time::sleep(Duration::from_millis(250)).await;
-                let gone = match &replaced_module {
-                    Some(m) => injector::module_loaded(pid, m) != Some(true),
+                let gone = match replaced_module.clone() {
+                    Some(m) => blocking(move || injector::module_loaded(pid, &m)).await != Some(true),
                     None => true,
                 };
                 if gone || Instant::now() > deadline || !injector::is_alive(pid) {
@@ -929,8 +1011,9 @@ impl AgentLink {
         end
     }
 
-    fn handle(&self, app: &AppHandle, game: &GameEntry, pid: u32, msg: AgentMessage) {
-        self.inner.lock().unwrap().last_message = Some(Instant::now());
+    /// `line` is the message as the agent wrote it.
+    fn handle(&self, app: &AppHandle, game: &GameEntry, pid: u32, msg: AgentMessage, line: &[u8]) {
+        self.heard();
         match msg {
             AgentMessage::Hello { protocol_version, agent_version, game: agent_game, capabilities, .. } => {
                 let (state, message) = if protocol_version != PROTOCOL_VERSION {
@@ -940,7 +1023,7 @@ impl AgentLink {
                     self.count_failure(app, game, pid, HookFailure::GameNotRecognized);
                     (LinkState::Connected, Some("live features are not available for this game yet".into()))
                 } else {
-                    if self.control.lock().unwrap().counted_connected.insert(pid) {
+                    if lock(&self.control).counted_connected.insert(pid) {
                         analytics::game_connected(app, &game.id);
                     }
                     (LinkState::Connected, None)
@@ -949,7 +1032,7 @@ impl AgentLink {
                 self.set_status(app, LinkStatus { state, game_id: Some(game.id.clone()), pid: Some(pid), capabilities: Some(capabilities), message });
             }
             AgentMessage::Snapshot(mut snap) => {
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = lock(&self.inner);
                 let agent_id = snap.world.as_ref().map(|w| w.id.clone());
                 keep_joined_world(&mut inner.joined_world, pid, &mut snap);
                 let world = snap.world.as_ref().zip(agent_id).map(|(w, agent_id)| LoadedWorld { id: w.id.clone(), agent_id });
@@ -965,36 +1048,25 @@ impl AgentLink {
                         worldmaps::refresh_soon(app, &game.id, &world);
                     }
                 }
-                // Copied only for a window that gets it. A whole snapshot is whole either way.
+                // Not passed on as it came: `keep_joined_world` may have changed it.
                 let windows = deliveries(app, &mut inner);
-                if windows.is_empty() {
-                    inner.snapshot = Some(*snap);
-                } else {
-                    inner.snapshot = Some((*snap).clone());
-                    drop(inner);
-                    for (window, _) in windows {
-                        let _ = app.emit_to(window, SNAPSHOT_EVENT, &snap);
-                    }
-                }
+                let snap: Arc<WorldSnapshot> = Arc::from(snap);
+                inner.snapshot = Some(snap.clone());
+                drop(inner);
+                deliver(app, windows, None, &snap);
             }
             AgentMessage::SnapshotUpdate(update) => {
-                let mut inner = self.inner.lock().unwrap();
+                let mut inner = lock(&self.inner);
                 if inner.snapshot.is_none() {
                     return;
                 }
                 let windows = deliveries(app, &mut inner);
                 let Some(snapshot) = inner.snapshot.as_mut() else { return };
-                let wanted = |how: Delivery| windows.iter().any(|(_, h)| *h == how);
-                let as_sent = wanted(Delivery::AsSent).then(|| update.clone());
-                update.apply(snapshot);
-                let whole = wanted(Delivery::Whole).then(|| snapshot.clone());
+                // Copies it only if someone's still holding on to the last one.
+                update.apply(Arc::make_mut(snapshot));
+                let snapshot = snapshot.clone();
                 drop(inner);
-                for (window, how) in windows {
-                    let _ = match how {
-                        Delivery::AsSent => app.emit_to(window, UPDATE_EVENT, &as_sent),
-                        Delivery::Whole => app.emit_to(window, SNAPSHOT_EVENT, &whole),
-                    };
-                }
+                deliver(app, windows, Some(line), &snapshot);
             }
             AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap } => overlay::toggle(app),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomIn } => overlay::zoom(app, 1),
@@ -1043,6 +1115,28 @@ impl AgentLink {
                 }
                 let _ = app.emit("agent-log", AgentLog { level, message });
             }
+        }
+    }
+}
+
+/// Runs `f`, which waits on Windows or the disk, where it doesn't hold up everything else.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(result) => result,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        // The app is closing: so is whoever asked.
+        Err(_) => std::future::pending().await,
+    }
+}
+
+/// Writes the app's messages to the agent until there are no more to come, or one can't be
+/// delivered.
+async fn write_messages(mut pipe: impl AsyncWrite + Unpin, mut messages: mpsc::UnboundedReceiver<AppMessage>) {
+    let mut line = Vec::new();
+    while let Some(message) = messages.recv().await {
+        encode_line_into(&message, &mut line);
+        if !matches!(tokio::time::timeout(WRITE_TIMEOUT, pipe.write_all(&line)).await, Ok(Ok(()))) {
+            return;
         }
     }
 }
@@ -1125,6 +1219,48 @@ mod tests {
         assert_eq!(feed.next(false, trickle, start + Duration::from_millis(500)), Some(Delivery::Whole));
         assert_eq!(feed.next(false, trickle, start + Duration::from_millis(600)), None);
         assert_eq!(feed.next(true, trickle, start + Duration::from_millis(633)), Some(Delivery::Whole));
+    }
+
+    #[test]
+    fn updates_are_passed_on_as_the_agent_wrote_them() {
+        // What the windows get is the agent's own line, so it has to read as an update there:
+        // the same fields, plus the message's `type`.
+        let update = game_maps_protocol::SnapshotUpdate {
+            frame: 7,
+            local: None,
+            others: Vec::new(),
+            markers: None,
+            creatures: None,
+            companions: Vec::new(),
+            environment: None,
+            dropped_bag: Some(Vec3 { x: 0.1, y: 2.0, z: -3.3 }),
+            dying: false,
+            indoors: true,
+            progress: None,
+            visited: None,
+        };
+        let line = game_maps_protocol::encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())));
+        let mut sent: serde_json::Value = serde_json::from_slice(line.trim_ascii_end()).unwrap();
+        assert_eq!(sent.as_object_mut().unwrap().remove("type"), Some("snapshot_update".into()));
+        // By text: the numbers are the agent's `f32`s.
+        assert_eq!(sent, serde_json::from_str::<serde_json::Value>(&serde_json::to_string(&update).unwrap()).unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_writer_sends_everything_and_stops() {
+        let (ours, theirs) = tokio::io::duplex(16);
+        let (tx, rx) = mpsc::unbounded_channel();
+        let writer = tokio::spawn(write_messages(ours, rx));
+        tx.send(AppMessage::MapOpened).unwrap();
+        tx.send(AppMessage::Detach).unwrap();
+        drop(tx);
+        let mut lines = BufReader::new(theirs).lines();
+        let mut got = Vec::new();
+        while let Some(line) = lines.next_line().await.unwrap() {
+            got.push(decode_line::<AppMessage>(line.as_bytes()).unwrap());
+        }
+        assert_eq!(got, [AppMessage::MapOpened, AppMessage::Detach]);
+        writer.await.unwrap();
     }
 
     #[test]

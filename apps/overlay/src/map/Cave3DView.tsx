@@ -28,6 +28,8 @@ const PLAYER_VIEW_DISTANCE = 90
 const PLAYER_VIEW_TILT = 0.8
 /** Furthest the camera stays when bringing a spot into view (meters). */
 const SHOW_DISTANCE = 120
+/** Models loaded at once, after the first. */
+const PARALLEL_LOADS = 4
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
 
@@ -101,8 +103,9 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
       else cave.frameMesh(first.id)
       useView3D.getState().setCurrent(first.id)
     }
-    void (async () => {
-      for (const info of order) {
+    const load = async (queue: Iterator<MeshInfo>) => {
+      for (let next = queue.next(); !next.done; next = queue.next()) {
+        const info = next.value
         if (cave.hasMesh(info.id)) continue
         try {
           const [mesh, water] = await Promise.all([
@@ -124,6 +127,12 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
         if (abort.signal.aborted) return
         frame()
       }
+    }
+    void (async () => {
+      await load(order.slice(0, 1).values())
+      if (abort.signal.aborted) return
+      const queue = order.slice(1).values()
+      for (let i = 0; i < PARALLEL_LOADS; i++) void load(queue)
     })()
     if (data.terrain) {
       void wholeMapTile(game.id, data.terrain, gameMap.projection).then((g) => {

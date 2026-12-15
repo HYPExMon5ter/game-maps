@@ -1,6 +1,7 @@
 // A game's checklist of key items, from `game.json`, linked to their pins.
 
 import type { Pin } from './game'
+import { foundSet } from './lookup'
 
 /** An entry as `game.json` lists it. */
 export interface ChecklistEntry {
@@ -21,11 +22,30 @@ export interface ChecklistRow {
   pins: Pin[]
 }
 
-export function checklistRows(entries: ChecklistEntry[], pins: Pin[], found: Iterable<string>, progress: string[] = []): ChecklistRow[] {
-  const isFound = new Set(found)
+/** Where the game's own pins are in the list, by name: every entry asks, and there are thousands. */
+const placesByName = new WeakMap<Pin[], Map<string, number[]>>()
+
+function placesOf(pins: Pin[]): Map<string, number[]> {
+  let places = placesByName.get(pins)
+  if (!places) {
+    places = new Map()
+    for (let i = 0; i < pins.length; i++) {
+      if (pins[i].custom) continue
+      const same = places.get(pins[i].name)
+      if (same) same.push(i)
+      else places.set(pins[i].name, [i])
+    }
+    placesByName.set(pins, places)
+  }
+  return places
+}
+
+export function checklistRows(entries: ChecklistEntry[], pins: Pin[], found: readonly string[], progress: string[] = []): ChecklistRow[] {
+  const isFound = foundSet(found)
+  const places = placesOf(pins)
   return entries.map((entry) => {
-    const names = new Set(entry.pins)
-    const matching = pins.filter((p) => !p.custom && names.has(p.name))
+    // In the order the map lists them, whatever the names' order.
+    const matching = [...new Set(entry.pins)].flatMap((name) => places.get(name) ?? []).sort((a, b) => a - b).map((i) => pins[i])
     const done = entry.key ? progress.includes(entry.key) : matching.some((p) => isFound.has(p.id))
     return { name: entry.name, done, note: entry.note, pins: matching }
   })

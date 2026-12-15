@@ -42,18 +42,19 @@ pub enum InjectError {
 
 /// Finds the running process for the earliest of `exe_names` that's running, as its index
 /// and pid. One pass over the process list, which is the slow part, whatever their number.
-pub fn find_first(exe_names: &[&str]) -> Option<(usize, u32)> {
+pub fn find_first<S: AsRef<str>>(exe_names: &[S]) -> Option<(usize, u32)> {
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
         let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut found: Option<(usize, u32)> = None;
         if Process32FirstW(snap, &mut entry).is_ok() {
             loop {
-                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-                let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-                if let Some(index) = exe_names.iter().position(|exe| name.eq_ignore_ascii_case(exe)) {
-                    if found.is_none_or(|(best, _)| index < best) {
-                        found = Some((index, entry.th32ProcessID));
+                // Only names that would beat the one found.
+                let better = &exe_names[..found.map_or(exe_names.len(), |(best, _)| best)];
+                if let Some(index) = better.iter().position(|exe| same_name(&entry.szExeFile, exe.as_ref())) {
+                    found = Some((index, entry.th32ProcessID));
+                    if index == 0 {
+                        break;
                     }
                 }
                 if Process32NextW(snap, &mut entry).is_err() {
@@ -64,6 +65,14 @@ pub fn find_first(exe_names: &[&str]) -> Option<(usize, u32)> {
         let _ = CloseHandle(snap);
         found
     }
+}
+
+/// Whether a file name as Windows gives it (UTF-16, ended by a zero) is `name`, ignoring
+/// ASCII case as Windows does.
+fn same_name(wide: &[u16], name: &str) -> bool {
+    let wide = wide.iter().copied().take_while(|&c| c != 0);
+    let chars = char::decode_utf16(wide).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER));
+    chars.map(|c| c.to_ascii_lowercase()).eq(name.chars().map(|c| c.to_ascii_lowercase()))
 }
 
 /// How often a process's module list is asked for before giving up, and how long between.
@@ -89,8 +98,7 @@ pub fn module_loaded(pid: u32, file_name: &str) -> Option<bool> {
             return None;
         }
         loop {
-            let len = entry.szModule.iter().position(|&c| c == 0).unwrap_or(entry.szModule.len());
-            if String::from_utf16_lossy(&entry.szModule[..len]).eq_ignore_ascii_case(file_name) {
+            if same_name(&entry.szModule, file_name) {
                 return Some(true);
             }
             if Module32NextW(snap, &mut entry).is_err() {
@@ -218,11 +226,10 @@ pub fn inject(pid: u32, dll: &Path) -> Result<(), InjectError> {
             }
             let mut code = 0u32;
             GetExitCodeThread(thread, &mut code).map_err(InjectError::Win32)?;
-            // Exit code is the low 32 bits of the loaded module handle; 0 means failure.
-            if code == 0 {
-                return Err(InjectError::LoadFailed);
-            }
-            Ok(())
+            // The exit code is only the low half of the module's address, or 0 if it didn't
+            // load. An address can end in 32 zero bits too: then the module is there.
+            let loaded = code != 0 || dll.file_name().is_some_and(|name| module_loaded(pid, &name.to_string_lossy()) == Some(true));
+            loaded.then_some(()).ok_or(InjectError::LoadFailed)
         })();
         if !still_loading {
             let _ = VirtualFreeEx(process, remote, 0, MEM_RELEASE);
@@ -257,6 +264,17 @@ mod tests {
         assert_eq!(find_first(&[&name]).map(|(index, _)| index), Some(0));
         assert_eq!(find_first(&[missing, &name]).map(|(index, _)| index), Some(1));
         assert!(find_first(&[missing]).is_none());
+    }
+
+    #[test]
+    fn names_match_whatever_their_case() {
+        let wide = |s: &str| s.encode_utf16().chain([0, 'x' as u16]).collect::<Vec<u16>>();
+        assert!(same_name(&wide("Valheim.EXE"), "valheim.exe"));
+        assert!(same_name(&wide("Café.exe"), "CAFé.exe"));
+        assert!(!same_name(&wide("valheim.exe"), "valheim.ex"));
+        assert!(!same_name(&wide("valheim.ex"), "valheim.exe"));
+        // A buffer filled to the end has no zero.
+        assert!(same_name(&"a.exe".encode_utf16().collect::<Vec<u16>>(), "A.exe"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pinsReached, reachInputs, sameInputs } from './autoFound'
+import { pinsReached, ReachInputs } from './autoFound'
 import type { Category, Pin } from './game'
 import type { LocalPlayer } from './protocol'
 import type { Projection } from './projection'
@@ -38,30 +38,41 @@ describe('pinsReached', () => {
   })
 })
 
-describe('reachInputs', () => {
+describe('ReachInputs', () => {
   const pins = [pin('edge', 'weapon', 2.6, 0)]
   const found: string[] = []
-  const inputs = (local: LocalPlayer, over: { pins?: Pin[]; found?: string[]; world?: string } = {}) =>
-    reachInputs(over.pins ?? pins, categories, over.found ?? found, over.world ?? 'sp:1', local, projection, 1)
+  type Over = { pins?: Pin[]; found?: string[]; world?: string }
+  const ask = (inputs: ReachInputs, local: LocalPlayer, over: Over = {}) =>
+    inputs.changed(over.pins ?? pins, categories, over.found ?? found, over.world ?? 'sp:1', local, projection)
 
   it('is the same while nothing a check goes by has changed', () => {
-    expect(sameInputs(inputs(at(0, 0)), inputs(at(0, 0)))).toBe(true)
-    expect(sameInputs(inputs(at(0, 0)), [])).toBe(false)
+    const inputs = new ReachInputs()
+    expect(ask(inputs, at(0, 0))).toBe(true)
+    expect(ask(inputs, at(0, 0))).toBe(false)
   })
 
   it('changes with the smallest step, so a pin edged into range is found', () => {
+    const inputs = new ReachInputs()
     const before = at(0, 0)
     const after = at(0.11, 0)
+    ask(inputs, before)
     expect(pinsReached(pins, categories, new Set(), before, projection, 1)).toEqual([])
-    expect(sameInputs(inputs(before), inputs(after))).toBe(false)
+    expect(ask(inputs, after)).toBe(true)
     expect(pinsReached(pins, categories, new Set(), after, projection, 1).map((p) => p.id)).toEqual(['edge'])
   })
 
   it('changes with the layer, the pins, what is found and the world', () => {
-    const here = inputs(at(0, 0))
-    expect(sameInputs(here, inputs(at(0, 0, 'caves')))).toBe(false)
-    expect(sameInputs(here, inputs(at(0, 0), { pins: [...pins] }))).toBe(false)
-    expect(sameInputs(here, inputs(at(0, 0), { found: ['edge'] }))).toBe(false)
-    expect(sameInputs(here, inputs(at(0, 0), { world: 'sp:2' }))).toBe(false)
+    const changes: [LocalPlayer, Over][] = [
+      [at(0, 0, 'caves'), {}],
+      [at(0, 0), { pins: [...pins] }],
+      [at(0, 0), { found: ['edge'] }],
+      [at(0, 0), { world: 'sp:2' }],
+    ]
+    for (const [local, over] of changes) {
+      const inputs = new ReachInputs()
+      ask(inputs, at(0, 0))
+      expect(ask(inputs, local, over)).toBe(true)
+      expect(ask(inputs, local, over)).toBe(false)
+    }
   })
 })

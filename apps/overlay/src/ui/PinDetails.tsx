@@ -1,11 +1,11 @@
 import { Check, Copy, LocateFixed, Navigation, Pencil, Send, Timer, Trash2, Zap } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { findPin, flyToPin, teleportToPin } from '../lib/actions'
-import { compassReading, formatDistance, type Units } from '../lib/compass'
+import { formatDistance, type Units } from '../lib/compass'
 import { depthText } from '../lib/depth'
 import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
-import type { Projection } from '../lib/projection'
+import { groundDistance, type Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
 import { readyPeers, shareTrack, targetOfPin, useSyncStore } from '../lib/sync/sync'
 import { formatRemaining } from '../lib/timers'
@@ -20,41 +20,49 @@ import { useSettings } from '../settings/store'
 /** Countdowns offered on a pin, in minutes. */
 const TIMER_MINUTES = [5, 15, 30, 60]
 
-/** Live distance readout isolated from PinDetails so 30 Hz player movement doesn't re-render the card. */
+/** How far away it is, on its own so the player moving doesn't redraw the card around it. */
 function PinDistance({ position, projection, unitsPerMeter, units }: { position: Vec3; projection: Projection; unitsPerMeter: number; units: Units }) {
-  const local = useStore((s) => s.snapshot?.local ?? null)
-  if (!local) return null
-  const reading = compassReading(projection, local, position, unitsPerMeter)
-  return <span className="tabular-nums"> · {formatDistance(reading.distance, units)} away</span>
+  const distance = useStore((s) => {
+    const local = s.snapshot?.local
+    return local ? formatDistance(groundDistance(projection, local.position, position) / unitsPerMeter, units) : null
+  })
+  return distance && <span className="tabular-nums"> · {distance} away</span>
 }
 
 /** The player's own note and countdown on a pin (any pin, not just their own). */
 function PinExtras({ pinId }: { pinId: string }) {
   const note = useStore((s) => s.user.notes[pinId] ?? '')
   const endsAt = useStore((s) => s.user.timers[pinId] ?? null)
-  const { setPinNote, setPinTimer } = useStore.getState()
-  const [draft, setDraft] = useState(note)
-  const draftRef = useRef(draft)
-  const savedRef = useRef(note)
+  const { setPinTimer } = useStore.getState()
+  const [draft, setDraft] = useState<string | null>(null)
+  // Typed here and not saved yet. Only that is ever saved from here: another window may be
+  // editing the note too, and this card closing mustn't put its older text back.
+  const unsaved = useRef<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
-  useEffect(() => {
-    draftRef.current = draft
-    savedRef.current = note
-  }, [draft, note])
+  const save = useCallback(() => {
+    const typed = unsaved.current?.trim()
+    unsaved.current = null
+    const s = useStore.getState()
+    if (typed !== undefined && typed !== (s.user.notes[pinId] ?? '')) s.setPinNote(pinId, typed)
+  }, [pinId])
 
   useEffect(() => {
-    if (draft === note) return
-    const t = setTimeout(() => setPinNote(pinId, draft.trim()), 400)
+    if (draft === null) return
+    const t = setTimeout(save, 400)
     return () => clearTimeout(t)
-  }, [draft, note, pinId, setPinNote])
+  }, [draft, save])
 
+  useEffect(() => save, [save])
+
+  // Changed elsewhere since it was typed here: show what it says now.
   useEffect(
-    () => () => {
-      const trimmed = draftRef.current.trim()
-      if (trimmed !== savedRef.current) setPinNote(pinId, trimmed)
-    },
-    [pinId, setPinNote],
+    () =>
+      useStore.subscribe((s, prev) => {
+        const now = s.user.notes[pinId]
+        if (now !== prev.user.notes[pinId] && unsaved.current === null) setDraft((d) => (d?.trim() === (now ?? '') ? d : null))
+      }),
+    [pinId],
   )
 
   useEffect(() => {
@@ -66,14 +74,14 @@ function PinExtras({ pinId }: { pinId: string }) {
     <div className="mt-3 space-y-2">
       <textarea
         rows={2}
-        value={draft}
+        value={draft ?? note}
         placeholder="Add a note…"
         aria-label="Your note on this pin"
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          const trimmed = draft.trim()
-          if (trimmed !== note) setPinNote(pinId, trimmed)
+        onChange={(e) => {
+          unsaved.current = e.target.value
+          setDraft(e.target.value)
         }}
+        onBlur={save}
         onKeyDown={(e) => e.stopPropagation()}
         className="w-full resize-none rounded-lg border border-line bg-black/30 px-2.5 py-1.5 text-[12.5px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
       />
@@ -146,6 +154,8 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const together = useSyncStore((s) => readyPeers(s).length > 0)
   const { selectPin, toggleFound, setTracked, deleteCustomPin, notify } = useStore.getState()
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
 
   const pin = id ? findPin(id) : undefined
   const category = pin && game ? game.categories.find((c) => c.id === pin.category) : undefined
@@ -161,9 +171,9 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const copyCoords = () => {
     void navigator.clipboard.writeText(`${pin.position.x.toFixed(1)}, ${pin.position.z.toFixed(1)}`)
     notify('Coordinates copied')
-    const currentId = pin.id
-    setCopiedId(currentId)
-    setTimeout(() => setCopiedId((prev) => (prev === currentId ? null : prev)), 1500)
+    setCopiedId(pin.id)
+    clearTimeout(copiedTimer.current)
+    copiedTimer.current = setTimeout(() => setCopiedId(null), 1500)
   }
 
   return (

@@ -25,11 +25,12 @@ mod gps;
 mod session;
 mod world;
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, WorldKind, LocalPlayer, Marker, MultiplayerSession, PathInfo, RemotePlayer, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
-use unity_runtime::{read_string, Class, Color, Field, ListLayout, ManagedObject, Method, Runtime, Vector3};
+use unity_runtime::{read_string, Class, Color, Field, ListLayout, ManagedObject, Method, Runtime, Vector3, WeakRef};
 
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
@@ -117,6 +118,8 @@ pub struct SonsOfTheForest {
     local: LocalMembers,
     remote: Option<RemoteMembers>,
     terrain: Option<TerrainMembers>,
+    /// The terrain last sampled and how high it sits, which never changes.
+    terrain_base: RefCell<Option<(WeakRef, f32)>>,
     chat_open: Option<Field>,
     caves: Option<caves::Caves>,
     export_job: Option<ExportJob>,
@@ -142,8 +145,9 @@ pub struct SonsOfTheForest {
     last_remote_refresh: Option<Instant>,
     others: Vec<RemotePlayer>,
     logged_player_shape: bool,
-    /// Transforms of the remote players, from the last remote refresh.
-    remote_transforms: Vec<usize>,
+    /// Addresses of the players' transforms and where they were, from the last remote
+    /// refresh. Only to compare with: the objects may be gone by now.
+    remote_transforms: Vec<(usize, Option<Vector3>)>,
     last_marker_refresh: Option<Instant>,
     markers: Vec<Marker>,
     last_creature_refresh: Option<Instant>,
@@ -278,6 +282,7 @@ impl SonsOfTheForest {
             local,
             remote,
             terrain,
+            terrain_base: RefCell::new(None),
             chat_open,
             caves,
             export_job: None,
@@ -400,13 +405,14 @@ impl SonsOfTheForest {
                 continue;
             };
             let Ok(transform) = cx.unity.game_object_transform(cx.rt, go) else { continue };
-            transforms.push(transform as usize);
+            let position = cx.unity.position(cx.rt, transform).ok();
+            transforms.push((transform as usize, position));
             if transform == local_transform {
                 continue;
             }
             // Only remote players carry this component; it also excludes the local player.
             let Ok(Some(setup)) = cx.unity.get_component(cx.rt, go, r.remote_setup) else { continue };
-            let Ok(pos) = cx.unity.position(cx.rt, transform) else { continue };
+            let Some(pos) = position else { continue };
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
             let name = r
                 .name
@@ -432,8 +438,9 @@ impl SonsOfTheForest {
     }
 
     unsafe fn refresh_markers(&mut self, cx: &Cx) {
-        let mut players: Vec<*mut ManagedObject> = self.remote_transforms.iter().map(|&t| t as *mut ManagedObject).collect();
-        players.push(self.local_transform(cx));
+        let mut players: Vec<(*mut ManagedObject, Option<Vector3>)> = self.remote_transforms.iter().map(|&(t, at)| (t as *mut ManagedObject, at)).collect();
+        let local = self.local_transform(cx);
+        players.push((local, cx.unity.position(cx.rt, local).ok()));
         let Some(gps) = self.gps.as_mut() else { return };
         match gps.read(cx.rt, cx.unity, &players) {
             Ok(markers) => self.markers = markers,
@@ -550,9 +557,17 @@ impl SonsOfTheForest {
         let mut p = at;
         let mut args = [&mut p as *mut Vector3 as *mut c_void];
         let h: f32 = cx.rt.unbox(cx.rt.invoke(&t.sample_height, terrain, &mut args).ok()?).ok()?;
-        let origin = cx.unity.component_transform(cx.rt, terrain).ok()?;
-        let base = cx.unity.position(cx.rt, origin).ok()?;
-        Some(base.y + h)
+        let mut known = self.terrain_base.borrow_mut();
+        let base = match &*known {
+            Some((of, base)) if of.get() == terrain => *base,
+            _ => {
+                let origin = cx.unity.component_transform(cx.rt, terrain).ok()?;
+                let base = cx.unity.position(cx.rt, origin).ok()?.y;
+                *known = cx.rt.weak_ref(terrain).map(|of| (of, base));
+                base
+            }
+        };
+        Some(base + h)
     }
 
     /// Puts the player at `dest` with the game's own teleport.
@@ -629,6 +644,10 @@ impl Provider for SonsOfTheForest {
         let now = Instant::now();
         if local.is_none() {
             self.others.clear();
+            // Addresses of objects that may be gone by the time there's a player again, and a
+            // spot in the world that's being left.
+            self.remote_transforms.clear();
+            self.landing = None;
             self.markers.clear();
             self.nearby.clear();
             self.session = None;

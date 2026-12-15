@@ -7,8 +7,10 @@ import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
-import { decodeFog, emptyFog, encodeFog, exploredAt, loadFog, mergeFog, reveal, saveFog, type Fog, type SavedFog } from '../lib/fog'
+import { clearFog, copyFog, decodeFog, emptyFog, encodeFog, exploredAt, exploredCount, loadFog, mergeFog, reveal, saveFog, type Fog, type SavedFog } from '../lib/fog'
 import { FRIENDS_CATEGORY, type Pin } from '../lib/game'
+import { foundSet } from '../lib/lookup'
+import { unlisten } from '../lib/unlisten'
 import { useSettings } from '../settings/store'
 import { deleteFogFile, FOG_SAVED, loadFogFile } from './persist'
 import { selectInShownWorld, useStore } from './store'
@@ -36,7 +38,7 @@ interface FogState {
 
 export const useFogStore = create<FogState>(() => ({ key: null, gameId: null, worldId: null, fog: null, version: 0, settled: null }))
 
-const settle = (fog: Fog | null): Fog | null => (fog ? { ...fog, bits: fog.bits.slice() } : null)
+const settle = (fog: Fog | null): Fog | null => (fog ? copyFog(fog) : null)
 
 /** How often pins in newly explored areas appear while exploring. */
 const SETTLE_MS = 2000
@@ -192,7 +194,7 @@ interface ResetRequest {
 /** The explored areas to send to others, once there are any. */
 export function currentFog(): SavedFog | null {
   const { fog } = useFogStore.getState()
-  return fog && fog.bits.some((b) => b !== 0) ? saveFog(fog) : null
+  return fog && exploredCount(fog) > 0 ? saveFog(fog) : null
 }
 
 /** Whether the fog that's loaded is this world's: while a world loads, it's still the last one's. */
@@ -238,7 +240,7 @@ async function forget({ gameId, worldId }: ResetRequest) {
   const key = keys.fog(gameId, worldId)
   const { fog } = useFogStore.getState()
   if (useFogStore.getState().key === key && fog) {
-    fog.bits.fill(0)
+    clearFog(fog)
     changed(true)
   }
   await dropPendingFog(gameId, worldId)
@@ -249,18 +251,19 @@ async function forget({ gameId, worldId }: ResetRequest) {
 /**
  * Whether fog of war hides a pin: a game pin in an unexplored part of the map, unless
  * it's found, tracked or selected. `null` while pins aren't hidden. Updates as the
- * player explores (every few seconds).
+ * player explores (every few seconds). Without `showSelected` the selected pin is hidden
+ * like any other: for what doesn't need to change with every pin clicked.
  */
-export function usePinFog(): ((pin: Pin) => boolean) | null {
+export function usePinFog(showSelected = true): ((pin: Pin) => boolean) | null {
   const enabled = useSettings((s) => s.ui.fogOfWar && s.ui.fogHidePins)
   const fog = useFogStore((s) => s.settled)
   const projection = useStore((s) => s.map?.projection ?? null)
   const found = useStore((s) => s.user.found)
   const tracked = useStore((s) => (s.tracked?.kind === 'pin' ? s.tracked.id : null))
-  const selected = useStore((s) => s.selectedPinId)
+  const selected = useStore((s) => (showSelected ? s.selectedPinId : null))
   return useMemo(() => {
     if (!enabled || !projection) return null
-    const isFound = new Set(found)
+    const isFound = foundSet(found)
     // Until the world's fog has loaded, nothing counts as explored (no spoiling flash).
     return (pin: Pin) =>
       !pin.custom &&
@@ -302,8 +305,8 @@ export function useFog(record: boolean) {
     }
     void save().then(reload)
     // Windows that don't record follow the one that does.
-    const unlisten = record ? null : listen<string>(FOG_SAVED, ({ payload }) => void (payload === key && reload()))
-    const unlistenReset = listen<string>(RESET, ({ payload }) => {
+    const listening = record ? [] : [listen<string>(FOG_SAVED, ({ payload }) => void (payload === key && reload()))]
+    const reset = listen<string>(RESET, ({ payload }) => {
       if (payload !== key) return
       dirty = false
       void reload()
@@ -311,17 +314,16 @@ export function useFog(record: boolean) {
     return () => {
       cancelled = true
       clearTimeout(retry)
-      void unlisten?.then((f) => f())
-      void unlistenReset.then((f) => f())
+      unlisten(...listening, reset)
     }
   }, [gameId, worldId, map, unitsPerMeter, record])
 
   useEffect(() => {
     if (!record) return
-    const unlisten = listen<ResetRequest>(RESET_REQUEST, ({ payload }) => {
+    const requests = listen<ResetRequest>(RESET_REQUEST, ({ payload }) => {
       forget(payload).catch((e: unknown) => logUiError(`could not reset explored areas: ${String(e)}`))
     })
-    return () => void unlisten.then((f) => f())
+    return () => unlisten(requests)
   }, [record])
 
   const revealMeters = useSettings((s) => s.ui.fogRadius)

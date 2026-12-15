@@ -11,6 +11,8 @@ import { backend } from '../backend'
 import { logUiError, logUiInfo } from '../errors'
 import type { Pin } from '../game'
 import type { Vec3, WorldLayer } from '../protocol'
+import { pinById } from '../lookup'
+import { unlisten } from '../unlisten'
 import { IS_MAP_WINDOW } from '../view'
 import { gameSettings } from '../../settings/model'
 import { useGameSetting, useSettings } from '../../settings/store'
@@ -261,12 +263,19 @@ function canTake(message: ProgressMessage): boolean {
   return inSharedWorld() && (message.type !== 'fog' || (!!game && fogLoadedFor(game.id, world.id)))
 }
 
-/** Adds what a friend found or explored to this world's. */
+/**
+ * Adds what a friend found or explored to this world's. It comes from someone else's app:
+ * something wrong with it is logged, and costs nothing else of what they sent.
+ */
 function takeProgress(message: ProgressMessage) {
-  if (message.type === 'fog') return mergeFriendFog(message.fog)
-  // Only this map's pins: what's kept is saved, and it comes from someone else.
-  const known = new Set(useStore.getState().gamePins.map((p) => p.id))
-  useStore.getState().markFound(message.ids.filter((id) => known.has(id)))
+  try {
+    if (message.type === 'fog') return mergeFriendFog(message.fog)
+    // Only this map's pins: what's kept is saved.
+    const { gamePins, markFound } = useStore.getState()
+    markFound(message.ids.filter((id) => pinById(gamePins, id)))
+  } catch (e) {
+    logUiError(`play together: could not add a friend's progress: ${String(e)}`)
+  }
 }
 
 /** The map has caught up with the game: what friends sent meanwhile goes in. Exported for tests. */
@@ -463,7 +472,7 @@ export function useSync() {
       if (s.world.id !== prev.world.id || s.snapshot?.world !== prev.snapshot?.world || s.gamePins !== prev.gamePins) takeHeldProgress()
       if (s.user.customPins !== prev.user.customPins) send({ type: 'pins', pins: mySharedPins() })
       // A world's locations can be read after friends have connected.
-      if (s.gamePins !== prev.gamePins) {
+      if (s.gamePins !== prev.gamePins && readyPeers(useSyncStore.getState()).length > 0) {
         const locations = locationsToShare()
         const key = locations?.length ? JSON.stringify(locations) : null
         if (key && key !== sentLocations && send({ type: 'locations', pins: locations ?? [] })) sentLocations = key
@@ -478,11 +487,13 @@ export function useSync() {
     const stopFog = useFogStore.subscribe((s, prev) => {
       if (s.key !== prev.key) takeHeldProgress()
     })
-    let sentFog: string | null = null
+    // The version of the explored areas last sent: writing them out to compare them is work.
+    let sentFog: number | null = null
     const fogTimer = setInterval(() => {
-      const fog = sharingProgress() ? currentFog() : null
-      if (!fog || fog.bits === sentFog) return
-      if (send({ type: 'fog', fog })) sentFog = fog.bits
+      const { version } = useFogStore.getState()
+      if (version === sentFog || !sharingProgress() || readyPeers(useSyncStore.getState()).length === 0) return
+      const fog = currentFog()
+      if (fog && send({ type: 'fog', fog })) sentFog = version
     }, FOG_SHARE_MS)
     return () => {
       active = false
@@ -520,8 +531,7 @@ export function useSync() {
     return () => {
       stop()
       stopPins()
-      void actions.then((f) => f())
-      void wanted.then((f) => f())
+      unlisten(actions, wanted)
     }
   }, [])
 }
@@ -533,8 +543,8 @@ export function useSyncMirror() {
       useSyncStore.setState(payload.sync)
       useStore.getState().setFriendPins(payload.friendPins)
     })
-    void state.then(() => emit(STATE_WANTED_EVENT))
-    return () => void state.then((f) => f())
+    state.then(() => emit(STATE_WANTED_EVENT)).catch((e: unknown) => logUiError(`play together: could not follow the overlay: ${String(e)}`))
+    return () => unlisten(state)
   }, [])
 }
 

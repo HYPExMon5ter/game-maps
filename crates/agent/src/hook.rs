@@ -35,13 +35,14 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use minhook::MinHook;
+use minhook::{MinHook, MH_STATUS};
 use unity_runtime::Runtime;
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible};
 
+use crate::gauge::Gauge;
 use crate::SHARED;
 
 /// Kind of hooked method, used to find the right overload.
@@ -82,7 +83,7 @@ static GAME_MAPS_HOOK_ORIGINALS: [AtomicUsize; SLOTS + 1] = [const { AtomicUsize
 
 /// Threads inside [`thunk_entry`]: they go back to the game through a trampoline, so the
 /// hooks can't be freed under them (see [`remove`]).
-static IN_THUNK: AtomicU32 = AtomicU32::new(0);
+static IN_THUNK: Gauge = Gauge::new();
 
 /// A call of a hooked function, as a callback sees it before the function runs.
 #[derive(Debug, Clone, Copy)]
@@ -112,7 +113,7 @@ static CALLBACK_PANICS: AtomicUsize = AtomicUsize::new(0);
 /// Called by every thunk, with all argument registers saved, before the original runs.
 /// `arg` is the hooked function's first argument, `stack` its `rsp` on entry.
 extern "C" fn thunk_entry(slot: usize, arg: usize, stack: usize) {
-    IN_THUNK.fetch_add(1, Ordering::SeqCst);
+    let _inside = IN_THUNK.enter();
     #[cfg(test)]
     {
         tests::ENTRIES.fetch_add(1, Ordering::SeqCst);
@@ -133,7 +134,6 @@ extern "C" fn thunk_entry(slot: usize, arg: usize, stack: usize) {
             run_tick(s);
         }
     }
-    IN_THUNK.fetch_sub(1, Ordering::SeqCst);
 }
 
 /// Runs a callback on whichever thread the game called the hooked function on. Never once
@@ -143,17 +143,16 @@ fn run_callback(callback: &Callback, call: Call) {
     if s.stopping.load(Ordering::Relaxed) || CALLBACK_PANICS.load(Ordering::Relaxed) >= MAX_TICK_PANICS {
         return;
     }
-    s.in_tick.fetch_add(1, Ordering::SeqCst);
+    let _inside = s.in_tick.enter();
     if catch_unwind(AssertUnwindSafe(|| callback(call))).is_err() {
         let panics = CALLBACK_PANICS.fetch_add(1, Ordering::SeqCst) + 1;
         crate::filelog::write(&format!("agent callback panicked ({panics})"));
         s.log(game_maps_protocol::LogLevel::Error, if panics >= MAX_TICK_PANICS { "a game hook keeps panicking; turned off" } else { "a game hook panicked; continuing" });
     }
-    s.in_tick.fetch_sub(1, Ordering::SeqCst);
 }
 
 fn run_tick(s: &crate::agent::Shared) {
-    s.in_tick.fetch_add(1, Ordering::SeqCst);
+    let _inside = s.in_tick.enter();
     if catch_unwind(AssertUnwindSafe(|| s.tick())).is_err() {
         // The game keeps running either way. Ticks go on, unless they keep failing.
         let panics = TICK_PANICS.fetch_add(1, Ordering::SeqCst) + 1;
@@ -165,40 +164,56 @@ fn run_tick(s: &crate::agent::Shared) {
             s.log(game_maps_protocol::LogLevel::Error, "agent tick panicked; continuing");
         }
     }
-    s.in_tick.fetch_sub(1, Ordering::SeqCst);
 }
 
-// Windows x64: on entry rsp = 8 (mod 16). Six pushes (48 bytes) plus 0x68 keep the call
-// below 16-byte aligned with 32 bytes of shadow space; xmm0-3 (float arguments) are
-// saved above the shadow space. r10/r11 carry Mono's hidden arguments in some calls. The
-// hooked function's first argument (rcx) goes to the entry as its second, and its rsp on
-// entry (above the six pushes and 0x68) as its third.
+// Windows x64: on entry rsp = 8 (mod 16). Six pushes (48 bytes) plus 0x88 keep the call
+// below 16-byte aligned with 32 bytes of shadow space; xmm0-5 (float arguments, the last two
+// only for `__vectorcall` functions) are saved above the shadow space. r10/r11 carry Mono's
+// hidden arguments in some calls. The hooked function's first argument (rcx) goes to the
+// entry as its second, and its rsp on entry (above the six pushes and 0x88) as its third.
+//
+// The `.seh_*` lines are the thunk's unwind data: whoever walks the stack while the agent
+// runs (a crash reporter, the runtime's garbage collector, a debugger) finds its way back to
+// the game's frames instead of stopping here.
 macro_rules! thunks {
     ($($slot:literal => $name:ident),* $(,)?) => {
         $(
             std::arch::global_asm!(
                 concat!(".globl ", stringify!($name)),
+                concat!(".seh_proc ", stringify!($name)),
                 concat!(stringify!($name), ":"),
                 "push rcx",
+                ".seh_pushreg rcx",
                 "push rdx",
+                ".seh_pushreg rdx",
                 "push r8",
+                ".seh_pushreg r8",
                 "push r9",
+                ".seh_pushreg r9",
                 "push r10",
+                ".seh_pushreg r10",
                 "push r11",
-                "sub rsp, 0x68",
+                ".seh_pushreg r11",
+                "sub rsp, 0x88",
+                ".seh_stackalloc 0x88",
+                ".seh_endprologue",
                 "movdqu [rsp + 0x20], xmm0",
                 "movdqu [rsp + 0x30], xmm1",
                 "movdqu [rsp + 0x40], xmm2",
                 "movdqu [rsp + 0x50], xmm3",
+                "movdqu [rsp + 0x60], xmm4",
+                "movdqu [rsp + 0x70], xmm5",
                 "mov rdx, rcx",
-                "lea r8, [rsp + 0x98]",
+                "lea r8, [rsp + 0xB8]",
                 concat!("mov ecx, ", stringify!($slot)),
                 "call {entry}",
                 "movdqu xmm0, [rsp + 0x20]",
                 "movdqu xmm1, [rsp + 0x30]",
                 "movdqu xmm2, [rsp + 0x40]",
                 "movdqu xmm3, [rsp + 0x50]",
-                "add rsp, 0x68",
+                "movdqu xmm4, [rsp + 0x60]",
+                "movdqu xmm5, [rsp + 0x70]",
+                "add rsp, 0x88",
                 "pop r11",
                 "pop r10",
                 "pop r9",
@@ -206,6 +221,7 @@ macro_rules! thunks {
                 "pop rdx",
                 "pop rcx",
                 concat!("jmp qword ptr [rip + {originals} + ", stringify!($slot), " * 8]"),
+                ".seh_endproc",
                 entry = sym thunk_entry,
                 originals = sym GAME_MAPS_HOOK_ORIGINALS,
             );
@@ -243,23 +259,47 @@ fn param_count(shape: Shape) -> i32 {
     }
 }
 
-/// Detours `code` to the thunk of `slot`.
-unsafe fn hook(slot: usize, code: usize) -> Result<(), String> {
-    let target = code as *mut std::ffi::c_void;
-    let original = MinHook::create_hook(target, thunk_for(slot)).map_err(|e| format!("hook failed {e:?}"))?;
+/// Turns the created hooks at `targets` on or off, with the game's threads stopped once for
+/// all of them rather than once each. How it went for each.
+pub(crate) unsafe fn switch(targets: &[usize], on: bool) -> Vec<Result<(), MH_STATUS>> {
+    let at = |target: usize| target as *mut std::ffi::c_void;
+    let queued = targets.iter().all(|&t| if on { MinHook::queue_enable_hook(at(t)) } else { MinHook::queue_disable_hook(at(t)) }.is_ok());
+    if queued && MinHook::apply_queued().is_ok() {
+        return vec![Ok(()); targets.len()];
+    }
+    // One of them can't be switched, and the rest of the queue was left as it was: one at a
+    // time, then. Those that had their turn say they're that way already.
+    let (switch, already): (unsafe fn(_) -> _, _) = if on { (MinHook::enable_hook, MH_STATUS::MH_ERROR_ENABLED) } else { (MinHook::disable_hook, MH_STATUS::MH_ERROR_DISABLED) };
+    targets.iter().map(|&t| switch(at(t)).or_else(|e| if e == already { Ok(()) } else { Err(e) })).collect()
+}
+
+/// Makes the detour of `code` to the thunk of `slot`, still off.
+unsafe fn create(slot: usize, code: usize) -> Result<(), String> {
+    let original = MinHook::create_hook(code as *mut std::ffi::c_void, thunk_for(slot)).map_err(|e| format!("hook failed {e:?}"))?;
     // The thunk may run as soon as the hook is enabled, so publish the trampoline first.
     GAME_MAPS_HOOK_ORIGINALS[slot].store(original as usize, Ordering::SeqCst);
-    if let Err(e) = MinHook::enable_hook(target) {
-        let _ = MinHook::remove_hook(target);
+    Ok(())
+}
+
+/// Notes how turning the detour of `code` to the thunk of `slot` on went.
+unsafe fn enabled(slot: usize, code: usize, result: Result<(), MH_STATUS>) -> Result<(), String> {
+    if let Err(e) = result {
+        let _ = MinHook::remove_hook(code as *mut std::ffi::c_void);
         return Err(format!("enable failed {e:?}"));
     }
     TARGETS[slot].store(code, Ordering::SeqCst);
     Ok(())
 }
 
-/// A slot nothing is hooked through yet.
-fn free_slot() -> Option<usize> {
-    (0..SLOTS).find(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].load(Ordering::SeqCst).is_null())
+/// Detours `code` to the thunk of `slot`.
+unsafe fn hook(slot: usize, code: usize) -> Result<(), String> {
+    create(slot, code)?;
+    enabled(slot, code, MinHook::enable_hook(code as *mut std::ffi::c_void))
+}
+
+/// The slots nothing is hooked through yet.
+fn free_slots() -> impl Iterator<Item = usize> {
+    (0..SLOTS).filter(|&s| TARGETS[s].load(Ordering::SeqCst) == 0 && CALLBACKS[s].load(Ordering::SeqCst).is_null())
 }
 
 /// Detours the function at `code` to run `callback` before the function itself, on
@@ -268,7 +308,7 @@ pub fn install_callback(code: usize, callback: Callback) -> Result<(), String> {
     if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) {
         return Err("already hooked".into());
     }
-    let slot = free_slot().ok_or("no free hook slot")?;
+    let slot = free_slots().next().ok_or("no free hook slot")?;
     let boxed = Box::into_raw(Box::new(callback));
     if CALLBACKS[slot].compare_exchange(std::ptr::null_mut(), boxed, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         // SAFETY: never published.
@@ -291,9 +331,13 @@ pub fn install_callback(code: usize, callback: Callback) -> Result<(), String> {
 pub fn install(rt: &Runtime, targets: &[HookTarget]) -> (Vec<String>, Vec<String>) {
     let mut installed = Vec::new();
     let mut errors = Vec::new();
+    // Made one by one, then turned on together.
+    let mut created: Vec<(String, usize, usize)> = Vec::new();
+    let mut slots = free_slots();
+    let mut slot = slots.next();
     for t in targets {
         let label = format!("{}.{}::{}", t.namespace, t.class, t.method).trim_start_matches('.').to_owned();
-        let Some(slot) = free_slot() else {
+        let Some(free) = slot else {
             errors.push(format!("{label}: no free hook slot"));
             continue;
         };
@@ -314,11 +358,21 @@ pub fn install(rt: &Runtime, targets: &[HookTarget]) -> (Vec<String>, Vec<String
             continue;
         }
         // Identical code folding can make several methods share one body; hook it once.
-        if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) {
+        if TARGETS.iter().any(|t| t.load(Ordering::SeqCst) == code) || created.iter().any(|&(_, _, c)| c == code) {
             installed.push(format!("{label} (shared code)"));
             continue;
         }
-        match unsafe { hook(slot, code) } {
+        match unsafe { create(free, code) } {
+            Ok(()) => {
+                created.push((label, free, code));
+                slot = slots.next();
+            }
+            Err(e) => errors.push(format!("{label}: {e}")),
+        }
+    }
+    let codes: Vec<usize> = created.iter().map(|&(_, _, code)| code).collect();
+    for ((label, slot, code), result) in created.into_iter().zip(unsafe { switch(&codes, true) }) {
+        match unsafe { enabled(slot, code, result) } {
             Ok(()) => installed.push(label),
             Err(e) => errors.push(format!("{label}: {e}")),
         }
@@ -397,8 +451,8 @@ pub fn pump_tick() {
     let now = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
     let last = PUMP_LAST_MS.load(Ordering::Relaxed);
     if thread == 0 {
-        if now.saturating_sub(last) >= PUMP_SEARCH_MS {
-            PUMP_LAST_MS.store(now, Ordering::Relaxed);
+        // Of the threads polling messages at once, one looks.
+        if now.saturating_sub(last) >= PUMP_SEARCH_MS && PUMP_LAST_MS.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
             let mut found = 0u32;
             unsafe {
                 let _ = EnumWindows(Some(find_game_thread), LPARAM(&mut found as *mut u32 as isize));
@@ -460,22 +514,17 @@ fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
 /// through its trampoline, and through this module's code.
 pub fn remove() -> Removed {
     PUMP_TICKS.store(false, Ordering::SeqCst);
-    let in_tick = || SHARED.get().is_some_and(|s| s.in_tick.load(Ordering::SeqCst) != 0);
+    let in_tick = || SHARED.get().is_some_and(|s| s.in_tick.any());
     // The saves are only looked at once no tick can be starting one: a tick mustn't find
     // their list held by this thread.
     let saved = wait_until(QUIESCE, || !in_tick()) && wait_until(SAVES, || !crate::worldmap::saving());
 
-    let mut unhooked = crate::focus::disable();
-    for t in TARGETS.iter() {
-        let code = t.swap(0, Ordering::SeqCst) as *mut std::ffi::c_void;
-        if !code.is_null() {
-            unhooked &= unsafe { MinHook::disable_hook(code) }.is_ok();
-        }
-    }
-    if !unhooked {
+    let mut hooked = crate::focus::take_hooked();
+    hooked.extend(TARGETS.iter().map(|t| t.swap(0, Ordering::SeqCst)).filter(|&code| code != 0));
+    if unsafe { switch(&hooked, false) }.iter().any(Result::is_err) {
         return Removed::StillHooked;
     }
-    let inside = || in_tick() || IN_THUNK.load(Ordering::SeqCst) != 0 || crate::focus::thread_inside();
+    let inside = || in_tick() || IN_THUNK.any() || crate::focus::thread_inside();
     let left = saved && wait_until(QUIESCE, || !inside());
     std::thread::sleep(GRACE);
     if !left || inside() {
@@ -521,6 +570,85 @@ mod tests {
         assert_eq!(*LAST_CALL.lock().unwrap(), Some((7, 55)));
         unsafe {
             let _ = MinHook::disable_hook(f as *mut std::ffi::c_void);
+        }
+    }
+
+    // Adds its fifth and sixth float arguments, as a `__vectorcall` function gets them.
+    std::arch::global_asm!(
+        ".globl game_maps_test_vectorcall",
+        "game_maps_test_vectorcall:",
+        "movaps xmm0, xmm4",
+        "addsd xmm0, xmm5",
+        "ret",
+        ".fill 16, 1, 0xCC",
+    );
+    extern "C" {
+        fn game_maps_test_vectorcall();
+    }
+
+    #[test]
+    fn the_thunk_keeps_the_vector_registers() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let f = game_maps_test_vectorcall as *const ();
+        unsafe { hook(SLOTS - 3, f as usize).expect("hook") };
+        let sum: f64;
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 0x28",
+                "call {f}",
+                "add rsp, 0x28",
+                f = in(reg) f,
+                in("xmm4") 1.5f64,
+                in("xmm5") 2.25f64,
+                lateout("xmm0") sum,
+                clobber_abi("C"),
+            );
+            let _ = MinHook::disable_hook(f as *mut std::ffi::c_void);
+        }
+        assert_eq!(sum, 3.75);
+    }
+
+    #[test]
+    fn the_stack_can_be_walked_through_the_thunk() {
+        use windows::Win32::System::Diagnostics::Debug::RtlLookupFunctionEntry;
+        for slot in 0..=SLOTS {
+            let mut base = 0;
+            let entry = unsafe { RtlLookupFunctionEntry(thunk_for(slot) as u64 + 0x20, &mut base, None) };
+            assert!(!entry.is_null(), "slot {slot} has no unwind data");
+        }
+    }
+
+    #[test]
+    fn hooks_go_on_and_off_together() {
+        #[inline(never)]
+        extern "C" fn one(x: u64) -> u64 {
+            x.wrapping_mul(31) ^ 0x1234_5678
+        }
+        #[inline(never)]
+        extern "C" fn two(x: u64) -> u64 {
+            x.wrapping_mul(37) ^ 0x8765_4321
+        }
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (f, g): (extern "C" fn(u64) -> u64, extern "C" fn(u64) -> u64) = (std::hint::black_box(one), std::hint::black_box(two));
+        let expected = (f(5), g(5));
+        let entries = |calls: u64| {
+            let before = ENTRIES.load(Ordering::SeqCst);
+            for _ in 0..calls {
+                assert_eq!((f(5), g(5)), expected);
+            }
+            ENTRIES.load(Ordering::SeqCst) - before
+        };
+        let codes = [f as usize, g as usize];
+        unsafe {
+            create(SLOTS - 4, codes[0]).expect("create");
+            create(SLOTS - 5, codes[1]).expect("create");
+            assert_eq!(entries(3), 0, "made, but still off");
+            assert!(switch(&codes, true).iter().all(Result::is_ok));
+            assert_eq!(entries(3), 6);
+            // One that was never made doesn't keep the others from being switched.
+            let with_bad = switch(&[codes[0], 0x10, codes[1]], false);
+            assert_eq!(with_bad.iter().map(Result::is_ok).collect::<Vec<_>>(), [true, false, true]);
+            assert_eq!(entries(3), 0);
         }
     }
 

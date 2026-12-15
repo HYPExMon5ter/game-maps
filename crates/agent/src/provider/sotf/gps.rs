@@ -16,6 +16,9 @@ use crate::provider::to_proto;
 const KELVIN_ICON: &str = "RobbyLogo";
 /// How far below a player's transform a carried tracker can sit (hand bones, inventory).
 const CARRIED_DEPTH: usize = 48;
+/// A tracker someone carries is within this of them; only the ones that close are looked up
+/// through their parents, a call into the game for each.
+const CARRIED_METERS: f32 = 8.0;
 /// Upper bound on locators read per refresh (the game has ~100 at a time).
 const MAX_LOCATORS: usize = 1024;
 
@@ -29,12 +32,18 @@ pub struct GpsMarkers {
     list_layout: Option<ListLayout>,
     /// Icon sprite name per (locator, icon id); icons rarely change, names allocate.
     icon_names: HashMap<(usize, i32), Option<String>>,
-    /// Last summary written to the log.
-    debug: String,
+    /// How many locators there were, were shown, had no sprite and were carried, as last
+    /// written to the log.
+    logged: [usize; 4],
 }
 
 // Raw object pointers are only dereferenced on the main thread.
 unsafe impl Send for GpsMarkers {}
+
+/// Whether two spots are closer than `meters`.
+fn within(a: Vector3, b: Vector3, meters: f32) -> bool {
+    (a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2) < meters * meters
+}
 
 impl GpsMarkers {
     pub fn resolve(rt: &Runtime) -> Option<Self> {
@@ -47,7 +56,7 @@ impl GpsMarkers {
             position: rt.method(class, "Position", 0).ok()?,
             list_layout: None,
             icon_names: HashMap::new(),
-            debug: String::new(),
+            logged: [0; 4],
         })
     }
 
@@ -55,9 +64,10 @@ impl GpsMarkers {
     ///
     /// # Safety
     /// Must run on the game's main thread.
-    /// `players`: transforms of every player (local and remote); locators below them are
-    /// carried by that player.
-    pub unsafe fn read(&mut self, rt: &Runtime, unity: &Unity, players: &[*mut ManagedObject]) -> Result<Vec<Marker>, String> {
+    /// `players`: transforms of every player (local and remote), which are only compared
+    /// with, and where they are if that's known; locators below them are carried by that
+    /// player.
+    pub unsafe fn read(&mut self, rt: &Runtime, unity: &Unity, players: &[(*mut ManagedObject, Option<Vector3>)]) -> Result<Vec<Marker>, String> {
         let list: *mut ManagedObject = rt.static_value(self.active_locators);
         if list.is_null() {
             self.icon_names.clear();
@@ -76,6 +86,7 @@ impl GpsMarkers {
         let (mut unnamed, mut carried_count) = (0, 0);
         let mut markers = Vec::with_capacity(locators.len());
         let total = locators.len();
+        let transforms: Vec<*mut ManagedObject> = players.iter().map(|&(transform, _)| transform).collect();
         for locator in locators {
             if !unity.is_alive(locator) || self.is_active.is_some_and(|f| !f.get::<bool>(locator)) {
                 continue;
@@ -85,15 +96,16 @@ impl GpsMarkers {
                 unnamed += 1;
                 continue;
             };
-            if !players.is_empty() {
-                let carried = unity.component_transform(rt, locator).and_then(|t| unity.is_within(rt, t, players, CARRIED_DEPTH));
+            let Ok(boxed) = rt.invoke(&self.position, locator, &mut []) else { continue };
+            let Ok(pos) = rt.unbox::<Vector3>(boxed) else { continue };
+            // A player it isn't known of may be anywhere.
+            if players.iter().any(|(_, at)| at.is_none_or(|at| within(at, pos, CARRIED_METERS))) {
+                let carried = unity.component_transform(rt, locator).and_then(|t| unity.is_within(rt, t, &transforms, CARRIED_DEPTH));
                 if carried.unwrap_or(false) {
                     carried_count += 1;
                     continue;
                 }
             }
-            let Ok(boxed) = rt.invoke(&self.position, locator, &mut []) else { continue };
-            let Ok(pos) = rt.unbox::<Vector3>(boxed) else { continue };
             let companion = icon == KELVIN_ICON;
             markers.push(Marker {
                 id: format!("gps:{:x}", locator as usize),
@@ -104,12 +116,12 @@ impl GpsMarkers {
             });
         }
         // Why locators are or aren't shown, when that changes.
-        let mut icons: Vec<&str> = markers.iter().filter_map(|m| m.icon.as_deref()).collect();
-        icons.sort_unstable();
-        let line = format!("gps locators {total} shown {icons:?} no sprite {unnamed} carried {carried_count}");
-        if line != self.debug {
-            crate::filelog::write(&line);
-            self.debug = line.clone();
+        let counts = [total, markers.len(), unnamed, carried_count];
+        if counts != self.logged {
+            self.logged = counts;
+            let mut icons: Vec<&str> = markers.iter().filter_map(|m| m.icon.as_deref()).collect();
+            icons.sort_unstable();
+            crate::filelog::write(&format!("gps locators {total} shown {icons:?} no sprite {unnamed} carried {carried_count}"));
         }
         Ok(markers)
     }

@@ -10,19 +10,22 @@ mod diff;
 mod engine;
 mod filelog;
 mod focus;
+mod gauge;
 mod hook;
 mod hotkeys;
 mod keen;
 mod pipe;
 mod provider;
+mod rows;
 mod steam;
 mod unreal;
 mod walk;
+mod window;
 mod worldmap;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::LogLevel;
@@ -33,7 +36,7 @@ use windows::core::{BOOL, HSTRING};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HMODULE, HWND, LPARAM};
 use windows::Win32::System::LibraryLoader::{DisableThreadLibraryCalls, FreeLibraryAndExitThread, GetModuleFileNameW};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
-use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId};
 
 use agent::{Outgoing, Shared};
@@ -44,6 +47,12 @@ use unreal::UnrealEngine;
 
 pub(crate) static SHARED: OnceLock<Shared> = OnceLock::new();
 static MODULE: AtomicUsize = AtomicUsize::new(0);
+
+/// Locks `mutex`, also after a panic while it was held: panics are caught where the game
+/// calls in, and one mustn't turn every later call into another.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// File name of this DLL (the app stages agents under content-hashed names).
 pub(crate) fn module_file_name() -> Option<String> {
@@ -119,27 +128,12 @@ fn run() -> bool {
         shared.log(LogLevel::Warn, format!("input filters unavailable: {e}"));
     }
 
+    let refresher = is_keen.then(MemoryRefresher::start);
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime.block_on(async {
-            if is_keen {
-                // The Keen runtime's memory checks, asked here rather than on the game's threads.
-                let refresh = async {
-                    let mut every = tokio::time::interval(MEMORY_REFRESH);
-                    loop {
-                        every.tick().await;
-                        keen_runtime::mem::refresh();
-                    }
-                };
-                tokio::select! {
-                    () = pipe::serve(shared, rx) => {}
-                    () = refresh => {}
-                }
-            } else {
-                pipe::serve(shared, rx).await;
-            }
-        }),
+        Ok(runtime) => runtime.block_on(pipe::serve(shared, rx)),
         Err(e) => filelog::write(&format!("tokio runtime failed: {e}")),
     }
+    drop(refresher);
     filelog::write("detaching");
     // A tick to undo what was only for the app, before ticks stop.
     std::thread::sleep(LAST_TICK);
@@ -156,6 +150,42 @@ fn run() -> bool {
             filelog::write("a hook could not be removed; staying loaded, and no other agent can load into this game");
             std::mem::forget(only_agent);
             false
+        }
+    }
+}
+
+/// The Keen runtime's memory checks, on a thread of their own: asking the system can wait
+/// milliseconds on the game's other threads, which neither they nor the pipe should.
+struct MemoryRefresher {
+    /// Dropped to stop the thread.
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl MemoryRefresher {
+    fn start() -> Self {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            unsafe {
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            }
+            loop {
+                keen_runtime::mem::refresh();
+                if stopped.recv_timeout(MEMORY_REFRESH) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    return;
+                }
+            }
+        });
+        Self { stop: Some(stop), thread: Some(thread) }
+    }
+}
+
+impl Drop for MemoryRefresher {
+    /// Waits for the thread to end: the module is unloaded after this.
+    fn drop(&mut self) {
+        self.stop = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
         }
     }
 }

@@ -14,7 +14,7 @@
 //! is alive ([`Unreal::alive`] checks one held across frames).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub mod dump;
 mod layout;
@@ -63,6 +63,12 @@ const RF_FINISH_DESTROYED: u32 = 0x10000;
 /// Functions looked up by class and name, `None` for ones that don't exist.
 type FunctionCache = Mutex<HashMap<(Obj, String), Option<Arc<Function>>>>;
 
+/// Locks `mutex`, whatever happened to whoever had it last: panics are caught at the edge
+/// of the game's calls, and the caches here are whole between changes.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The engine of the current process.
 pub struct Unreal {
     image: Image,
@@ -73,6 +79,9 @@ pub struct Unreal {
     process_event: usize,
     struct_class: Obj,
     structs: Mutex<HashMap<String, Obj>>,
+    /// Every struct and class there was when the first was looked up, by name: a game looks
+    /// up dozens, and each would go through every object there is.
+    struct_index: OnceLock<HashMap<String, Vec<Obj>>>,
     properties: Mutex<HashMap<(Obj, String), Option<Property>>>,
     functions: FunctionCache,
 }
@@ -96,6 +105,7 @@ impl Unreal {
             process_event: 0,
             struct_class,
             structs: Mutex::new(HashMap::new()),
+            struct_index: OnceLock::new(),
             properties: Mutex::new(HashMap::new()),
             functions: Mutex::new(HashMap::new()),
         };
@@ -230,29 +240,56 @@ impl Unreal {
 
     /// A class or struct by name (`Actor`) or path (`/Script/Engine.Actor`).
     pub fn find_struct(&self, name: &str) -> Result<Obj> {
-        let known = self.structs.lock().unwrap().get(name).copied();
+        let known = lock(&self.structs).get(name).copied();
         if let Some(s) = known.filter(|&s| self.alive(s)) {
             return Ok(s);
         }
         let by_path = name.starts_with('/');
         let short = name.rsplit(['.', ':']).next().unwrap_or(name);
-        let found = self.objects.range(0, usize::MAX).find(|&o| unsafe {
-            self.name_is(o, short) && self.derives(self.class_of(o), self.struct_class) && !self.derives(self.class_of(o), self.function_class()) && (!by_path || self.path(o) == name)
+        let is_it = |o: Obj| unsafe { self.name_is(o, short) && (!by_path || self.path(o) == name) };
+        let index = self.struct_index.get_or_init(|| self.index_structs());
+        let found = index.get(short).and_then(|all| all.iter().copied().find(|&o| self.alive(o) && is_it(o)));
+        // Not there then: it may have been loaded since.
+        let found = found.or_else(|| {
+            let mut is_struct = self.struct_kinds();
+            self.objects.range(0, usize::MAX).find(|&o| is_it(o) && is_struct(unsafe { self.class_of(o) }))
         });
         let found = found.ok_or_else(|| Error::NotFound(format!("class {name}")))?;
-        self.structs.lock().unwrap().insert(name.to_owned(), found);
+        lock(&self.structs).insert(name.to_owned(), found);
         Ok(found)
     }
 
-    fn function_class(&self) -> Obj {
-        // Read into a local first: a guard held through a fallback that locks again deadlocks.
-        let known = self.structs.lock().unwrap().get("\0Function").copied();
-        if let Some(f) = known {
-            return f;
+    fn index_structs(&self) -> HashMap<String, Vec<Obj>> {
+        let mut is_struct = self.struct_kinds();
+        let mut index: HashMap<String, Vec<Obj>> = HashMap::new();
+        for o in self.objects.range(0, usize::MAX) {
+            unsafe {
+                if is_struct(self.class_of(o)) {
+                    index.entry(self.name(o)).or_default().push(o);
+                }
+            }
         }
-        let f = self.objects.range(0, usize::MAX).find(|&o| unsafe { self.name_is(o, "Function") && self.path(o) == "/Script/CoreUObject.Function" }).unwrap_or(0);
-        self.structs.lock().unwrap().insert("\0Function".into(), f);
-        f
+        index
+    }
+
+    /// Tells whether objects of a class are structs or classes (functions are structs to
+    /// the engine, but not here). Each class is worked out once: there are only a few kinds.
+    fn struct_kinds(&self) -> impl FnMut(Obj) -> bool + '_ {
+        let function = self.objects.range(0, usize::MAX).find(|&o| unsafe { self.name_is(o, "Function") && self.path(o) == "/Script/CoreUObject.Function" }).unwrap_or(0);
+        self.remember_classes(move |ue, class| unsafe { ue.derives(class, ue.struct_class) && !ue.derives(class, function) })
+    }
+
+    /// `says` about a class, asked once for each: neighbours in the object table are mostly
+    /// of one class, and all of them together of a few thousand.
+    fn remember_classes<'a>(&'a self, says: impl Fn(&Self, Obj) -> bool + 'a) -> impl FnMut(Obj) -> bool + 'a {
+        let mut known: HashMap<Obj, bool> = HashMap::new();
+        let mut last = (0, false);
+        move |class| {
+            if class != last.0 {
+                last = (class, *known.entry(class).or_insert_with(|| says(self, class)));
+            }
+            last.1
+        }
     }
 
     /// Every live object that is a `class` (not class defaults or templates).
@@ -263,18 +300,11 @@ impl Unreal {
     /// The live objects in slots `from..to` that are a `class` (not class defaults or
     /// templates), in order.
     fn live_instances(&self, class: Obj, from: usize, to: usize) -> impl Iterator<Item = Obj> + '_ {
-        // Neighbours in the table are mostly of one class: whether it's a `class` is
-        // remembered from one object to the next, not worked out up the chain for each.
-        let mut last = (0, false);
+        let mut is_class = self.remember_classes(move |ue, of| unsafe { ue.derives(of, class) });
         self.objects.range(from, to).filter(move |&o| unsafe {
-            if self.flags(o) & (RF_CLASS_DEFAULT_OBJECT | RF_ARCHETYPE_OBJECT | RF_BEGIN_DESTROYED) != 0 {
-                return false;
-            }
-            let of = self.class_of(o);
-            if of != last.0 {
-                last = (of, self.derives(of, class));
-            }
-            last.1
+            const NOT_LIVE: u32 = RF_CLASS_DEFAULT_OBJECT | RF_ARCHETYPE_OBJECT | RF_BEGIN_DESTROYED | RF_FINISH_DESTROYED;
+            // Its slot says the object is there, so its class can be read like its flags.
+            self.flags(o) & NOT_LIVE == 0 && is_class(mem::read(o + OBJECT_CLASS))
         })
     }
 
@@ -393,19 +423,22 @@ impl Unreal {
     /// Property `name` of `strukt` or a struct it derives from.
     pub fn property(&self, strukt: Obj, name: &str) -> Result<Property> {
         let key = (strukt, name.to_owned());
-        if let Some(found) = self.properties.lock().unwrap().get(&key) {
+        if let Some(found) = lock(&self.properties).get(&key) {
             return found.clone().ok_or_else(|| Error::NotFound(format!("property {name}")));
         }
         let found = unsafe {
             let mut s = Some(strukt);
             let mut hit = None;
             while let (Some(c), None) = (s, &hit) {
-                hit = self.own_properties(c).into_iter().find(|p| p.name == name);
+                // Only the one asked for is read in full.
+                hit = layout::properties(&self.layout, c)
+                    .find(|&f| mem::try_read::<FName>(f + self.layout.field_name).is_some_and(|n| self.names.reads(n, name)))
+                    .and_then(|f| self.read_property(f));
                 s = self.super_of(c);
             }
             hit
         };
-        self.properties.lock().unwrap().insert(key, found.clone());
+        lock(&self.properties).insert(key, found.clone());
         found.ok_or_else(|| Error::NotFound(format!("property {name}")))
     }
 
@@ -463,7 +496,7 @@ impl Unreal {
     /// Function `name` of `class` or a class it derives from.
     pub fn function(&self, class: Obj, name: &str) -> Result<Arc<Function>> {
         let key = (class, name.to_owned());
-        if let Some(found) = self.functions.lock().unwrap().get(&key) {
+        if let Some(found) = lock(&self.functions).get(&key) {
             return found.clone().ok_or_else(|| Error::NotFound(format!("function {name}")));
         }
         let found = unsafe {
@@ -475,7 +508,7 @@ impl Unreal {
             }
             hit
         };
-        self.functions.lock().unwrap().insert(key, found.clone());
+        lock(&self.functions).insert(key, found.clone());
         found.ok_or_else(|| Error::NotFound(format!("function {name}")))
     }
 

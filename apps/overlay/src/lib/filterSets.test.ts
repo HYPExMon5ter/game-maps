@@ -27,6 +27,13 @@ describe('matchingFilterSet', () => {
     expect(matchingFilterSet(sets, categories, filters(['caves', 'fish']))?.name).toBe('No caves')
   })
 
+  it('tells kinds apart, whatever order they were picked in', () => {
+    const ores = withFilterSet([], 'Ores', filters(['caves', 'caves/iron', 'caves/copper']))
+    expect(matchingFilterSet(ores, categories, filters(['caves/copper', 'caves/iron', 'caves']))?.name).toBe('Ores')
+    expect(matchingFilterSet(ores, categories, filters(['caves', 'caves/iron']))).toBeUndefined()
+    expect(matchingFilterSet(ores, categories, filters(['caves', 'caves/iron', 'caves/tin']))).toBeUndefined()
+  })
+
   it('finds nothing when other categories are shown', () => {
     expect(matchingFilterSet(sets, categories, filters())).toBeUndefined()
     expect(matchingFilterSet(sets, categories, filters(['caves'], ['fish']))).toBeUndefined()

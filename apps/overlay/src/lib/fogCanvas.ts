@@ -1,116 +1,199 @@
-// Draws the fog of war for the map: clouds, with what's been explored cut out of them.
+// Draws the fog of war for the map: clouds, with what's been explored cut out of them. Each
+// map keeps one picture and redraws only the part that changed.
 
-import { cloudPixels, wispyEdge } from './clouds'
-import { fogPixels, type Fog } from './fog'
+import { CLOUD_BACKGROUND, cloudPixels } from './clouds'
+import type { CloudRequest } from './clouds.worker'
+import { logUiError } from './errors'
+import { changedCells, type Fog } from './fog'
+import { maskAreaOf, maskPixels, maskSize, MAX_MASK_SIDE, type PixelRect } from './fogMask'
 
 /** Image pixels per fog cell. */
 const SCALE = 2
-/** How far the fog's edge is blurred before it's broken up, in cells. */
-const EDGE_BLUR = 6
-/** Sizes in cells: one bank of cloud, and one wisp at its edge. */
+/** One bank of cloud, in cells. */
 const CLOUD_CELLS = 70
-const WISP_CELLS = 14
 /** Largest side of the cloud texture: on huge maps it's stretched instead of redone. */
 const MAX_CLOUD_SIDE = 1024
-/** Largest side of the mask: blurring and breaking up its edge is most of a redraw. */
-const MAX_MASK_SIDE = 1024
-/** Largest side of the finished image, which is redrawn and uploaded while exploring. */
+/** Largest side of the finished image. */
 const MAX_IMAGE_SIDE = 2048
+/** Stretching the mask to the image looks at this many mask pixels around each one. */
+const SMOOTHING_REACH = 2
+
+type Grid = Pick<Fog, 'width' | 'height'>
 
 /** Image pixels per cell for a fog: fewer on huge maps, where cells are large anyway. */
-export function imageScale(fog: Pick<Fog, 'width' | 'height'>): number {
-  return Math.min(SCALE, MAX_IMAGE_SIDE / Math.max(fog.width, fog.height))
+export function imageScale(grid: Grid, maxSide = MAX_IMAGE_SIDE): number {
+  return Math.min(SCALE, maxSide / Math.max(grid.width, grid.height))
 }
 
-function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('no 2d canvas')
-  return [canvas, ctx]
+/** The part of the image that shows a part of the mask. */
+export function imageAreaOf(mask: PixelRect, maskImage: { width: number; height: number }, image: { width: number; height: number }): PixelRect {
+  const sx = image.width / maskImage.width
+  const sy = image.height / maskImage.height
+  const left = Math.max(0, Math.floor((mask.left - SMOOTHING_REACH) * sx))
+  const top = Math.max(0, Math.floor((mask.top - SMOOTHING_REACH) * sy))
+  const right = Math.min(image.width, Math.ceil((mask.left + mask.width + SMOOTHING_REACH) * sx))
+  const bottom = Math.min(image.height, Math.ceil((mask.top + mask.height + SMOOTHING_REACH) * sy))
+  return { left, top, width: right - left, height: bottom - top }
 }
 
-interface ScratchCanvas {
+interface Surface {
   canvas: HTMLCanvasElement
   ctx: CanvasRenderingContext2D
 }
 
-function reuseCanvas(slot: ScratchCanvas | null, width: number, height: number): ScratchCanvas {
-  if (slot) {
-    if (slot.canvas.width !== width) slot.canvas.width = width
-    if (slot.canvas.height !== height) slot.canvas.height = height
-    return slot
-  }
-  const [canvas, ctx] = canvasOf(width, height)
+function surface(width: number, height: number): Surface {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('no 2d canvas')
   return { canvas, ctx }
 }
 
-/** The clouds never change, and exploring redraws the fog often. */
-let clouds: { key: string; canvas: HTMLCanvasElement } | null = null
-let paddedScratch: ScratchCanvas | null = null
-let cellsScratch: ScratchCanvas | null = null
-let cellsBuffer: ImageData | null = null
-let maskScratch: ScratchCanvas | null = null
-
-function cloudCanvas(fog: Fog): HTMLCanvasElement {
-  const key = `${fog.width}x${fog.height}`
-  if (clouds?.key === key) return clouds.canvas
-  const shrink = Math.min(1, MAX_CLOUD_SIDE / (Math.max(fog.width, fog.height) * SCALE))
-  const width = Math.round(fog.width * SCALE * shrink)
-  const height = Math.round(fog.height * SCALE * shrink)
-  const [canvas, ctx] = canvasOf(width, height)
-  ctx.putImageData(new ImageData(cloudPixels(width, height, CLOUD_CELLS * SCALE * shrink), width, height), 0, 0)
-  clouds = { key, canvas }
-  return canvas
+/**
+ * The clouds for a size of map, shared by the maps: they never change, so they're only
+ * made once, in a worker.
+ */
+interface Clouds {
+  key: string
+  canvas: HTMLCanvasElement | null
+  ready: Promise<void>
 }
 
-/** Mask pixels per cell: fewer than one on huge maps, where a cell's edge can't be seen. */
-export function maskScale(fog: Pick<Fog, 'width' | 'height'>): number {
-  return Math.min(1, MAX_MASK_SIDE / Math.max(fog.width, fog.height))
-}
+let clouds: Clouds | null = null
 
-/** Where fog stays, with ragged edges. */
-function fogMask(fog: Fog, maxMaskSide = MAX_MASK_SIDE): HTMLCanvasElement {
-  const scale = Math.min(1, maxMaskSide / Math.max(fog.width, fog.height))
-  const width = Math.round(fog.width * scale)
-  const height = Math.round(fog.height * scale)
-  const blur = EDGE_BLUR * scale
-  const pad = Math.ceil(blur * 3)
-  // Past the map's edge counts as fog, so blurring doesn't thin it out along the rim.
-  paddedScratch = reuseCanvas(paddedScratch, width + pad * 2, height + pad * 2)
-  const { canvas: padded, ctx: paddedCtx } = paddedScratch
-  paddedCtx.fillStyle = '#000'
-  paddedCtx.fillRect(0, 0, padded.width, padded.height)
-  paddedCtx.clearRect(pad, pad, width, height)
-
-  cellsScratch = reuseCanvas(cellsScratch, fog.width, fog.height)
-  if (!cellsBuffer || cellsBuffer.width !== fog.width || cellsBuffer.height !== fog.height) {
-    cellsBuffer = new ImageData(fog.width, fog.height)
+function cloudsFor(grid: Grid): Clouds {
+  const key = `${grid.width}x${grid.height}`
+  if (clouds?.key === key) return clouds
+  const shrink = Math.min(1, MAX_CLOUD_SIDE / (Math.max(grid.width, grid.height) * SCALE))
+  const request: CloudRequest = {
+    width: Math.round(grid.width * SCALE * shrink),
+    height: Math.round(grid.height * SCALE * shrink),
+    size: CLOUD_CELLS * SCALE * shrink,
   }
-  fogPixels(fog, [0, 0, 0], cellsBuffer.data)
-  cellsScratch.ctx.putImageData(cellsBuffer, 0, 0)
-  paddedCtx.drawImage(cellsScratch.canvas, pad, pad, width, height)
-
-  maskScratch = reuseCanvas(maskScratch, width, height)
-  const { canvas: mask, ctx: maskCtx } = maskScratch
-  maskCtx.clearRect(0, 0, width, height)
-  maskCtx.filter = `blur(${blur}px)`
-  maskCtx.drawImage(padded, -pad, -pad)
-  maskCtx.filter = 'none'
-  const pixels = maskCtx.getImageData(0, 0, width, height)
-  wispyEdge(pixels.data, width, height, WISP_CELLS * scale)
-  maskCtx.putImageData(pixels, 0, 0)
-  return mask
+  const made: Clouds = { key, canvas: null, ready: Promise.resolve() }
+  made.ready = paintClouds(request)
+    .catch((e: unknown) => {
+      logUiError(`cloud worker failed: ${String(e)}`)
+      return cloudPixels(request.width, request.height, request.size)
+    })
+    .then((pixels) => {
+      const { canvas, ctx } = surface(request.width, request.height)
+      ctx.putImageData(new ImageData(pixels, request.width, request.height), 0, 0)
+      made.canvas = canvas
+    })
+  clouds = made
+  return made
 }
 
-/** The fog over the whole map, north up. Pass `maxSide` (e.g. 512 for the mini-map) to cap texture size. */
-export function drawFog(fog: Fog, maxSide = MAX_IMAGE_SIDE): HTMLCanvasElement {
-  const scale = Math.min(SCALE, maxSide / Math.max(fog.width, fog.height))
-  const [canvas, ctx] = canvasOf(Math.round(fog.width * scale), Math.round(fog.height * scale))
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(cloudCanvas(fog), 0, 0, canvas.width, canvas.height)
-  ctx.globalCompositeOperation = 'destination-in'
-  ctx.drawImage(fogMask(fog, Math.min(MAX_MASK_SIDE, maxSide)), 0, 0, canvas.width, canvas.height)
-  return canvas
+function paintClouds(request: CloudRequest): Promise<Uint8ClampedArray<ArrayBuffer>> {
+  return new Promise<Uint8ClampedArray<ArrayBuffer>>((resolve, reject) => {
+    const worker = new Worker(new URL('./clouds.worker.ts', import.meta.url), { type: 'module' })
+    // Asked once per size of map: nothing is gained by keeping it around.
+    const done = () => worker.terminate()
+    worker.onmessage = ({ data }: MessageEvent<Uint8ClampedArray<ArrayBuffer>>) => {
+      done()
+      resolve(data)
+    }
+    worker.onerror = (e) => {
+      done()
+      reject(new Error(e.message))
+    }
+    worker.postMessage(request)
+  })
+}
+
+/** One map's picture of the fog, north up. */
+export class FogPainter {
+  #maxSide: number
+  #onClouds: () => void
+  #image: Surface | null = null
+  #mask: Surface | null = null
+  #patch: Surface | null = null
+  /** What the picture shows: the grid, its explored cells, and whether it has its clouds yet. */
+  #grid: { width: number; height: number } | null = null
+  #bits: Uint8Array | null = null
+  #clouded = false
+
+  /**
+   * `maxSide`: largest side of the picture. `onClouds`: called once the clouds have been
+   * made, when the fog was drawn without them.
+   */
+  constructor(onClouds: () => void, maxSide = MAX_IMAGE_SIDE) {
+    this.#onClouds = onClouds
+    this.#maxSide = maxSide
+  }
+
+  /** The whole picture, once there is one. */
+  get canvas(): HTMLCanvasElement | null {
+    return this.#image?.canvas ?? null
+  }
+
+  /** Brings the picture up to date with `fog`. Returns the part that changed, if any did. */
+  paint(fog: Fog): PixelRect | null {
+    const maskSide = Math.min(MAX_MASK_SIDE, this.#maxSide)
+    const { width, height, bits } = fog
+    let area: PixelRect | undefined
+    const same = this.#grid?.width === width && this.#grid.height === height
+    if (!same || !this.#bits || !this.#mask || !this.#image) {
+      const scale = imageScale(fog, this.#maxSide)
+      const mask = maskSize(fog, maskSide)
+      this.#image = surface(Math.round(width * scale), Math.round(height * scale))
+      this.#image.ctx.imageSmoothingQuality = 'high'
+      this.#mask = surface(mask.width, mask.height)
+      this.#grid = { width, height }
+      this.#bits = bits.slice()
+      this.#clouded = false
+    } else {
+      const changed = changedCells(this.#bits, bits, width, height)
+      const waiting = !this.#clouded && cloudsFor(fog).canvas !== null
+      if (!changed && !waiting) return null
+      this.#bits.set(bits)
+      // Nothing new to cut out, but the clouds have arrived: all of it is drawn again.
+      area = changed ? maskAreaOf(fog, changed, maskSide) : { left: 0, top: 0, width: 0, height: 0 }
+    }
+    const { canvas: mask, ctx: maskCtx } = this.#mask
+    const { left, top, width: w, height: h } = area ?? { left: 0, top: 0, width: mask.width, height: mask.height }
+    if (w > 0 && h > 0) maskCtx.putImageData(new ImageData(maskPixels(fog, { left, top, width: w, height: h }, maskSide), w, h), left, top)
+
+    const { canvas, ctx } = this.#image
+    const sky = this.#sky(fog)
+    const whole = !area || (sky !== null && !this.#clouded)
+    this.#clouded = sky !== null
+    const drawn = whole ? { left: 0, top: 0, width: canvas.width, height: canvas.height } : imageAreaOf({ left, top, width: w, height: h }, mask, canvas)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(drawn.left, drawn.top, drawn.width, drawn.height)
+    ctx.clip()
+    ctx.clearRect(drawn.left, drawn.top, drawn.width, drawn.height)
+    if (sky) {
+      ctx.drawImage(sky, 0, 0, canvas.width, canvas.height)
+    } else {
+      // Covered all the same until they're made: nothing unexplored may show through.
+      ctx.fillStyle = CLOUD_BACKGROUND
+      ctx.fillRect(drawn.left, drawn.top, drawn.width, drawn.height)
+    }
+    ctx.globalCompositeOperation = 'destination-in'
+    ctx.drawImage(mask, 0, 0, canvas.width, canvas.height)
+    ctx.restore()
+    return drawn
+  }
+
+  /** A copy of part of the picture, good until the next one. */
+  patch(area: PixelRect): HTMLCanvasElement | null {
+    if (!this.#image) return null
+    this.#patch ??= surface(area.width, area.height)
+    const { canvas, ctx } = this.#patch
+    // Setting a size clears it, the same size included.
+    canvas.width = area.width
+    canvas.height = area.height
+    ctx.drawImage(this.#image.canvas, -area.left, -area.top)
+    return canvas
+  }
+
+  #sky(fog: Fog): HTMLCanvasElement | null {
+    const sky = cloudsFor(fog)
+    if (!sky.canvas) void sky.ready.then(this.#onClouds)
+    return sky.canvas
+  }
 }

@@ -2,6 +2,7 @@
 // window covers the game's screen.
 
 import { useGameSetting, useSettings } from '../settings/store'
+import { useStoreWhile } from '../state/live'
 import { useStore } from '../state/store'
 import { useEffect, useState } from 'react'
 import { hasNearbyHostile, nearbyHostiles } from './danger'
@@ -26,9 +27,9 @@ export interface Rect {
   height: number
 }
 
-/** Whether any point is on `rect` or within `pad` of it. */
-export function pointsNear(points: { x: number; y: number }[], rect: Rect, pad: number): boolean {
-  return points.some((p) => p.x >= rect.left - pad && p.x <= rect.left + rect.width + pad && p.y >= rect.top - pad && p.y <= rect.top + rect.height + pad)
+/** Whether `p` is on `rect` or within `pad` of it. */
+export function pointNear(p: { x: number; y: number } | null, rect: Rect, pad: number): boolean {
+  return !!p && p.x >= rect.left - pad && p.x <= rect.left + rect.width + pad && p.y >= rect.top - pad && p.y <= rect.top + rect.height + pad
 }
 
 /** A screen point for `p`, from the camera when there is one, else the player's facing. */
@@ -54,15 +55,20 @@ export function useObscured(rect: Rect, enabled: boolean): boolean {
   const dangerMeters = useGameSetting(gameId, 'dangerMeters')
   const pingsOn = useGameSetting(gameId, 'pingsInGame')
   const pings = useSyncStore((s) => s.pings)
-  const near = useStore((s) => {
+  const near = useStoreWhile(enabled, (s) => {
     const snapshot = s.snapshot
     if (!enabled || !snapshot?.local) return false
-    const points = []
     if (dangerOn) {
-      for (const t of nearbyHostiles(snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1))) points.push(screenPoint(snapshot, t.creature.position, DANGER_EDGE))
+      for (const t of nearbyHostiles(snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1))) {
+        if (pointNear(screenPoint(snapshot, t.creature.position, DANGER_EDGE), rect, OBSCURE_PAD)) return true
+      }
     }
-    if (pingsOn) for (const p of pings) points.push(screenPoint(snapshot, p.position, PING_EDGE))
-    return pointsNear(points.filter((p) => p !== null), rect, OBSCURE_PAD)
+    if (pingsOn) {
+      for (const p of pings) {
+        if (pointNear(screenPoint(snapshot, p.position, PING_EDGE), rect, OBSCURE_PAD)) return true
+      }
+    }
+    return false
   })
   return useHeld(near, OBSCURE_HOLD_MS)
 }

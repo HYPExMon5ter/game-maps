@@ -8,6 +8,7 @@ import { formatDistance } from '../lib/compass'
 import { completion, percent, type CategoryProgress } from '../lib/completion'
 import { exploredFraction } from '../lib/fog'
 import { LAYER_LABELS, type Pin } from '../lib/game'
+import { foundSet } from '../lib/lookup'
 import { groundDistance } from '../lib/projection'
 import { useSettings } from '../settings/store'
 import { useFogStore, usePinFog } from '../state/fog'
@@ -28,13 +29,10 @@ export function Progress({ onOpen }: { onOpen: (pin: Pin) => void }) {
   const gamePins = useStore((s) => s.gamePins)
   const found = useStore((s) => s.user.found)
   const world = useStore((s) => s.world)
-  const fog = useFogStore((s) => s.fog)
-  // Re-render when the fog changes (it's updated in place).
-  useFogStore((s) => s.version)
+  // As it was a moment ago: a share of the whole map doesn't need to follow every step.
+  const explored = useFogStore((s) => (s.settled ? exploredFraction(s.settled) : null))
   const fogEnabled = useSettings((s) => s.ui.fogOfWar)
   const progress = useMemo(() => (game ? completion(gamePins, game.categories, found) : null), [game, gamePins, found])
-  // Counting the bits takes well under a millisecond.
-  const explored = fog ? exploredFraction(fog) : null
   const [open, setOpen] = useState<string | null>(null)
   if (!game || !progress) return null
 
@@ -91,7 +89,7 @@ function Checklist({ title, entries, pins, found, onOpen }: { title: string; ent
                 className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-[12.5px] hover:bg-black/20 disabled:hover:bg-transparent"
                 disabled={row.pins.length === 0}
                 title={row.pins.length ? 'Show on the map' : "This map doesn't have it"}
-                onClick={() => onOpen(row.pins.find((p) => !found.includes(p.id)) ?? row.pins[0])}
+                onClick={() => onOpen(row.pins.find((p) => !foundSet(found).has(p.id)) ?? row.pins[0])}
               >
                 {row.done ? <CheckCircle2 className="size-3.5 shrink-0 text-live" /> : <Circle className="size-3.5 shrink-0 text-ink-faint" />}
                 <span className={`min-w-0 flex-1 truncate ${row.done ? 'text-ink-faint' : ''}`} title={row.note}>

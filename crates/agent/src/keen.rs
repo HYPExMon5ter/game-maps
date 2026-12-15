@@ -16,13 +16,10 @@ use std::time::{Duration, Instant};
 
 use game_maps_protocol::{CameraView, PathInfo, Vec3};
 use keen_runtime::{fixed_to_metres, Keen, SystemQuery};
-use windows::core::BOOL;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible};
 
 use crate::engine::Engine;
 use crate::walk::World;
+use crate::window::GameWindow;
 
 /// How long a value read in a system counts as now: past it, the system hasn't run (a
 /// menu, a loading screen).
@@ -57,16 +54,12 @@ pub struct Camera {
     pub at: Instant,
 }
 
-/// The game's window size, for the camera's aspect ratio (found once a second at most).
-struct Aspect {
-    measured: Option<(Instant, f32)>,
-}
-
 pub struct KeenEngine {
     pub keen: Keen,
     /// Set by a provider from what its systems read.
     pub camera: Arc<Mutex<Option<Camera>>>,
-    aspect: Mutex<Aspect>,
+    /// For the camera's aspect ratio.
+    window: GameWindow,
 }
 
 /// What Keen providers work with.
@@ -83,7 +76,7 @@ impl std::ops::Deref for KeenCx<'_> {
 
 impl KeenEngine {
     pub fn new(keen: Keen) -> Self {
-        Self { keen, camera: Arc::new(Mutex::new(None)), aspect: Mutex::new(Aspect { measured: None }) }
+        Self { keen, camera: Arc::new(Mutex::new(None)), window: GameWindow::new(None) }
     }
 
     /// Runs `read` with the context of `query`'s system each time the game runs it, on the
@@ -106,10 +99,11 @@ impl KeenEngine {
             read(&q, ctx);
             let took = started.elapsed();
             let Ok(mut c) = cost.try_lock() else { return };
-            if c.len() < COST_SAMPLE {
+            if sampling.load(Ordering::Relaxed) {
                 c.push(took);
                 if c.len() == COST_SAMPLE {
                     sampling.store(false, Ordering::Relaxed);
+                    let mut c = std::mem::take(&mut *c);
                     c.sort_unstable();
                     let us = |d: Duration| d.as_secs_f64() * 1e6;
                     // The worst calls are mostly the worker thread being preempted mid-read.
@@ -123,39 +117,6 @@ impl KeenEngine {
         crate::hook::install_callback(query.entry, Box::new(callback)).map_err(|e| format!("{}: {e}", query.system))
     }
 
-    fn aspect(&self) -> f32 {
-        let mut a = self.aspect.lock().unwrap_or_else(|e| e.into_inner());
-        match a.measured {
-            Some((at, v)) if at.elapsed() < Duration::from_secs(1) => v,
-            _ => {
-                let v = window_aspect().unwrap_or(16.0 / 9.0);
-                a.measured = Some((Instant::now(), v));
-                v
-            }
-        }
-    }
-}
-
-/// The aspect ratio of this process's largest visible window: the game's.
-fn window_aspect() -> Option<f32> {
-    unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let mut rect = RECT::default();
-        if pid == GetCurrentProcessId() && IsWindowVisible(hwnd).as_bool() && GetClientRect(hwnd, &mut rect).is_ok() {
-            let best = &mut *(data.0 as *mut (i32, i32));
-            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-            if w * h > best.0 * best.1 {
-                *best = (w, h);
-            }
-        }
-        BOOL(1)
-    }
-    let mut best = (0i32, 0i32);
-    unsafe {
-        let _ = EnumWindows(Some(visit), LPARAM(&mut best as *mut (i32, i32) as isize));
-    }
-    (best.0 > 0 && best.1 > 0).then(|| best.0 as f32 / best.1 as f32)
 }
 
 impl Engine for KeenEngine {
@@ -181,7 +142,7 @@ impl Engine for KeenEngine {
             forward: rotate(camera.orientation, [0.0, 0.0, 1.0]),
             up: rotate(camera.orientation, [0.0, 1.0, 0.0]),
             fov_y: camera.fov_y.map_or(DEFAULT_FOV_Y, f32::to_degrees),
-            aspect: self.aspect(),
+            aspect: self.window.aspect(),
         })
     }
 

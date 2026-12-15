@@ -10,24 +10,26 @@ use crate::mem;
 /// Most bytes decoded from one function.
 const FUNCTION_BYTES: usize = 0x2000;
 
-/// The instructions at `addr`, up to `max` of them, stopping at the bytes there are.
-pub fn decode(addr: usize, max: usize) -> Vec<Instruction> {
+/// Each instruction at `addr`, up to `max` of them, stopping at the bytes there are.
+fn instructions(addr: usize, max: usize) -> impl Iterator<Item = Instruction> {
     let mut len = FUNCTION_BYTES;
     // The end of a mapped section may be closer than that.
     while len > 0x40 && !mem::readable(addr, len) {
         len /= 2;
     }
-    let Some(bytes) = mem::try_bytes(addr, len) else { return Vec::new() };
-    let mut decoder = Decoder::with_ip(64, bytes, addr as u64, DecoderOptions::NONE);
-    let mut out = Vec::new();
-    while decoder.can_decode() && out.len() < max {
-        let ins = decoder.decode();
-        if ins.is_invalid() {
-            break;
-        }
-        out.push(ins);
-    }
-    out
+    let bytes = mem::try_bytes(addr, len).unwrap_or_default();
+    Decoder::with_ip(64, bytes, addr as u64, DecoderOptions::NONE).into_iter().take(max).take_while(|ins| !ins.is_invalid())
+}
+
+/// The instructions at `addr`, up to `max` of them, stopping at the bytes there are.
+pub fn decode(addr: usize, max: usize) -> Vec<Instruction> {
+    instructions(addr, max).collect()
+}
+
+/// Direct call targets among the instructions at `addr` (see [`decode`]), in order, without
+/// repeats.
+pub fn decode_calls(addr: usize, max: usize) -> Vec<usize> {
+    distinct_calls(instructions(addr, max))
 }
 
 /// A memory operand `[base + disp]` without an index.
@@ -250,18 +252,17 @@ pub fn function_start(text: &[u8], text_va: usize, at: usize) -> Option<usize> {
     None
 }
 
-/// Every `call rel32` in `text` (mapped at `text_va`) to `target`: the call sites.
-pub fn call_sites(text: &[u8], text_va: usize, target: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i + 5 <= text.len() {
-        if text[i] == 0xE8 {
-            let rel = i32::from_le_bytes([text[i + 1], text[i + 2], text[i + 3], text[i + 4]]) as i64;
-            if (text_va + i + 5) as i64 + rel == target as i64 {
-                out.push(text_va + i);
+/// Every `call rel32` in `text` (mapped at `text_va`) to each of `targets`: their call
+/// sites, in one pass over the code.
+pub fn call_sites(text: &[u8], text_va: usize, targets: &[usize]) -> Vec<Vec<usize>> {
+    let mut out = vec![Vec::new(); targets.len()];
+    for (i, call) in text.windows(5).enumerate() {
+        if let [0xE8, a, b, c, d] = *call {
+            let to = (text_va + i + 5) as i64 + i32::from_le_bytes([a, b, c, d]) as i64;
+            for (sites, _) in out.iter_mut().zip(targets).filter(|(_, &target)| target as i64 == to) {
+                sites.push(text_va + i);
             }
         }
-        i += 1;
     }
     out
 }
@@ -296,8 +297,12 @@ pub fn saves_register_arguments(f: &[Instruction]) -> bool {
 
 /// Direct call targets in `code`, in order, without repeats.
 pub fn calls(code: &[Instruction]) -> Vec<usize> {
+    distinct_calls(code.iter().copied())
+}
+
+fn distinct_calls(code: impl Iterator<Item = Instruction>) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
-    for t in code.iter().filter_map(direct_call) {
+    for t in code.filter_map(|ins| direct_call(&ins)) {
         if !out.contains(&t) {
             out.push(t);
         }
@@ -406,7 +411,7 @@ mod tests {
         assert!(calls_with_stack_argument(&code, 0x38, 0).is_empty());
 
         let text = [0xCC, 0xCC, 0x90, 0xE8, 0x10, 0x00, 0x00, 0x00, 0x90];
-        assert_eq!(call_sites(&text, 0x2000, 0x2000 + 8 + 0x10), vec![0x2003]);
+        assert_eq!(call_sites(&text, 0x2000, &[0x1, 0x2000 + 8 + 0x10]), vec![vec![], vec![0x2003]]);
         assert_eq!(function_start(&text, 0x2000, 0x2003), Some(0x2002));
 
         let prologue = asm(&[0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55], 0);

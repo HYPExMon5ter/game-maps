@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use smallvec::SmallVec;
+
 /// `EPropertyFlags` that matter for calls.
 pub const CPF_PARM: u64 = 0x80;
 pub const CPF_OUT_PARM: u64 = 0x100;
@@ -140,17 +142,30 @@ impl Function {
 /// The parameters of one call, laid out as `ProcessEvent` expects them.
 pub struct Args<'f> {
     pub(crate) function: &'f Function,
-    /// 8-byte aligned, like the engine's own parameter structs.
-    pub(crate) buf: Vec<u64>,
+    /// 8-byte aligned, like the engine's own parameter structs. On the stack for all but the
+    /// longest parameter lists: calls are made many times a tick, on the game's thread.
+    pub(crate) buf: SmallVec<[u64; 64]>,
 }
 
 impl<'f> Args<'f> {
     pub fn new(function: &'f Function) -> Self {
-        Self { function, buf: vec![0u64; function.params_size.div_ceil(8).max(1)] }
+        Self { function, buf: SmallVec::from_elem(0, function.params_size.div_ceil(8).max(1)) }
+    }
+
+    /// Parameter `name`, if all of it is in the buffer: both its place and the buffer's size
+    /// are read from the game.
+    fn param(&self, name: &str) -> crate::Result<&Property> {
+        let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
+        let last_byte = p.bit.map_or(0, |(byte, _)| byte + 1);
+        let len = p.size.checked_mul(p.array_dim).map(|size| size.max(last_byte));
+        if len.and_then(|len| p.offset.checked_add(len)).is_none_or(|end| end > self.buf.len() * 8) {
+            return Err(crate::Error::Type(format!("parameter {name} of {} is outside its {} bytes of parameters", self.function.name, self.function.params_size)));
+        }
+        Ok(p)
     }
 
     fn slot(&self, name: &str, size: usize) -> crate::Result<&Property> {
-        let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
+        let p = self.param(name)?;
         if p.size * p.array_dim != size || p.bit.is_some() {
             return Err(crate::Error::Type(format!("parameter {name} of {} is {} ({} bytes), not {size} bytes", self.function.name, p.ty, p.size)));
         }
@@ -194,7 +209,7 @@ impl<'f> Args<'f> {
     }
 
     fn typed(&self, name: &str, ty: &Type) -> crate::Result<&Property> {
-        let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
+        let p = self.param(name)?;
         if &p.ty != ty || p.array_dim != 1 {
             return Err(crate::Error::Type(format!("parameter {name} of {} is {}, not {ty}", self.function.name, p.ty)));
         }
@@ -203,7 +218,7 @@ impl<'f> Args<'f> {
 
     /// Where parameter `name` is in the buffer, for reading a struct's members.
     pub fn param_ptr(&self, name: &str) -> crate::Result<*const u8> {
-        let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
+        let p = self.param(name)?;
         Ok(unsafe { (self.buf.as_ptr() as *const u8).add(p.offset) })
     }
 
@@ -222,7 +237,7 @@ impl<'f> Args<'f> {
     }
 
     fn bool_slot(&self, name: &str) -> crate::Result<(usize, (usize, u8))> {
-        let p = self.function.param(name).ok_or_else(|| crate::Error::NotFound(format!("parameter {name} of {}", self.function.name)))?;
+        let p = self.param(name)?;
         let bit = p.bit.ok_or_else(|| crate::Error::Type(format!("parameter {name} of {} is {}, not Bool", self.function.name, p.ty)))?;
         Ok((p.offset, bit))
     }
@@ -267,6 +282,31 @@ mod tests {
         assert!(args.set("Nope", 1u8).is_err());
         assert!(args.get::<u8>("ReturnValue").is_err());
         assert!(args.set_bool("DestRotation", true).is_err());
+    }
+
+    #[test]
+    fn refuses_parameters_outside_the_buffer() {
+        // What's read of a function the game has since let go of can say anything.
+        let mut f = function();
+        f.params[1].offset = 0x30;
+        f.params[2].offset = usize::MAX;
+        let mut args = Args::new(&f);
+        args.set("DestLocation", [0.0f64; 3]).unwrap();
+        assert!(args.set("DestRotation", [0.0f64; 3]).is_err());
+        assert!(args.bytes("DestRotation", &Type::Struct("Rotator".into())).is_err());
+        assert!(args.param_ptr("DestRotation").is_err());
+        assert!(args.set_bool("ReturnValue", true).is_err());
+        assert!(args.get_bool("ReturnValue").is_err());
+    }
+
+    #[test]
+    fn long_parameter_lists_fit() {
+        let mut f = function();
+        f.params_size = 0x800;
+        f.params[1].offset = 0x7E8;
+        let mut args = Args::new(&f);
+        args.set("DestRotation", [4.0f64, 5.0, 6.0]).unwrap();
+        assert_eq!(args.get::<[f64; 3]>("DestRotation").unwrap(), [4.0, 5.0, 6.0]);
     }
 
     #[test]

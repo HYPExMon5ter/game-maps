@@ -128,21 +128,22 @@ pub fn resolve_asset(path: &str, roots: &AssetRoots) -> Vec<PathBuf> {
         return Vec::new();
     }
     match root {
-        // A downloaded map pack wins over bundled/development data.
         "games" => {
-            let mut found = vec![roots.packs.join(rel)];
-            // An optional part (`<id>/3d/...`) has a folder of its own.
-            if let Some(Component::Normal(folder)) = rel.components().nth(1) {
-                if let Some(part) = EXTRAS.iter().find(|e| folder == **e) {
-                    found.push(roots.packs.join("extras").join(part).join(rel));
-                }
+            let inside = rel.components().nth(1).map(Component::as_os_str);
+            // An optional part (`<id>/3d/...`) has a folder of its own. Packs have neither
+            // those nor the game's definition, which comes with the app (see
+            // `tools/mappack/publish.py`), so they're the last place to look for one.
+            let extra = EXTRAS.iter().find(|e| inside.is_some_and(|i| i == **e)).map(|part| roots.packs.join("extras").join(part).join(rel));
+            let definition = inside.is_some_and(|i| i == "game.json");
+            let (pack, bundled) = (roots.packs.join(rel), roots.games.join(rel));
+            match extra {
+                _ if definition => vec![bundled, pack],
+                Some(extra) if roots.games_first => vec![bundled, extra, pack],
+                Some(extra) => vec![extra, bundled, pack],
+                None if roots.games_first => vec![bundled, pack],
+                // A downloaded map pack wins over bundled data.
+                None => vec![pack, bundled],
             }
-            if roots.games_first {
-                found.insert(0, roots.games.join(rel));
-            } else {
-                found.push(roots.games.join(rel));
-            }
-            found
         }
         "worlds" => vec![roots.worlds.join(rel)],
         "user" => vec![roots.user.join(rel)],
@@ -189,9 +190,12 @@ mod tests {
         assert_eq!(resolve_asset("worlds/valheim/world-1/pins.json", &roots), vec![w.join("valheim/world-1/pins.json")]);
         assert_eq!(
             resolve_asset("games/sotf/3d/index.json", &roots),
-            vec![p.join("sotf/3d/index.json"), p.join("extras/3d/sotf/3d/index.json"), g.join("sotf/3d/index.json")]
+            vec![p.join("extras/3d/sotf/3d/index.json"), g.join("sotf/3d/index.json"), p.join("sotf/3d/index.json")]
         );
+        // The app's own, whatever a pack says.
+        assert_eq!(resolve_asset("games/sotf/game.json", &roots), vec![g.join("sotf/game.json"), p.join("sotf/game.json")]);
         let local = AssetRoots { games_first: true, ..roots };
+        assert_eq!(resolve_asset("games/sotf/3d/index.json", &local)[0], g.join("sotf/3d/index.json"));
         assert_eq!(resolve_asset("games/sotf/pins.json", &local), vec![g.join("sotf/pins.json"), p.join("sotf/pins.json")]);
         assert!(resolve_asset("games/../secret", &roots).is_empty());
         assert!(resolve_asset("other/x", &roots).is_empty());

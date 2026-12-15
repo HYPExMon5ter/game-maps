@@ -6,22 +6,45 @@
 //! The windows own the contents (see `lib/fog` in the UI); this only keeps the bytes, whole
 //! or not at all. They were in `user-data.json` once, which then had to be rewritten in full
 //! every few seconds of exploring.
+//!
+//! On disk they're compressed, after [`PACKED`]: mostly unexplored, a world takes a few KB
+//! instead of half a MB. Files from before that are the bytes themselves.
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+use flate2::Compression;
 use sha2::{Digest, Sha256};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::State;
 
 use crate::files::write_atomic;
-use crate::{percent_decode, Paths, Registry};
+use crate::{lock, percent_decode, Paths, Registry};
 
 /// World ids of new games that haven't been saved (see `isUnsaved` in the UI).
 const UNSAVED_PREFIX: &str = "unsaved:";
 const UNSAVED_DIR: &str = "unsaved";
 /// The largest fog there is: 2048 x 2048 cells, a bit each, and a header.
 const MAX_BYTES: usize = 2048 * 2048 / 8 + 1024;
+/// What compressed files start with.
+const PACKED: &[u8; 4] = b"GMFZ";
+
+fn pack(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    // The lightest there is: long runs of nothing explored shrink as much at any level.
+    let mut encoder = DeflateEncoder::new(PACKED.to_vec(), Compression::fast());
+    encoder.write_all(bytes)?;
+    encoder.finish()
+}
+
+fn unpack(file: Vec<u8>) -> std::io::Result<Vec<u8>> {
+    let Some(packed) = file.strip_prefix(PACKED) else { return Ok(file) };
+    let mut bytes = Vec::new();
+    DeflateDecoder::new(packed).take(MAX_BYTES as u64).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
 
 /// One at a time, so a save can't land after the delete that was meant to follow it.
 static FILES: Mutex<()> = Mutex::new(());
@@ -51,8 +74,8 @@ pub async fn load_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, ga
     known_game(&registry, &game)?;
     let path = fog_file(&paths.fog, &game, &world);
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        match std::fs::read(path) {
+        let _files = lock(&FILES);
+        match std::fs::read(path).and_then(unpack) {
             Ok(bytes) => Ok(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(e) => Err(e.to_string()),
@@ -93,8 +116,9 @@ pub async fn save_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, re
     };
     let path = fog_file(&paths.fog, &game, &world);
     tauri::async_runtime::spawn_blocking(move || {
-        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        write_atomic(&path, &bytes).map_err(|e| e.to_string())
+        let packed = pack(&bytes).map_err(|e| e.to_string())?;
+        let _files = lock(&FILES);
+        write_atomic(&path, &packed).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -105,7 +129,7 @@ pub async fn delete_fog(paths: State<'_, Paths>, registry: State<'_, Registry>, 
     known_game(&registry, &game)?;
     let path = fog_file(&paths.fog, &game, &world);
     tauri::async_runtime::spawn_blocking(move || {
-        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let _files = lock(&FILES);
         remove(&path)
     })
     .await
@@ -118,7 +142,7 @@ pub async fn delete_unsaved_fog(paths: State<'_, Paths>, registry: State<'_, Reg
     known_game(&registry, &game)?;
     let dir = paths.fog.join(&game).join(UNSAVED_DIR);
     tauri::async_runtime::spawn_blocking(move || {
-        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let _files = lock(&FILES);
         match std::fs::remove_dir_all(dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
@@ -139,6 +163,34 @@ mod tests {
         assert!(!upper.to_string_lossy().eq_ignore_ascii_case(&lower.to_string_lossy()));
         assert_eq!(upper.parent(), Some(root.join("sunkenland").as_path()));
         assert_eq!(upper.file_name().unwrap().len(), 64 + ".bin".len());
+    }
+
+    #[test]
+    fn packed_fog_comes_back_as_it_was() {
+        // A mostly unexplored world, with some of everything in the middle.
+        let mut fog = vec![0u8; MAX_BYTES];
+        fog[..4].copy_from_slice(b"GMFG");
+        for (i, byte) in fog.iter_mut().enumerate().skip(200_000).take(4000) {
+            *byte = (i * 31) as u8;
+        }
+        let packed = pack(&fog).unwrap();
+        assert!(packed.len() < fog.len() / 20, "{} bytes", packed.len());
+        assert_eq!(unpack(packed).unwrap(), fog);
+        assert_eq!(unpack(pack(&[]).unwrap()).unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn fog_from_before_it_was_packed_still_loads() {
+        let file = b"GMFG\x01\x00\x00\x00rest".to_vec();
+        assert_eq!(unpack(file.clone()).unwrap(), file);
+        assert_eq!(unpack(Vec::new()).unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn a_damaged_packed_file_is_an_error_not_an_empty_world() {
+        let mut packed = pack(&[7u8; 5000]).unwrap();
+        packed.truncate(packed.len() - 3);
+        assert!(unpack(packed).is_err());
     }
 
     #[test]

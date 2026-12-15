@@ -7,6 +7,7 @@ import { resolveTracked } from '../lib/tracking'
 import { projectPoint, projectToScreen } from '../lib/waypoint'
 import { useStore } from '../state/store'
 import { useSettings } from '../settings/store'
+import { ScreenMarker, type Placement } from './ScreenMarker'
 
 /** Distance (meters) under which the waypoint fades out: the target is right there. */
 const ARRIVED_METERS = 3
@@ -32,49 +33,57 @@ const FLOW_STEP_S = 0.14
  */
 export function Waypoint() {
   const tracked = useStore((s) => s.tracked)
-  const snapshot = useStore((s) => s.snapshot)
-  const game = useStore((s) => s.game)
+  const name = useStore((s) => (s.tracked ? resolveTracked(s.tracked, s.snapshot).name : ''))
   const units = useSettings((s) => s.ui.units)
-  const showRoute = useSettings((s) => s.ui.showRoute)
-  const route = useStore((s) => (showRoute ? s.route : null))
-  useStore((s) => s.user.customPins) // custom pin edits
-  const local = snapshot?.local
-  const camera = local?.camera
-  const upm = game?.unitsPerMeter ?? 1
-  const crumbs = BREADCRUMBS && route && local ? breadcrumbs(route.corners, local.position, CRUMB_AHEAD_METERS * upm, CRUMB_STEP_METERS * upm) : []
-  const ground = useGround(crumbs)
-  if (!tracked || !local || !camera || !game) return null
-  const target = resolveTracked(tracked, snapshot)
-  if (!target.position) return null
-
-  const t = target.position
-  const p = local.position
-  const meters = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) / game.unitsPerMeter
-  const screen = projectToScreen(camera, t, window.innerWidth, window.innerHeight)
-  const opacity = meters < ARRIVED_METERS ? meters / ARRIVED_METERS : 1
+  if (!tracked) return null
+  const place = ({ snapshot, game }: ReturnType<typeof useStore.getState>): Placement | null => {
+    const local = snapshot?.local
+    const t = resolveTracked(tracked, snapshot).position
+    if (!local?.camera || !game || !t) return null
+    const p = local.position
+    const meters = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) / game.unitsPerMeter
+    return {
+      screen: projectToScreen(local.camera, t, window.innerWidth, window.innerHeight),
+      distance: formatDistance(meters, units),
+      opacity: meters < ARRIVED_METERS ? meters / ARRIVED_METERS : 1,
+    }
+  }
   return (
     <>
-      {crumbs.length > 0 && <Crumbs crumbs={crumbs} ground={ground} camera={camera} unitsPerMeter={game.unitsPerMeter} />}
-      <div
-        className="pointer-events-none absolute left-0 top-0 flex flex-col items-center gap-1 transition-opacity will-change-transform"
-        style={{ transform: `translate3d(${screen.x}px, ${screen.y}px, 0) translate(-50%, -50%)`, opacity }}
-      >
-        {screen.onScreen ? (
+      {BREADCRUMBS && <Breadcrumbs />}
+      <ScreenMarker
+        // Another target is another marker: it doesn't fade from where the last one was.
+        key={tracked.kind === 'point' ? tracked.name : tracked.id}
+        place={place}
+        name={name}
+        className="transition-opacity will-change-transform"
+        labelClassName="max-w-[220px] px-2.5 text-center text-[12px]"
+        icon={
           <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
             <path d="M13 33 C13 33 2 19 2 12 A11 11 0 0 1 24 12 C24 19 13 33 13 33 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" />
             <circle cx="13" cy="12" r="4" fill="#fff" />
           </svg>
-        ) : (
-          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" style={{ transform: `rotate(${screen.angle}deg)` }} className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
+        }
+        arrow={
+          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
             <path d="M15 2 L26 26 L15 20 L4 26 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
           </svg>
-        )}
-        <div className="max-w-[220px] truncate whitespace-nowrap rounded-full bg-black/65 px-2.5 py-0.5 text-center text-[12px] font-semibold text-white shadow">
-          {target.name} <span className="font-normal text-white/75">· {formatDistance(meters, units)}</span>
-        </div>
-      </div>
+        }
+      />
     </>
   )
+}
+
+/** The breadcrumbs ahead of the player, redrawn with every snapshot. */
+function Breadcrumbs() {
+  const local = useStore((s) => s.snapshot?.local)
+  const unitsPerMeter = useStore((s) => s.game?.unitsPerMeter ?? 1)
+  const showRoute = useSettings((s) => s.ui.showRoute)
+  const route = useStore((s) => (showRoute ? s.route : null))
+  const crumbs = route && local ? breadcrumbs(route.corners, local.position, CRUMB_AHEAD_METERS * unitsPerMeter, CRUMB_STEP_METERS * unitsPerMeter) : []
+  const ground = useGround(crumbs)
+  if (!local?.camera || crumbs.length === 0) return null
+  return <Crumbs crumbs={crumbs} ground={ground} camera={local.camera} unitsPerMeter={unitsPerMeter} />
 }
 
 /** What the game says about each breadcrumb's spot (by `Crumb.key`). */
@@ -95,7 +104,6 @@ function useGround(crumbs: Crumb[]): Ground {
   })
   const [ground, setGround] = useState<Ground>({ points: new Map(), available: true })
   useEffect(() => {
-    if (!BREADCRUMBS) return
     let busy = false
     let cancelled = false
     const id = setInterval(async () => {

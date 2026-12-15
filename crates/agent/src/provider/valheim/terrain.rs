@@ -5,6 +5,7 @@
 //! Ashlands lava and sea) and the height. The game combines them in a
 //! shader; this does the same job with a hillshade, so the land's shape can be read.
 
+use crate::rows::fill_rows;
 use crate::worldmap::Terrain;
 
 /// An RGBA pixel, as `Texture2D.GetPixels32` returns it.
@@ -49,8 +50,8 @@ pub const UPSCALE: usize = 2;
 const FOREST_SHADE: f32 = 0.38;
 /// Exaggerates slopes in the hillshade.
 const RELIEF: f32 = 2.2;
-/// How far the sun lights the land, from the north-west.
-const SUN: [f32; 3] = [-0.5, 0.5, 0.7];
+/// Where the sun stands, in the north-west, scaled so its light on flat ground is 1.
+const SUN: [f32; 2] = [-0.5 / 0.7, 0.5 / 0.7];
 
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
@@ -80,17 +81,30 @@ fn half_to_f32(h: u16) -> f32 {
     }
 }
 
-/// The light on the land at `(x, y)`: 1 on flat ground.
-fn hillshade(height: &[f32], size: usize, x: usize, y: usize, pixel_meters: f32) -> f32 {
-    let at = |x: usize, y: usize| height[y * size + x];
-    let (left, right) = (x.saturating_sub(1), (x + 1).min(size - 1));
-    let (down, up) = (y.saturating_sub(1), (y + 1).min(size - 1));
-    let dx = (at(right, y) - at(left, y)) / ((right - left).max(1) as f32 * pixel_meters);
-    let dy = (at(x, up) - at(x, down)) / ((up - down).max(1) as f32 * pixel_meters);
-    let (nx, ny) = (-dx * RELIEF, -dy * RELIEF);
-    let length = (nx * nx + ny * ny + 1.0).sqrt();
-    let light = (nx * SUN[0] + ny * SUN[1] + SUN[2]) / length / SUN[2];
-    (0.55 + 0.5 * light).clamp(0.45, 1.3)
+/// Lights the land by how it slopes.
+struct Slopes<'a> {
+    height: &'a [f32],
+    size: usize,
+    /// [`RELIEF`] over the distance between two neighbors, for 1 and 2 pixels apart.
+    per_meter: [f32; 2],
+}
+
+impl<'a> Slopes<'a> {
+    fn new(height: &'a [f32], size: usize, pixel_meters: f32) -> Self {
+        Self { height, size, per_meter: [RELIEF / pixel_meters, RELIEF / (2.0 * pixel_meters)] }
+    }
+
+    /// The light on the land at `(x, y)`: 1 on flat ground.
+    fn light(&self, x: usize, y: usize) -> f32 {
+        let last = self.size - 1;
+        let at = |x: usize, y: usize| self.height[y * self.size + x];
+        // At the map's edges there's a neighbor on one side only.
+        let scale = |i: usize| self.per_meter[usize::from(i > 0 && i < last)];
+        let nx = (at(x.saturating_sub(1), y) - at((x + 1).min(last), y)) * scale(x);
+        let ny = (at(x, y.saturating_sub(1)) - at(x, (y + 1).min(last))) * scale(y);
+        let light = (nx * SUN[0] + ny * SUN[1] + 1.0) / (nx * nx + ny * ny + 1.0).sqrt();
+        (0.55 + 0.5 * light).clamp(0.45, 1.3)
+    }
 }
 
 fn sea(height: f32, ash: f32) -> [f32; 3] {
@@ -120,8 +134,18 @@ const DEEP_NORTH: u8 = 8;
 
 /// `WorldGenerator.IsDeepnorth`.
 fn in_deep_north(x: f32, z: f32) -> bool {
-    let wobble = (f64::from(x).atan2(f64::from(z)) * 20.0).sin() * 100.0;
-    f64::from(x).hypot(f64::from(z) + 4000.0) > 12000.0 + wobble
+    const RADIUS: f64 = 12000.0;
+    const WOBBLE: f64 = 100.0;
+    let (x, z) = (f64::from(x), f64::from(z));
+    let distance_sq = x * x + (z + 4000.0) * (z + 4000.0);
+    // Its border wobbles, which only matters close to it.
+    if distance_sq < (RADIUS - WOBBLE) * (RADIUS - WOBBLE) {
+        return false;
+    }
+    if distance_sq > (RADIUS + WOBBLE) * (RADIUS + WOBBLE) {
+        return true;
+    }
+    distance_sq.sqrt() > RADIUS + (x.atan2(z) * 20.0).sin() * WOBBLE
 }
 
 /// Which biome a pixel of the game's map is, from its biome color. Ocean, mountains and the
@@ -144,133 +168,141 @@ fn biome_of(color: Color32, height: f32, x: f32, z: f32) -> u8 {
 fn biomes(size: usize, pixel_meters: f32, biome: &[Color32], height: &[f32]) -> Vec<u8> {
     let middle = size as f32 / 2.0;
     let at = |i: usize| (i as f32 + 0.5 - middle) * pixel_meters;
-    (0..size * size).map(|i| biome_of(biome[i], height[i], at(i % size), at(i / size))).collect()
+    let mut out = vec![OCEAN; size * size];
+    fill_rows(&mut out, size, |y, row| {
+        for (x, id) in row.iter_mut().enumerate() {
+            let i = y * size + x;
+            *id = biome_of(biome[i], height[i], at(x), at(y));
+        }
+    });
+    out
 }
 
 /// One pixel of the source textures, drawn as both land and sea: at the coast, each side
 /// blends only with its own kind, so the white of the ocean biome never shows.
-struct Layers {
-    land: Vec<[u8; 3]>,
-    sea: Vec<[u8; 3]>,
+#[derive(Clone, Copy, Default)]
+struct Ground {
     /// Above 0 is land: meters above the sea, with shallow swamp counted as land.
-    shore: Vec<f32>,
+    shore: f32,
+    land: [u8; 3],
+    sea: [u8; 3],
 }
 
 fn to_bytes(c: [f32; 3]) -> [u8; 3] {
     c.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)
 }
 
-fn layers(size: usize, pixel_meters: f32, biome: &[Color32], mask: &[Color32], height: &[f32]) -> Layers {
-    let total = height.len();
-    let mut out = Layers { land: vec![[0; 3]; total], sea: vec![[0; 3]; total], shore: vec![0.0; total] };
+fn ground(size: usize, pixel_meters: f32, biome: &[Color32], mask: &[Color32], height: &[f32]) -> Vec<Ground> {
     // Pixels well below sea level and swamp depth never contribute to land shading.
-    let deep_sea_cutoff = SEA_LEVEL - SWAMP_DEPTH - COAST_BLEND - 1.0;
-    for y in 0..size {
-        let row = y * size;
-        for x in 0..size {
-            let i = row + x;
-            let h = height[i];
-            let b = biome[i];
-            let m = mask[i];
+    const DEEP_SEA_CUTOFF: f32 = SEA_LEVEL - SWAMP_DEPTH - COAST_BLEND - 1.0;
+    let slopes = Slopes::new(height, size, pixel_meters);
+    let mut out = vec![Ground::default(); size * size];
+    fill_rows(&mut out, size, |y, row| {
+        for (x, ground) in row.iter_mut().enumerate() {
+            let i = y * size + x;
+            let (b, m, h) = (biome[i], mask[i], height[i]);
             let swamp = (b.r, b.g, b.b) == SWAMP && h > SEA_LEVEL - SWAMP_DEPTH;
-            let shore = if swamp { (h - SEA_LEVEL).max(SWAMP_SHORE) } else { h - SEA_LEVEL };
-            out.shore[i] = shore;
-            if h > deep_sea_cutoff {
-                let light = hillshade(height, size, x, y, pixel_meters);
-                out.land[i] = to_bytes(land(b, m, h, light));
+            ground.shore = if swamp { (h - SEA_LEVEL).max(SWAMP_SHORE) } else { h - SEA_LEVEL };
+            if h > DEEP_SEA_CUTOFF {
+                ground.land = to_bytes(land(b, m, h, slopes.light(x, y)));
             }
-            if shore <= COAST_BLEND + 1.0 {
-                out.sea[i] = to_bytes(sea(h, f32::from(m.b) / 255.0));
+            if ground.shore <= COAST_BLEND + 1.0 {
+                ground.sea = to_bytes(sea(h, f32::from(m.b) / 255.0));
             }
         }
-    }
+    });
     out
+}
+
+/// How much each of the four pixels around an output pixel counts, in sixteenths: an output
+/// pixel sits a quarter of a pixel from the middle of the one it's in (see [`UPSCALE`]).
+/// First the one it's in, then its neighbors across and along, then the diagonal one.
+const WEIGHTS: [u16; 4] = [9, 3, 3, 1];
+
+/// The color between four pixels that are all land or all sea.
+fn average(colors: [[u8; 3]; 4]) -> [u8; 3] {
+    std::array::from_fn(|i| ((0..4).map(|c| u16::from(colors[c][i]) * WEIGHTS[c]).sum::<u16>() / 16) as u8)
+}
+
+/// The color between four pixels where land and sea may meet.
+fn blend(corners: [&Ground; 4]) -> [f32; 3] {
+    let (mut shore, mut land_weight, mut sea_weight) = (0.0, 0.0, 0.0);
+    let (mut land_color, mut sea_color) = ([0.0f32; 3], [0.0f32; 3]);
+    for (g, w) in corners.into_iter().zip(WEIGHTS) {
+        let w = f32::from(w) / 16.0;
+        shore += g.shore * w;
+        let (color, sum, total) = if g.shore > 0.0 { (g.land, &mut land_color, &mut land_weight) } else { (g.sea, &mut sea_color, &mut sea_weight) };
+        *total += w;
+        for (sum, c) in sum.iter_mut().zip(color) {
+            *sum += f32::from(c) * w;
+        }
+    }
+    // The kind that's missing is drawn as the nearest pixel would have it.
+    let mean = |sum: [f32; 3], weight: f32, nearest: [u8; 3]| if weight > 0.0 { scale(sum, 1.0 / (255.0 * weight)) } else { nearest.map(|v| f32::from(v) / 255.0) };
+    let land = mean(land_color, land_weight, corners[0].land);
+    let sea = mean(sea_color, sea_weight, corners[0].sea);
+    mix(sea, land, (shore / COAST_BLEND + 0.5).clamp(0.0, 1.0))
+}
+
+/// The pixel an output pixel is in, and the next nearest (itself at the map's edge).
+fn nearest_two(i: usize, size: usize) -> (usize, usize) {
+    let near = i / UPSCALE;
+    (near, if i.is_multiple_of(UPSCALE) { near.saturating_sub(1) } else { (near + 1).min(size - 1) })
 }
 
 /// Draws the world as 8-bit RGB, `size * UPSCALE` pixels per side, row 0 in the north. All
 /// slices hold `size * size` pixels, row 0 in the south. Land and sea are told apart between
 /// the texture's pixels, so coasts come out smooth when the map is zoomed in.
 pub fn draw(size: usize, pixel_meters: f32, biome: &[Color32], mask: &[Color32], height: &[u16]) -> Terrain {
-    let height: Vec<f32> = height.iter().copied().map(half_to_f32).collect();
-    let layers = layers(size, pixel_meters, biome, mask, &height);
-    let biomes = biomes(size, pixel_meters, biome, &height);
+    if size == 0 || [biome.len(), mask.len(), height.len()] != [size * size; 3] {
+        return Terrain { image: Vec::new(), biomes: Vec::new() };
+    }
+    let (ground, biomes) = {
+        let mut meters = vec![0.0; size * size];
+        fill_rows(&mut meters, size, |y, row| {
+            for (m, &h) in row.iter_mut().zip(&height[y * size..]) {
+                *m = half_to_f32(h);
+            }
+        });
+        (ground(size, pixel_meters, biome, mask, &meters), biomes(size, pixel_meters, biome, &meters))
+    };
     let side = size * UPSCALE;
     let middle = side as f32 / 2.0;
     let meters = pixel_meters / UPSCALE as f32;
-    let last = size as f32 - 1.0;
-    let inner_r_sq = (WORLD_RADIUS / meters) * (WORLD_RADIUS / meters);
-    let outer_r_sq = ((WORLD_RADIUS + EDGE_FADE) / meters) * ((WORLD_RADIUS + EDGE_FADE) / meters);
-    let beyond_bytes = to_bytes(BEYOND_WORLD);
-    let mut out = vec![0u8; side * side * 3];
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(side.max(1));
-    let rows_per_chunk = side.div_ceil(threads);
-    let row_bytes = side * 3;
-    std::thread::scope(|s| {
-        for (chunk_idx, chunk) in out.chunks_mut(rows_per_chunk * row_bytes).enumerate() {
-            let layers = &layers;
-            let out_row_start = chunk_idx * rows_per_chunk;
-            s.spawn(move || {
-                for (local_row, row_slice) in chunk.chunks_exact_mut(row_bytes).enumerate() {
-                    let out_row = out_row_start + local_row;
-                    let y = side - 1 - out_row;
-                    let sy = ((y as f32 + 0.5) / UPSCALE as f32 - 0.5).clamp(0.0, last);
-                    let (y0, fy) = (sy as usize, sy.fract());
-                    let y1 = (y0 + 1).min(size - 1);
-                    let dy = y as f32 + 0.5 - middle;
-                    let dy_sq = dy * dy;
-                    for x in 0..side {
-                        let dx = x as f32 + 0.5 - middle;
-                        let dist_sq = dx * dx + dy_sq;
-                        let at = x * 3;
-                        if dist_sq >= outer_r_sq {
-                            row_slice[at..at + 3].copy_from_slice(&beyond_bytes);
-                            continue;
-                        }
-                        let sx = ((x as f32 + 0.5) / UPSCALE as f32 - 0.5).clamp(0.0, last);
-                        let (x0, fx) = (sx as usize, sx.fract());
-                        let x1 = (x0 + 1).min(size - 1);
-                        let w00 = (1.0 - fx) * (1.0 - fy);
-                        let w10 = fx * (1.0 - fy);
-                        let w01 = (1.0 - fx) * fy;
-                        let w11 = fx * fy;
-                        let corners = [(y0 * size + x0, w00), (y0 * size + x1, w10), (y1 * size + x0, w01), (y1 * size + x1, w11)];
-
-                        let (mut shore, mut land_weight, mut sea_weight) = (0.0, 0.0, 0.0);
-                        let (mut land_color, mut sea_color) = ([0.0f32; 3], [0.0f32; 3]);
-                        for (i, w) in corners {
-                            let h = layers.shore[i];
-                            shore += h * w;
-                            let (color, sum, total) = if h > 0.0 { (layers.land[i], &mut land_color, &mut land_weight) } else { (layers.sea[i], &mut sea_color, &mut sea_weight) };
-                            *total += w;
-                            sum[0] += f32::from(color[0]) * w;
-                            sum[1] += f32::from(color[1]) * w;
-                            sum[2] += f32::from(color[2]) * w;
-                        }
-                        let blend = (shore / COAST_BLEND + 0.5).clamp(0.0, 1.0);
-                        let color = if blend <= 0.0 && sea_weight > 0.0 {
-                            scale(sea_color, 1.0 / (255.0 * sea_weight))
-                        } else if blend >= 1.0 && land_weight > 0.0 {
-                            scale(land_color, 1.0 / (255.0 * land_weight))
-                        } else {
-                            let fallback = corners.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |c| c.0);
-                            let lc = if land_weight > 0.0 { scale(land_color, 1.0 / (255.0 * land_weight)) } else { layers.land[fallback].map(|v| f32::from(v) / 255.0) };
-                            let sc = if sea_weight > 0.0 { scale(sea_color, 1.0 / (255.0 * sea_weight)) } else { layers.sea[fallback].map(|v| f32::from(v) / 255.0) };
-                            mix(sc, lc, blend)
-                        };
-
-                        let final_color = if dist_sq <= inner_r_sq {
-                            color
-                        } else {
-                            let beyond = ((dist_sq.sqrt() * meters - WORLD_RADIUS) / EDGE_FADE).clamp(0.0, 1.0);
-                            mix(color, BEYOND_WORLD, beyond)
-                        };
-                        row_slice[at..at + 3].copy_from_slice(&to_bytes(final_color));
-                    }
-                }
-            });
+    let square = |meters_out: f32| (meters_out / meters) * (meters_out / meters);
+    let (inner_sq, outer_sq) = (square(WORLD_RADIUS), square(WORLD_RADIUS + EDGE_FADE));
+    let beyond_world = to_bytes(BEYOND_WORLD);
+    let mut image = vec![0u8; side * side * 3];
+    fill_rows(&mut image, side * 3, |row, pixels| {
+        let y = side - 1 - row;
+        let (near_y, far_y) = nearest_two(y, size);
+        let (near_row, far_row) = (&ground[near_y * size..][..size], &ground[far_y * size..][..size]);
+        let dy = y as f32 + 0.5 - middle;
+        for (x, pixel) in pixels.chunks_exact_mut(3).enumerate() {
+            let dx = x as f32 + 0.5 - middle;
+            let distance_sq = dx * dx + dy * dy;
+            if distance_sq >= outer_sq {
+                pixel.copy_from_slice(&beyond_world);
+                continue;
+            }
+            let (near_x, far_x) = nearest_two(x, size);
+            let corners = [&near_row[near_x], &near_row[far_x], &far_row[near_x], &far_row[far_x]];
+            let inside = distance_sq <= inner_sq;
+            // Most of the world is away from any coast, where there's nothing to tell apart.
+            let color = if inside && corners.iter().all(|g| g.shore <= -0.5 * COAST_BLEND) {
+                average(corners.map(|g| g.sea))
+            } else if inside && corners.iter().all(|g| g.shore >= 0.5 * COAST_BLEND) {
+                average(corners.map(|g| g.land))
+            } else if inside {
+                to_bytes(blend(corners))
+            } else {
+                let beyond = ((distance_sq.sqrt() * meters - WORLD_RADIUS) / EDGE_FADE).clamp(0.0, 1.0);
+                to_bytes(mix(blend(corners), BEYOND_WORLD, beyond))
+            };
+            pixel.copy_from_slice(&color);
         }
     });
-    Terrain { image: out, biomes }
+    Terrain { image, biomes }
 }
 
 #[cfg(test)]
@@ -284,6 +316,38 @@ mod tests {
         assert_eq!(half_to_f32(0xc000), -2.0);
         assert_eq!(half_to_f32(0x4f80), 30.0);
         assert_eq!(half_to_f32(0x7c00), 0.0);
+    }
+
+    #[test]
+    fn the_quick_way_gives_the_color_the_careful_one_does() {
+        let corner = |shore: f32, seed: u8| Ground { shore, land: [seed, seed.wrapping_mul(7), 255 - seed], sea: [seed.wrapping_mul(3), 255, seed / 2] };
+        for seed in 0..=255u8 {
+            for shore in [-40.0, 0.5, 80.0] {
+                let corners: [Ground; 4] = std::array::from_fn(|i| corner(shore, seed.wrapping_add(i as u8 * 31)));
+                let quick = average(corners.map(|g| if shore > 0.0 { g.land } else { g.sea }));
+                let careful = to_bytes(blend(corners.each_ref()));
+                // Rounding may go either way where the average is a whole number.
+                assert!(quick.iter().zip(careful).all(|(a, b)| a.abs_diff(b) <= 1), "{quick:?} {careful:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_deep_north_wobbles_only_at_its_border() {
+        let game = |x: f64, z: f64| x.hypot(z + 4000.0) > 12000.0 + (x.atan2(z) * 20.0).sin() * 100.0;
+        for x in (-10500..=10500).step_by(97) {
+            for z in (5000..=10500).step_by(13) {
+                assert_eq!(in_deep_north(x as f32, z as f32), game(f64::from(x), f64::from(z)), "{x} {z}");
+            }
+        }
+    }
+
+    #[test]
+    fn textures_that_dont_fit_draw_nothing() {
+        let (biome, mask, height) = world(4, 0x5640);
+        assert!(draw(0, 12.0, &[], &[], &[]).image.is_empty());
+        assert!(draw(4, 12.0, &biome, &mask[1..], &height).image.is_empty());
+        assert!(draw(5, 12.0, &biome, &mask, &height).biomes.is_empty());
     }
 
     /// 0x4f80 is sea level, 0x5640 is 100 m.

@@ -16,6 +16,19 @@ describe('cloudPixels', () => {
   it('looks the same every time', () => {
     expect(cloudPixels(16, 16, 8)).toEqual(cloudPixels(16, 16, 8))
   })
+
+  // Worked out pixel by pixel from `fractalNoise`, which is how the clouds are defined.
+  it('is the noise it says it is', () => {
+    const [width, height, size] = [90, 60, 21.5]
+    const px = cloudPixels(width, height, size)
+    for (let i = 0; i < 400; i++) {
+      const x = 12 + ((i * 31) % (width - 24))
+      const y = 12 + ((i * 17) % (height - 24))
+      const warp = fractalNoise(x / size + 7, y / size + 3, 3) * 0.55
+      const n = Math.min(1, Math.max(0, (fractalNoise(x / size + warp, y / size - warp, 6) - 0.28) / 0.44))
+      expect(px[(y * width + x) * 4]).toBe(new Uint8ClampedArray([62 + (168 - 62) * n * n * (3 - 2 * n)])[0])
+    }
+  })
 })
 
 describe('fractalNoise', () => {
@@ -42,6 +55,14 @@ describe('wispyEdge', () => {
     wispyEdge(clear, 64, 64, 8)
     expect(solid).toEqual(mask(255))
     expect(clear).toEqual(mask(0))
+  })
+
+  it('draws part of an edge as it would the whole of it', () => {
+    const whole = mask(128)
+    wispyEdge(whole, 64, 64, 8)
+    const part = mask(128, 16)
+    wispyEdge(part, 16, 16, 8, 20, 30)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) expect(part[(y * 16 + x) * 4 + 3]).toBe(whole[((y + 30) * 64 + x + 20) * 4 + 3])
   })
 
   it('breaks an even edge into thick and thin parts', () => {

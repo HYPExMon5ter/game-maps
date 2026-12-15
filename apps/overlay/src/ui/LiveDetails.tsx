@@ -1,6 +1,8 @@
-import { compassReading, formatDistance } from '../lib/compass'
+import { useShallow } from 'zustand/react/shallow'
+import { formatDistance } from '../lib/compass'
 import { iconUrl } from '../lib/game'
 import { findMover, MOVER_KIND_LABELS } from '../lib/movers'
+import { groundDistance } from '../lib/projection'
 import { useStore } from '../state/store'
 import { CompanionPanel } from './CompanionPanel'
 import { ButtonGrid, CloseButton } from './controls'
@@ -10,13 +12,22 @@ import { useSettings } from '../settings/store'
 /** Details of the selected live entity (player, companion, golf cart, ...) with its actions. */
 export function LiveDetails() {
   const id = useStore((s) => s.selectedLiveId)
-  const snapshot = useStore((s) => s.snapshot)
   const game = useStore((s) => s.game)
   const map = useStore((s) => s.map)
   const units = useSettings((s) => s.ui.units)
   const { selectLive } = useStore.getState()
-
-  const entity = id ? findMover(snapshot, id) : undefined
+  // What's on the card, not where they are: that's new with every snapshot.
+  const entity = useStore(
+    useShallow((s) => {
+      const e = s.selectedLiveId ? findMover(s.snapshot, s.selectedLiveId) : undefined
+      return e && { id: e.id, name: e.name, kind: e.kind, color: e.color, icon: e.icon }
+    }),
+  )
+  const distance = useStore((s) => {
+    const at = s.selectedLiveId ? findMover(s.snapshot, s.selectedLiveId)?.position : undefined
+    const local = s.snapshot?.local
+    return at && local && s.map && s.game ? formatDistance(groundDistance(s.map.projection, local.position, at) / s.game.unitsPerMeter, units) : null
+  })
   if (!id || !game || !map) return null
   if (!entity) {
     // Gone from the game (left, despawned, or out of range): keep the card until closed.
@@ -27,8 +38,6 @@ export function LiveDetails() {
       </div>
     )
   }
-  const local = snapshot?.local ?? null
-  const reading = local ? compassReading(map.projection, local, entity.position, game.unitsPerMeter) : null
   const icon = entity.icon ? iconUrl(game.id, `game:${entity.icon}`) : null
 
   return (
@@ -41,7 +50,7 @@ export function LiveDetails() {
           <h2 className="font-display text-[16px] font-semibold leading-tight">{entity.name}</h2>
           <p className="text-[12px] text-ink-faint">
             {MOVER_KIND_LABELS[entity.kind]}
-            {reading ? ` · ${formatDistance(reading.distance, units)} away` : ''}
+            {distance ? ` · ${distance} away` : ''}
           </p>
         </div>
         <CloseButton className="-mr-1 -mt-1" onClick={() => selectLive(null)} />

@@ -32,6 +32,8 @@ const MAX_CLEARANCE: f32 = 12.0;
 const SETTLE_FRAMES: u32 = 30;
 /// Main-thread time spent scanning per frame.
 const FRAME_BUDGET: Duration = Duration::from_millis(8);
+/// Cells scanned between looks at the clock.
+const CELLS_PER_CHECK: usize = 16;
 /// Safety cap on grid size per cave (cells per side).
 const MAX_SIDE: usize = 1200;
 const NONE: i16 = i16::MIN;
@@ -143,8 +145,10 @@ impl CaveScanJob {
                 let hits = physics.hit_buffer(cx.rt, MAX_HITS).map_err(|e| e.to_string())?;
                 let mut cell = next_cell;
                 while cell < cells && started.elapsed() < FRAME_BUDGET {
-                    self.scan_cell(game, cx, physics, &target, cell, &hits);
-                    cell += 1;
+                    for cell in cell..(cell + CELLS_PER_CHECK).min(cells) {
+                        self.scan_cell(game, cx, physics, &target, cell, &hits);
+                    }
+                    cell += CELLS_PER_CHECK;
                 }
                 if cell < cells {
                     self.phase = Phase::Scanning { next_cell: cell };

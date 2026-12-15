@@ -10,6 +10,7 @@ use std::ffi::c_void;
 use game_maps_protocol::{GamePin, Marker, MarkerKind};
 use unity_runtime::{read_string, Class, Field, ManagedObject, Method, Runtime, Unity, Vector3};
 
+use super::LateMethod;
 use crate::provider::to_proto;
 
 /// Error of [`MapMarks::sync`] while the world's data isn't there yet: worth trying again.
@@ -36,6 +37,20 @@ pub struct MapMarks {
     compass: Field,
     get_marks: Method,
     writer: Option<MarkWriter>,
+    walk: WalkMethods,
+}
+
+/// The methods of the dictionary of marks and of what's in it.
+struct WalkMethods {
+    enumerator: LateMethod,
+    next: LateMethod,
+    current: LateMethod,
+    key: LateMethod,
+    value: LateMethod,
+    position: LateMethod,
+    name: LateMethod,
+    name_text: LateMethod,
+    set_name_text: LateMethod,
 }
 
 /// `Mainframe.code.GlobalData`, which holds the marks everyone in the world sees.
@@ -68,6 +83,7 @@ pub struct Flags {
     class: Class,
     is_ai: Method,
     name: Method,
+    name_text: LateMethod,
     marker_type: Field,
     position: Field,
     /// `MarkerType` values to leave out.
@@ -83,6 +99,7 @@ impl Flags {
             class,
             is_ai: rt.method(class, "get_IsAI", 0).ok()?,
             name: rt.method(class, "get_BuoyName", 0).ok()?,
+            name_text: LateMethod::new("ToString", &[]),
             marker_type: rt.field(class, "M_MarkerType").ok()?,
             position: rt.field(class, "transformPosition").ok()?,
             skipped,
@@ -96,14 +113,10 @@ impl Flags {
     pub unsafe fn read(&self, rt: &Runtime, unity: &Unity) -> Result<Vec<Marker>, String> {
         let mut flags = Vec::new();
         for buoy in unity.find_objects(rt, self.class, false).map_err(|e| e.to_string())? {
-            let is_ai = rt.invoke(&self.is_ai, buoy, &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(true);
-            if is_ai || self.skipped.contains(&self.marker_type.get::<i32>(buoy)) {
+            if self.skipped.contains(&self.marker_type.get::<i32>(buoy)) || rt.invoke(&self.is_ai, buoy, &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(true) {
                 continue;
             }
-            let name = rt.invoke(&self.name, buoy, &mut []).ok().and_then(|n| {
-                let to_string = rt.method(rt.class_of(n)?, "ToString", 0).ok()?;
-                read_string(rt.invoke_boxed(&to_string, n, &mut []).ok()?)
-            });
+            let name = rt.invoke(&self.name, buoy, &mut []).ok().and_then(|n| read_string(self.name_text.call(rt, n, &mut []).ok()?));
             flags.push(Marker {
                 id: format!("flag:{:x}", buoy as usize),
                 kind: MarkerKind::Locator,
@@ -141,7 +154,18 @@ impl MapMarks {
                 set_name: rt.method(mark, "set_MarkName", 1).ok()?,
             })
         })();
-        Some(Self { compass: rt.field(global, "uiCompass").ok()?, get_marks: rt.method(compass, "get_MapMarks", 0).ok()?, writer })
+        let walk = WalkMethods {
+            enumerator: LateMethod::new("GetEnumerator", &[]),
+            next: LateMethod::new("MoveNext", &[]),
+            current: LateMethod::new("get_Current", &[]),
+            key: LateMethod::new("get_Key", &[]),
+            value: LateMethod::new("get_Value", &[]),
+            position: LateMethod::new("get_Position", &[]),
+            name: LateMethod::new("get_MarkName", &[]),
+            name_text: LateMethod::new("ToString", &[]),
+            set_name_text: LateMethod::new("Set", &["System.String"]),
+        };
+        Some(Self { compass: rt.field(global, "uiCompass").ok()?, get_marks: rt.method(compass, "get_MapMarks", 0).ok()?, writer, walk })
     }
 
     pub fn can_write(&self) -> bool {
@@ -152,16 +176,16 @@ impl MapMarks {
     /// and there's a limit to them, so what doesn't fit stays in the app alone.
     ///
     /// # Safety
-    /// Must run on the game's main thread; `global` must be the live `Global`.
+    /// Must run on the game's main thread; `global` must be `Global.code`.
     pub unsafe fn sync(&self, rt: &Runtime, unity: &Unity, global: *mut ManagedObject, pins: &[GamePin]) -> Result<(), String> {
         let text = |e: unity_runtime::Error| e.to_string();
         let w = self.writer.as_ref().ok_or("map marks can't be written in this game version")?;
-        let frame: *mut ManagedObject = rt.static_value(w.mainframe);
-        let data = rt.invoke(&w.global_data, frame, &mut []).map_err(text)?;
-        if !unity.is_alive(data) {
-            return Err(WORLD_NOT_LOADED.into());
-        }
-        let map = rt.invoke(&w.ui_map, global, &mut []).map_err(text)?;
+        // Any of these can be gone, or not there yet, while a world loads.
+        let there = |o: *mut ManagedObject| if unity.is_alive(o) { Ok(o) } else { Err(WORLD_NOT_LOADED.to_owned()) };
+        let global = there(global)?;
+        let frame = there(rt.static_value(w.mainframe))?;
+        let data = there(rt.invoke(&w.global_data, frame, &mut []).map_err(text)?)?;
+        let map = there(rt.invoke(&w.ui_map, global, &mut []).map_err(text)?)?;
         let limit: i32 = rt.unbox(rt.invoke(&w.limit, map, &mut []).map_err(text)?).map_err(text)?;
         let keys = self.keys(rt, global)?;
         let wanted: Vec<i64> = pins.iter().map(mark_key).collect();
@@ -184,10 +208,9 @@ impl MapMarks {
             let mut args = [&mut at as *mut Vector2 as *mut c_void];
             rt.invoke_boxed(&w.set_position, mark, &mut args).map_err(text)?;
             let name = rt.invoke_boxed(&w.get_name, mark, &mut []).map_err(text)?;
-            let set = rt.method_with_params(rt.class_of(name).ok_or("no name")?, "Set", &["System.String"]).map_err(text)?;
             let short: String = pin.name.chars().take(MARK_NAME_CHARS).collect();
             let mut args = [rt.new_string(&short) as *mut c_void];
-            rt.invoke_boxed(&set, name, &mut args).map_err(text)?;
+            self.walk.set_name_text.call(rt, name, &mut args)?;
             let mut args = [rt.unboxed(name)];
             rt.invoke_boxed(&w.set_name, mark, &mut args).map_err(text)?;
             let mut args = [&mut key as *mut i64 as *mut c_void, rt.unboxed(mark)];
@@ -209,7 +232,6 @@ impl MapMarks {
     /// # Safety
     /// Must run on the game's main thread; `global` must be the live `Global`.
     pub unsafe fn read(&self, rt: &Runtime, global: *mut ManagedObject, y: f32) -> Result<Vec<Marker>, String> {
-        let text = |e: unity_runtime::Error| e.to_string();
         let mut marks = Vec::new();
         self.walk(rt, global, |key, mark| {
             // The app draws its own pins.
@@ -217,11 +239,9 @@ impl MapMarks {
                 return;
             }
             let read = || -> Result<Marker, String> {
-                let class = rt.class_of(mark).ok_or("no mark")?;
-                let p: Vector2 = rt.unbox(rt.invoke_boxed(&rt.method(class, "get_Position", 0).map_err(text)?, mark, &mut []).map_err(text)?).map_err(text)?;
-                let name = rt.invoke_boxed(&rt.method(class, "get_MarkName", 0).map_err(text)?, mark, &mut []).map_err(text)?;
-                let to_string = rt.method(rt.class_of(name).ok_or("no name")?, "ToString", 0).map_err(text)?;
-                let label = read_string(rt.invoke_boxed(&to_string, name, &mut []).map_err(text)?).filter(|n| !n.trim().is_empty());
+                let p: Vector2 = rt.unbox(self.walk.position.call(rt, mark, &mut [])?).map_err(|e| e.to_string())?;
+                let name = self.walk.name.call(rt, mark, &mut [])?;
+                let label = read_string(self.walk.name_text.call(rt, name, &mut [])?).filter(|n| !n.trim().is_empty());
                 Ok(Marker { id: format!("mark:{key}"), kind: MarkerKind::Locator, label: Some(label.unwrap_or_else(|| "Map mark".into())), icon: Some(MARK_ICON.into()), position: to_proto(Vector3 { x: p.x, y, z: p.y }) })
             };
             if let Ok(marker) = read() {
@@ -239,18 +259,13 @@ impl MapMarks {
             return Ok(());
         }
         let dict = rt.invoke(&self.get_marks, compass, &mut []).map_err(text)?;
-        let class = rt.class_of(dict).ok_or("no dictionary")?;
-        let enumerator = rt.invoke_boxed(&rt.method(class, "GetEnumerator", 0).map_err(text)?, dict, &mut []).map_err(text)?;
-        let class = rt.class_of(enumerator).ok_or("no enumerator")?;
-        let (next, current) = (rt.method(class, "MoveNext", 0).map_err(text)?, rt.method(class, "get_Current", 0).map_err(text)?);
-
+        let enumerator = self.walk.enumerator.call(rt, dict, &mut [])?;
         let mut seen = 0;
-        while seen < MAX_MARKS && rt.unbox::<bool>(rt.invoke_boxed(&next, enumerator, &mut []).map_err(text)?).map_err(text)? {
+        while seen < MAX_MARKS && rt.unbox::<bool>(self.walk.next.call(rt, enumerator, &mut [])?).map_err(text)? {
             seen += 1;
-            let pair = rt.invoke_boxed(&current, enumerator, &mut []).map_err(text)?;
-            let class = rt.class_of(pair).ok_or("no pair")?;
-            let key: i64 = rt.unbox(rt.invoke_boxed(&rt.method(class, "get_Key", 0).map_err(text)?, pair, &mut []).map_err(text)?).map_err(text)?;
-            visit(key, rt.invoke_boxed(&rt.method(class, "get_Value", 0).map_err(text)?, pair, &mut []).map_err(text)?);
+            let pair = self.walk.current.call(rt, enumerator, &mut [])?;
+            let key: i64 = rt.unbox(self.walk.key.call(rt, pair, &mut [])?).map_err(text)?;
+            visit(key, self.walk.value.call(rt, pair, &mut [])?);
         }
         Ok(())
     }

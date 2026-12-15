@@ -5,21 +5,22 @@
 //! the map opens: a game can drop locations as the world fills in (Valheim keeps one of
 //! the spots a trader could be at once it's placed).
 
-use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{WorldPin, ZonePins, WORLD_MAP_NOT_READY};
+use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
-use image::{ImageBuffer, RgbImage};
+use image::{ExtendedColorType, ImageBuffer, RgbImage};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::files::write_atomic;
+use crate::files::{swap_into_place, write_atomic};
 use crate::link::{AgentLink, LoadedWorld};
-use crate::{Paths, Registry};
+use crate::{lock, Paths, Registry};
 
 /// Tells the windows a world's map files changed.
 const READY_EVENT: &str = "world-map-ready";
@@ -52,14 +53,18 @@ struct Ready {
 /// What's been seen in a world, by area (see `Provider::next_zone_pins`).
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Remembered {
-    /// By `"x,y"`.
-    zones: BTreeMap<String, Vec<WorldPin>>,
+    /// By `"x,y"`. Shared, so a save can take them all without holding anything up.
+    zones: BTreeMap<String, Arc<Vec<WorldPin>>>,
     #[serde(skip)]
     pin_zone: HashMap<String, String>,
     #[serde(skip)]
     indexed: bool,
+    /// Something in it is new, and a save is on its way.
     #[serde(skip)]
     flush_pending: bool,
+    /// The last save didn't work.
+    #[serde(skip)]
+    unsaved: bool,
 }
 
 impl Remembered {
@@ -69,7 +74,7 @@ impl Remembered {
         }
         self.pin_zone.clear();
         for (zone_key, pins) in &self.zones {
-            for pin in pins {
+            for pin in pins.iter() {
                 self.pin_zone.insert(pin.id.clone(), zone_key.clone());
             }
         }
@@ -82,7 +87,7 @@ impl Remembered {
         self.ensure_index();
         let key = format!("{},{}", zone.x, zone.y);
         let old = self.zones.remove(&key).unwrap_or_default();
-        for pin in &old {
+        for pin in old.iter() {
             if self.pin_zone.get(&pin.id).is_some_and(|k| k == &key) {
                 self.pin_zone.remove(&pin.id);
             }
@@ -104,7 +109,7 @@ impl Remembered {
         }
         for other_key in touched_zones {
             let empty = if let Some(others) = self.zones.get_mut(&other_key) {
-                others.retain(|p| !moved_ids.contains(&p.id));
+                Arc::make_mut(others).retain(|p| !moved_ids.contains(&p.id));
                 others.is_empty()
             } else {
                 false
@@ -114,16 +119,22 @@ impl Remembered {
             }
         }
         if !pins.is_empty() {
-            self.zones.insert(key, pins);
+            self.zones.insert(key, Arc::new(pins));
         }
     }
 }
 
-/// By world folder.
-static REMEMBERED: LazyLock<Mutex<HashMap<PathBuf, Remembered>>> = LazyLock::new(Mutex::default);
-/// Areas seen in a world whose record couldn't be read yet, by world folder. Only locked
-/// with `REMEMBERED` held.
-static UNREAD: LazyLock<Mutex<HashMap<PathBuf, Vec<ZonePins>>>> = LazyLock::new(Mutex::default);
+/// What's been seen in the worlds played since the app started, by world folder.
+#[derive(Default)]
+struct Worlds {
+    known: HashMap<PathBuf, Remembered>,
+    /// Areas seen in a world whose record hasn't been read yet, and when (ms).
+    waiting: HashMap<PathBuf, Vec<(ZonePins, u64)>>,
+    /// Worlds whose record is being read.
+    reading: HashSet<PathBuf>,
+}
+
+static WORLDS: LazyLock<Mutex<Worlds>> = LazyLock::new(Mutex::default);
 
 /// New things are saved and shown in batches: pins are slow to rebuild for a few more.
 const REMEMBER_DELAY: Duration = Duration::from_secs(10);
@@ -145,59 +156,96 @@ fn read_remembered(file: &Path) -> std::io::Result<Remembered> {
 pub fn remember(app: &AppHandle, game: &str, world: &str, zone: ZonePins) {
     let Some(dir) = world_dir(&app.state::<Paths>().worlds, game, world) else { return };
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    let mut worlds = REMEMBERED.lock().unwrap();
-    let mut waiting = UNREAD.lock().unwrap();
-    let known = match worlds.entry(dir.clone()) {
-        Entry::Occupied(known) => known.into_mut(),
-        Entry::Vacant(unread) => match read_remembered(&dir.join(REMEMBERED_FILE)) {
-            Ok(known) => unread.insert(known),
-            // Not taken for a world nothing was seen in: the next save would replace
-            // everything the player has seen there with this area alone. The area is kept
-            // for when the record can be read (with the next one): the agent has told of
-            // it, and won't again while nothing in it changes.
-            Err(e) => {
-                waiting.entry(dir).or_default().push(zone);
-                return log::warn!("could not read what was seen in {world}: {e}");
+    let unread = {
+        let mut worlds = lock(&WORLDS);
+        if let Some(known) = worlds.known.get_mut(&dir) {
+            known.merge(zone, now_ms);
+            if std::mem::replace(&mut known.flush_pending, true) {
+                return;
             }
-        },
+            false
+        } else {
+            worlds.waiting.entry(dir.clone()).or_default().push((zone, now_ms));
+            if !worlds.reading.insert(dir.clone()) {
+                return;
+            }
+            true
+        }
     };
-    for earlier in waiting.remove(&dir).unwrap_or_default() {
-        known.merge(earlier, now_ms);
-    }
-    known.merge(zone, now_ms);
-    if std::mem::replace(&mut known.flush_pending, true) {
-        return;
-    }
     let (app, game, world) = (app.clone(), game.to_owned(), world.to_owned());
     tauri::async_runtime::spawn(async move {
+        if unread {
+            let folder = dir.clone();
+            let read = tauri::async_runtime::spawn_blocking(move || recall(&folder)).await.map_err(std::io::Error::other).flatten();
+            if let Err(e) = read {
+                return log::warn!("could not read what was seen in {world}: {e}");
+            }
+        }
         tokio::time::sleep(REMEMBER_DELAY).await;
-        let world_name = world.clone();
-        let saved = tauri::async_runtime::spawn_blocking(move || {
-            // One at a time, from taking what's known to having it on disk: a slow write
-            // finishing after the next one would put older contents back.
-            static WRITING: Mutex<()> = Mutex::new(());
-            let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-            let bytes = {
-                let mut worlds = REMEMBERED.lock().unwrap_or_else(|e| e.into_inner());
-                let Some(known) = worlds.get_mut(&dir) else { return Ok(false) };
-                known.flush_pending = false;
-                serde_json::to_vec(known).map_err(|e| e.to_string())?
-            };
-            // Whole or not at all: it's a record of everywhere the player has been.
-            write_atomic(&dir.join(REMEMBERED_FILE), &bytes).map_err(|e| e.to_string())?;
-            Ok::<bool, String>(true)
-        })
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r);
+        let saved = tauri::async_runtime::spawn_blocking(move || save_remembered(&dir)).await.map_err(std::io::Error::other).flatten();
         match saved {
             Ok(true) => {
                 let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world, tiles: false, explored: false });
             }
             Ok(false) => {}
-            Err(e) => log::warn!("could not save what was seen in {world_name}: {e}"),
+            Err(e) => log::warn!("could not save what was seen in {world}: {e}"),
         }
     });
+}
+
+/// Reads a world's record and adds what was seen there meanwhile, all of it still to save.
+///
+/// One that can't be read isn't taken for a world nothing was seen in: the next save would
+/// replace everything the player has seen there with the last few areas. Those are kept for
+/// when it can be read (with the next one): the agent has told of them, and won't again
+/// while nothing in them changes.
+fn recall(dir: &Path) -> std::io::Result<()> {
+    let read = read_remembered(&dir.join(REMEMBERED_FILE)).map(|mut known| {
+        known.ensure_index();
+        known
+    });
+    let mut worlds = lock(&WORLDS);
+    worlds.reading.remove(dir);
+    let mut known = read?;
+    for (zone, seen_ms) in worlds.waiting.remove(dir).unwrap_or_default() {
+        known.merge(zone, seen_ms);
+    }
+    known.flush_pending = true;
+    worlds.known.insert(dir.to_owned(), known);
+    Ok(())
+}
+
+/// Saves what's been seen in a world; false when all of it is saved already.
+fn save_remembered(dir: &Path) -> std::io::Result<bool> {
+    // One at a time, from taking what's known to having it on disk: a slow write finishing
+    // after the next one would put older contents back.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = lock(&WRITING);
+    let seen = {
+        let mut worlds = lock(&WORLDS);
+        let Some(known) = worlds.known.get_mut(dir).filter(|known| known.flush_pending || known.unsaved) else { return Ok(false) };
+        (known.flush_pending, known.unsaved) = (false, false);
+        Remembered { zones: known.zones.clone(), ..Default::default() }
+    };
+    // Whole or not at all: it's a record of everywhere the player has been.
+    let saved = serde_json::to_vec(&seen).map_err(std::io::Error::other).and_then(|bytes| write_atomic(&dir.join(REMEMBERED_FILE), &bytes));
+    if saved.is_err() {
+        // For the save when the app closes: nothing else may be seen here by then.
+        if let Some(known) = lock(&WORLDS).known.get_mut(dir) {
+            known.unsaved = true;
+        }
+    }
+    saved.map(|()| true)
+}
+
+/// Saves what was seen in the last few seconds, for when the app is about to end.
+pub fn save_all_remembered() {
+    let dirs: Vec<PathBuf> = lock(&WORLDS).known.keys().cloned().collect();
+    for dir in dirs {
+        if let Err(e) = save_remembered(&dir) {
+            log::warn!("could not save what was seen in {}: {e}", dir.display());
+        }
+    }
 }
 
 /// Keeps the locations a world's host shared, which a joining player's game doesn't have.
@@ -228,7 +276,7 @@ struct RefreshGuard(PathBuf);
 
 impl Drop for RefreshGuard {
     fn drop(&mut self) {
-        REFRESHING.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+        lock(&REFRESHING).remove(&self.0);
     }
 }
 
@@ -240,7 +288,7 @@ pub fn refresh_soon(app: &AppHandle, game: &str, world: &LoadedWorld) {
         log::warn!("world map: unusable world id {:?}", world.id);
         return;
     };
-    if !REFRESHING.lock().unwrap_or_else(|e| e.into_inner()).insert(dir.clone()) {
+    if !lock(&REFRESHING).insert(dir.clone()) {
         return;
     }
     let guard = RefreshGuard(dir.clone());
@@ -265,7 +313,7 @@ pub fn map_opened(app: &AppHandle) {
     if !app.state::<Registry>().0.iter().any(|g| g.id == game && g.world_maps) {
         return;
     }
-    let mut last = LAST.lock().unwrap();
+    let mut last = lock(&LAST);
     if last.is_none_or(|t| t.elapsed() >= REREAD_INTERVAL) {
         *last = Some(Instant::now());
         refresh_soon(app, &game, &world);
@@ -319,93 +367,136 @@ fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
 
-    // Build top-down so the deepest level borrows `terrain` directly when `side == size`
-    // (no 48 MB clone) and each lower zoom halves the previous level instead of resampling
-    // from the full-resolution source every time.
-    let mut mip: Option<RgbImage> = None;
+    // Deepest first: each level below the terrain's own size is the one before it halved.
+    let mut halved: Option<RgbImage> = None;
     for level in (0..LEVELS).rev() {
         let across = 1u32 << level;
         let side = TILE_SIZE * across;
-        let current: &RgbImage = if side == size {
-            &terrain
+        let zoom = BASE_ZOOM + level;
+        if side == size {
+            halved = None;
+            write_level(&staging, zoom, across, |column, row, tile| copy_tile(&terrain, column, row, tile))?;
+        } else if side == size * 2 {
+            // Every tile straight from its part of the terrain, instead of by way of an
+            // image of the whole level (48 MB for Valheim's).
+            write_level(&staging, zoom, across, |column, row, tile| double_tile(&terrain, column, row, tile))?;
         } else {
-            let src: &RgbImage = mip.as_ref().unwrap_or(&terrain);
-            let filter = if side > src.width() { FilterType::CatmullRom } else { FilterType::Triangle };
-            mip.insert(imageops::resize(src, side, side, filter))
-        };
-        write_level(&staging, current, BASE_ZOOM + level, across)?;
+            let from = halved.as_ref().unwrap_or(&terrain);
+            let image = if side * 2 == from.width() {
+                halve(from)
+            } else {
+                let filter = if side > from.width() { FilterType::CatmullRom } else { FilterType::Triangle };
+                imageops::resize(from, side, side, filter)
+            };
+            write_level(&staging, zoom, across, |column, row, tile| copy_tile(&image, column, row, tile))?;
+            halved = Some(image);
+        }
     }
     std::fs::write(staging.join(DONE_FILE), []).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_dir_all(&tiles);
-    std::fs::rename(&staging, &tiles).map_err(|e| e.to_string())?;
+    swap_into_place(&staging, &tiles).map_err(|e| format!("could not put the tiles in place: {e}"))?;
     let _ = std::fs::remove_file(raw);
     log::info!("world map: tiles built in {:.1} s", started.elapsed().as_secs_f32());
     Ok(())
 }
 
-/// Writes `image`, `across` tiles per side, at `zoom`, across worker threads.
-fn write_level(tiles: &Path, image: &RgbImage, zoom: u32, across: u32) -> Result<(), String> {
-    let zoom_dir = tiles.join(zoom.to_string());
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(across as usize).max(1);
-    let cols_per_worker = (across as usize).div_ceil(threads);
-    let src_bytes = image.as_raw();
-    let img_stride = image.width() as usize * 3;
-    let tile_row_bytes = TILE_SIZE as usize * 3;
-    let first_err: Mutex<Option<String>> = Mutex::new(None);
+/// Bytes in a row of a tile, and in the whole of it.
+const TILE_ROW: usize = TILE_SIZE as usize * 3;
+const TILE_BYTES: usize = TILE_SIZE as usize * TILE_ROW;
 
-    std::thread::scope(|s| {
-        for worker in 0..threads {
-            let col_start = (worker * cols_per_worker) as u32;
-            let col_end = ((worker + 1) * cols_per_worker).min(across as usize) as u32;
-            if col_start >= col_end {
-                continue;
+/// Writes the level at `zoom`, `across` tiles per side, across worker threads. `draw` fills
+/// in the tile at a column and row. The first failure stops the rest.
+fn write_level(tiles: &Path, zoom: u32, across: u32, draw: impl Fn(u32, u32, &mut [u8]) + Sync) -> Result<(), String> {
+    let first = BASE_TILE * across;
+    let columns: Vec<PathBuf> = (0..across).map(|column| tiles.join(zoom.to_string()).join((first + column).to_string())).collect();
+    for folder in &columns {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    // In order of rows, as the image is in memory.
+    (0..across * across).into_par_iter().try_for_each_init(
+        || (vec![0u8; TILE_BYTES], Vec::new()),
+        |(tile, jpeg), index| {
+            let (row, column) = (index / across, index % across);
+            draw(column, row, tile);
+            jpeg.clear();
+            JpegEncoder::new_with_quality(&mut *jpeg, JPEG_QUALITY).encode(tile, TILE_SIZE, TILE_SIZE, ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+            std::fs::write(columns[column as usize].join(format!("{}.jpg", first + row)), jpeg).map_err(|e| e.to_string())
+        },
+    )
+}
+
+/// The tile at a column and row of `image`.
+fn copy_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
+    let stride = image.width() as usize * 3;
+    let start = row as usize * TILE_SIZE as usize * stride + column as usize * TILE_ROW;
+    for (y, out) in tile.chunks_exact_mut(TILE_ROW).enumerate() {
+        out.copy_from_slice(&image.as_raw()[start + y * stride..][..TILE_ROW]);
+    }
+}
+
+/// Catmull-Rom weights (in 128ths) of the four pixels around a spot a quarter of a pixel
+/// past the second one. Doubling an image only ever needs these, forwards and backwards.
+const QUARTER: [i32; 4] = [-9, 111, 29, -3];
+
+/// The tile at a column and row of `image` at twice its size.
+fn double_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
+    const HALF: usize = TILE_SIZE as usize / 2;
+    /// Rows of the image a tile is made from: its own, and two more on each side.
+    const ROWS: usize = HALF + 4;
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let raw = image.as_raw();
+    let (left, top) = (column as usize * HALF, row as usize * HALF);
+    // Each pixel of the tile sits a quarter of a pixel before or after the middle of one of
+    // the image's: an even one between it and the one before, an odd one and the one after.
+    let weights = |at: usize| if at.is_multiple_of(2) { (at / 2, [QUARTER[3], QUARTER[2], QUARTER[1], QUARTER[0]]) } else { (at / 2 + 1, QUARTER) };
+
+    // Along the rows first, in 128ths.
+    let mut wide = vec![[0i32; 3]; ROWS * TILE_SIZE as usize];
+    for (y, out) in wide.chunks_exact_mut(TILE_SIZE as usize).enumerate() {
+        let line = &raw[(top + y).saturating_sub(2).min(height - 1) * width * 3..][..width * 3];
+        // With two more on each side too, so the edges of the image need no care below.
+        let mut pixels = [[0i32; 3]; ROWS];
+        for (x, pixel) in pixels.iter_mut().enumerate() {
+            let at = (left + x).saturating_sub(2).min(width - 1) * 3;
+            *pixel = [i32::from(line[at]), i32::from(line[at + 1]), i32::from(line[at + 2])];
+        }
+        for (x, out) in out.iter_mut().enumerate() {
+            let (from, w) = weights(x);
+            let p = &pixels[from..from + 4];
+            for c in 0..3 {
+                out[c] = p[0][c] * w[0] + p[1][c] * w[1] + p[2][c] * w[2] + p[3][c] * w[3];
             }
-            let zoom_dir = &zoom_dir;
-            let first_err = &first_err;
-            s.spawn(move || {
-                let mut tile_buf = vec![0u8; TILE_SIZE as usize * tile_row_bytes];
-                for column in col_start..col_end {
-                    if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                        return;
-                    }
-                    let x = BASE_TILE * across + column;
-                    let folder = zoom_dir.join(x.to_string());
-                    if let Err(e) = std::fs::create_dir_all(&folder) {
-                        let mut err = first_err.lock().unwrap_or_else(|e| e.into_inner());
-                        if err.is_none() {
-                            *err = Some(e.to_string());
-                        }
-                        return;
-                    }
-                    let col_byte_off = column as usize * tile_row_bytes;
-                    for row in 0..across {
-                        let y = BASE_TILE * across + row;
-                        let row_start = row as usize * TILE_SIZE as usize;
-                        for r in 0..TILE_SIZE as usize {
-                            let src_off = (row_start + r) * img_stride + col_byte_off;
-                            let dst_off = r * tile_row_bytes;
-                            tile_buf[dst_off..dst_off + tile_row_bytes].copy_from_slice(&src_bytes[src_off..src_off + tile_row_bytes]);
-                        }
-                        let res = std::fs::File::create(folder.join(format!("{y}.jpg"))).map_err(|e| e.to_string()).and_then(|file| {
-                            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), JPEG_QUALITY);
-                            encoder.encode(&tile_buf, TILE_SIZE, TILE_SIZE, image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())
-                        });
-                        if let Err(msg) = res {
-                            let mut err = first_err.lock().unwrap_or_else(|e| e.into_inner());
-                            if err.is_none() {
-                                *err = Some(msg);
-                            }
-                            return;
-                        }
-                    }
-                }
-            });
+        }
+    }
+    // Then down the columns.
+    for (y, out) in tile.chunks_exact_mut(TILE_ROW).enumerate() {
+        let (from, w) = weights(y);
+        let line = |i: usize| &wide[(from + i) * TILE_SIZE as usize..][..TILE_SIZE as usize];
+        let (a, b, c, d) = (line(0), line(1), line(2), line(3));
+        for (x, out) in out.chunks_exact_mut(3).enumerate() {
+            for i in 0..3 {
+                let sum = a[x][i] * w[0] + b[x][i] * w[1] + c[x][i] * w[2] + d[x][i] * w[3];
+                out[i] = ((sum + (1 << 13)) >> 14).clamp(0, 255) as u8;
+            }
+        }
+    }
+}
+
+/// `image` at half its size, each pixel the average of the four it covers.
+fn halve(image: &RgbImage) -> RgbImage {
+    let (width, height) = (image.width() / 2, image.height() / 2);
+    let stride = image.width() as usize * 3;
+    let mut out = vec![0u8; width as usize * height as usize * 3];
+    out.par_chunks_exact_mut(width as usize * 3).enumerate().for_each(|(y, out)| {
+        let rows = &image.as_raw()[y * 2 * stride..][..stride * 2];
+        let (upper, lower) = rows.split_at(stride);
+        for ((out, a), b) in out.chunks_exact_mut(3).zip(upper.chunks_exact(6)).zip(lower.chunks_exact(6)) {
+            for c in 0..3 {
+                let sum = u16::from(a[c]) + u16::from(a[c + 3]) + u16::from(b[c]) + u16::from(b[c + 3]);
+                out[c] = ((sum + 2) >> 2) as u8;
+            }
         }
     });
-    if let Some(msg) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
-        return Err(msg);
-    }
-    Ok(())
+    RgbImage::from_raw(width, height, out).expect("as many bytes as pixels")
 }
 
 #[cfg(test)]
@@ -465,6 +556,92 @@ mod tests {
         assert_eq!(world_dir(root, "valheim", "../secret"), None);
         assert_eq!(world_dir(root, "valheim", "a:b"), None);
         assert_eq!(world_dir(root, "valheim", ""), None);
+    }
+
+    /// An image with something different everywhere, sharp edges included.
+    fn noise(size: u32) -> RgbImage {
+        let mut state = 1u32;
+        RgbImage::from_fn(size, size, |x, y| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let hill = (x * 255 / size) as u8;
+            image::Rgb([hill, (state >> 24) as u8, if (x / 16 + y / 16) % 2 == 0 { 250 } else { 5 }])
+        })
+    }
+
+    #[test]
+    fn doubled_tiles_match_a_doubled_image() {
+        let terrain = noise(512);
+        let whole = imageops::resize(&terrain, 1024, 1024, FilterType::CatmullRom);
+        let mut tile = vec![0u8; TILE_BYTES];
+        for (column, row) in [(0, 0), (1, 2), (2, 1), (3, 3)] {
+            double_tile(&terrain, column, row, &mut tile);
+            let (left, top) = (column * TILE_SIZE, row * TILE_SIZE);
+            for (i, got) in tile.chunks_exact(3).enumerate() {
+                let (x, y) = (left + i as u32 % TILE_SIZE, top + i as u32 / TILE_SIZE);
+                // The image's own edges, where there's nothing to look past, are handled differently.
+                if [x, y].iter().any(|&at| !(4..1020).contains(&at)) {
+                    continue;
+                }
+                let want = whole.get_pixel(x, y).0;
+                assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1), "{got:?} instead of {want:?} at {x}, {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_flat_map_stays_flat_up_to_its_edges() {
+        let terrain = RgbImage::from_pixel(256, 256, image::Rgb([7, 130, 255]));
+        let mut tile = vec![0u8; TILE_BYTES];
+        double_tile(&terrain, 0, 1, &mut tile);
+        assert!(tile.chunks_exact(3).all(|p| p == [7, 130, 255]));
+        assert!(halve(&terrain).pixels().all(|p| p.0 == [7, 130, 255]));
+    }
+
+    #[test]
+    fn halving_averages_each_four_pixels() {
+        let image = RgbImage::from_raw(2, 2, vec![0, 10, 255, 1, 20, 255, 1, 30, 255, 1, 41, 254]).unwrap();
+        assert_eq!(halve(&image).as_raw(), &[1, 25, 255]);
+    }
+
+    #[test]
+    fn what_was_seen_is_added_to_the_record_once_its_read() {
+        let dir = std::env::temp_dir().join(format!("game-maps-remembered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut before = Remembered::default();
+        before.merge(zone(1, vec![pin("old", false, None)]), 0);
+        write_atomic(&dir.join(REMEMBERED_FILE), &serde_json::to_vec(&before).unwrap()).unwrap();
+
+        lock(&WORLDS).waiting.insert(dir.clone(), vec![(zone(2, vec![pin("berries", false, Some(60))]), 1000)]);
+        recall(&dir).unwrap();
+        assert!(save_remembered(&dir).unwrap());
+        assert!(!save_remembered(&dir).unwrap(), "nothing new since");
+
+        let after = read_remembered(&dir.join(REMEMBERED_FILE)).unwrap();
+        assert_eq!(after.zones["1,0"][0].id, "old");
+        // Counted from when it was seen, not from when the record could be read.
+        assert_eq!(after.zones["2,0"][0].respawn_at, Some(61000));
+
+        // Left for the app's end to save.
+        lock(&WORLDS).known.get_mut(&dir).unwrap().merge(zone(3, vec![pin("late", false, None)]), 0);
+        lock(&WORLDS).known.get_mut(&dir).unwrap().flush_pending = true;
+        save_all_remembered();
+        assert!(read_remembered(&dir.join(REMEMBERED_FILE)).unwrap().zones.contains_key("3,0"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `cargo test --release -p game-maps-overlay -- --ignored --nocapture times_a_whole_map`
+    #[test]
+    #[ignore = "a benchmark"]
+    fn times_a_whole_map() {
+        let dir = std::env::temp_dir().join(format!("game-maps-tiles-bench-{}", std::process::id()));
+        for _ in 0..3 {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("terrain.rgb"), noise(2048).as_raw()).unwrap();
+            let started = Instant::now();
+            build_tiles(&dir, 2048).unwrap();
+            println!("341 tiles in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

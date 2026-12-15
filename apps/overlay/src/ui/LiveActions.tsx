@@ -9,7 +9,7 @@ import { useStore } from '../state/store'
 import { Button } from './controls'
 
 /** `compact`: icon-only buttons (lists); otherwise with labels (details cards). */
-export function LiveActions({ entity, compact = false }: { entity: Mover; compact?: boolean }) {
+export function LiveActions({ entity, compact = false }: { entity: Pick<Mover, 'id' | 'name'>; compact?: boolean }) {
   const isTracked = useStore((s) => s.tracked?.kind === 'live' && s.tracked.id === entity.id)
   const isFollowed = useStore((s) => s.followId === entity.id)
   const teleportOffered = useTeleportOffered()

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use game_maps_protocol::Hotkey;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -19,8 +20,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::analytics;
 use crate::injector;
 use crate::link::{AgentLink, HIDDEN_SNAPSHOT_HZ, SNAPSHOT_HZ};
+use crate::lock;
 use crate::map_window;
 use crate::settings;
+use crate::watcher;
 
 pub const WINDOW_LABEL: &str = "overlay";
 
@@ -72,7 +75,9 @@ pub struct OverlayState {
     /// What the game was drawing on when the HUD was last placed.
     game_area: Mutex<Option<Rect>>,
     /// Pinned HUD temporarily hidden because another app is in front of the game.
-    suspended: Mutex<bool>,
+    suspended: AtomicBool,
+    /// The game was minimized when it was last looked at.
+    minimized: AtomicBool,
 }
 
 impl Default for OverlayState {
@@ -85,8 +90,21 @@ impl Default for OverlayState {
             placement: Mutex::new(None),
             monitor: Mutex::new(None),
             game_area: Mutex::new(None),
-            suspended: Mutex::new(false),
+            suspended: AtomicBool::new(false),
+            minimized: AtomicBool::new(false),
         }
+    }
+}
+
+impl OverlayState {
+    /// Follows `game` from here on: what was learned about the one before it (where its
+    /// window was, whether it was minimized) says nothing about this one.
+    fn follow(&self, game: Option<u32>) {
+        *lock(&self.game) = game.map(|pid| (pid, None));
+        *lock(&self.window_search) = None;
+        *lock(&self.monitor) = None;
+        *lock(&self.game_area) = None;
+        self.minimized.store(false, Ordering::Relaxed);
     }
 }
 
@@ -99,21 +117,26 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 pub fn mode(app: &AppHandle) -> OverlayMode {
-    *state(app).mode.lock().unwrap()
+    *lock(&state(app).mode)
 }
 
-pub fn is_visible(app: &AppHandle) -> bool {
-    mode(app) != OverlayMode::Hidden
+/// Whether something of the overlay is on screen: a HUD that's hidden while another app is
+/// in front isn't.
+pub fn is_shown(app: &AppHandle) -> bool {
+    mode(app) != OverlayMode::Hidden && !state(app).suspended.load(Ordering::Relaxed)
 }
 
 /// Remembers the game's process so the overlay can follow its monitor and hand focus back.
 pub fn set_game_window(app: &AppHandle, pid: u32) {
-    let st = state(app);
-    let mut game = st.game.lock().unwrap();
-    if game.is_none_or(|(p, _)| p != pid) {
-        *game = Some((pid, None));
-        *st.window_search.lock().unwrap() = None;
+    if game_pid(app) != Some(pid) {
+        state(app).follow(Some(pid));
+        watcher::wake();
     }
+}
+
+/// The game's process, while one is attached.
+pub fn game_pid(app: &AppHandle) -> Option<u32> {
+    lock(&state(app).game).map(|(pid, _)| pid)
 }
 
 const WINDOW_SEARCH_INTERVAL: Duration = Duration::from_secs(1);
@@ -122,12 +145,12 @@ const WINDOW_SEARCH_INTERVAL: Duration = Duration::from_secs(1);
 /// (e.g. after a display mode change).
 fn game_hwnd(app: &AppHandle) -> Option<HWND> {
     let st = state(app);
-    let mut game = st.game.lock().unwrap();
+    let mut game = lock(&st.game);
     let (pid, cached) = (*game)?;
     if let Some(h) = cached.filter(|&h| unsafe { IsWindow(Some(HWND(h as *mut _))) }.as_bool()) {
         return Some(HWND(h as *mut _));
     }
-    let mut searched = st.window_search.lock().unwrap();
+    let mut searched = lock(&st.window_search);
     if searched.is_some_and(|t| t.elapsed() < WINDOW_SEARCH_INTERVAL) {
         return None;
     }
@@ -173,7 +196,7 @@ fn target_monitor(app: &AppHandle, win: &WebviewWindow) -> Option<(i32, i32, u32
         .and_then(|(x, y)| win.monitor_from_point(x as f64, y as f64).ok().flatten())
         .or_else(|| win.primary_monitor().ok().flatten())?;
     let (x, y, w, h) = monitor_rect(&monitor);
-    *state(app).monitor.lock().unwrap() = Some((x, y, w, h));
+    *lock(&state(app).monitor) = Some((x, y, w, h));
     Some((x, y, w as u32, h as u32, monitor.scale_factor()))
 }
 
@@ -190,18 +213,19 @@ fn contains((x, y, w, h): Rect, (px, py): (i32, i32)) -> bool {
 }
 
 /// Moves the overlay along when the game is on another monitor than the one it was placed
-/// for: the game can open or move there after the overlay is shown.
+/// for: the game can open or move there after the overlay is shown. Not while nothing of it
+/// is on screen: it's placed again before it comes back.
 fn follow_game(app: &AppHandle, mode: OverlayMode) {
-    if mode == OverlayMode::Hidden {
+    if !is_shown(app) {
         return;
     }
     let Some(center) = game_center(app) else { return };
-    let placed = *state(app).monitor.lock().unwrap();
+    let placed = *lock(&state(app).monitor);
     if placed.is_some_and(|m| contains(m, center)) {
         // Same monitor; a windowed game may still have moved or changed size. Only placed
         // again: taking focus for the open map would end the drag that's moving the game.
         let area = game_area(app);
-        if area.is_some() && area != *state(app).game_area.lock().unwrap() {
+        if area.is_some() && area != *lock(&state(app).game_area) {
             if let Some(win) = window(app) {
                 place_over_game(app, &win, mode);
             }
@@ -232,16 +256,21 @@ fn place(app: &AppHandle, win: &WebviewWindow, mode: OverlayMode, (x, y, w, h): 
     let Ok(hwnd) = win.hwnd() else { return };
     let hwnd = hwnd.0 as usize;
     let st = state(app);
-    let current = st.mode.lock().unwrap();
+    let current = lock(&st.mode);
     if *current != mode {
         return;
     }
-    *st.placement.lock().unwrap() = Some(rect);
+    *lock(&st.placement) = Some(rect);
     // Queued after any pending window updates on the main thread.
     let _ = win.run_on_main_thread(move || set_rect(HWND(hwnd as _), rect));
 }
 
+/// Moves the window to this rect, unless that's where it is.
 fn set_rect(hwnd: HWND, (x, y, w, h): Rect) {
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut r) }.is_ok() && (r.left, r.top, r.right - r.left, r.bottom - r.top) == (x, y, w, h) {
+        return;
+    }
     let flags = SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
     if let Err(e) = unsafe { SetWindowPos(hwnd, None, x, y, w, h, flags) } {
         log::warn!("placing overlay at {x},{y} {w}x{h} failed: {e}");
@@ -251,17 +280,10 @@ fn set_rect(hwnd: HWND, (x, y, w, h): Rect) {
 /// Puts the window back at its intended rect if something moved or resized it.
 /// Called from the window's move/resize events (main thread).
 pub fn enforce_placement(app: &AppHandle) {
-    let Some(target) = *state(app).placement.lock().unwrap() else { return };
+    let Some(target) = *lock(&state(app).placement) else { return };
     let Some(win) = window(app) else { return };
     let Ok(hwnd) = win.hwnd() else { return };
-    let hwnd = HWND(hwnd.0 as _);
-    let mut r = RECT::default();
-    if unsafe { GetWindowRect(hwnd, &mut r) }.is_err() {
-        return;
-    }
-    if (r.left, r.top, r.right - r.left, r.bottom - r.top) != target {
-        set_rect(hwnd, target);
-    }
+    set_rect(HWND(hwnd.0 as _), target);
 }
 
 /// Places the shown window for `mode` over what the game draws on: a windowed game doesn't
@@ -271,8 +293,8 @@ pub fn enforce_placement(app: &AppHandle) {
 fn place_over_game(app: &AppHandle, win: &WebviewWindow, mode: OverlayMode) {
     let Some((mx, my, mw, mh, scale)) = target_monitor(app, win) else { return };
     let area = game_area(app).unwrap_or((mx, my, mw as i32, mh as i32));
-    *state(app).game_area.lock().unwrap() = Some(area);
-    let pin = *state(app).pin.lock().unwrap();
+    *lock(&state(app).game_area) = Some(area);
+    let pin = *lock(&state(app).pin);
     match mode {
         OverlayMode::Hidden => {}
         // The full map takes input, so only where it can be reached: on the game's monitor.
@@ -320,8 +342,18 @@ fn focus_game(app: &AppHandle) {
 /// Mode change requested by the user (hotkey, tray, UI).
 fn apply(app: &AppHandle, next: OverlayMode) {
     // Leaving a map opened over a minimized game: the HUD stays away until it's back.
-    *state(app).suspended.lock().unwrap() = next != OverlayMode::Open && game_minimized(app);
+    state(app).suspended.store(next != OverlayMode::Open && game_minimized(app), Ordering::Relaxed);
     apply_with(app, next, true);
+}
+
+/// Places the window for `mode`, then shows it: the other way round it's seen for a moment
+/// where it was last.
+fn place_and_show(app: &AppHandle, win: &WebviewWindow, mode: OverlayMode) {
+    place_over_game(app, win, mode);
+    let _ = win.show();
+    // Showing it can shift it (see `place`).
+    let handle = app.clone();
+    let _ = win.run_on_main_thread(move || enforce_placement(&handle));
 }
 
 /// Switches mode. `return_focus`: when leaving the full map, give focus back to the
@@ -330,26 +362,26 @@ fn apply_with(app: &AppHandle, next: OverlayMode, return_focus: bool) {
     let Some(win) = window(app) else { return };
     // First: the focus watcher runs alongside this, and acting on the old mode it could
     // hide the window this is showing.
-    let previous = std::mem::replace(&mut *state(app).mode.lock().unwrap(), next);
+    let previous = std::mem::replace(&mut *lock(&state(app).mode), next);
     match next {
         OverlayMode::Hidden => {
-            *state(app).placement.lock().unwrap() = None;
+            *lock(&state(app).placement) = None;
             let _ = win.hide();
         }
         OverlayMode::Open => {
             let _ = win.set_ignore_cursor_events(false);
-            let _ = win.show();
+            place_and_show(app, &win, next);
             let _ = win.set_focus();
-            place_over_game(app, &win, next);
         }
         OverlayMode::Pinned => {
             let _ = win.set_ignore_cursor_events(true);
-            if *state(app).suspended.lock().unwrap() {
+            if state(app).suspended.load(Ordering::Relaxed) {
                 let _ = win.hide();
+                // Out of sight, so the page has the HUD's size by the time it comes back.
+                place_over_game(app, &win, next);
             } else {
-                let _ = win.show();
+                place_and_show(app, &win, next);
             }
-            place_over_game(app, &win, next);
         }
     }
     if return_focus && previous == OverlayMode::Open && next != OverlayMode::Open {
@@ -368,18 +400,17 @@ fn apply_with(app: &AppHandle, next: OverlayMode, return_focus: bool) {
 /// How often the agent should sample the game: it does that on the game's main thread, so
 /// only at full rate while something on screen shows it.
 pub fn stream_rate(app: &AppHandle) -> u32 {
-    let shown = is_visible(app) && !*state(app).suspended.lock().unwrap();
-    if shown || map_window::is_shown(app) {
+    if is_shown(app) || map_window::is_shown() {
         SNAPSHOT_HZ
     } else {
         HIDDEN_SNAPSHOT_HZ
     }
 }
 
-/// Tells the agent after anything that changes [`stream_rate`].
+/// Tells the link after anything that changes [`stream_rate`].
 pub fn update_stream_rate(app: &AppHandle) {
     if let Some(link) = app.try_state::<Arc<AgentLink>>() {
-        link.set_stream_rate(stream_rate(app));
+        link.shown_changed(app, stream_rate(app));
     }
 }
 
@@ -402,8 +433,8 @@ fn resting_mode(hud_enabled: bool, game_attached: bool) -> OverlayMode {
 
 fn current_resting_mode(app: &AppHandle) -> OverlayMode {
     let st = state(app);
-    let hud_enabled = st.pin.lock().unwrap().enabled;
-    let game_attached = st.game.lock().unwrap().is_some();
+    let hud_enabled = lock(&st.pin).enabled;
+    let game_attached = lock(&st.game).is_some();
     resting_mode(hud_enabled, game_attached)
 }
 
@@ -429,33 +460,21 @@ pub fn zoom(app: &AppHandle, steps: i32) {
 }
 
 pub fn set_pin_config(app: &AppHandle, config: PinConfig) {
-    *state(app).pin.lock().unwrap() = config;
+    *lock(&state(app).pin) = config;
     match (mode(app), config.enabled) {
         (OverlayMode::Pinned, true) => apply_with(app, OverlayMode::Pinned, false),
         (OverlayMode::Pinned, false) => apply_with(app, OverlayMode::Hidden, false),
-        _ => {}
+        // Just turned on: it comes up if the game is in front.
+        _ => watcher::wake(),
     }
 }
 
-/// How often the overlay checks which window is in front.
-const FOCUS_POLL: std::time::Duration = std::time::Duration::from_millis(150);
-
-/// Keeps the overlay in step with the game window, so it never sits on top of other
-/// apps or outlives the game:
-/// - full map open and the user switches to another app: close it (focus stays there);
-/// - mini-map pinned: hidden while another app is in front, back when the game is;
-/// - game minimized: the same as another app being in front;
-/// - game closed or crashed: hide everything.
-pub fn watch_focus(app: AppHandle) {
-    std::thread::Builder::new()
-        .name("overlay-focus".into())
-        .spawn(move || loop {
-            std::thread::sleep(FOCUS_POLL);
-            // Must keep running: it's what hides the overlay when the game goes away.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sync_with_game(&app)));
-        })
-        .expect("spawn overlay focus watcher");
-}
+/// How soon to look again while something can't be told by an event: no window is in front
+/// for a moment, or the map key is being followed.
+const FOCUS_POLL: Duration = Duration::from_millis(150);
+/// How often the game is looked at while it runs, whatever the events say: one can be
+/// missed.
+const HEARTBEAT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Front {
@@ -495,70 +514,104 @@ fn followed_front(real: Front, minimized: bool, just_minimized: bool, mode: Over
 }
 
 /// The map key while the agent can't report it (not connected, or not working): the
-/// map then opens as a plain map over the game. Polled, so the game still sees the key.
-fn poll_map_key(app: &AppHandle, in_front: bool) {
+/// map then opens as a plain map over the game. Polled, so the game still sees the key, and
+/// only while the game is in front. Returns whether to keep polling.
+fn poll_map_key(app: &AppHandle, in_front: bool) -> bool {
+    static FOLLOWED: AtomicBool = AtomicBool::new(false);
     static WAS_DOWN: AtomicBool = AtomicBool::new(false);
-    let Some(link) = app.try_state::<Arc<AgentLink>>() else { return };
-    // Never touch GetAsyncKeyState while the agent is live: its low "tapped" bit is
-    // system-wide, so reading it here would steal quick map-key taps from the agent.
-    if link.is_live() {
-        WAS_DOWN.store(false, Ordering::Relaxed);
-        return;
-    }
-    let Some(registry) = app.try_state::<crate::Registry>() else { return };
-    let Some(game) = link.status().game_id.and_then(|id| registry.0.iter().find(|g| g.id == id)) else { return };
-    let Some(key) = settings::map_hotkey(app, game) else { return };
+    let key = in_front.then(|| map_key_without_agent(app)).flatten();
+    let was_followed = FOLLOWED.swap(key.is_some(), Ordering::Relaxed);
+    let Some(key) = key else { return false };
     let state = unsafe { GetAsyncKeyState(key.vk as i32) };
     let (down, tapped) = (state < 0, state & 1 != 0);
-    // Followed while the map is open too: the press that closes it may still be held after.
     let was_down = WAS_DOWN.swap(down, Ordering::Relaxed);
-    if !(down || tapped) || was_down || !in_front || mode(app) == OverlayMode::Open {
-        return;
+    // Nothing counts from before the game was in front: the key may have been typed
+    // somewhere else, or be the press that just closed the map, still held.
+    if !was_followed || !(down || tapped) || was_down || mode(app) == OverlayMode::Open {
+        return true;
     }
     let held = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) < 0 };
     if held(VK_CONTROL) == key.ctrl && held(VK_SHIFT) == key.shift && held(VK_MENU) == key.alt {
         log::info!("opening the map without the agent");
         open(app);
     }
+    true
 }
 
-fn sync_with_game(app: &AppHandle) {
+/// The key that opens the running game's map, unless the agent is there to report it.
+///
+/// Never touch GetAsyncKeyState while the agent is live: its low "tapped" bit is
+/// system-wide, so reading it here would steal quick map-key taps from the agent.
+fn map_key_without_agent(app: &AppHandle) -> Option<Hotkey> {
+    let link = app.try_state::<Arc<AgentLink>>()?;
+    if link.is_live() {
+        return None;
+    }
+    let id = link.status().game_id?;
+    let registry = app.try_state::<crate::Registry>()?;
+    settings::map_hotkey(app, registry.0.iter().find(|g| g.id == id)?)
+}
+
+/// Keeps the overlay in step with the game window, so it never sits on top of other
+/// apps or outlives the game:
+/// - full map open and the user switches to another app: close it (focus stays there);
+/// - mini-map pinned: hidden while another app is in front, back when the game is;
+/// - game minimized: the same as another app being in front;
+/// - game closed or crashed: hide everything.
+///
+/// Called by the watcher when something happened. Returns when to look again even if
+/// nothing more does.
+pub fn sync_with_game(app: &AppHandle) -> Option<Duration> {
     let mode = mode(app);
     // No game attached (map opened from the tray or launcher): nothing to follow, but the
     // map mustn't stay on top of the app the user switched to.
-    let Some((pid, _)) = *state(app).game.lock().unwrap() else {
-        if mode == OverlayMode::Open && front(0) == Front::Other {
-            apply_with(app, OverlayMode::Hidden, false);
+    let Some(pid) = game_pid(app) else {
+        if mode != OverlayMode::Open {
+            return None;
         }
-        return;
+        return match front(0) {
+            Front::Other => {
+                apply_with(app, OverlayMode::Hidden, false);
+                None
+            }
+            Front::Unknown => Some(FOCUS_POLL),
+            Front::Game | Front::App => Some(HEARTBEAT),
+        };
     };
     if !injector::is_alive(pid) {
-        *state(app).game.lock().unwrap() = None;
+        state(app).follow(None);
         if mode != OverlayMode::Hidden {
             apply_with(app, OverlayMode::Hidden, false);
         }
-        return;
+        state(app).suspended.store(false, Ordering::Relaxed);
+        return None;
     }
     let in_front = front(pid);
     // Only the game: typing that key in one of this app's windows isn't opening the map.
-    poll_map_key(app, in_front == Front::Game);
+    let polling = poll_map_key(app, in_front == Front::Game);
     follow_game(app, mode);
-    static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
     let minimized = game_minimized(app);
-    let was_minimized = WAS_MINIMIZED.swap(minimized, Ordering::Relaxed);
+    let was_minimized = state(app).minimized.swap(minimized, Ordering::Relaxed);
     match (mode, followed_front(in_front, minimized, minimized && !was_minimized, mode)) {
         // A game attached (app start, game start, reconnect): bring the mini-map and
         // tracking HUD back once the game is in front, as it was left.
-        (OverlayMode::Hidden, Front::Game | Front::App) if state(app).pin.lock().unwrap().enabled => apply(app, OverlayMode::Pinned),
+        (OverlayMode::Hidden, Front::Game | Front::App) if lock(&state(app).pin).enabled => apply(app, OverlayMode::Pinned),
         (OverlayMode::Open, Front::Other) => {
             // The HUD must not appear over the app the user switched to.
-            *state(app).suspended.lock().unwrap() = true;
+            state(app).suspended.store(true, Ordering::Relaxed);
             apply_with(app, current_resting_mode(app), false);
         }
         (OverlayMode::Pinned, Front::Other) => suspend(app, true),
         (OverlayMode::Pinned, Front::Game | Front::App) => suspend(app, false),
         _ => {}
     }
+    Some(if polling || in_front == Front::Unknown {
+        FOCUS_POLL
+    } else if game_hwnd(app).is_none() {
+        WINDOW_SEARCH_INTERVAL
+    } else {
+        HEARTBEAT
+    })
 }
 
 fn suspend(app: &AppHandle, suspended: bool) {
@@ -566,15 +619,16 @@ fn suspend(app: &AppHandle, suspended: bool) {
     if mode(app) != OverlayMode::Pinned {
         return;
     }
-    let st = state(app);
-    let mut current = st.suspended.lock().unwrap();
-    if *current == suspended {
+    if state(app).suspended.swap(suspended, Ordering::Relaxed) == suspended {
         return;
     }
-    *current = suspended;
-    drop(current);
     if let Some(win) = window(app) {
-        let _ = if suspended { win.hide() } else { win.show() };
+        if suspended {
+            let _ = win.hide();
+        } else {
+            // The game may have moved meanwhile.
+            place_and_show(app, &win, OverlayMode::Pinned);
+        }
     }
     update_stream_rate(app);
 }

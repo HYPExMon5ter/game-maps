@@ -137,10 +137,8 @@ impl Companions {
         let Some(list) = manager.and_then(|m| rt.invoke(&self.stats, m, &mut []).ok()) else { return stats };
         for s in self.elements(rt, list, MAX_STATS) {
             let name = rt.invoke(&self.stat_name, s, &mut []).ok().and_then(|n| read_string(n));
-            let value = self.float(rt, &self.stat_sample, s);
-            let max = self.float(rt, &self.stat_max, s);
-            let shown = name.and_then(|n| SHOWN_STATS.iter().find(|(id, _)| *id == n));
-            if let (Some((_, name)), Some(value), Some(max)) = (shown, value, max) {
+            let Some((_, name)) = name.and_then(|n| SHOWN_STATS.iter().find(|(id, _)| *id == n)) else { continue };
+            if let (Some(value), Some(max)) = (self.float(rt, &self.stat_sample, s), self.float(rt, &self.stat_max, s)) {
                 stats.push(CompanionStat { name: (*name).into(), value, max });
             }
         }

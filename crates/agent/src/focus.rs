@@ -41,9 +41,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYDOWN, WM_KEYUP, WM_NULL, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
+use crate::gauge::Gauge;
+use crate::lock;
+
 /// Process id of the connected app (0 while none is connected).
 static APP_PID: AtomicU32 = AtomicU32::new(0);
-/// Every hooked address, for [`remove`].
+/// Every hooked address, for [`take_hooked`].
 static HOOKED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 /// Called by the pipe server when an app connects (its pid) or disconnects (0).
@@ -77,12 +80,23 @@ fn app_in_front() -> bool {
     in_front
 }
 
-unsafe fn hook(target: *mut c_void, detour: *mut c_void, original: &AtomicUsize) -> Result<(), String> {
+/// Makes a detour, still off (see [`enable`]).
+unsafe fn create(target: *mut c_void, detour: *mut c_void, original: &AtomicUsize) -> Result<usize, String> {
     let trampoline = MinHook::create_hook(target, detour).map_err(|e| format!("{e:?}"))?;
     original.store(trampoline as usize, Ordering::SeqCst);
-    MinHook::enable_hook(target).map_err(|e| format!("{e:?}"))?;
-    HOOKED.lock().unwrap().push(target as usize);
-    Ok(())
+    Ok(target as usize)
+}
+
+/// Turns the detours at `targets` on together. How many went on, or why one didn't.
+unsafe fn enable(targets: &[usize]) -> Result<usize, String> {
+    let results = crate::hook::switch(targets, true);
+    let on: Vec<usize> = targets.iter().zip(&results).filter(|(_, r)| r.is_ok()).map(|(&t, _)| t).collect();
+    let count = on.len();
+    lock(&HOOKED).extend(on);
+    match results.into_iter().find_map(Result::err) {
+        Some(e) => Err(format!("{e:?}")),
+        None => Ok(count),
+    }
 }
 
 // --- hidden map hotkey ---------------------------------------------------------------
@@ -216,7 +230,7 @@ unsafe fn filter_message(msg: *mut MSG) {
 }
 
 unsafe extern "system" fn peek_message_w(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     crate::hook::pump_tick();
     let original: PeekMessageFn = std::mem::transmute(PEEK_W.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max, remove);
@@ -227,7 +241,7 @@ unsafe extern "system" fn peek_message_w(msg: *mut MSG, hwnd: HWND, min: u32, ma
 }
 
 unsafe extern "system" fn peek_message_a(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     crate::hook::pump_tick();
     let original: PeekMessageFn = std::mem::transmute(PEEK_A.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max, remove);
@@ -238,7 +252,7 @@ unsafe extern "system" fn peek_message_a(msg: *mut MSG, hwnd: HWND, min: u32, ma
 }
 
 unsafe extern "system" fn get_message_w(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     let original: GetMessageFn = std::mem::transmute(GET_W.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max);
     if r.0 > 0 {
@@ -248,7 +262,7 @@ unsafe extern "system" fn get_message_w(msg: *mut MSG, hwnd: HWND, min: u32, max
 }
 
 unsafe extern "system" fn get_message_a(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     let original: GetMessageFn = std::mem::transmute(GET_A.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max);
     if r.0 > 0 {
@@ -291,7 +305,7 @@ unsafe fn filter_raw(raw: *mut RAWINPUT, avail: usize, in_front: bool) {
 }
 
 unsafe extern "system" fn get_raw_input_data(input: HRAWINPUT, command: u32, data: *mut c_void, size: *mut u32, header_size: u32) -> u32 {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     let original: GetRawInputDataFn = std::mem::transmute(RAW_DATA.load(Ordering::Relaxed));
     let r = original(input, command, data, size, header_size);
     if command == RID_INPUT.0 && !data.is_null() && r != u32::MAX && r as usize >= std::mem::size_of::<RAWINPUTHEADER>() {
@@ -301,7 +315,7 @@ unsafe extern "system" fn get_raw_input_data(input: HRAWINPUT, command: u32, dat
 }
 
 unsafe extern "system" fn get_raw_input_buffer(data: *mut RAWINPUT, size: *mut u32, header_size: u32) -> u32 {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     let original: GetRawInputBufferFn = std::mem::transmute(RAW_BUFFER.load(Ordering::Relaxed));
     let count = original(data, size, header_size);
     if !data.is_null() && count != u32::MAX {
@@ -335,12 +349,19 @@ pub fn install_input_filters() -> Result<(), String> {
             (s!("GetRawInputData"), get_raw_input_data as *mut c_void, &RAW_DATA),
             (s!("GetRawInputBuffer"), get_raw_input_buffer as *mut c_void, &RAW_BUFFER),
         ];
+        // One that can't be hooked doesn't keep the others from being.
+        let mut failed = None;
+        let mut targets = Vec::new();
         for (name, detour, original) in hooks {
-            let target = GetProcAddress(user32, name).ok_or_else(|| format!("user32!{} not found", name.display()))?;
-            hook(target as *mut c_void, detour, original)?;
+            let target = GetProcAddress(user32, name).ok_or_else(|| "not found".to_owned()).and_then(|t| create(t as *mut c_void, detour, original));
+            match target {
+                Ok(target) => targets.push(target),
+                Err(e) => failed = failed.or(Some(format!("user32!{}: {e}", name.display()))),
+            }
         }
+        enable(&targets)?;
+        failed.map_or(Ok(()), Err)
     }
-    Ok(())
 }
 
 // --- minimize guard ------------------------------------------------------------------
@@ -353,7 +374,7 @@ fn is_minimize(cmd: SHOW_WINDOW_CMD) -> bool {
 }
 
 unsafe extern "system" fn show_window(hwnd: HWND, cmd: SHOW_WINDOW_CMD) -> BOOL {
-    let _inside = Inside::enter();
+    let _inside = INSIDE.enter();
     if is_minimize(cmd) && window_pid(hwnd) == GetCurrentProcessId() && app_in_front() {
         // `ShowWindow` returns whether the window was visible before; it still is.
         return BOOL(1);
@@ -367,7 +388,7 @@ pub fn install_minimize_guard() -> Result<(), String> {
     unsafe {
         let user32 = GetModuleHandleW(w!("user32.dll")).map_err(|e| e.to_string())?;
         let target = GetProcAddress(user32, s!("ShowWindow")).ok_or("user32!ShowWindow not found")?;
-        hook(target as *mut c_void, show_window as *mut c_void, &SHOW_WINDOW)
+        enable(&[create(target as *mut c_void, show_window as *mut c_void, &SHOW_WINDOW)?]).map(|_| ())
     }
 }
 
@@ -412,7 +433,7 @@ macro_rules! input_detours {
     ($($slot:literal => $key:ident, $b1:ident, $f1:ident, $b0:ident;)*) => {
         $(
             unsafe extern "C" fn $key(keycode: usize) -> bool {
-                let _inside = Inside::enter();
+                let _inside = INSIDE.enter();
                 if app_in_front() || is_hidden_key(keycode) {
                     return false;
                 }
@@ -420,7 +441,7 @@ macro_rules! input_detours {
                 original(keycode)
             }
             unsafe extern "C" fn $b1(arg: usize) -> bool {
-                let _inside = Inside::enter();
+                let _inside = INSIDE.enter();
                 if app_in_front() {
                     return false;
                 }
@@ -428,7 +449,7 @@ macro_rules! input_detours {
                 original(arg)
             }
             unsafe extern "C" fn $f1(arg: usize) -> f32 {
-                let _inside = Inside::enter();
+                let _inside = INSIDE.enter();
                 if app_in_front() {
                     return 0.0;
                 }
@@ -436,7 +457,7 @@ macro_rules! input_detours {
                 original(arg)
             }
             unsafe extern "C" fn $b0() -> bool {
-                let _inside = Inside::enter();
+                let _inside = INSIDE.enter();
                 if app_in_front() {
                     return false;
                 }
@@ -488,47 +509,30 @@ pub fn install_input_guard(rt: &Runtime) -> usize {
         if code == 0 || done.contains(&code) {
             continue;
         }
-        if unsafe { hook(code as *mut c_void, input_detour(slot, kind), &INPUT_ORIGINALS[slot]) }.is_ok() {
+        if unsafe { create(code as *mut c_void, input_detour(slot, kind), &INPUT_ORIGINALS[slot]) }.is_ok() {
             done.push(code);
         }
     }
-    done.len()
+    let before = lock(&HOOKED).len();
+    let _ = unsafe { enable(&done) };
+    let guarded = lock(&HOOKED).len() - before;
+    guarded
 }
 
-/// Stops every guard hook (before the agent unloads); see `hook::remove` for freeing them.
-/// False if one couldn't be stopped: it can still be entered.
-pub fn disable() -> bool {
-    let mut stopped = true;
-    for target in HOOKED.lock().unwrap().drain(..) {
-        stopped &= unsafe { MinHook::disable_hook(target as *mut c_void) }.is_ok();
-    }
-    stopped
+/// Every guard hook that's on, for `hook::remove` to turn off with the rest (before the agent
+/// unloads).
+pub fn take_hooked() -> Vec<usize> {
+    std::mem::take(&mut *lock(&HOOKED))
 }
 
 /// Threads inside one of this module's detours right now.
-static INSIDE: AtomicUsize = AtomicUsize::new(0);
-
-/// Held by a detour for as long as a thread is in it.
-struct Inside;
-
-impl Inside {
-    fn enter() -> Self {
-        INSIDE.fetch_add(1, Ordering::SeqCst);
-        Self
-    }
-}
-
-impl Drop for Inside {
-    fn drop(&mut self) {
-        INSIDE.fetch_sub(1, Ordering::SeqCst);
-    }
-}
+static INSIDE: Gauge = Gauge::new();
 
 /// Whether a game thread is inside one of the detours, with this module on its stack: it
 /// returns here sooner or later (a thread waiting in `GetMessage`, whenever a message
 /// comes), so the module and the way back to the original have to stay.
 pub fn thread_inside() -> bool {
-    INSIDE.load(Ordering::SeqCst) != 0
+    INSIDE.any()
 }
 
 #[cfg(test)]

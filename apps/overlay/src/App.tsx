@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useState } from 'react'
 import { companionAlerts } from './lib/companions'
-import { pinsReached, reachInputs, sameInputs } from './lib/autoFound'
+import { pinsReached, ReachInputs } from './lib/autoFound'
 import { resolveTracked } from './lib/tracking'
 import { bagMoved, centerOnPlayer, clearDeathPin, findPin, markBag, markDeath, quickMark, refreshBackSteps, trackNearestUnfound } from './lib/actions'
 import { caveAt, caveIndex, caveRoute } from './lib/caveNav'
@@ -26,9 +26,8 @@ import { useGamePins, useGameWaypoint, useWorldExtras, useWorldMaps } from './st
 import { useFog } from './state/fog'
 import { selectAllPins, selectInShownWorld, selectViewLayer, useStore } from './state/store'
 import type { Hotkey } from './lib/protocol'
-import { FullMap } from './ui/FullMap'
 import { HUD_MARGIN, hudSize } from './lib/hudLayout'
-import { Hud } from './ui/Hud'
+import { unlisten } from './lib/unlisten'
 import { useOverGame } from './lib/overGame'
 import { gameSettings } from './settings/model'
 import { mapHotkey, useGameHud, useSettings } from './settings/store'
@@ -61,9 +60,16 @@ function useBackendSync(windowed: boolean) {
         asking = false
       }
     }
-    const cleanups: Promise<() => void>[] = [
-      startSettings(),
-      events.status(setStatus),
+    let saidStatus = false
+    let saidMode = false
+    // Without the settings the map still works, on the defaults.
+    const settings = startSettings()
+    settings.catch((e: unknown) => logUiError(`could not load the settings: ${String(e)}`))
+    const listeners: Promise<() => void>[] = [
+      events.status((status) => {
+        saidStatus = true
+        setStatus(status)
+      }),
       events.teleportBack(({ error, note }) => {
         void refreshBackSteps()
         // Pressed in the game, so the map's toasts wouldn't show. A game without an exact
@@ -88,12 +94,15 @@ function useBackendSync(windowed: boolean) {
       }),
       events.overlayMode(async (mode) => {
         if (windowed) return
+        saidMode = true
         setMode(mode)
         if (mode !== 'open' && reloadWhenClosed) return window.location.reload()
         // Snapshots are only streamed while visible; catch up immediately.
         if (mode !== 'hidden') await catchUp()
-        if (mode === 'open') void refreshBackSteps()
-        if (mode === 'open') requestAnimationFrame(() => mapHandle.current?.resize())
+        // It may have been closed again meanwhile.
+        if (useStore.getState().mode !== 'open') return
+        void refreshBackSteps()
+        requestAnimationFrame(() => mapHandle.current?.resize())
       }),
       startAgentLogBuffer(),
       // New map data for the shown game: reload so tiles, icons and pins all switch
@@ -115,12 +124,12 @@ function useBackendSync(windowed: boolean) {
     void (async () => {
       try {
         // Listening first: what's asked for below can't then be older than something missed.
-        await Promise.all(cleanups)
+        await Promise.all([...listeners, settings.catch(() => {})])
         if (cancelled) return
         const [status, mode] = await Promise.all([backend.status(), windowed ? Promise.resolve('open' as const) : backend.overlayMode()])
         if (cancelled) return
-        setStatus(status)
-        setMode(mode)
+        if (!saidStatus) setStatus(status)
+        if (!saidMode) setMode(mode)
         await catchUp()
       } catch (e) {
         if (!cancelled) logUiError(`startup sync failed: ${String(e)}`)
@@ -129,7 +138,7 @@ function useBackendSync(windowed: boolean) {
     return () => {
       cancelled = true
       stopPersist()
-      cleanups.forEach((p) => void p.then((f) => f(), () => {}))
+      unlisten(settings, ...listeners)
     }
   }, [windowed])
 }
@@ -171,18 +180,27 @@ function useRoute() {
       if (asked && (s.route || asked.none) && Date.now() - asked.at < ROUTE_MAX_AGE_MS && !moved(asked.from, local.position) && !moved(asked.to, target)) return
       const asking = { from: local.position, to: target, at: Date.now(), none: false }
       asked = asking
+      // An answer takes a moment. One for another world, or from before walking in or out
+      // of a cave, isn't shown, and is asked for again.
+      const stale = () => {
+        if (cancelled) return true
+        const now = useStore.getState()
+        if (now.game === game && now.world.id === s.world.id && now.snapshot?.local?.layer === local.layer) return false
+        asked = null
+        return true
+      }
       // Underground: route on the cave's floor grid (the game's pathfinding doesn't
       // cover caves), to the target if it's in this cave, else to the way out.
       if (local.layer === 'caves') {
         const cave = caveAt(await caveIndex(game.id), local.position)
-        if (cancelled) return
+        if (stale()) return
         if (cave) {
           const inCave = (p: Vec3) => caveAt([cave], p, 8) !== undefined
           const dest = inCave(target)
             ? target
-            : nearestEntrance(local.position, selectAllPins(s), game.categories, (pin) => inCave(pin.position))?.position
+            : nearestEntrance(local.position, selectAllPins(useStore.getState()), game.categories, (pin) => inCave(pin.position))?.position
           const route = dest ? await caveRoute(game.id, cave, local.position, dest, backend.checkRoute) : null
-          if (cancelled) return
+          if (stale()) return
           if (route) {
             setRoute(route)
             return
@@ -191,14 +209,14 @@ function useRoute() {
       }
       if (tracked.kind === 'pin') {
         const pin = findPin(tracked.id)
-        if (pin) target = routeDestination(pin, local.layer === 'caves', selectAllPins(s), game.categories)
+        if (pin) target = routeDestination(pin, local.layer === 'caves', selectAllPins(useStore.getState()), game.categories)
       }
       try {
         const route = await backend.findPath(target)
-        if (!cancelled) setRoute(route)
+        if (!stale()) setRoute(route)
       } catch {
         asking.none = true // no navigation mesh here, or no way there
-        if (!cancelled) setRoute(null)
+        if (!stale()) setRoute(null)
       }
     }
     // Rerouting around blocks can outlast the interval: skip ticks while one runs.
@@ -208,6 +226,8 @@ function useRoute() {
       running = true
       try {
         await update()
+      } catch (e) {
+        logUiError(`could not find a route: ${String(e)}`)
       } finally {
         running = false
       }
@@ -224,17 +244,13 @@ function useRoute() {
 /** Marks collectibles found as the player passes them (see `lib/autoFound`). */
 function useAutoFound() {
   useEffect(() => {
-    // What the last check looked at: snapshots arrive many times a second, most of them
-    // with the player where they were, and a check goes through every pin.
-    let checked: unknown[] = []
+    const inputs = new ReachInputs()
     return useStore.subscribe((s, prev) => {
       const local = s.snapshot?.local
       if (s.snapshot === prev.snapshot || !local || !s.game || !s.map || !gameSettings(useSettings.getState().ui, s.game.id).autoFound) return
       // The game is in a world the map hasn't switched to yet: this isn't a find in this one.
       if (!selectInShownWorld(s)) return
-      const inputs = reachInputs(s.gamePins, s.game.categories, s.user.found, s.world.id, local, s.map.projection, s.game.unitsPerMeter)
-      if (sameInputs(inputs, checked)) return
-      checked = inputs
+      if (!inputs.changed(s.gamePins, s.game.categories, s.user.found, s.world.id, local, s.map.projection)) return
       const reached = pinsReached(s.gamePins, s.game.categories, foundSet(s.user.found), local, s.map.projection, s.game.unitsPerMeter)
       if (reached.length === 0) return
       s.markFound(reached.map((p) => p.id))
@@ -259,7 +275,7 @@ function useCompanionAlerts() {
 /** Keys for what the map does itself while the game has focus. */
 function useActionKeys() {
   useEffect(() => {
-    const unlisten = events.hotkeyAction((action) => {
+    const keys = events.hotkeyAction((action) => {
       if (action === 'quick_mark') {
         const pin = quickMark()
         announce(pin ? `Marked: ${pin.name}` : 'Nowhere to mark yet', pin ? 'pin' : 'failed')
@@ -270,7 +286,7 @@ function useActionKeys() {
         announce('No requests to accept', 'failed')
       }
     })
-    return () => void unlisten.then((f) => f())
+    return () => unlisten(keys)
   }, [])
 }
 
@@ -333,11 +349,11 @@ function useGameLoader() {
   const [attempt, setAttempt] = useState(0)
   const [requested, setRequested] = useState<string | null>(null)
   useEffect(() => {
-    const unlisten = events.showGame((id) => {
+    const asked = events.showGame((id) => {
       const { status, game } = useStore.getState()
       if (!status?.game_id && game?.id !== id) setRequested(id)
     })
-    return () => void unlisten.then((stop) => stop())
+    return () => unlisten(asked)
   }, [])
   useEffect(() => {
     let cancelled = false
@@ -353,9 +369,11 @@ function useGameLoader() {
         useStore.getState().setGame(game, view.pins ?? pins, view.user, view.world, view.index, view.session, !!view.pins)
         setRequested(null)
       } catch (e) {
+        // Another map is on its way already.
+        if (cancelled) return
         logUiError(`could not load map ${id}: ${String(e)}`)
         useStore.getState().notify(`Could not load map: ${String(e)}`, 'error')
-        if (!cancelled) retry = setTimeout(() => setAttempt((a) => a + 1), MAP_RETRY_MS)
+        retry = setTimeout(() => setAttempt((a) => a + 1), MAP_RETRY_MS)
       }
     })()
     return () => {
@@ -508,8 +526,33 @@ export default function App() {
   return <ErrorBoundary>{IS_MAP_WINDOW ? <MapWindowApp /> : <OverlayApp />}</ErrorBoundary>
 }
 
+// Loaded once there's a map to show: the overlay starts with Windows and mostly sits hidden.
+const loadFullMap = () => import('./ui/FullMap')
+const loadHud = () => import('./ui/Hud')
+const FullMap = lazy(() => loadFullMap().then((m) => ({ default: memo(m.FullMap) })))
+const Hud = lazy(() => loadHud().then((m) => ({ default: memo(m.Hud) })))
+
 /** The map window: the full map only. The overlay does the rest (recording, multiplayer, HUD). */
 function MapWindowApp() {
+  const hasGame = useStore((s) => s.game !== null)
+  return (
+    <>
+      <MapWindowBackground />
+      {hasGame && (
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            <div className="absolute inset-0">
+              <FullMap />
+            </div>
+          </Suspense>
+        </ErrorBoundary>
+      )}
+    </>
+  )
+}
+
+/** What the map window keeps up to date. Apart from what's shown, which it would redraw. */
+function MapWindowBackground() {
   useBackendSync(true)
   useRoute()
   useGameLoader()
@@ -519,15 +562,7 @@ function MapWindowApp() {
   useSyncMirror()
   useTrail()
   useOverlayKeys(false)
-  const hasGame = useStore((s) => s.game !== null)
-  if (!hasGame) return null
-  return (
-    <ErrorBoundary>
-      <div className="absolute inset-0">
-        <FullMap />
-      </div>
-    </ErrorBoundary>
-  )
+  return null
 }
 
 /** Isolated so HUD danger/notice flips never re-render FullMap or MapView. */
@@ -536,7 +571,71 @@ function HudSync() {
   return null
 }
 
+/** How long with no game running and nothing on screen before the maps are let go of. */
+const REST_MS = 60_000
+
+/** Whether the overlay has sat unused, with no game to need it at once, for `REST_MS`. */
+function useResting(): boolean {
+  const unused = useStore((s) => s.mode === 'hidden' && s.status?.state === 'waiting_for_game')
+  const [rested, setRested] = useState(false)
+  useEffect(() => {
+    if (!unused) return
+    const id = setTimeout(() => setRested(true), REST_MS)
+    return () => {
+      clearTimeout(id)
+      setRested(false)
+    }
+  }, [unused])
+  return unused && rested
+}
+
 function OverlayApp() {
+  const mode = useStore((s) => s.mode)
+  const hasGame = useStore((s) => s.game !== null)
+  const running = useStore((s) => !!s.status?.game_id)
+  // Ready before the map key is first pressed in the game.
+  useEffect(() => {
+    if (!running) return
+    void Promise.all([loadFullMap(), loadHud()]).catch((e: unknown) => logUiError(`could not load the map: ${String(e)}`))
+  }, [running])
+  // Mount the full map on first open, then keep it (laid out but invisible) so
+  // reopening is instant. It must never be display:none: MapLibre needs a real size.
+  const [fullMapMounted, setFullMapMounted] = useState(false)
+  if (mode === 'open' && !fullMapMounted) setFullMapMounted(true)
+  // The same for the HUD: rebuilding the mini-map would land just as play resumes.
+  const [hudMounted, setHudMounted] = useState(false)
+  if (mode === 'pinned' && !hudMounted) setHudMounted(true)
+  // Long after the game was closed, they only hold memory and graphics contexts.
+  const resting = useResting()
+  if (resting && fullMapMounted) setFullMapMounted(false)
+  if (resting && hudMounted) setHudMounted(false)
+
+  return (
+    <>
+      <OverlayBackground />
+      <ErrorBoundary>
+        <HudSync />
+        {hasGame && fullMapMounted && (
+          <div className={`absolute inset-0 ${mode === 'open' ? '' : 'invisible'}`} aria-hidden={mode !== 'open'}>
+            <Suspense fallback={null}>
+              <FullMap />
+            </Suspense>
+          </div>
+        )}
+        {hasGame && hudMounted && (
+          <div className={`absolute inset-0 ${mode === 'pinned' ? '' : 'invisible'}`} aria-hidden={mode !== 'pinned'}>
+            <Suspense fallback={null}>
+              <Hud />
+            </Suspense>
+          </div>
+        )}
+      </ErrorBoundary>
+    </>
+  )
+}
+
+/** What the overlay does out of sight. Apart from what's shown, which it would redraw. */
+function OverlayBackground() {
   useBackendSync(false)
   useAutoFound()
   useCompanionAlerts()
@@ -555,30 +654,5 @@ function OverlayApp() {
   useWorldExtras()
   useTrackedCount()
   useOverlayKeys(true)
-  const mode = useStore((s) => s.mode)
-  const hasGame = useStore((s) => s.game !== null)
-  // Mount the full map on first open, then keep it (laid out but invisible) so
-  // reopening is instant. It must never be display:none: MapLibre needs a real size.
-  const [fullMapMounted, setFullMapMounted] = useState(false)
-  if (mode === 'open' && !fullMapMounted) setFullMapMounted(true)
-  // The same for the HUD: rebuilding the mini-map would land just as play resumes.
-  const [hudMounted, setHudMounted] = useState(false)
-  if (mode === 'pinned' && !hudMounted) setHudMounted(true)
-  if (!hasGame) return <HudSync />
-
-  return (
-    <ErrorBoundary>
-      <HudSync />
-      {fullMapMounted && (
-        <div className={`absolute inset-0 ${mode === 'open' ? '' : 'invisible'}`} aria-hidden={mode !== 'open'}>
-          <FullMap />
-        </div>
-      )}
-      {hudMounted && (
-        <div className={`absolute inset-0 ${mode === 'pinned' ? '' : 'invisible'}`} aria-hidden={mode !== 'pinned'}>
-          <Hud />
-        </div>
-      )}
-    </ErrorBoundary>
-  )
+  return null
 }

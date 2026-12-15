@@ -23,6 +23,8 @@ const MAX_OBJECTS: usize = 20000;
 /// Where every portal in the world is reported, apart from the areas around the player.
 const PORTALS_ZONE: (i32, i32) = (1_000_000, 0);
 const MAX_PORTALS: usize = 4096;
+/// How many areas' last reports are kept, so a long voyage doesn't pile them up.
+const MAX_REPORTED: usize = 2048;
 /// Things of one kind this close together are one pin: a patch, not every bush.
 const PATCH_METERS: f32 = 24.0;
 /// How close the wishbone finds silver (`Beacon.m_range`).
@@ -132,7 +134,7 @@ struct Seen {
 /// things give the same ids from one scan to the next.
 fn to_pins(mut seen: Vec<Seen>, finder: Option<Vec3>) -> Vec<WorldPin> {
     seen.sort_by(|a, b| a.position.x.total_cmp(&b.position.x).then(a.position.z.total_cmp(&b.position.z)));
-    let near = |a: Vec3, b: Vec3, meters: f32| (a.x - b.x).hypot(a.z - b.z) < meters;
+    let near = |a: Vec3, b: Vec3, meters: f32| (a.x - b.x).powi(2) + (a.z - b.z).powi(2) < meters * meters;
     let mut pins: Vec<(WorldPin, usize)> = Vec::new();
     for s in seen {
         let (_, category, name, kind) = THINGS[s.thing];
@@ -394,8 +396,17 @@ impl Scanner {
             };
             seen.push(Seen { thing, position, label, id: identity, regrows_in });
         }
+        if self.reported.len() > MAX_REPORTED {
+            forget_far(&mut self.reported, (cx0, cz0));
+        }
         self.report((x, z), to_pins(seen, wishbone.then_some(to_proto(around))))
     }
+}
+
+/// Lets go of the sectors out of reach of a scan from `center`. What they had is reported
+/// again if the player comes back, which changes nothing in the app.
+fn forget_far(reported: &mut HashMap<(i32, i32), Vec<WorldPin>>, center: (i32, i32)) {
+    reported.retain(|&zone, _| zone == PORTALS_ZONE || (zone.0.abs_diff(center.0) <= RADIUS as u32 && zone.1.abs_diff(center.1) <= RADIUS as u32));
 }
 
 /// Whether a report would change nothing. Regrowing plants count down, which isn't news.
@@ -436,6 +447,16 @@ mod tests {
 
     fn seen(prefab: &str, x: f32, z: f32) -> Seen {
         Seen { thing: THINGS.iter().position(|t| t.0 == prefab).unwrap(), position: Vec3::new(x, 0.0, z), label: None, id: None, regrows_in: None }
+    }
+
+    #[test]
+    fn a_long_voyage_is_forgotten_but_not_where_you_are() {
+        let mut reported: HashMap<(i32, i32), Vec<WorldPin>> = (-20..20).map(|x| ((x, 0), Vec::new())).collect();
+        reported.insert(PORTALS_ZONE, Vec::new());
+        forget_far(&mut reported, (10, 1));
+        let mut kept: Vec<_> = reported.into_keys().collect();
+        kept.sort_unstable();
+        assert_eq!(kept, [(8, 0), (9, 0), (10, 0), (11, 0), (12, 0), PORTALS_ZONE]);
     }
 
     #[test]

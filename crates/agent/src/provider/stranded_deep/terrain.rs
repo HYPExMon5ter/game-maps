@@ -3,6 +3,7 @@
 //! visited. Between them is open ocean with no floor at all, drawn darkening away from the
 //! islands.
 
+use crate::rows::fill_rows;
 use crate::worldmap::Terrain;
 
 /// `game.json` projects the map onto this square, centered on the world's origin.
@@ -50,25 +51,50 @@ pub struct ZoneTerrain {
 }
 
 impl ZoneTerrain {
-    /// World height at `(x, z)`, if it's on this terrain.
-    pub fn height_at(&self, x: f32, z: f32) -> Option<f32> {
+    /// World heights along the line at `z`, by x, if the terrain reaches it there.
+    fn heights_along(&self, z: f32) -> Option<impl Fn(f32) -> Option<f32> + '_> {
         let n = self.resolution;
         if n < 2 || self.heights.len() != n * n {
             return None;
         }
-        let u = (x - self.origin_x) / self.size_x * (n - 1) as f32;
-        let v = (z - self.origin_z) / self.size_z * (n - 1) as f32;
         let last = (n - 1) as f32;
-        if !(0.0..=last).contains(&u) || !(0.0..=last).contains(&v) {
+        let v = (z - self.origin_z) / self.size_z * last;
+        if !(0.0..=last).contains(&v) {
             return None;
         }
-        let (c0, r0) = ((u as usize).min(n - 2), (v as usize).min(n - 2));
-        let (fu, fv) = (u - c0 as f32, v - r0 as f32);
-        let at = |r: usize, c: usize| self.heights[r * n + c];
-        let top = at(r0, c0) * (1.0 - fu) + at(r0, c0 + 1) * fu;
-        let bottom = at(r0 + 1, c0) * (1.0 - fu) + at(r0 + 1, c0 + 1) * fu;
-        Some(self.base_y + (top * (1.0 - fv) + bottom * fv) * self.scale_y)
+        let r0 = (v as usize).min(n - 2);
+        let fv = v - r0 as f32;
+        let (top, bottom) = (&self.heights[r0 * n..][..n], &self.heights[(r0 + 1) * n..][..n]);
+        Some(move |x: f32| {
+            let u = (x - self.origin_x) / self.size_x * last;
+            if !(0.0..=last).contains(&u) {
+                return None;
+            }
+            let c0 = (u as usize).min(n - 2);
+            let fu = u - c0 as f32;
+            let between = |row: &[f32]| row[c0] * (1.0 - fu) + row[c0 + 1] * fu;
+            Some(self.base_y + (between(top) * (1.0 - fv) + between(bottom) * fv) * self.scale_y)
+        })
     }
+}
+
+/// Goes over the cells of a `side`-square grid over the whole map (rows from the south)
+/// that are on a zone's terrain, with the height in the middle of each.
+fn rasterize<T: Send>(grid: &mut [T], side: usize, zones: &[ZoneTerrain], set: impl Fn(&mut T, &ZoneTerrain, f32) + Sync) {
+    let cell = MAP_SIDE / side as f32;
+    let middle = |i: usize| MAP_MIN + (i as f32 + 0.5) * cell;
+    let cell_at = |x: f32| (((x - MAP_MIN) / cell).floor().max(0.0) as usize).min(side - 1);
+    fill_rows(grid, side, |row, cells| {
+        for zone in zones {
+            let Some(height_at) = zone.heights_along(middle(row)) else { continue };
+            let (first, last) = (cell_at(zone.origin_x), cell_at(zone.origin_x + zone.size_x));
+            for (c, cell) in cells.iter_mut().enumerate().take(last + 1).skip(first) {
+                if let Some(height) = height_at(middle(c)) {
+                    set(cell, zone, height);
+                }
+            }
+        }
+    });
 }
 
 /// The biome at a height.
@@ -126,34 +152,38 @@ fn open_sea(meters: f32, swell: f32) -> Rgb {
 
 /// Distance in cells from each cell to the nearest `true` one (8-way chamfer, rows of `side`).
 fn distance_to(mask: &[bool], side: usize) -> Vec<f32> {
-    const DIAGONAL: f32 = std::f32::consts::SQRT_2;
-    let mut d: Vec<f32> = mask.iter().map(|&m| if m { 0.0 } else { f32::MAX / 2.0 }).collect();
-    let neighbors = |d: &[f32], r: usize, c: usize, back: bool| -> f32 {
-        let mut best = d[r * side + c];
-        let (dr, dc): (isize, [isize; 3]) = if back { (1, [1, 0, -1]) } else { (-1, [-1, 0, 1]) };
-        let near = |rr: isize, cc: isize| (rr >= 0 && cc >= 0 && (rr as usize) < side && (cc as usize) < side).then(|| d[rr as usize * side + cc as usize]);
-        let (r, c) = (r as isize, c as isize);
-        for (i, step) in dc.iter().enumerate() {
-            if let Some(v) = near(r + dr, c + step) {
-                best = best.min(v + if i == 1 { 1.0 } else { DIAGONAL });
-            }
+    const FAR: f32 = f32::MAX / 2.0;
+    // A border of far cells all around, so every cell has all its neighbors.
+    let width = side + 2;
+    let mut d = vec![FAR; width * width];
+    for (cells, mask) in d[width..].chunks_exact_mut(width).zip(mask.chunks_exact(side)) {
+        for (cell, &m) in cells[1..].iter_mut().zip(mask) {
+            *cell = if m { 0.0 } else { FAR };
         }
-        if let Some(v) = near(r, c - if back { -1 } else { 1 }) {
-            best = best.min(v + 1.0);
+    }
+    // From the row before: a pass of its own, as no cell in it waits for the one beside it.
+    let from_row = |row: &mut [f32], before: &[f32]| {
+        for (cell, b) in row[1..=side].iter_mut().zip(before.windows(3)) {
+            *cell = cell.min(b[1] + 1.0).min(b[0].min(b[2]) + std::f32::consts::SQRT_2);
         }
-        best
     };
-    for r in 0..side {
-        for c in 0..side {
-            d[r * side + c] = neighbors(&d, r, c, false);
+    for r in 1..=side {
+        let (before, rows) = d.split_at_mut(r * width);
+        let row = &mut rows[..width];
+        from_row(row, &before[(r - 1) * width..]);
+        for c in 1..=side {
+            row[c] = row[c].min(row[c - 1] + 1.0);
         }
     }
-    for r in (0..side).rev() {
-        for c in (0..side).rev() {
-            d[r * side + c] = neighbors(&d, r, c, true);
+    for r in (1..=side).rev() {
+        let (rows, after) = d.split_at_mut((r + 1) * width);
+        let row = &mut rows[r * width..];
+        from_row(row, &after[..width]);
+        for c in (1..=side).rev() {
+            row[c] = row[c].min(row[c + 1] + 1.0);
         }
     }
-    d
+    d[width..].chunks_exact(width).take(side).flat_map(|row| &row[1..=side]).copied().collect()
 }
 
 /// Smooth noise from -1 to 1 with features about `period` cells across.
@@ -175,15 +205,32 @@ fn swell(c: f32, r: f32, period: f32) -> f32 {
     top * (1.0 - fy) + bottom * fy
 }
 
-/// Bilinear sample of a `side`-square grid at fractional cell `(c, r)`.
-fn sample(grid: &[f32], side: usize, c: f32, r: f32) -> f32 {
-    let (c, r) = (c.clamp(0.0, (side - 1) as f32), r.clamp(0.0, (side - 1) as f32));
-    let (c0, r0) = ((c as usize).min(side - 2), (r as usize).min(side - 2));
-    let (fc, fr) = (c - c0 as f32, r - r0 as f32);
-    let at = |r: usize, c: usize| grid[r * side + c];
-    let top = at(r0, c0) * (1.0 - fc) + at(r0, c0 + 1) * fc;
-    let bottom = at(r0 + 1, c0) * (1.0 - fc) + at(r0 + 1, c0 + 1) * fc;
-    top * (1.0 - fr) + bottom * fr
+/// A point of the open ocean: how many meters it is from a drop-off, and its swell.
+type Sea = (f32, f32);
+
+/// The open ocean's shading, on a `SEA_SIDE`-square grid coarser than the picture: how far
+/// each point is from an island's drop-off, and its swells.
+fn open_seas(heights: &[f32]) -> Vec<Sea> {
+    let step = IMAGE_SIDE / SEA_SIDE;
+    let cell = MAP_SIDE / SEA_SIDE as f32;
+    let shelf: Vec<bool> = (0..SEA_SIDE * SEA_SIDE).map(|i| heights[(i / SEA_SIDE * step + step / 2) * IMAGE_SIDE + i % SEA_SIDE * step + step / 2] > SEA_LEVEL - OPEN_SEA_DEPTH).collect();
+    let mut seas: Vec<Sea> = distance_to(&shelf, SEA_SIDE).into_iter().map(|d| ((d * cell).min(ABYSS_METERS * 2.0), 0.0)).collect();
+    fill_rows(&mut seas, SEA_SIDE, |row, seas| {
+        let r = row as f32 * cell;
+        for (c, sea) in seas.iter_mut().enumerate() {
+            let c = c as f32 * cell;
+            sea.1 = swell(c, r, 260.0) * 0.65 + swell(c + 1000.0, r, 90.0) * 0.35;
+        }
+    });
+    seas
+}
+
+/// The cell of the open ocean's grid before a pixel of the picture's row or column, and how
+/// far the pixel is from it to the next.
+fn sea_cell(pixel: usize) -> (usize, f32) {
+    let at = ((pixel as f32 + 0.5) / (IMAGE_SIDE / SEA_SIDE) as f32 - 0.5).clamp(0.0, (SEA_SIDE - 1) as f32);
+    let cell = (at as usize).min(SEA_SIDE - 2);
+    (cell, at - cell as f32)
 }
 
 fn land(height: f32, slope: f32, rocky: bool) -> Rgb {
@@ -196,111 +243,52 @@ fn land(height: f32, slope: f32, rocky: bool) -> Rgb {
 /// Draws the world, `IMAGE_SIDE` pixels per side with row 0 in the north, and its biomes.
 pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
     let meters = MAP_SIDE / IMAGE_SIDE as f32;
-    let at = |col: usize, row_from_south: usize| -> (f32, f32) { (MAP_MIN + (col as f32 + 0.5) * meters, MAP_MIN + (row_from_south as f32 + 0.5) * meters) };
-
     // Heights first, row 0 in the south: shading needs each pixel's neighbors.
     let mut heights = vec![NO_FLOOR; IMAGE_SIDE * IMAGE_SIDE];
-    let mut rocky_map = vec![false; IMAGE_SIDE * IMAGE_SIDE];
-    for zone in zones {
-        let col = |x: f32| (((x - MAP_MIN) / meters).floor().max(0.0) as usize).min(IMAGE_SIDE - 1);
-        let (c0, c1) = (col(zone.origin_x), col(zone.origin_x + zone.size_x));
-        let (r0, r1) = (col(zone.origin_z), col(zone.origin_z + zone.size_z));
-        for row in r0..=r1 {
-            for c in c0..=c1 {
-                let (x, z) = at(c, row);
-                if let Some(h) = zone.height_at(x, z) {
-                    let idx = row * IMAGE_SIDE + c;
-                    heights[idx] = h;
-                    rocky_map[idx] = zone.rocky;
-                }
-            }
-        }
-    }
+    rasterize(&mut heights, IMAGE_SIDE, zones, |cell, _, height| *cell = height);
+    let mut rocky = vec![false; IMAGE_SIDE * IMAGE_SIDE];
+    rasterize(&mut rocky, IMAGE_SIDE, zones, |cell, zone, _| *cell = zone.rocky);
+    let mut biomes = vec![DEEP_SEA; BIOME_SIDE * BIOME_SIDE];
+    rasterize(&mut biomes, BIOME_SIDE, zones, |cell, _, height| *cell = biome_of(height, true));
 
-    // The open ocean's shading, on a coarser grid sampled smoothly: how far each point is
-    // from an island's drop-off, and its swells.
-    let step = IMAGE_SIDE / SEA_SIDE;
-    let cell = MAP_SIDE / SEA_SIDE as f32;
-    let shelf: Vec<bool> = (0..SEA_SIDE * SEA_SIDE).map(|i| heights[(i / SEA_SIDE * step + step / 2) * IMAGE_SIDE + i % SEA_SIDE * step + step / 2] > SEA_LEVEL - OPEN_SEA_DEPTH).collect();
-    let meters_out: Vec<f32> = distance_to(&shelf, SEA_SIDE).into_iter().map(|d| (d * cell).min(ABYSS_METERS * 2.0)).collect();
-    let swells: Vec<f32> = (0..SEA_SIDE * SEA_SIDE)
-        .map(|i| {
-            let (c, r) = ((i % SEA_SIDE) as f32 * cell, (i / SEA_SIDE) as f32 * cell);
-            swell(c, r, 260.0) * 0.65 + swell(c + 1000.0, r, 90.0) * 0.35
-        })
-        .collect();
-
-    let mut image = vec![0u8; IMAGE_SIDE * IMAGE_SIDE * 3];
+    let seas = open_seas(&heights);
+    let sea_columns: Vec<(usize, f32)> = (0..IMAGE_SIDE).map(sea_cell).collect();
     let inv_two_meters = 1.0 / (2.0 * meters);
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(IMAGE_SIDE);
-    let rows_per_chunk = IMAGE_SIDE.div_ceil(threads);
-    let row_bytes = IMAGE_SIDE * 3;
-    std::thread::scope(|s| {
-        for (chunk_idx, chunk) in image.chunks_mut(rows_per_chunk * row_bytes).enumerate() {
-            let heights = &heights;
-            let rocky_map = &rocky_map;
-            let meters_out = &meters_out;
-            let swells = &swells;
-            let out_row_start = chunk_idx * rows_per_chunk;
-            s.spawn(move || {
-                let height = |c: usize, r: usize| heights[r.min(IMAGE_SIDE - 1) * IMAGE_SIDE + c.min(IMAGE_SIDE - 1)];
-                for (local_row, row_slice) in chunk.chunks_exact_mut(row_bytes).enumerate() {
-                    let row = IMAGE_SIDE - 1 - (out_row_start + local_row);
-                    let row_off = row * IMAGE_SIDE;
-                    let gr = (row as f32 + 0.5) / step as f32 - 0.5;
-                    for c in 0..IMAGE_SIDE {
-                        let h = heights[row_off + c];
-                        let color = if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
-                            let gc = (c as f32 + 0.5) / step as f32 - 0.5;
-                            open_sea(sample(meters_out, SEA_SIDE, gc, gr), sample(swells, SEA_SIDE, gc, gr))
-                        } else {
-                            // Gradient in meters per meter, for light from the north-west.
-                            let dx = (height(c + 1, row) - height(c.saturating_sub(1), row)) * inv_two_meters;
-                            let dz = (height(c, row + 1) - height(c, row.saturating_sub(1))) * inv_two_meters;
-                            let light = (1.0 + (-dx + dz) * 0.35).clamp(0.7, 1.25);
-                            if h > SEA_LEVEL {
-                                let slope = (dx * dx + dz * dz).sqrt();
-                                land(h - SEA_LEVEL, slope, rocky_map[row_off + c]).map(|v| v * light)
-                            } else {
-                                // The sea floor shows through shallow water only.
-                                let depth = SEA_LEVEL - h;
-                                let relief = 1.0 + (light - 1.0) * (1.0 - depth / 25.0).clamp(0.0, 1.0);
-                                water(depth).map(|v| v * relief)
-                            }
-                        };
-                        let out = c * 3;
-                        row_slice[out] = (color[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        row_slice[out + 1] = (color[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        row_slice[out + 2] = (color[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
+    let height = |c: usize, r: usize| heights[r.min(IMAGE_SIDE - 1) * IMAGE_SIDE + c.min(IMAGE_SIDE - 1)];
+    let mut image = vec![0u8; IMAGE_SIDE * IMAGE_SIDE * 3];
+    fill_rows(&mut image, IMAGE_SIDE * 3, |row_from_north, pixels| {
+        let row = IMAGE_SIDE - 1 - row_from_north;
+        let (sea_row, down) = sea_cell(row);
+        let (top, bottom) = (&seas[sea_row * SEA_SIDE..][..SEA_SIDE], &seas[(sea_row + 1) * SEA_SIDE..][..SEA_SIDE]);
+        for (c, pixel) in pixels.chunks_exact_mut(3).enumerate() {
+            let h = height(c, row);
+            let color = if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
+                let (col, across) = sea_columns[c];
+                let between = |of: fn(&Sea) -> f32| {
+                    let along = |row: &[Sea]| of(&row[col]) * (1.0 - across) + of(&row[col + 1]) * across;
+                    along(top) * (1.0 - down) + along(bottom) * down
+                };
+                open_sea(between(|s| s.0), between(|s| s.1))
+            } else {
+                // Gradient in meters per meter, for light from the north-west.
+                let dx = (height(c + 1, row) - height(c.saturating_sub(1), row)) * inv_two_meters;
+                let dz = (height(c, row + 1) - height(c, row.saturating_sub(1))) * inv_two_meters;
+                let light = (1.0 + (-dx + dz) * 0.35).clamp(0.7, 1.25);
+                if h > SEA_LEVEL {
+                    let slope = (dx * dx + dz * dz).sqrt();
+                    land(h - SEA_LEVEL, slope, rocky[row * IMAGE_SIDE + c]).map(|v| v * light)
+                } else {
+                    // The sea floor shows through shallow water only.
+                    let depth = SEA_LEVEL - h;
+                    let relief = 1.0 + (light - 1.0) * (1.0 - depth / 25.0).clamp(0.0, 1.0);
+                    water(depth).map(|v| v * relief)
                 }
-            });
+            };
+            for (byte, v) in pixel.iter_mut().zip(color) {
+                *byte = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            }
         }
     });
-
-    // Rasterize biomes per zone bounding box instead of scanning all zones per cell.
-    let cell = MAP_SIDE / BIOME_SIDE as f32;
-    let mut biomes = vec![DEEP_SEA; BIOME_SIDE * BIOME_SIDE];
-    let mut filled = vec![false; BIOME_SIDE * BIOME_SIDE];
-    for zone in zones {
-        let col = |x: f32| (((x - MAP_MIN) / cell).floor().max(0.0) as usize).min(BIOME_SIDE - 1);
-        let (c0, c1) = (col(zone.origin_x), col(zone.origin_x + zone.size_x));
-        let (r0, r1) = (col(zone.origin_z), col(zone.origin_z + zone.size_z));
-        for row in r0..=r1 {
-            let z = MAP_MIN + (row as f32 + 0.5) * cell;
-            for c in c0..=c1 {
-                let idx = row * BIOME_SIDE + c;
-                if filled[idx] {
-                    continue;
-                }
-                let x = MAP_MIN + (c as f32 + 0.5) * cell;
-                if let Some(h) = zone.height_at(x, z) {
-                    biomes[idx] = biome_of(h, true);
-                    filled[idx] = true;
-                }
-            }
-        }
-    }
     Terrain { image, biomes }
 }
 
@@ -318,10 +306,12 @@ mod tests {
         let mut zone = flat(0.0, 0.0, 0.0);
         // One corner raised: the far corner (row 2, column 2).
         zone.heights[8] = 1.0;
-        assert_eq!(zone.height_at(0.0, 0.0), Some(0.0));
-        assert_eq!(zone.height_at(100.0, 100.0), Some(50.0));
-        assert_eq!(zone.height_at(75.0, 75.0), Some(12.5));
-        assert_eq!(zone.height_at(-1.0, 0.0), None);
+        let height_at = |x: f32, z: f32| zone.heights_along(z).and_then(|along| along(x));
+        assert_eq!(height_at(0.0, 0.0), Some(0.0));
+        assert_eq!(height_at(100.0, 100.0), Some(50.0));
+        assert_eq!(height_at(75.0, 75.0), Some(12.5));
+        assert_eq!(height_at(-1.0, 0.0), None);
+        assert_eq!(height_at(0.0, 101.0), None);
     }
 
     #[test]
@@ -333,6 +323,24 @@ mod tests {
         assert_eq!(d[13], 1.0);
         assert_eq!(d[14], 2.0);
         assert!((d[0] - 2.0 * std::f32::consts::SQRT_2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn distances_are_the_shortest_way_by_eight_neighbors() {
+        let side = 23;
+        let mut mask = vec![false; side * side];
+        for i in [0, 47, 300, 528] {
+            mask[i] = true;
+        }
+        for (i, d) in distance_to(&mask, side).into_iter().enumerate() {
+            let shortest = mask.iter().enumerate().filter(|(_, &m)| m).map(|(j, _)| {
+                let (dr, dc) = ((i / side).abs_diff(j / side), (i % side).abs_diff(j % side));
+                let diagonal = dr.min(dc) as f32;
+                diagonal * std::f32::consts::SQRT_2 + dr.max(dc) as f32 - diagonal
+            });
+            assert!((d - shortest.fold(f32::MAX, f32::min)).abs() < 1e-3, "cell {i}: {d}");
+        }
+        assert!(distance_to(&[false; 9], 3).iter().all(|&d| d > 1e30), "nothing to be near");
     }
 
     #[test]

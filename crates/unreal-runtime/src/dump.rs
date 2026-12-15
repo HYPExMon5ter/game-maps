@@ -15,8 +15,9 @@ impl Unreal {
         let (Some(class_class), Some(struct_class), Some(enum_class), Some(function_class)) = (core("Class"), core("ScriptStruct"), core("Enum"), core("Function")) else {
             return Err(io::Error::other("core classes not found"));
         };
-        let mut objects: Vec<(String, Obj)> = (0..self.object_count())
-            .filter_map(|i| self.object(i))
+        let mut objects: Vec<(String, Obj)> = self
+            .objects
+            .range(0, usize::MAX)
             .filter(|&o| self.is_a(o, class_class) || self.is_a(o, struct_class) || self.is_a(o, enum_class))
             .filter(|&o| !self.is_a(o, function_class))
             .map(|o| (self.path(o), o))

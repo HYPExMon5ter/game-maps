@@ -18,6 +18,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::ProcessFailedEventHandler;
 
 use crate::analytics::{self, Problem};
+use crate::files::write_atomic;
 
 /// Save files the app can't start properly without.
 const SAVE_FILES: &[&str] = &["user-data.json", "app-settings.json"];
@@ -39,8 +40,16 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
-fn is_valid_json(path: &Path) -> bool {
-    std::fs::read(path).is_ok_and(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).is_ok())
+/// The file's contents, if they're whole.
+fn read_valid_json(path: &Path) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_ok().then_some(bytes)
+}
+
+/// Whether `backup` was made from `path` as it is now: nothing has been written to it since.
+fn is_backed_up(path: &Path, backup: &Path) -> bool {
+    let (Ok(file), Ok(copy)) = (std::fs::metadata(path), std::fs::metadata(backup)) else { return false };
+    file.len() == copy.len() && file.modified().ok().zip(copy.modified().ok()).is_some_and(|(written, copied)| copied >= written)
 }
 
 /// Checks one save file: a good file is backed up, a bad one is moved aside and replaced
@@ -50,9 +59,12 @@ fn protect_file(path: &Path) {
     if !path.exists() {
         return;
     }
-    if is_valid_json(path) {
-        if let Err(e) = std::fs::copy(path, &backup) {
-            log::warn!("could not back up {}: {e}", path.display());
+    if let Some(bytes) = read_valid_json(path) {
+        if !is_backed_up(path, &backup) {
+            // Whole or not at all: it may be all there is if the next start finds a bad file.
+            if let Err(e) = write_atomic(&backup, &bytes) {
+                log::warn!("could not back up {}: {e}", path.display());
+            }
         }
         return;
     }
@@ -62,9 +74,9 @@ fn protect_file(path: &Path) {
         log::error!("could not move {} aside: {e}", path.display());
         return;
     }
-    if is_valid_json(&backup) {
-        match std::fs::copy(&backup, path) {
-            Ok(_) => log::warn!("restored {} from its backup", path.display()),
+    if let Some(bytes) = read_valid_json(&backup) {
+        match write_atomic(path, &bytes) {
+            Ok(()) => log::warn!("restored {} from its backup", path.display()),
             Err(e) => log::error!("could not restore {}: {e}", path.display()),
         }
     }
@@ -167,7 +179,17 @@ mod tests {
 
         std::fs::write(&file, br#"{"a":1}"#).unwrap();
         protect_file(&file);
-        assert!(dir.join("user-data.json.bak").exists());
+        let backup = dir.join("user-data.json.bak");
+        assert!(is_backed_up(&file, &backup));
+
+        // As long as before, but written since.
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&file, br#"{"a":2}"#).unwrap();
+        assert!(!is_backed_up(&file, &backup));
+        protect_file(&file);
+        assert_eq!(std::fs::read(&backup).unwrap(), br#"{"a":2}"#);
+        std::fs::write(&file, br#"{"a":1}"#).unwrap();
+        protect_file(&file);
 
         std::fs::write(&file, b"{broken").unwrap();
         protect_file(&file);

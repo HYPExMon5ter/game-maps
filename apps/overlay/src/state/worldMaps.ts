@@ -7,6 +7,7 @@ import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
 import { resolveTracked } from '../lib/tracking'
+import { unlisten } from '../lib/unlisten'
 import { mirrorWaypoint, type MirrorInput, type MirrorState } from '../lib/gameWaypoint'
 import { loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
@@ -31,14 +32,32 @@ async function waitFor(ready: () => boolean): Promise<boolean> {
   return ready()
 }
 
+/**
+ * The pins are read from disk, and a read that took longer mustn't put its older pins over
+ * newer ones: reads are numbered, and one shows its pins unless a later one has already.
+ */
+let pinsRead = 0
+let pinsShown = 0
+/** There are new tiles, whichever read gets to show it. */
+let newTiles = false
+
+function showPins(read: number, pins: Pin[]) {
+  if (read < pinsShown) return
+  pinsShown = read
+  useStore.getState().setWorldMap(pins, newTiles)
+  newTiles = false
+}
+
 async function showWorldMap({ game_id: gameId, world_id: worldId, tiles, explored }: WorldMapReady, record: boolean) {
   const shown = () => {
     const s = useStore.getState()
     return s.game?.id === gameId && s.world.id === worldId
   }
   if (!(await waitFor(shown))) return
+  const read = ++pinsRead
+  newTiles ||= tiles
   const pins = await loadWorldPins(gameId, worldId, gameSettings(useSettings.getState().ui, gameId).showSilver)
-  if (pins && shown()) useStore.getState().setWorldMap(pins, tiles)
+  if (pins && shown()) showPins(read, pins)
   if (!record || !explored) return
   // What the player explored before Game Maps, or without it running.
   const key = keys.fog(gameId, worldId)
@@ -54,10 +73,10 @@ async function showWorldMap({ game_id: gameId, world_id: worldId, tiles, explore
 export function useWorldMaps(record: boolean) {
   useHiddenPins()
   useEffect(() => {
-    const unlisten = events.worldMapReady((ready) => {
-      showWorldMap(ready, record).catch((e: unknown) => logUiError(`could not show the world's map: ${String(e)}`))
+    const ready = events.worldMapReady((map) => {
+      showWorldMap(map, record).catch((e: unknown) => logUiError(`could not show the world's map: ${String(e)}`))
     })
-    return () => void unlisten.then((f) => f())
+    return () => unlisten(ready)
   }, [record])
 }
 
@@ -80,9 +99,10 @@ function useHiddenPins() {
     const stale = arrived ? sameGame && before.atWorld !== showSilver : before.showSilver !== showSilver
     if (!worldMaps || !gameId || !stale) return
     let current = true
+    const read = ++pinsRead
     loadWorldPins(gameId, worldId, showSilver)
       .then((pins) => {
-        if (pins && current) useStore.getState().setWorldMap(pins, false)
+        if (pins && current) showPins(read, pins)
       })
       .catch((e: unknown) => logUiError(`could not load the world's pins: ${String(e)}`))
     return () => {

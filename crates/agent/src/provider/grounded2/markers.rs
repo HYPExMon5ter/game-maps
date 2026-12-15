@@ -102,7 +102,7 @@ impl Markers {
         let mine: Option<[u32; 4]> = player_state.zip(m.player_guid.as_ref()).map(|(s, p)| ue.get(s, p));
         let mut all: Vec<Obj> = ue.get::<TArray<Obj>>(manager, &m.replicated).to_vec();
         for array in &m.arrays {
-            all.extend(ue.get::<TArray<Obj>>(manager + array.offset, &m.array_markers).to_vec());
+            all.extend_from_slice(ue.get::<TArray<Obj>>(manager + array.offset, &m.array_markers).as_slice());
         }
         let mut seen = HashSet::new();
         for marker in all {
@@ -146,13 +146,24 @@ impl Markers {
         cx.ue.call(controller, &mut args).map_err(|e| e.to_string())
     }
 
-    /// Whether the chat box is open, so typing doesn't trigger hotkeys.
+    /// Forgets the chat box of the last world: something else can be where it was, and the
+    /// next one gets a box of its own.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Whether the chat box is open, so typing doesn't trigger hotkeys. `alone`: the world
+    /// is one player's, where there's no box to look for.
     ///
     /// # Safety
     /// Game thread only.
-    pub unsafe fn chat_open(&mut self, cx: &UeCx, m: &MarkerMembers) -> bool {
+    pub unsafe fn chat_open(&mut self, cx: &UeCx, m: &MarkerMembers, alone: bool) -> bool {
         let (Some(class), Some(f)) = (m.chat_class, m.chat_open.as_ref()) else { return false };
-        if self.chat.is_none_or(|c| !cx.ue.alive(c)) {
+        if self.chat.is_none_or(|c| !cx.ue.alive(c) || !cx.ue.is_a(c, class)) {
+            self.chat = None;
+            if alone {
+                return false;
+            }
             // Only the search for it is paced, never the question once it's found: that
             // has to be answered for the very frame a key is pressed in.
             let now = std::time::Instant::now();

@@ -198,9 +198,9 @@ impl Server {
     /// take, and which row sent our last fast travel (`written`: its number and version).
     /// Never waits or allocates.
     pub fn read_waypoints(&self, layout: &Layout, view: &QueryView, written: Option<WrittenTravel>) {
-        self.seen_ms.store((self.epoch.elapsed().as_millis() as u64).max(1), Ordering::Relaxed);
-        let Ok(mut s) = self.state.try_lock() else { return };
         let now = Instant::now();
+        self.seen_ms.store((now.saturating_duration_since(self.epoch).as_millis() as u64).max(1), Ordering::Relaxed);
+        let Ok(mut s) = self.state.try_lock() else { return };
         for row in 0..view.rows() {
             let Some(player) = view.entity(row) else { continue };
             let waypoint = view.component(row, layout.waypoint).filter(|&w| mem::try_read::<u8>(w + layout.enabled) == Some(1)).and_then(|w| mem::try_read::<[i64; 3]>(w + layout.waypoint_position));
@@ -261,11 +261,18 @@ impl Server {
             let Some(at) = view.written_component(row, layout.column) else { continue };
             let teleport = (mem::try_read::<u32>(at + layout.entity), mem::try_read::<u8>(at + layout.applied), mem::try_read::<[i64; 3]>(at + layout.position));
             if p.is_ours(teleport) {
-                // SAFETY: a column this system writes, in a row of its own query, while it runs.
-                unsafe { std::ptr::write_unaligned((at + layout.position) as *mut [i64; 3], p.to) };
+                let target = at + layout.position;
+                // Memory that can't be written isn't a `Teleport`: the fast travel goes to its
+                // destination, as it would have.
+                let writable = mem::writable(target, std::mem::size_of::<[i64; 3]>());
+                if writable {
+                    // SAFETY: a column this system writes, in a row of its own query, while it
+                    // runs.
+                    unsafe { std::ptr::write_unaligned(target as *mut [i64; 3], p.to) };
+                }
                 *place = None;
                 self.armed.store(false, Ordering::Release);
-                if let Ok(mut placed) = self.placed.try_lock() {
+                if let Some(mut placed) = self.placed.try_lock().ok().filter(|_| writable) {
                     *placed = Some(p.to);
                 }
                 return;
@@ -293,17 +300,14 @@ impl Server {
         self.placed.lock().ok()?.take()
     }
 
-    /// Each player's waypoint, by server entity.
-    pub fn waypoints(&self) -> Vec<(u32, [i64; 3])> {
-        let Ok(s) = self.state.lock() else { return Vec::new() };
-        s.waypoints.iter().filter(|(_, _, at)| at.elapsed() <= SEEN).map(|&(p, w, _)| (p, w)).collect()
-    }
-
-    /// The pings made in the last [`PING_LIFE`].
-    pub fn pings(&self) -> Vec<Ping> {
-        let Ok(mut s) = self.state.lock() else { return Vec::new() };
-        s.pings.retain(|p| p.at.elapsed() <= PING_LIFE);
-        s.pings.clone()
+    /// Each player's waypoint, by server entity, and the pings made in the last
+    /// [`PING_LIFE`]: together, as the systems can't note anything while they're read.
+    pub fn marks(&self) -> (Vec<(u32, [i64; 3])>, Vec<Ping>) {
+        let mut s = crate::lock(&self.state);
+        let now = Instant::now();
+        s.pings.retain(|p| now.saturating_duration_since(p.at) <= PING_LIFE);
+        let waypoints = s.waypoints.iter().filter(|(_, _, at)| now.saturating_duration_since(*at) <= SEEN).map(|&(p, w, _)| (p, w)).collect();
+        (waypoints, s.pings.clone())
     }
 
     /// Forgets everything read and waiting: the player left the world.

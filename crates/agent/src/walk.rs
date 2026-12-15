@@ -73,41 +73,52 @@ pub fn check_route(world: &(impl World + ?Sized), points: &[Vector3], budget: Du
     let started = Instant::now();
     let mut check = RouteCheck { blocked: Vec::new(), checked: 0 };
     let mut blocks = Vec::new();
+    // The floor the last leg ended on, which is where the next one starts.
+    let mut floor = None;
     for (i, leg) in points.windows(2).enumerate() {
         if started.elapsed() > budget {
             break;
         }
-        if let Some((blocker, at)) = leg_blocker(world, leg[0], leg[1]).filter(|_| sides_blocked(world, leg[0], leg[1])) {
-            check.blocked.push(i as u32);
-            blocks.push(Block { blocker, at });
-        }
+        floor = match walk_leg(world, leg[0], leg[1], floor) {
+            // On another floor than the route by now (it dropped off one, say): the next leg
+            // starts from the route's again.
+            Ok(y) => Some(y).filter(|y| (y - leg[1].y).abs() <= MAX_STEP),
+            Err((blocker, at)) => {
+                if sides_blocked(world, leg[0], leg[1]) {
+                    check.blocked.push(i as u32);
+                    blocks.push(Block { blocker, at });
+                }
+                None
+            }
+        };
         check.checked = i as u32 + 1;
     }
     (check, blocks)
 }
 
-/// Walks the floor from `a` to `b` in short steps: blocked by a ledge too high to step
-/// up, or by anything solid at body height.
-fn leg_blocker(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> Option<(Blocker, Vector3)> {
-    let mut prev = Vector3 { y: floor_below(world, a).unwrap_or(a.y), ..a };
+/// Walks the floor from `a` (at height `floor`, when that's known) to `b` in short steps:
+/// the height it ends at, or what's in the way: a ledge too high to step up, or anything
+/// solid at body height.
+fn walk_leg(world: &(impl World + ?Sized), a: Vector3, b: Vector3, floor: Option<f32>) -> Result<f32, (Blocker, Vector3)> {
+    let mut prev = Vector3 { y: floor.or_else(|| floor_below(world, a)).unwrap_or(a.y), ..a };
     let steps = (horizontal(a, b) / SAMPLE).ceil().max(1.0) as usize;
     for k in 1..=steps {
         let q = lerp(a, b, k as f32 / steps as f32);
         // No floor found: not loaded or a deep drop; trust the route's height.
         let y = floor_below(world, Vector3 { y: prev.y, ..q }).unwrap_or(q.y);
         if y - prev.y > MAX_STEP {
-            return Some((Blocker::Ledge, q));
+            return Err((Blocker::Ledge, q));
         }
         let next = Vector3 { y, ..q };
         // Level at the higher of the two floors: stepping off a ledge moves forward, then
         // falls (a diagonal would clip the ledge's edge).
         let body = prev.y.max(y) + BODY_HEIGHT;
         if world.sweep_blocked(Vector3 { y: body, ..prev }, Vector3 { y: body, ..next }, BODY_RADIUS) {
-            return Some((Blocker::Obstacle, next));
+            return Err((Blocker::Obstacle, next));
         }
         prev = next;
     }
-    None
+    Ok(prev.y)
 }
 
 /// Whether lines `SIDE_STEP` to the left and right of the leg are both blocked.
@@ -117,7 +128,7 @@ fn sides_blocked(world: &(impl World + ?Sized), a: Vector3, b: Vector3) -> bool 
         return true;
     }
     let side = Vector3 { x: -(b.z - a.z) / length * SIDE_STEP, y: 0.0, z: (b.x - a.x) / length * SIDE_STEP };
-    [side, scale(side, -1.0)].iter().all(|&o| leg_blocker(world, add(a, o), add(b, o)).is_some())
+    [side, scale(side, -1.0)].iter().all(|&o| walk_leg(world, add(a, o), add(b, o), None).is_err())
 }
 
 /// Height of the first surface below `LIFT` above `p`, down to `MAX_DROP` below it.
@@ -333,6 +344,38 @@ mod tests {
     fn rocks_a_player_can_step_around_do_not_block() {
         let pebble = Fake { height: |_| Some(0.0), boxes: vec![(Vector3 { x: 2.8, y: 0.0, z: -0.15 }, Vector3 { x: 3.3, y: 1.1, z: 0.15 })] };
         assert!(blocked(&pebble, 6).is_empty());
+    }
+
+    #[test]
+    fn a_leg_starts_where_the_last_one_ended() {
+        struct Counted(Fake, std::cell::Cell<u32>);
+        impl World for Counted {
+            fn ray(&self, from: Vector3, to: Vector3) -> Option<Hit> {
+                self.1.set(self.1.get() + 1);
+                self.0.ray(from, to)
+            }
+            fn ray_all(&self, from: Vector3, to: Vector3) -> Vec<Hit> {
+                self.0.ray_all(from, to)
+            }
+            fn sweep_blocked(&self, from: Vector3, to: Vector3, radius: f32) -> bool {
+                self.0.sweep_blocked(from, to, radius)
+            }
+        }
+        let slope = Counted(Fake { height: |x| Some(x * 0.5), boxes: vec![] }, Default::default());
+        let points = route(&slope.0, 6);
+        assert!(check_route(&slope, &points, Duration::from_secs(5)).0.blocked.is_empty());
+        // Two steps a leg, and the first floor of all.
+        assert_eq!(slope.1.get(), 6 * 2 + 1);
+    }
+
+    #[test]
+    fn a_route_over_a_gap_goes_on_where_the_route_does() {
+        // The floor under the middle of the route is gone: the walk ends up 2 m below it,
+        // which isn't a ledge in the way of the floor beyond.
+        let gap = Fake { height: |x| Some(if (2.0..4.2).contains(&x) { -2.0 } else { 0.0 }), boxes: vec![] };
+        let points: Vec<_> = (0..=6).map(|x| v(x as f32 + 0.5, 0.0)).collect();
+        let fresh: Vec<u32> = points.windows(2).enumerate().filter(|(_, l)| walk_leg(&gap, l[0], l[1], None).is_err()).map(|(i, _)| i as u32).collect();
+        assert_eq!(check_route(&gap, &points, Duration::from_secs(5)).0.blocked, fresh);
     }
 
     #[test]

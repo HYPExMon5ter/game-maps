@@ -160,7 +160,7 @@ impl Keen {
         let systems: Vec<&System> = ITEM_INFO_SYSTEMS.iter().map(|n| self.system(n)).collect::<Result<_>>()?;
         let mut common: Option<Vec<usize>> = None;
         for sys in &systems {
-            let called = code::calls(&code::decode(sys.entry, 4000));
+            let called = code::decode_calls(sys.entry, 4000);
             common = Some(match common {
                 None => called,
                 Some(c) => c.into_iter().filter(|t| called.contains(t)).collect(),
@@ -171,7 +171,7 @@ impl Keen {
         let mut users = vec![0usize; common.len()];
         let all = self.reflection.systems();
         for sys in &all {
-            let called = code::calls(&code::decode(sys.entry, 4000));
+            let called = code::decode_calls(sys.entry, 4000);
             for (i, c) in common.iter().enumerate() {
                 users[i] += called.contains(c) as usize;
             }
@@ -181,7 +181,8 @@ impl Keen {
         let bytes = unsafe { mem::section_bytes(text) };
         // Each remaining candidate with its call sites, the least called first: the first
         // whose callers make exactly one call that looks like the builder's wins.
-        let mut candidates: Vec<Vec<usize>> = common.iter().zip(&users).filter(|(_, &n)| n < limit).map(|(&c, _)| code::call_sites(bytes, text.start, c)).collect();
+        let targets: Vec<usize> = common.iter().zip(&users).filter(|(_, &n)| n < limit).map(|(&c, _)| c).collect();
+        let mut candidates = code::call_sites(bytes, text.start, &targets);
         candidates.sort_by_key(Vec::len);
         for sites in candidates {
             let mut builders = Vec::new();

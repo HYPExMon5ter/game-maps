@@ -4,24 +4,24 @@
 //! does no work at all while no app is connected.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{AgentMessage, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, SnapshotUpdate, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
+use game_maps_protocol::{AgentMessage, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
 use tokio::sync::mpsc;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GetForegroundWindow, GetWindowThreadProcessId, ASFW_ANY};
 
-use crate::diff::{creatures_changed, live_changed, markers_changed, world_changed};
 use crate::hotkeys::{Hotkeys, KeyState};
 use crate::engine::Engine;
+use crate::gauge::Gauge;
+use crate::lock;
 use crate::provider::{to_unity, Provider};
 use crate::walk::World;
 
 const DEFAULT_MAX_HZ: u32 = 30;
-const HEARTBEAT: Duration = Duration::from_secs(1);
 const PENDING_LOG_CAP: usize = 200;
 /// Main-thread time a route check may take in one frame.
 const ROUTE_CHECK_BUDGET: Duration = Duration::from_millis(3);
@@ -66,12 +66,20 @@ impl Command {
     }
 }
 
-/// A message for the app, and the connection it's for (see [`Shared::session`]): what was
+/// Something for the app, and the connection it's for (see [`Shared::session`]): what was
 /// meant for an app that has gone isn't sent to the next one, whose requests are numbered
 /// from one again.
 pub struct Outgoing {
     pub session: u64,
-    pub message: AgentMessage,
+    pub content: Content,
+}
+
+#[derive(Debug)]
+pub enum Content {
+    Message(AgentMessage),
+    /// The world as it is now. The pipe's thread works out what the app has to hear of it
+    /// (see [`crate::diff::Stream`]).
+    Sample(Box<WorldSnapshot>),
 }
 
 /// Room kept in the outbox for the answer to a request. Taken before the request is carried
@@ -83,7 +91,7 @@ struct Reply {
 
 impl Reply {
     fn send(self, message: AgentMessage) {
-        self.room.send(Outgoing { session: self.session, message });
+        self.room.send(Outgoing { session: self.session, content: Content::Message(message) });
     }
 }
 
@@ -101,11 +109,8 @@ struct MainState<E: Engine> {
     frame: u64,
     min_interval: Duration,
     last_sample_at: Option<Instant>,
-    last_sent_at: Option<Instant>,
-    last_sent: Option<WorldSnapshot>,
-    /// The connection that has been sent a whole snapshot (see [`Shared::session`]). Any
-    /// other has nothing to add updates to yet, and is sent one first.
-    full_sent_to: Option<u64>,
+    /// Where the player was in the last sample, while in a world.
+    last_local: Option<(Vec3, WorldLayer)>,
     /// Running world export: request id, start time and where its answer goes.
     export: Option<(u32, Instant, Option<Reply>)>,
     /// What's solid for walk checks, on the surface and underground (resolved on first use).
@@ -135,8 +140,11 @@ pub struct Shared {
     /// answers to it, are of no use to another.
     session: AtomicU64,
     resend: AtomicBool,
+    /// A sample is in the outbox: until the pipe takes it, another is of no use.
+    sample_waiting: AtomicBool,
     pub stopping: AtomicBool,
-    pub in_tick: AtomicU32,
+    /// Threads in a tick or a callback.
+    pub in_tick: Gauge,
     game: Option<&'static str>,
     capabilities: Capabilities,
 }
@@ -157,19 +165,17 @@ impl Shared {
         let game = provider.as_ref().map(|p| p.game_id());
         let capabilities = provider.as_ref().map(|p| p.capabilities()).unwrap_or(Capabilities { hotkeys: true, ..Default::default() });
         let state = Mutex::new(MainState {
-                provider,
-                hotkeys: Hotkeys::default(),
-                last_frame: None,
-                frame: 0,
-                min_interval: interval_for(DEFAULT_MAX_HZ),
-                last_sample_at: None,
-                last_sent_at: None,
-                last_sent: None,
-                full_sent_to: None,
-                export: None,
-                solid: None,
-                app_here: false,
-            });
+            provider,
+            hotkeys: Hotkeys::default(),
+            last_frame: None,
+            frame: 0,
+            min_interval: interval_for(DEFAULT_MAX_HZ),
+            last_sample_at: None,
+            last_local: None,
+            export: None,
+            solid: None,
+            app_here: false,
+        });
         Self {
             main: Box::new(Main { engine, state }),
             inbox: Mutex::new(Vec::new()),
@@ -178,8 +184,9 @@ impl Shared {
             connected: AtomicBool::new(false),
             session: AtomicU64::new(0),
             resend: AtomicBool::new(false),
+            sample_waiting: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
-            in_tick: AtomicU32::new(0),
+            in_tick: Gauge::new(),
             game,
             capabilities,
         }
@@ -202,7 +209,7 @@ impl Shared {
 
     /// Called by the pipe thread with what the connected app asks for.
     pub fn push_command(&self, cmd: Command) {
-        self.inbox.lock().unwrap_or_else(|e| e.into_inner()).push((self.session(), cmd));
+        lock(&self.inbox).push((self.session(), cmd));
     }
 
     /// Called by the pipe thread when an app connects/disconnects.
@@ -214,7 +221,7 @@ impl Shared {
         self.connected.store(connected, Ordering::SeqCst);
         if connected {
             self.resend.store(true, Ordering::SeqCst);
-            let pending: Vec<_> = self.pending_logs.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+            let pending = std::mem::take(&mut *lock(&self.pending_logs));
             for msg in pending {
                 self.send(msg);
             }
@@ -238,7 +245,29 @@ impl Shared {
 
     /// Queues `message` for the connected app, unless the outbox is full: never waits.
     fn send(&self, message: AgentMessage) {
-        let _ = self.outbox.try_send(Outgoing { session: self.session(), message });
+        let _ = self.outbox.try_send(Outgoing { session: self.session(), content: Content::Message(message) });
+    }
+
+    /// Queues a sample of the world for the app connected as `session`. Whether there was
+    /// room for it.
+    fn send_sample(&self, session: u64, sample: WorldSnapshot) -> bool {
+        // First: the pipe may take it before this returns.
+        self.sample_waiting.store(true, Ordering::SeqCst);
+        let sent = self.outbox.try_send(Outgoing { session, content: Content::Sample(Box::new(sample)) }).is_ok();
+        if !sent {
+            self.sample_waiting.store(false, Ordering::SeqCst);
+        }
+        sent
+    }
+
+    /// Called by the pipe thread with everything it takes from the outbox. What it has to
+    /// send of it: nothing, if it's for an app that has gone (an answer that took a while,
+    /// say). The one there is now never asked, and numbers its own requests the same way.
+    pub fn taken(&self, out: Outgoing) -> Option<Content> {
+        if matches!(out.content, Content::Sample(_)) {
+            self.sample_waiting.store(false, Ordering::SeqCst);
+        }
+        (out.session == self.session()).then_some(out.content)
     }
 
     /// Room in the outbox for one message to the app connected as `session`, if there is any.
@@ -259,8 +288,8 @@ impl<E: Engine> Main<E> {
     /// Runs `f` with the game's physics, treating as solid what the provider says is solid
     /// where the player is. Main thread only.
     fn with_world<T>(&self, s: &Shared, st: &mut MainState<E>, cx: &E::Cx<'_>, mut f: impl FnMut(&dyn World) -> T) -> Result<T, String> {
-        let local = st.last_sent.as_ref().and_then(|s| s.local.as_ref()).ok_or("not in a world")?;
-        let underground = local.layer == WorldLayer::Caves;
+        let (_, layer) = st.last_local.ok_or("not in a world")?;
+        let underground = layer == WorldLayer::Caves;
         let solid = match st.solid {
             Some(m) => m,
             None => {
@@ -349,10 +378,8 @@ impl<E: Engine> Ticker for Main<E> {
                     answer(reply, AgentMessage::TeleportResult { request_id, ok, error, note });
                 }
                 Command::FindPath { request_id, to } => {
-                    // The latest snapshot is at most a heartbeat old: close enough for a route.
-                    let from = st.last_sent.as_ref().and_then(|s| s.local.as_ref()).map(|l| l.position);
-                    let result = match (from, st.provider.as_mut()) {
-                        (Some(from), Some(p)) => unsafe { p.find_path(&cx, from, to) }.map_err(|e| format!("no route: {e}")),
+                    let result = match (st.last_local, st.provider.as_mut()) {
+                        (Some((from, _)), Some(p)) => unsafe { p.find_path(&cx, from, to) }.map_err(|e| format!("no route: {e}")),
                         (None, _) => Err("not in a world".into()),
                         (_, None) => Err("routes are not supported for this game".into()),
                     };
@@ -531,8 +558,12 @@ impl<E: Engine> Ticker for Main<E> {
             }
         }
 
-        // World snapshot, rate-limited, sent only on meaningful change.
+        // World snapshot, rate-limited. With the last one still waiting, the app is slow to
+        // read: a newer one is taken once it has caught up.
         let Some(provider) = st.provider.as_mut() else { return };
+        if s.sample_waiting.load(Ordering::SeqCst) {
+            return;
+        }
         let now = Instant::now();
         let Some(sampled) = next_sample(st.last_sample_at, now, st.min_interval) else { return };
         st.last_sample_at = Some(sampled);
@@ -548,62 +579,15 @@ impl<E: Engine> Ticker for Main<E> {
         if let Some(local) = snap.local.as_mut() {
             local.camera = unsafe { self.engine.camera() };
         }
-        snap.sanitize();
-        let heartbeat = st.last_sent_at.is_none_or(|t| now - t >= HEARTBEAT);
-        // Whether the app has (or is about to get) a whole snapshot of the world there is
-        // now, and so knows which world what's read next belongs to.
-        let mut app_has_world = snap.world.is_some();
-        match st.last_sent.as_mut() {
-            Some(prev) if st.full_sent_to == Some(session) && !world_changed(prev, &snap) => {
-                let live = live_changed(prev, &snap);
-                // Lists that didn't change stay as sent: they're compared with what the app
-                // has, so small moves add up instead of going unnoticed.
-                let markers = markers_changed(prev, &snap).then(|| std::mem::take(&mut snap.markers));
-                let creatures = creatures_changed(prev, &snap).then(|| std::mem::take(&mut snap.creatures));
-                let progress = (prev.progress != snap.progress).then(|| std::mem::take(&mut snap.progress));
-                let visited = (prev.visited != snap.visited).then(|| std::mem::take(&mut snap.visited));
-                let lists = markers.is_some() || creatures.is_some() || progress.is_some() || visited.is_some();
-                if live || heartbeat || lists {
-                    let update = SnapshotUpdate {
-                        frame: snap.frame,
-                        local: snap.local,
-                        others: snap.others,
-                        markers,
-                        creatures,
-                        companions: snap.companions,
-                        environment: snap.environment,
-                        dropped_bag: snap.dropped_bag,
-                        dying: snap.dying,
-                        indoors: snap.indoors,
-                        progress,
-                        visited,
-                    };
-                    if s.outbox.try_send(Outgoing { session, message: AgentMessage::SnapshotUpdate(Box::new(update.clone())) }).is_ok() {
-                        st.last_sent_at = Some(now);
-                        update.apply(prev);
-                    }
-                }
-            }
-            // Tried again with every sample until it's on its way: the app drops updates
-            // while it has no whole snapshot to add them to.
-            _ => {
-                if s.outbox.try_send(Outgoing { session, message: AgentMessage::Snapshot(Box::new(snap.clone())) }).is_ok() {
-                    st.last_sent_at = Some(now);
-                    st.last_sent = Some(snap);
-                    st.full_sent_to = Some(session);
-                } else {
-                    app_has_world = false;
-                }
-            }
-        }
-
-        // What's around the player, after the snapshot that says which world it's in: the
-        // app files it under the world it last heard of. With room for it kept first, since
-        // the provider counts an area as told once it has been read.
-        if app_has_world {
-            if let Some(room) = s.room_for(session) {
+        st.last_local = snap.local.as_ref().filter(|l| l.position.is_finite()).map(|l| (l.position, l.layer));
+        let in_world = snap.world.is_some();
+        // What's around the player, after the sample that says which world it's in: the app
+        // files it under the world it last heard of. With room for it kept first, since the
+        // provider counts an area as told once it has been read.
+        if s.send_sample(session, snap) && in_world {
+            if let Ok(room) = s.outbox.try_reserve() {
                 if let Some(zone) = unsafe { provider.next_zone_pins(&cx) } {
-                    room.send(AgentMessage::ZonePins(zone));
+                    room.send(Outgoing { session, content: Content::Message(AgentMessage::ZonePins(zone)) });
                 }
             }
         }
@@ -640,7 +624,7 @@ fn game_has_focus() -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use game_maps_protocol::{CameraView, GameWorld, LocalPlayer, PathInfo, WorldKind, ZonePins};
@@ -714,8 +698,8 @@ mod tests {
 
     /// What the game was asked to do.
     #[derive(Default)]
-    struct Seen {
-        teleports: u32,
+    pub struct Seen {
+        pub teleports: u32,
         reconnects: u32,
         zones_read: u32,
     }
@@ -760,7 +744,7 @@ mod tests {
     }
 
     /// An agent whose outbox holds `room` messages, with an app connected.
-    fn connected(room: usize) -> (Shared, mpsc::Receiver<Outgoing>, Arc<Mutex<Seen>>) {
+    pub fn connected(room: usize) -> (Shared, mpsc::Receiver<Outgoing>, Arc<Mutex<Seen>>) {
         let (tx, rx) = mpsc::channel(room);
         let seen = Arc::new(Mutex::new(Seen::default()));
         let shared = Shared::new(NoEngine, Some(Box::new(Game(seen.clone()))), tx);
@@ -772,8 +756,9 @@ mod tests {
         Command::Teleport { request_id, target: TeleportTarget::Position { position: Vec3::ZERO, snap_to_ground: false, layer: WorldLayer::Surface } }
     }
 
-    fn drain(outbox: &mut mpsc::Receiver<Outgoing>) -> Vec<Outgoing> {
-        std::iter::from_fn(|| outbox.try_recv().ok()).collect()
+    /// Everything in the outbox for the app there is, as the pipe takes it.
+    fn drain(shared: &Shared, outbox: &mut mpsc::Receiver<Outgoing>) -> Vec<Content> {
+        std::iter::from_fn(|| outbox.try_recv().ok()).filter_map(|out| shared.taken(out)).collect()
     }
 
     /// A tick that's due another sample of the world.
@@ -790,11 +775,11 @@ mod tests {
         shared.tick();
         assert_eq!(seen.lock().unwrap().teleports, 0);
 
-        drain(&mut outbox);
+        drain(&shared, &mut outbox);
         shared.push_command(teleport(2));
         shared.tick();
         assert_eq!(seen.lock().unwrap().teleports, 1);
-        assert!(drain(&mut outbox).iter().any(|m| matches!(m.message, AgentMessage::TeleportResult { request_id: 2, ok: true, .. })));
+        assert!(drain(&shared, &mut outbox).iter().any(|m| matches!(m, Content::Message(AgentMessage::TeleportResult { request_id: 2, ok: true, .. }))));
     }
 
     #[test]
@@ -811,36 +796,56 @@ mod tests {
         shared.tick();
         shared.set_connected(false);
         shared.set_connected(true);
-        let answers: Vec<Outgoing> = drain(&mut outbox).into_iter().filter(|m| matches!(m.message, AgentMessage::TeleportResult { .. })).collect();
-        assert_eq!(answers.len(), 1);
-        assert_ne!(answers[0].session, shared.session());
+        assert_eq!(seen.lock().unwrap().teleports, 1);
+        assert_eq!(drain(&shared, &mut outbox).len(), 0);
     }
 
     #[test]
-    fn a_whole_snapshot_is_tried_until_it_is_on_its_way() {
+    fn a_sample_is_tried_until_it_is_on_its_way() {
         let (shared, mut outbox, seen) = connected(1);
         shared.log(LogLevel::Info, "fills the outbox");
         shared.tick();
-        assert!(!drain(&mut outbox).iter().any(|m| matches!(m.message, AgentMessage::Snapshot(_))));
+        assert!(!drain(&shared, &mut outbox).iter().any(|m| matches!(m, Content::Sample(_))));
         // Nothing about the world before the app knows which world it is.
         assert_eq!(seen.lock().unwrap().zones_read, 0);
 
         tick_with_sample(&shared);
-        assert!(drain(&mut outbox).iter().any(|m| matches!(m.message, AgentMessage::Snapshot(_))));
+        assert!(drain(&shared, &mut outbox).iter().any(|m| matches!(m, Content::Sample(_))));
         // The provider heard of the app connecting once, not with every try.
         assert_eq!(seen.lock().unwrap().reconnects, 1);
     }
 
     #[test]
+    fn samples_do_not_pile_up_for_an_app_that_is_not_reading() {
+        let (shared, mut outbox, _) = connected(64);
+        let samples = |contents: Vec<Content>| contents.iter().filter(|c| matches!(c, Content::Sample(_))).count();
+        for _ in 0..3 {
+            tick_with_sample(&shared);
+        }
+        assert_eq!(samples(drain(&shared, &mut outbox)), 1);
+        tick_with_sample(&shared);
+        assert_eq!(samples(drain(&shared, &mut outbox)), 1);
+
+        // One left for an app that has gone doesn't hold up the next app's.
+        tick_with_sample(&shared);
+        shared.set_connected(false);
+        shared.set_connected(true);
+        assert_eq!(samples(drain(&shared, &mut outbox)), 0);
+        tick_with_sample(&shared);
+        assert_eq!(samples(drain(&shared, &mut outbox)), 1);
+    }
+
+    #[test]
     fn an_area_is_only_read_with_room_to_send_it() {
         let (shared, mut outbox, seen) = connected(1);
-        // The snapshot takes the only place in the outbox.
+        // The sample takes the only place in the outbox.
         shared.tick();
-        assert!(matches!(drain(&mut outbox).as_slice(), [Outgoing { message: AgentMessage::Snapshot(_), .. }]));
+        assert!(matches!(drain(&shared, &mut outbox).as_slice(), [Content::Sample(_)]));
         assert_eq!(seen.lock().unwrap().zones_read, 0);
 
-        tick_with_sample(&shared);
+        let (shared, mut outbox, seen) = connected(2);
+        shared.tick();
         assert_eq!(seen.lock().unwrap().zones_read, 1);
-        assert!(drain(&mut outbox).iter().any(|m| matches!(m.message, AgentMessage::ZonePins(_))));
+        assert!(matches!(drain(&shared, &mut outbox).as_slice(), [Content::Sample(_), Content::Message(AgentMessage::ZonePins(_))]));
     }
 }

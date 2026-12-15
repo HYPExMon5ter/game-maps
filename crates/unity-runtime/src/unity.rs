@@ -69,6 +69,52 @@ const MAX_PATH_CORNERS: usize = 4096;
 type GetVec3Injected = unsafe extern "C" fn(*mut ManagedObject, *mut Vector3);
 type GetQuatInjected = unsafe extern "C" fn(*mut ManagedObject, *mut Quaternion);
 type GetFrameCount = unsafe extern "C" fn() -> i32;
+type GetObject = unsafe extern "C" fn(*mut ManagedObject) -> *mut ManagedObject;
+type GetFloat = unsafe extern "C" fn(*mut ManagedObject) -> f32;
+type GetBool = unsafe extern "C" fn(*mut ManagedObject) -> bool;
+
+/// A property of a Unity object: the managed getter, and the internal call behind it in
+/// engine versions where it's a plain one (Unity 6 passes native pointers instead, under
+/// other names), which is called straight and allocates nothing.
+struct Getter<F> {
+    method: Method,
+    direct: Option<F>,
+}
+
+impl<F: Copy> Getter<F> {
+    /// # Safety
+    /// `F` must be the native signature of `icall`, an instance method without parameters.
+    unsafe fn new(rt: &Runtime, class: &str, method: &str, icall: &str) -> Result<Self> {
+        Ok(Self { method: rt.method(rt.class("UnityEngine", class)?, method, 0)?, direct: rt.exact_icall(class, icall, &[]).ok() })
+    }
+}
+
+impl Getter<GetObject> {
+    unsafe fn get(&self, rt: &Runtime, obj: *mut ManagedObject) -> Result<*mut ManagedObject> {
+        match self.direct {
+            Some(f) => Ok(f(obj)),
+            None => rt.invoke(&self.method, obj, &mut []),
+        }
+    }
+}
+
+impl Getter<GetFloat> {
+    unsafe fn get(&self, rt: &Runtime, obj: *mut ManagedObject) -> Result<f32> {
+        match self.direct {
+            Some(f) => Ok(f(obj)),
+            None => rt.unbox(rt.invoke(&self.method, obj, &mut [])?),
+        }
+    }
+}
+
+impl Getter<GetBool> {
+    unsafe fn get(&self, rt: &Runtime, obj: *mut ManagedObject) -> Result<bool> {
+        match self.direct {
+            Some(f) => Ok(f(obj)),
+            None => rt.unbox(rt.invoke(&self.method, obj, &mut [])?),
+        }
+    }
+}
 
 /// Resolved Unity engine members. Build once per runtime with [`Unity::new`].
 pub struct Unity {
@@ -78,16 +124,16 @@ pub struct Unity {
     get_rotation_injected: Option<GetQuatInjected>,
     transform_get_position: Method,
     transform_get_rotation: Method,
-    component_get_transform: Method,
-    component_get_game_object: Method,
-    game_object_get_transform: Method,
+    component_transform: Getter<GetObject>,
+    component_game_object: Getter<GetObject>,
+    game_object_transform: Getter<GetObject>,
     game_object_get_component: Method,
     time_get_frame_count: Method,
     // Used by world exports only; optional so a missing overload never blocks startup.
     object_get_name: Option<Method>,
     find_objects_of_type: Option<Method>,
-    game_object_active_in_hierarchy: Option<Method>,
-    transform_get_parent: Option<Method>,
+    game_object_active_in_hierarchy: Option<Getter<GetBool>>,
+    transform_parent: Option<Getter<GetObject>>,
     camera: Option<CameraMembers>,
     nav: Option<NavMembers>,
     physics: Option<Physics>,
@@ -127,8 +173,9 @@ pub struct NavPath {
 /// `UnityEngine.Camera` members for [`Unity::main_camera`].
 struct CameraMembers {
     main: Method,
-    fov: Method,
-    aspect: Method,
+    main_direct: Option<unsafe extern "C" fn() -> *mut ManagedObject>,
+    fov: Getter<GetFloat>,
+    aspect: Getter<GetFloat>,
 }
 
 /// The main camera's pose and lens.
@@ -145,7 +192,6 @@ impl Unity {
     pub fn new(rt: &Runtime) -> Result<Self> {
         let object = rt.class("UnityEngine", "Object")?;
         let transform = rt.class("UnityEngine", "Transform")?;
-        let component = rt.class("UnityEngine", "Component")?;
         let game_object = rt.class("UnityEngine", "GameObject")?;
         let time = rt.class("UnityEngine", "Time")?;
         unsafe {
@@ -156,15 +202,15 @@ impl Unity {
                 get_rotation_injected: rt.icall("UnityEngine.Transform::get_rotation_Injected(UnityEngine.Quaternion&)").ok(),
                 transform_get_position: rt.method(transform, "get_position", 0)?,
                 transform_get_rotation: rt.method(transform, "get_rotation", 0)?,
-                component_get_transform: rt.method(component, "get_transform", 0)?,
-                component_get_game_object: rt.method(component, "get_gameObject", 0)?,
-                game_object_get_transform: rt.method(game_object, "get_transform", 0)?,
+                component_transform: Getter::new(rt, "Component", "get_transform", "get_transform")?,
+                component_game_object: Getter::new(rt, "Component", "get_gameObject", "get_gameObject")?,
+                game_object_transform: Getter::new(rt, "GameObject", "get_transform", "get_transform")?,
                 game_object_get_component: rt.method(game_object, "GetComponent", 1)?,
                 time_get_frame_count: rt.method(time, "get_frameCount", 0)?,
                 object_get_name: rt.method(object, "get_name", 0).ok(),
                 find_objects_of_type: rt.method_with_params(object, "FindObjectsOfType", &["System.Type", "System.Boolean"]).ok(),
-                game_object_active_in_hierarchy: rt.method(game_object, "get_activeInHierarchy", 0).ok(),
-                transform_get_parent: rt.method(transform, "get_parent", 0).ok(),
+                game_object_active_in_hierarchy: Getter::new(rt, "GameObject", "get_activeInHierarchy", "get_activeInHierarchy").ok(),
+                transform_parent: Getter::new(rt, "Transform", "get_parent", "GetParent").ok(),
                 nav: (|| {
                     let nav = rt.class("UnityEngine.AI", "NavMesh").ok()?;
                     let path = rt.class("UnityEngine.AI", "NavMeshPath").ok()?;
@@ -184,8 +230,9 @@ impl Unity {
                 camera: rt.class("UnityEngine", "Camera").ok().and_then(|c| {
                     Some(CameraMembers {
                         main: rt.method(c, "get_main", 0).ok()?,
-                        fov: rt.method(c, "get_fieldOfView", 0).ok()?,
-                        aspect: rt.method(c, "get_aspect", 0).ok()?,
+                        main_direct: rt.exact_icall("Camera", "get_main", &[]).ok(),
+                        fov: Getter::new(rt, "Camera", "get_fieldOfView", "get_fieldOfView").ok()?,
+                        aspect: Getter::new(rt, "Camera", "get_aspect", "get_aspect").ok()?,
                     })
                 }),
             })
@@ -252,7 +299,7 @@ impl Unity {
         if !self.is_alive(component) {
             return Err(Error::Null);
         }
-        non_null(rt.invoke(&self.component_get_transform, component, &mut [])?)
+        non_null(self.component_transform.get(rt, component)?)
     }
 
     /// Physics queries, if the game ships the physics module.
@@ -311,7 +358,10 @@ impl Unity {
     /// Main thread only.
     pub unsafe fn main_camera(&self, rt: &Runtime) -> Option<CameraPose> {
         let c = self.camera.as_ref()?;
-        let camera = rt.invoke(&c.main, std::ptr::null_mut(), &mut []).ok()?;
+        let camera = match c.main_direct {
+            Some(main) => main(),
+            None => rt.invoke(&c.main, std::ptr::null_mut(), &mut []).ok()?,
+        };
         if !self.is_alive(camera) {
             return None;
         }
@@ -319,8 +369,8 @@ impl Unity {
         Some(CameraPose {
             position: self.position(rt, transform).ok()?,
             rotation: self.rotation(rt, transform).ok()?,
-            fov_y: rt.unbox(rt.invoke(&c.fov, camera, &mut []).ok()?).ok()?,
-            aspect: rt.unbox(rt.invoke(&c.aspect, camera, &mut []).ok()?).ok()?,
+            fov_y: c.fov.get(rt, camera).ok()?,
+            aspect: c.aspect.get(rt, camera).ok()?,
         })
     }
 
@@ -329,7 +379,7 @@ impl Unity {
     /// # Safety
     /// Both must be `UnityEngine.Transform`s. Main thread only.
     pub unsafe fn is_within(&self, rt: &Runtime, transform: *mut ManagedObject, ancestors: &[*mut ManagedObject], max_depth: usize) -> Result<bool> {
-        let m = self.transform_get_parent.as_ref().ok_or_else(|| Error::MemberNotFound("Transform::get_parent".into()))?;
+        let parent = self.transform_parent.as_ref().ok_or_else(|| Error::MemberNotFound("Transform::get_parent".into()))?;
         let mut current = transform;
         for _ in 0..=max_depth {
             if !self.is_alive(current) {
@@ -338,7 +388,7 @@ impl Unity {
             if ancestors.contains(&current) {
                 return Ok(true);
             }
-            current = rt.invoke(m, current, &mut [])?;
+            current = parent.get(rt, current)?;
         }
         Ok(false)
     }
@@ -351,7 +401,7 @@ impl Unity {
         if !self.is_alive(component) {
             return Err(Error::Null);
         }
-        non_null(rt.invoke(&self.component_get_game_object, component, &mut [])?)
+        non_null(self.component_game_object.get(rt, component)?)
     }
 
     /// `gameObject.transform`.
@@ -362,7 +412,7 @@ impl Unity {
         if !self.is_alive(game_object) {
             return Err(Error::Null);
         }
-        non_null(rt.invoke(&self.game_object_get_transform, game_object, &mut [])?)
+        non_null(self.game_object_transform.get(rt, game_object)?)
     }
 
     /// `gameObject.GetComponent(typeof(class))`; `Ok(None)` when absent.
@@ -411,7 +461,7 @@ impl Unity {
         if !self.is_alive(game_object) {
             return None;
         }
-        rt.unbox(rt.invoke(self.game_object_active_in_hierarchy.as_ref()?, game_object, &mut []).ok()?).ok()
+        self.game_object_active_in_hierarchy.as_ref()?.get(rt, game_object).ok()
     }
 }
 

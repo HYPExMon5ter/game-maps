@@ -13,6 +13,11 @@ describe('checklistRows', () => {
     expect(row.done).toBe(false)
   })
 
+  it('lists the pins of several names in the order the map has them', () => {
+    const [row] = checklistRows([{ name: 'Either', pins: ['Shovel', 'Guest Keycard', 'Shovel'] }], pins, [])
+    expect(row.pins.map((p) => p.id)).toEqual(['a', 'b', 'c'])
+  })
+
   it('ticks an entry when any of its pins is found', () => {
     expect(checklistRows([{ name: 'Guest keycard', pins: ['Guest Keycard'] }], pins, ['b'])[0].done).toBe(true)
   })

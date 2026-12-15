@@ -227,9 +227,10 @@ respawn and a pause, and starts again near zero in a world just loaded (seen: 34
 the world it stands still offline (a 12 s pause moved it by 1); hosting or joined, menus
 and loading screens don't stop the simulation. The tick runs at 60 a second (measured). So
 `player_ui`'s callback, which runs whenever the player is in a world, counts a new world
-only when the tick can't be the same world's: when it goes back, or moves on further than
-the simulation can run in the time since it was last seen (60 a second, a quarter more and
-a second's worth of slack). The agent then forgets the old world's save, map markers,
+only when the tick can't be the same world's: when it goes back by more than 30 (two calls
+on different threads can come in the other order), or moves on further than the simulation
+can run in the time since it was last seen (60 a second, a quarter more and a second's
+worth of slack). The agent then forgets the old world's save, map markers,
 server reads, waiting requests and fast travel. Measured offline, none of these stop
 `player_ui` at all: the backpack, crafting and map screens, a fast travel, dying and
 respawning, the window unfocused, and minimised for 15 s (a 0.35 s gap on restoring, the

@@ -1,5 +1,7 @@
 //! Engine value types as they're laid out in memory (UE5, large world coordinates).
 
+use crate::mem;
+
 /// `FVector`: centimeters, Z up.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -50,16 +52,30 @@ impl<T> Default for TArray<T> {
     }
 }
 
+/// Most elements an array is believed to have. Far more than any the agent reads: a count
+/// over this is something that isn't an array, or isn't one anymore.
+const MAX_ELEMENTS: i32 = 1 << 20;
+
 impl<T: Copy> TArray<T> {
+    /// The elements where they are, or none if this can't be an array.
+    ///
+    /// # Safety
+    /// The array must be live (owned by a live object, or just returned), and not change
+    /// while the slice is used.
+    pub unsafe fn as_slice(&self) -> &[T] {
+        let bytes = || self.num as usize * std::mem::size_of::<T>();
+        if self.data.is_null() || !self.data.is_aligned() || self.num <= 0 || self.num > self.max || self.num > MAX_ELEMENTS || !mem::readable(self.data as usize, bytes()) {
+            return &[];
+        }
+        std::slice::from_raw_parts(self.data, self.num as usize)
+    }
+
     /// A copy of the elements.
     ///
     /// # Safety
-    /// The array must be live (owned by a live object, or just returned).
+    /// As [`Self::as_slice`].
     pub unsafe fn to_vec(&self) -> Vec<T> {
-        if self.data.is_null() || self.num <= 0 || self.num > self.max {
-            return Vec::new();
-        }
-        std::slice::from_raw_parts(self.data, self.num as usize).to_vec()
+        self.as_slice().to_vec()
     }
 }
 
@@ -68,7 +84,7 @@ pub type FString = TArray<u16>;
 
 impl FString {
     pub fn to_string_lossy(&self) -> String {
-        let units = unsafe { self.to_vec() };
+        let units = unsafe { self.as_slice() };
         let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
         String::from_utf16_lossy(&units[..end])
     }
@@ -103,6 +119,19 @@ mod tests {
         assert!(close(FRotator { pitch: 90.0, ..Default::default() }.forward(), FVector { x: 0.0, y: 0.0, z: 1.0 }));
         assert!(close(FRotator::default().up(), FVector { x: 0.0, y: 0.0, z: 1.0 }));
         assert!(close(FRotator { pitch: 90.0, ..Default::default() }.up(), FVector { x: -1.0, y: 0.0, z: 0.0 }));
+    }
+
+    #[test]
+    fn what_cant_be_an_array_has_no_elements() {
+        let values = [1i32, 2, 3];
+        let array = |data: *const i32, num, max| unsafe { TArray { data, num, max }.to_vec() };
+        assert_eq!(array(values.as_ptr(), 3, 4), [1, 2, 3]);
+        assert!(array(values.as_ptr(), 4, 3).is_empty());
+        assert!(array(values.as_ptr(), -1, 3).is_empty());
+        assert!(array(values.as_ptr(), MAX_ELEMENTS + 1, i32::MAX).is_empty());
+        assert!(array(std::ptr::null(), 3, 4).is_empty());
+        // Nothing is mapped there.
+        assert!(array(0x10 as *const i32, 3, 4).is_empty());
     }
 
     #[test]

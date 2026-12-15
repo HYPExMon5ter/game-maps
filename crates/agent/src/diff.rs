@@ -1,8 +1,12 @@
 //! Decides whether a new snapshot is worth sending. Keeps pipe traffic and app-side
 //! rendering proportional to actual movement instead of frame rate.
 
-use game_maps_protocol::{CameraView, Vec3, WorldSnapshot};
+use std::time::{Duration, Instant};
 
+use game_maps_protocol::{append_line, AgentMessage, CameraView, CompanionStatus, Creature, Marker, SnapshotUpdate, Vec3, WorldSnapshot};
+
+/// How long the app goes without hearing from a game where nothing changes.
+const HEARTBEAT: Duration = Duration::from_secs(1);
 /// Minimum movement (world units) before position updates are sent.
 const LOCAL_MOVE_EPSILON: f32 = 0.02;
 const REMOTE_MOVE_EPSILON: f32 = 0.05;
@@ -12,11 +16,68 @@ const MARKER_MOVE_EPSILON: f32 = 0.5;
 const CREATURE_MOVE_EPSILON: f32 = 1.0;
 /// cos(~1.8°): smaller heading changes are not worth a message.
 const FORWARD_DOT_THRESHOLD: f32 = 0.9995;
+/// Share of a stat's full value it has to change by: they're drawn as short bars.
+const STAT_EPSILON: f32 = 0.005;
+
+/// What one connected app has been told of the world. Lives on the pipe's thread: the game's
+/// only takes the samples.
+#[derive(Default)]
+pub struct Stream {
+    sent: Option<WorldSnapshot>,
+    sent_at: Option<Instant>,
+}
+
+impl Stream {
+    /// Adds to `buf` what the app has to hear about `sample`, taken at `now`, if anything:
+    /// all of it the first time and when the world changed, otherwise what changed.
+    pub fn write(&mut self, mut sample: WorldSnapshot, now: Instant, buf: &mut Vec<u8>) {
+        sample.sanitize();
+        let Some(prev) = self.sent.as_mut().filter(|prev| !world_changed(prev, &sample)) else {
+            let message = AgentMessage::Snapshot(Box::new(sample));
+            append_line(&message, buf);
+            if let AgentMessage::Snapshot(sample) = message {
+                self.sent = Some(*sample);
+            }
+            self.sent_at = Some(now);
+            return;
+        };
+        let live = live_changed(prev, &sample);
+        // Lists that didn't change stay as sent: they're compared with what the app has, so
+        // small moves add up instead of going unnoticed.
+        let markers = markers_changed(&prev.markers, &sample.markers).then_some(sample.markers);
+        let creatures = creatures_changed(&prev.creatures, &sample.creatures).then_some(sample.creatures);
+        let progress = (prev.progress != sample.progress).then_some(sample.progress);
+        let visited = (prev.visited != sample.visited).then_some(sample.visited);
+        let lists = markers.is_some() || creatures.is_some() || progress.is_some() || visited.is_some();
+        if !live && !lists && self.sent_at.is_some_and(|t| now - t < HEARTBEAT) {
+            return;
+        }
+        let message = AgentMessage::SnapshotUpdate(Box::new(SnapshotUpdate {
+            frame: sample.frame,
+            local: sample.local,
+            others: sample.others,
+            markers,
+            creatures,
+            companions: sample.companions,
+            environment: sample.environment,
+            dropped_bag: sample.dropped_bag,
+            dying: sample.dying,
+            indoors: sample.indoors,
+            progress,
+            visited,
+        }));
+        append_line(&message, buf);
+        if let AgentMessage::SnapshotUpdate(update) = message {
+            update.apply(prev);
+        }
+        self.sent_at = Some(now);
+    }
+}
 
 /// Whether what every [`SnapshotUpdate`] carries changed.
 ///
 /// [`SnapshotUpdate`]: game_maps_protocol::SnapshotUpdate
-pub fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
+fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
     let local_changed = match (&prev.local, &next.local) {
         (None, None) => false,
         (Some(a), Some(b)) => {
@@ -30,9 +91,10 @@ pub fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
     local_changed
         || prev.dying != next.dying
         || prev.indoors != next.indoors
-        || prev.companions != next.companions
+        || prev.companions.len() != next.companions.len()
+        || prev.companions.iter().zip(&next.companions).any(|(a, b)| companion_changed(a, b))
         || prev.environment != next.environment
-        || prev.dropped_bag != next.dropped_bag
+        || moved(prev.dropped_bag, next.dropped_bag, REMOTE_MOVE_EPSILON)
         || prev.others.len() != next.others.len()
         || prev.others.iter().zip(&next.others).any(|(a, b)| {
             a.id != b.id
@@ -45,22 +107,36 @@ pub fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
 
 /// Whether this needs a whole snapshot: entering or leaving a world (the app starts over
 /// from the one it gets then) or changing session.
-pub fn world_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
+fn world_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
     prev.local.is_some() != next.local.is_some() || prev.session != next.session || prev.world != next.world
 }
 
-pub fn creatures_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
-    prev.creatures.len() != next.creatures.len()
+/// Whether something that may or may not be there came, went or moved more than `epsilon`.
+fn moved(a: Option<Vec3>, b: Option<Vec3>, epsilon: f32) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.distance_sq(b) > epsilon * epsilon,
+        (a, b) => a.is_some() != b.is_some(),
+    }
+}
+
+fn companion_changed(a: &CompanionStatus, b: &CompanionStatus) -> bool {
+    (&a.id, &a.name, a.alive, a.injured, &a.activity) != (&b.id, &b.name, b.alive, b.injured, &b.activity)
+        || moved(a.position, b.position, MARKER_MOVE_EPSILON)
+        || a.stats.len() != b.stats.len()
+        || a.stats.iter().zip(&b.stats).any(|(a, b)| a.name != b.name || a.max != b.max || (a.value - b.value).abs() > STAT_EPSILON * a.max.abs())
+}
+
+fn creatures_changed(prev: &[Creature], next: &[Creature]) -> bool {
+    prev.len() != next.len()
         || prev
-            .creatures
             .iter()
-            .zip(&next.creatures)
+            .zip(next)
             .any(|(a, b)| a.id != b.id || a.kind != b.kind || a.position.distance_sq(b.position) > CREATURE_MOVE_EPSILON * CREATURE_MOVE_EPSILON)
 }
 
-pub fn markers_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
-    prev.markers.len() != next.markers.len()
-        || prev.markers.iter().zip(&next.markers).any(|(a, b)| {
+fn markers_changed(prev: &[Marker], next: &[Marker]) -> bool {
+    prev.len() != next.len()
+        || prev.iter().zip(next).any(|(a, b)| {
             a.id != b.id
                 || a.label != b.label
                 || a.icon != b.icon
@@ -70,7 +146,7 @@ pub fn markers_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
 
 #[cfg(test)]
 fn has_meaningful_change(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
-    live_changed(prev, next) || world_changed(prev, next) || creatures_changed(prev, next) || markers_changed(prev, next)
+    live_changed(prev, next) || world_changed(prev, next) || creatures_changed(&prev.creatures, &next.creatures) || markers_changed(&prev.markers, &next.markers)
 }
 
 /// Camera moves or turns matter for waypoints drawn over the game (pitch included,
@@ -106,7 +182,72 @@ fn forward_changed(a: Option<Vec3>, b: Option<Vec3>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_maps_protocol::{Creature, CreatureKind, LocalPlayer, RemotePlayer, WorldLayer};
+    use game_maps_protocol::{decode_line, CompanionStat, CreatureKind, GameWorld, LocalPlayer, RemotePlayer, WorldKind, WorldLayer};
+
+    /// What `stream` has to say about `sample`.
+    fn said(stream: &mut Stream, sample: &WorldSnapshot, now: Instant) -> Option<AgentMessage> {
+        let mut buf = Vec::new();
+        stream.write(sample.clone(), now, &mut buf);
+        (!buf.is_empty()).then(|| decode_line(&buf).expect("one message"))
+    }
+
+    #[test]
+    fn the_app_ends_up_with_every_sample() {
+        let (mut stream, start) = (Stream::default(), Instant::now());
+        let world = |id: &str| Some(GameWorld { id: id.into(), name: None, kind: WorldKind::SinglePlayer });
+        let mut sample = WorldSnapshot { world: world("a"), visited: vec![Vec3::ZERO], ..snap(Vec3::new(1.0, 1.0, 1.0), Vec3::new(0.0, 0.0, 1.0)) };
+        let Some(AgentMessage::Snapshot(first)) = said(&mut stream, &sample, start) else { panic!("a whole snapshot first") };
+        let mut app = *first;
+        assert_eq!(app, sample);
+
+        // Nothing changed: quiet until the heartbeat.
+        assert_eq!(said(&mut stream, &sample, start + HEARTBEAT / 2), None);
+        assert!(matches!(said(&mut stream, &sample, start + HEARTBEAT), Some(AgentMessage::SnapshotUpdate(u)) if u.visited.is_none()));
+
+        sample.local.as_mut().unwrap().position.x = 9.0;
+        sample.creatures.push(Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), position: Vec3::ZERO });
+        let Some(AgentMessage::SnapshotUpdate(update)) = said(&mut stream, &sample, start + HEARTBEAT) else { panic!("an update") };
+        assert!(update.visited.is_none() && update.markers.is_none());
+        update.apply(&mut app);
+        assert_eq!(app, sample);
+
+        sample.world = world("b");
+        assert!(matches!(said(&mut stream, &sample, start + HEARTBEAT), Some(AgentMessage::Snapshot(_))));
+    }
+
+    #[test]
+    fn small_moves_add_up() {
+        let (mut stream, start) = (Stream::default(), Instant::now());
+        let at = |x: f32| snap(Vec3::new(x, 1.0, 1.0), Vec3::new(0.0, 0.0, 1.0));
+        said(&mut stream, &at(1.0), start);
+        assert_eq!(said(&mut stream, &at(1.015), start), None);
+        assert!(said(&mut stream, &at(1.03), start).is_some());
+    }
+
+    #[test]
+    fn companions_are_not_sent_for_every_breath_they_take() {
+        let companion = |x: f32, health: f32| WorldSnapshot {
+            companions: vec![CompanionStatus {
+                id: "kelvin".into(),
+                name: "Kelvin".into(),
+                position: Some(Vec3::new(x, 0.0, 0.0)),
+                alive: true,
+                stats: vec![CompanionStat { name: "Health".into(), value: health, max: 100.0 }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let a = companion(1.0, 90.0);
+        assert!(!live_changed(&a, &companion(1.2, 90.3)));
+        assert!(live_changed(&a, &companion(2.0, 90.0)));
+        assert!(live_changed(&a, &companion(1.0, 89.0)));
+        let mut down = a.clone();
+        down.companions[0].injured = true;
+        assert!(live_changed(&a, &down));
+        let bag = |x: f32| WorldSnapshot { dropped_bag: Some(Vec3::new(x, 0.0, 0.0)), ..Default::default() };
+        assert!(!live_changed(&bag(1.0), &bag(1.01)));
+        assert!(live_changed(&bag(1.0), &bag(2.0)) && live_changed(&bag(1.0), &WorldSnapshot::default()));
+    }
 
     fn snap(pos: Vec3, fwd: Vec3) -> WorldSnapshot {
         WorldSnapshot {
@@ -127,8 +268,8 @@ mod tests {
         let b = snap(Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, 0.0, 0.0));
         assert!(live_changed(&a, &b));
         assert!(!world_changed(&a, &b));
-        assert!(!markers_changed(&a, &b));
-        assert!(!creatures_changed(&a, &b));
+        assert!(!markers_changed(&a.markers, &b.markers));
+        assert!(!creatures_changed(&a.creatures, &b.creatures));
     }
 
     #[test]

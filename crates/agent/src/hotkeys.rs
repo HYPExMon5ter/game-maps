@@ -22,6 +22,9 @@ pub struct Hotkeys {
     bindings: Vec<Hotkey>,
     /// Whether each binding's key was down on the previous poll.
     was_down: Vec<bool>,
+    /// What this poll has asked already: asking about a key again loses its `tapped`, which
+    /// Windows tells once, so a second binding on the same key would never hear of it.
+    asked: Vec<(u16, KeyState)>,
 }
 
 impl Hotkeys {
@@ -34,10 +37,20 @@ impl Hotkeys {
     /// poll. `key(vk)` reports a key's state.
     pub fn poll(&mut self, mut key: impl FnMut(u16) -> KeyState) -> Vec<HotkeyAction> {
         let mut fired = Vec::new();
+        let asked = &mut self.asked;
+        asked.clear();
+        let mut state = |vk| match asked.iter().find(|(k, _)| *k == vk) {
+            Some(&(_, state)) => state,
+            None => {
+                let state = key(vk);
+                asked.push((vk, state));
+                state
+            }
+        };
         for (i, b) in self.bindings.iter().enumerate() {
-            let k = key(b.vk);
+            let k = state(b.vk);
             let pressed = (k.down && !self.was_down[i]) || (k.tapped && !k.down);
-            let mut held = |vk| key(vk).down;
+            let mut held = |vk| state(vk).down;
             if pressed && held(VK_CONTROL) == b.ctrl && held(VK_SHIFT) == b.shift && held(VK_MENU) == b.alt {
                 fired.push(b.action);
             }
@@ -99,6 +112,18 @@ mod tests {
         h.poll(|_| KeyState::default());
         h.suppress();
         assert!(h.poll(|vk| down(vk == M)).is_empty());
+    }
+
+    #[test]
+    fn two_bindings_on_one_key_both_hear_of_a_tap() {
+        let binding = |action, ctrl| Hotkey { action, vk: M, ctrl, shift: false, alt: false };
+        let mut h = Hotkeys::default();
+        h.set(vec![binding(HotkeyAction::QuickMark, true), binding(HotkeyAction::ToggleMap, false)]);
+        h.poll(|_| KeyState::default());
+        // As Windows does it: only the first to ask hears of the tap.
+        let mut told = false;
+        let tap = |vk| KeyState { down: false, tapped: vk == M && !std::mem::replace(&mut told, true) };
+        assert_eq!(h.poll(tap), vec![HotkeyAction::ToggleMap]);
     }
 
     #[test]

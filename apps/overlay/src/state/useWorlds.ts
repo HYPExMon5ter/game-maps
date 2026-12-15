@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { logUiError } from '../lib/errors'
 import { loadWorldPins, type GameDefinition, type Pin } from '../lib/game'
 import type { GameWorld } from '../lib/protocol'
+import { unlisten } from '../lib/unlisten'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { adoptUnsaved, discardUnsavedWorlds, discardWorld, enterWorld, loadPrefs, loadSession, loadWorldData, loadWorldIndex, rememberLastWorld, userData } from './persist'
 import { gameSettings } from '../settings/model'
@@ -188,7 +189,7 @@ export function useWorldTracking(lead: boolean) {
       const world = reportedWorld(s, prev)
       if (world && s.game && world.id !== s.world.id) show(s.game, world.id)
     })
-    const unlisten = listen<WorldEvent>(ENTERED, ({ payload }) => {
+    const entered = listen<WorldEvent>(ENTERED, ({ payload }) => {
       const { game, world } = useStore.getState()
       if (game?.id !== payload.gameId) return
       if (world.id !== payload.worldId) return show(game, payload.worldId)
@@ -206,7 +207,7 @@ export function useWorldTracking(lead: boolean) {
     })
     return () => {
       unsubscribe()
-      void unlisten.then((f) => f())
+      unlisten(entered)
     }
   }, [lead])
 
@@ -240,14 +241,14 @@ export function useWorldTracking(lead: boolean) {
         run(() => rename(game, reported))
       }
     })
-    const unlisten = listen<WorldEvent>(PICK, ({ payload }) => {
+    const picked = listen<WorldEvent>(PICK, ({ payload }) => {
       const game = useStore.getState().game
       if (game?.id === payload.gameId) run(() => pick(game, payload.worldId))
     })
     return () => {
       clearTimeout(leaving)
       stop()
-      void unlisten.then((f) => f())
+      unlisten(picked)
     }
   }, [lead])
 }

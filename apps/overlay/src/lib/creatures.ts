@@ -9,8 +9,20 @@ export const CREATURE_COLORS: Record<CreatureKind, string> = {
   friendly: '#4ade80',
 }
 
+/** Asked for with every snapshot, of the few dozen kinds a game has. */
+const displayNames = new Map<string, string>()
+
 /** Display name from the game's type name: "MuddyFemale" → "Muddy female". */
 export function creatureName(name: string): string {
+  let display = displayNames.get(name)
+  if (display === undefined) {
+    display = spacedOut(name)
+    displayNames.set(name, display)
+  }
+  return display
+}
+
+function spacedOut(name: string): string {
   const words = name
     .replace(/_/g, ' ')
     .replace(/([a-z])([A-Z0-9])/g, '$1 $2')

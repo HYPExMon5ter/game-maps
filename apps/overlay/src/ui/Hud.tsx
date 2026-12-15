@@ -2,6 +2,7 @@ import { HUD_MARGIN, hudSize } from '../lib/hudLayout'
 import { anchoredRect } from '../lib/layout'
 import { useWindowSize } from '../lib/uiScale'
 import { MapView } from '../map/MapView'
+import { useStoreWhile } from '../state/live'
 import { useStore } from '../state/store'
 import { Compass } from './Compass'
 import { SyncNotices } from './SyncRequests'
@@ -36,12 +37,12 @@ export function Hud() {
   const covering = win.width > size.width + 2 * HUD_MARGIN || win.height > size.height + 2 * HUD_MARGIN
   // At a fixed size either way: while the window changes size, the panel never stretches.
   const panel = covering ? anchoredRect(hud.anchor, size, win, HUD_MARGIN) : { left: 0, top: 0, ...size }
-  const obscured = useObscured(panel, covering && hud.autoHide)
+  const obscured = useObscured(panel, pinned && covering && hud.autoHide)
   return (
     <div className="hud relative h-full w-full">
       {(minimap || tracking) && (
         <div className={`absolute transition-opacity duration-200 ${obscured ? 'opacity-0' : ''}`} style={panel}>
-          <HudPanel tracking={tracking} />
+          <HudPanel tracking={tracking} active={pinned} />
         </div>
       )}
       {/* After the panel: what's drawn over the game stays on top of the mini-map. */}
@@ -59,18 +60,18 @@ export function Hud() {
 }
 
 /** Which way the wind blows, turned with the map. Sailing is planned around this. */
-function WindArrow() {
+function WindArrow({ active }: { active: boolean }) {
   const rotate = useSettings((s) => s.ui.hud.rotateWithPlayer)
   const map = useStore((s) => s.map)
   // Rounded: the player turning would otherwise redraw this with every snapshot.
-  const rotation = useStore((s) => {
+  const rotation = useStoreWhile(active, (s) => {
     const wind = s.snapshot?.environment?.wind
     if (!wind) return null
     const forward = s.snapshot?.local?.forward
     const heading = rotate && map && forward ? (bearingOf(map.projection, forward) ?? 0) : 0
     return Math.round(windRotation(wind.degrees, heading) / 3) * 3
   })
-  const strength = useStore((s) => s.snapshot?.environment?.wind?.strength ?? 0)
+  const strength = useStoreWhile(active, (s) => s.snapshot?.environment?.wind?.strength ?? 0)
   if (rotation === null) return null
   return (
     <div className="absolute left-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-black/55" title={`Wind ${strength}%`}>
@@ -79,10 +80,11 @@ function WindArrow() {
   )
 }
 
-function HudPanel({ tracking }: { tracking: boolean }) {
+/** `active`: on screen. Under the open map it stays as it was, the mini-map included. */
+function HudPanel({ tracking, active }: { tracking: boolean; active: boolean }) {
   const hud = useSettings((s) => s.ui.hud)
-  const hasLocation = useStore((s) => !!s.snapshot?.local)
-  const environment = useStatusLine()
+  const hasLocation = useStoreWhile(active, (s) => !!s.snapshot?.local)
+  const environment = useStatusLine(active && hud.clock)
 
   return (
     <div className="flex h-full w-full flex-col gap-2" style={{ opacity: hud.opacity }}>
@@ -92,13 +94,13 @@ function HudPanel({ tracking }: { tracking: boolean }) {
           {!hasLocation && (
             <div className="absolute inset-0 grid place-items-center bg-black/45 text-[12px] text-ink-dim">Waiting for location…</div>
           )}
-          <WindArrow />
+          <WindArrow active={active} />
           {hud.clock && environment && (
             <div className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-3.5 py-0.5 text-center text-[11px] font-medium tabular-nums text-white">{environment}</div>
           )}
         </div>
       )}
-      {tracking && <Compass compact interactive={false} />}
+      {tracking && <Compass compact interactive={false} active={active} />}
     </div>
   )
 }

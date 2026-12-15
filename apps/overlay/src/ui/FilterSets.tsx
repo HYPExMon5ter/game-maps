@@ -1,5 +1,5 @@
 import { BookmarkPlus, Check, X } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { applyFilterSet, deleteFilterSet, matchingFilterSet, saveFilterSet } from '../lib/filterSets'
 import { useStore } from '../state/store'
 
@@ -7,12 +7,17 @@ const MAX_NAME = 32
 
 /** Named category filters to switch between, above the categories. */
 export function FilterSets() {
-  const user = useStore((s) => s.user)
+  const filterSets = useStore((s) => s.user.filterSets)
+  const hiddenCategories = useStore((s) => s.user.hiddenCategories)
+  const shownCategories = useStore((s) => s.user.shownCategories)
   const categories = useStore((s) => s.game?.categories ?? null)
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
+  const active = useMemo(
+    () => (categories ? matchingFilterSet(filterSets, categories, { hiddenCategories, shownCategories }) : undefined),
+    [filterSets, categories, hiddenCategories, shownCategories],
+  )
   if (!categories) return null
-  const active = matchingFilterSet(user.filterSets, categories, user)
 
   const save = () => {
     if (name.trim()) saveFilterSet(name.trim())
@@ -22,7 +27,7 @@ export function FilterSets() {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 px-2 pb-1.5">
-      {user.filterSets.map((set) => (
+      {filterSets.map((set) => (
         <span
           key={set.id}
           className={`group flex items-center rounded-full text-[12px] ring-1 transition-colors ${

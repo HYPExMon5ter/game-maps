@@ -70,7 +70,11 @@ function Item({ item, gameId }: { item: FilterItem; gameId: string }) {
 
 function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
   const open = useStore((s) => s.user.openGroups.includes(group.id))
-  const shown = useStore((s) => group.items.filter((i) => isItemVisible(i, s.user)).length)
+  const shown = useStore((s) => {
+    let n = 0
+    for (const item of group.items) if (isItemVisible(item, s.user)) n++
+    return n
+  })
   const { setCategoriesVisible, toggleGroupOpen } = useStore.getState()
   const partly = shown > 0 && shown < group.items.length
   return (

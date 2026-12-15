@@ -4,10 +4,11 @@
 
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { backend, events } from '../lib/backend'
+import { backend, events, type AppSettings } from '../lib/backend'
 import type { Hotkey } from '../lib/protocol'
 import { logUiError } from '../lib/errors'
-import { getStore, setKey } from '../state/persist'
+import { unlisten } from '../lib/unlisten'
+import { getStore, setKey } from '../state/kv'
 import { readSettings, type SavedSettings, type Settings } from './model'
 import { useSettings } from './store'
 
@@ -29,16 +30,35 @@ function sameJson(a: unknown, b: unknown): boolean {
   return sortedJson(a) === sortedJson(b)
 }
 
+function save(settings: Settings) {
+  setKey(STORE_KEY, settings).catch((e: unknown) => logUiError(`could not save the settings: ${String(e)}`))
+}
+
+/** What's saved and what the backend has, all at once. */
+async function load() {
+  const store = await getStore()
+  return Promise.all([
+    store.get<SavedSettings>(STORE_KEY),
+    backend.appSettings(),
+    backend.listGames(),
+    // One switch, which stays off limits without it: no reason to go without the rest.
+    backend.autostart().catch(() => null),
+  ])
+}
+
 /** Starts loading and syncing; resolves to a function that stops it. */
 export async function startSettings(): Promise<() => void> {
   const self = getCurrentWebviewWindow().label
-  const state = useSettings.getState()
   // Settings arriving from the other window are already saved; don't send them back.
   let applyingRemote = false
-  // Newer than what's being loaded, if it comes in meanwhile.
+  // Newer than what's being loaded, if they come in meanwhile.
   let received: Settings | null = null
-  const unlisten = await Promise.all([
-    events.appSettings(state.setApp),
+  let receivedApp: AppSettings | null = null
+  const listeners = [
+    events.appSettings((app) => {
+      receivedApp = app
+      useSettings.getState().setApp(app)
+    }),
     listen<Changed>(EVENT, ({ payload }) => {
       if (payload.from === self) return
       received = payload.settings
@@ -46,29 +66,31 @@ export async function startSettings(): Promise<() => void> {
       useSettings.setState({ ui: payload.settings })
       applyingRemote = false
     }),
-  ])
+  ]
 
-  const store = await getStore()
-  const [saved, app, games, autostart] = await Promise.all([
-    store.get<SavedSettings>(STORE_KEY),
-    backend.appSettings(),
-    backend.listGames(),
-    backend.autostart(),
-  ])
+  let loaded: Awaited<ReturnType<typeof load>>
+  try {
+    await Promise.all(listeners)
+    loaded = await load()
+  } catch (e) {
+    unlisten(...listeners)
+    throw e
+  }
+  const [saved, app, games, autostart] = loaded
   const { settings, legacyHotkey } = readSettings(saved, games.map((g) => g.id))
-  useSettings.setState({ ui: received ?? settings, app, games, autostart })
-  // Older versions saved them differently (see `readSettings`).
-  if (saved && !received && !sameJson(saved, settings)) await setKey(STORE_KEY, settings)
-  if (legacyHotkey) void applyLegacyHotkey(legacyHotkey)
+  useSettings.setState({ ui: received ?? settings, app: receivedApp ?? app, games, autostart })
 
   const stop = useSettings.subscribe((s, prev) => {
     if (s.ui === prev.ui || applyingRemote) return
-    setKey(STORE_KEY, s.ui).catch((e: unknown) => logUiError(`could not save the settings: ${String(e)}`))
+    save(s.ui)
     void emit(EVENT, { from: self, settings: s.ui } satisfies Changed)
   })
+  // Older versions saved them differently (see `readSettings`).
+  if (saved && !received && !sameJson(saved, settings)) save(settings)
+  if (legacyHotkey) applyLegacyHotkey(legacyHotkey).catch((e: unknown) => logUiError(`could not keep the map key: ${String(e)}`))
   return () => {
     stop()
-    unlisten.forEach((f) => f())
+    unlisten(...listeners)
   }
 }
 

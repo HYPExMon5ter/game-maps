@@ -10,10 +10,10 @@
 import { Download, ExternalLink, FileText, FolderOpen, Gamepad2, Star, Keyboard, Map as MapIcon, MapPinned, Move, Navigation, PictureInPicture2, RefreshCw, SlidersHorizontal, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { agentLogs } from '../lib/agentLogs'
-import { backend, events, type ActionKeys, type AppSettings, type GameEntry, type HookMode, type MonitorInfo, type PackStatus, type UpdateState, type ZoomKeys } from '../lib/backend'
+import { backend, events, type ActionKeys, type AppSettings, type GameEntry, type HookMode, type MonitorInfo, type ZoomKeys } from '../lib/backend'
 import { packView } from '../launcher/view'
 import { formatDistance } from '../lib/compass'
-import type { AgentLog, Corner, Hotkey, HotkeyAction, LinkStatus } from '../lib/protocol'
+import type { AgentLog, Corner, Hotkey, HotkeyAction } from '../lib/protocol'
 import { exportPins, importPins, newPinsFrom } from '../lib/pinTransfer'
 import { saveProblemReport } from '../lib/report'
 import { readyPeers, useSyncStore } from '../lib/sync/sync'
@@ -21,6 +21,7 @@ import { MAX_UI_SCALE, MIN_UI_SCALE, useUiScale } from '../lib/uiScale'
 import { ConnectionCheck } from '../ui/ConnectionCheck'
 import { Button, Segmented, Slider, Toggle } from '../ui/controls'
 import { HotkeyInput } from '../ui/HotkeyInput'
+import { useBackendState, useMapPacks } from '../state/backendState'
 import { resetFog } from '../state/fog'
 import { useStore } from '../state/store'
 import { clearTrail } from '../state/trail'
@@ -204,16 +205,6 @@ function Autostart({ label, hint, ctx }: ControlProps) {
   return <Toggle label={label} hint={hint} checked={enabled ?? false} disabled={enabled === null} onChange={(on) => void set(on)} />
 }
 
-function useUpdateState() {
-  const [state, setState] = useState<UpdateState | null>(null)
-  useEffect(() => {
-    const unlisten = events.updateState(setState)
-    void backend.updateState().then(setState)
-    return () => void unlisten.then((f) => f())
-  }, [])
-  return state
-}
-
 function Analytics({ label, hint, ctx }: ControlProps) {
   const enabled = useSettings((s) => s.app?.analytics ?? false)
   const save = useSaveApp(ctx)
@@ -223,7 +214,7 @@ function Analytics({ label, hint, ctx }: ControlProps) {
 function AutoUpdate({ label, hint, ctx }: ControlProps) {
   const enabled = useSettings((s) => s.app?.auto_update ?? true)
   const save = useSaveApp(ctx)
-  const update = useUpdateState()
+  const update = useBackendState(events.updateState, backend.updateState)
   return (
     <>
       <Toggle label={label} hint={hint} checked={enabled} onChange={(on) => void save(() => backend.setAutoUpdate(on))} />
@@ -253,13 +244,7 @@ function ConnectAll({ label, hint, ctx }: ControlProps) {
 /** A game's map data, for the game the panel is on. */
 function MapData({ label, ctx }: ControlProps) {
   const id = ctx.game?.id
-  const [packs, setPacks] = useState<PackStatus[]>([])
-  useEffect(() => {
-    const unlisten = events.mapPacks(setPacks)
-    void backend.mapPacks().then(setPacks)
-    return () => void unlisten.then((f) => f())
-  }, [])
-  const pack = packs.find((p) => p.game_id === id)
+  const pack = useMapPacks().find((p) => p.game_id === id)
   if (!id || !pack) return null
   const view = packView(pack)
   return (
@@ -611,15 +596,7 @@ function PlayTogether(props: ControlProps) {
   )
 }
 
-function useLinkStatus() {
-  const [status, setStatus] = useState<LinkStatus | null>(null)
-  useEffect(() => {
-    const unlisten = events.status(setStatus)
-    void backend.status().then(setStatus)
-    return () => void unlisten.then((f) => f())
-  }, [])
-  return status
-}
+const useLinkStatus = () => useBackendState(events.status, backend.status)
 
 function Diagnostics({ label }: ControlProps) {
   const status = useLinkStatus()

@@ -109,6 +109,18 @@ pub struct Creatures {
     pet_names: HashMap<Obj, String>,
     /// Whether a LOD actor class is a creature's, so each class is looked up once.
     creature_classes: HashMap<Obj, bool>,
+    /// The player's `TeamComponent` and `PetMasterComponent`, with the character they're of.
+    team: Option<(Obj, Obj)>,
+    pet_master: Option<(Obj, Obj)>,
+}
+
+/// `pawn`'s component of `class`: the one in `known` while that's still it, as asking for it
+/// is a call into the game.
+unsafe fn component(cx: &UeCx, known: &mut Option<(Obj, Obj)>, pawn: Obj, class: Obj) -> Option<Obj> {
+    if known.is_none_or(|(of, c)| of != pawn || !cx.ue.alive(c) || !cx.ue.is_a(c, class) || cx.ue.outer(c) != Some(pawn)) {
+        *known = cx.component(pawn, class).map(|c| (pawn, c));
+    }
+    known.map(|(_, c)| c)
 }
 
 impl Creatures {
@@ -121,18 +133,14 @@ impl Creatures {
     pub unsafe fn nearby(&mut self, cx: &UeCx, m: &CreatureMembers, game_state: Obj, pawn: Obj, players: &[Obj], around: Vec3, skip: Option<Obj>) -> Vec<Creature> {
         let ue = &cx.ue;
         let Some(manager) = ue.get_obj(game_state, &m.lod_manager) else { return Vec::new() };
-        let team = cx.component(pawn, m.team_class);
+        let team = component(cx, &mut self.team, pawn, m.team_class);
         let actors: TArray<Obj> = ue.get(manager, &m.full_actors);
+        // Picked out before anything's asked of the game, which may change its list.
+        let creature_classes = &mut self.creature_classes;
+        let mut is_creature = |class: Obj| *creature_classes.entry(class).or_insert_with(|| class != 0 && ue.derives(class, m.creature_lod));
+        let creatures: Vec<Obj> = actors.as_slice().iter().copied().filter(|&lod| lod != 0 && is_creature(ue.class_of(lod)) && ue.alive(lod)).collect();
         let mut out = Vec::new();
-        for lod in actors.to_vec() {
-            if lod == 0 {
-                continue;
-            }
-            let class = ue.class_of(lod);
-            let creature = *self.creature_classes.entry(class).or_insert_with(|| class != 0 && ue.derives(class, m.creature_lod));
-            if !creature || !ue.alive(lod) {
-                continue;
-            }
+        for lod in creatures {
             if skip.is_some() && m.full_actor.as_ref().and_then(|p| ue.get_obj(lod, p)) == skip {
                 continue;
             }
@@ -144,11 +152,14 @@ impl Creatures {
             // Most bugs are neutral until provoked: one going after a player counts as
             // hostile, whatever its team says.
             let target = m.target.as_ref().and_then(|f| cx.call_get::<Obj>(lod, f)).filter(|&t| t != 0);
-            let kind = match team.and_then(|t| relationship(cx, &m.relationship, t, lod)) {
-                _ if target.is_some_and(|t| players.contains(&t)) => CreatureKind::Hostile,
-                Some(ATTITUDE_HOSTILE) => CreatureKind::Hostile,
-                Some(ATTITUDE_FRIENDLY) => CreatureKind::Friendly,
-                _ => CreatureKind::Animal,
+            let kind = if target.is_some_and(|t| players.contains(&t)) {
+                CreatureKind::Hostile
+            } else {
+                match team.and_then(|t| relationship(cx, &m.relationship, t, lod)) {
+                    Some(ATTITUDE_HOSTILE) => CreatureKind::Hostile,
+                    Some(ATTITUDE_FRIENDLY) => CreatureKind::Friendly,
+                    _ => CreatureKind::Animal,
+                }
             };
             let name = match self.names.get(&lod) {
                 Some(n) => n.clone(),
@@ -172,6 +183,8 @@ impl Creatures {
     pub fn forget(&mut self) {
         self.names.clear();
         self.pet_names.clear();
+        self.team = None;
+        self.pet_master = None;
     }
 
     /// The player's buggy, while one is out, and its character.
@@ -180,7 +193,7 @@ impl Creatures {
     /// Game thread only; `pawn` must be the local player's character.
     pub unsafe fn buggy(&mut self, cx: &UeCx, m: &CreatureMembers, pawn: Obj) -> Option<(CompanionStatus, Obj)> {
         let ue = &cx.ue;
-        let master = cx.component(pawn, m.pet_master_class?)?;
+        let master = component(cx, &mut self.pet_master, pawn, m.pet_master_class?)?;
         let pet = ue.get_obj(master, m.current_pet.as_ref()?)?;
         let state = m.pet_health_state.as_ref().map(|p| ue.get::<u8>(master, p)).unwrap_or(0);
         let behavior = m.pet_behavior.as_ref().map(|p| ue.get::<u8>(master, p));
@@ -216,22 +229,26 @@ impl Creatures {
         Some((status, pet))
     }
 
-    /// Where the backpack `owner` (a player's `PlayerGuid`) dropped when they died is.
+    /// The backpack `owner` (a player's `PlayerGuid`) dropped when they died, from all the
+    /// things there are in the world: tens of thousands.
     ///
     /// # Safety
     /// Game thread only; `game_state` must be the world's `SurvivalGameState`.
-    pub unsafe fn backpack(&self, cx: &UeCx, m: &CreatureMembers, game_state: Obj, owner: [u32; 4]) -> Option<Vec3> {
-        let ue = &cx.ue;
-        let (class, owner_prop, type_prop) = (m.loot_bag?, m.bag_owner.as_ref()?, m.bag_type.as_ref()?);
-        let manager = ue.get_obj(game_state, &m.lod_manager)?;
-        let actors: TArray<Obj> = ue.get(manager, &m.all_actors);
-        actors
-            .to_vec()
-            .into_iter()
-            .filter(|&a| a != 0 && ue.class_of(a) == class && ue.alive(a))
-            .find(|&a| ue.get::<u8>(a, type_prop) == PLAYER_BACKPACK && ue.get::<[u32; 4]>(a, owner_prop) == owner)
-            .and_then(|a| cx.call_get::<FVector>(a, &m.location))
-            .map(to_proto)
+    pub unsafe fn find_backpack(cx: &UeCx, m: &CreatureMembers, game_state: Obj, owner: [u32; 4]) -> Option<Obj> {
+        let manager = cx.ue.get_obj(game_state, &m.lod_manager)?;
+        let actors: TArray<Obj> = cx.ue.get(manager, &m.all_actors);
+        actors.as_slice().iter().copied().find(|&a| a != 0 && is_backpack(&cx.ue, m, a, owner))
+    }
+
+    /// Where the backpack found before is, while it's still there and `owner`'s.
+    ///
+    /// # Safety
+    /// Game thread only.
+    pub unsafe fn backpack_at(cx: &UeCx, m: &CreatureMembers, bag: Obj, owner: [u32; 4]) -> Option<Vec3> {
+        if !is_backpack(&cx.ue, m, bag, owner) {
+            return None;
+        }
+        cx.call_get::<FVector>(bag, &m.location).map(to_proto)
     }
 
     /// What the buggy can be told to do.
@@ -280,6 +297,12 @@ impl Creatures {
         let mut args = Args::new(f);
         cx.ue.call(master, &mut args).map_err(|e| e.to_string())
     }
+}
+
+/// Whether `actor` is the backpack `owner` left where they died.
+unsafe fn is_backpack(ue: &Unreal, m: &CreatureMembers, actor: Obj, owner: [u32; 4]) -> bool {
+    let (Some(class), Some(owner_prop), Some(type_prop)) = (m.loot_bag, &m.bag_owner, &m.bag_type) else { return false };
+    ue.class_of(actor) == class && ue.alive(actor) && ue.get::<u8>(actor, type_prop) == PLAYER_BACKPACK && ue.get::<[u32; 4]>(actor, owner_prop) == owner
 }
 
 /// A LOD actor's position: its real actor's root when it has one (a characters' root

@@ -137,8 +137,8 @@ impl<'a> Reader<'a> {
         std::str::from_utf8(text).ok()
     }
 
+    /// The type descriptor at `va`, where a short name slice was read.
     fn descriptor(&self, va: usize) -> Option<TypeInfo> {
-        self.slice(va)?;
         let name = self.slice(va + DESCRIPTOR_FULL_NAME)?;
         if self.u32(va + DESCRIPTOR_HASH)? != fnv1a32(name.as_bytes()) {
             return None;

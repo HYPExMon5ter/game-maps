@@ -7,7 +7,7 @@ mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, LocalPlayer, Marker, MarkerKind, RemotePlayer, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -27,10 +27,16 @@ const MOVE_WALKING: u8 = 1;
 const MOVE_FLYING: u8 = 5;
 /// Teleports land this far (meters) above the destination, so the player drops onto it.
 const GROUND_CLEARANCE: f32 = 0.5;
-/// How often what changes slowly is read again: creatures, markers, the clock.
+/// How often the other players are read, and whether the player's alive: calls into the game.
+const PLAYERS_REFRESH: Duration = Duration::from_millis(100);
+/// How often what changes slowly is read again: the world, creatures, markers, the clock.
 const SLOW_REFRESH: Duration = Duration::from_millis(500);
-/// How often the world's loot bags are looked through for the player's backpack.
+/// How often everything in the world is looked through for the player's backpack, while
+/// there may be one to find.
 const BACKPACK_REFRESH: Duration = Duration::from_secs(5);
+/// How long it's looked for after the player arrives in a world, dies or comes back: in
+/// someone else's world it can take a while to get here.
+const BACKPACK_SEARCH: Duration = Duration::from_secs(30);
 
 /// Members the provider uses, resolved once.
 struct Members {
@@ -92,11 +98,35 @@ struct Slow {
     creatures: Vec<Creature>,
     markers: Vec<Marker>,
     backpack: Option<Vec3>,
-    /// The backpack as found among the world's loot bags, and when they were last looked through.
-    bag: Option<Vec3>,
-    bag_scan: Option<Instant>,
+    bag: BagSearch,
     buggy: Option<CompanionStatus>,
     environment: Option<Environment>,
+    world: Option<GameWorld>,
+    session: Option<MultiplayerSession>,
+    /// Whether no one else can be in this world, so there's no chat to type in.
+    standalone: bool,
+}
+
+/// The search for the player's backpack among everything in the world, which is too much to
+/// go through all the time: it's only done for a while after one may have been dropped.
+#[derive(Default)]
+struct BagSearch {
+    found: Option<Obj>,
+    /// When the search started and was last made. `None`: not yet.
+    started: Option<Instant>,
+    scanned: Option<Instant>,
+}
+
+impl BagSearch {
+    /// Whether to look now, which is taken as done.
+    fn due(&mut self, now: Instant) -> bool {
+        let started = *self.started.get_or_insert(now);
+        let due = self.found.is_none() && now - started <= BACKPACK_SEARCH && self.scanned.is_none_or(|t| now - t >= BACKPACK_REFRESH);
+        if due {
+            self.scanned = Some(now);
+        }
+        due
+    }
 }
 
 pub struct Grounded2 {
@@ -107,8 +137,11 @@ pub struct Grounded2 {
     other_pawns: Vec<Obj>,
     /// The world everything below was read in.
     world: Option<Obj>,
-    /// The last snapshot with the player in it, for while they're dead.
-    last: Option<WorldSnapshot>,
+    /// The player as last seen, for while they're dead.
+    last_local: Option<LocalPlayer>,
+    /// When the players were last read, and whether the player was dead then.
+    players_at: Option<Instant>,
+    dying: bool,
     notes: Vec<String>,
     version_logged: bool,
     /// A teleport waiting for its destination's ground to stream in.
@@ -139,7 +172,7 @@ impl Grounded2 {
         if !name.starts_with("grounded2") {
             return None;
         }
-        let mut notes: Vec<String> = std::mem::take(&mut *engine.notes.lock().unwrap());
+        let mut notes: Vec<String> = std::mem::take(&mut *crate::lock(&engine.notes));
         match Members::resolve(&engine.ue) {
             Ok(mut m) => {
                 m.resolve_features(&engine.ue, &mut notes);
@@ -148,7 +181,9 @@ impl Grounded2 {
                     others: Vec::new(),
                     other_pawns: Vec::new(),
                     world: None,
-                    last: None,
+                    last_local: None,
+                    players_at: None,
+                    dying: false,
                     notes,
                     version_logged: false,
                     landing: None,
@@ -233,11 +268,41 @@ impl Grounded2 {
     /// into it. A landing is left to `every_frame`, which lets go of it properly.
     fn forget_world(&mut self, world: Option<Obj>) {
         self.world = world;
-        self.last = None;
+        self.last_local = None;
+        self.players_at = None;
+        self.dying = false;
         self.slow = Slow::default();
         self.others.clear();
         self.other_pawns.clear();
         self.creature_reader.forget();
+        self.marker_reader.forget();
+    }
+
+    /// The world as it was last read.
+    fn as_read(&self, frame: u64, dying: bool) -> WorldSnapshot {
+        WorldSnapshot {
+            frame,
+            local: self.last_local.clone(),
+            others: self.others.clone(),
+            markers: self.slow.markers.clone(),
+            creatures: self.slow.creatures.clone(),
+            session: self.slow.session.clone(),
+            world: self.slow.world.clone(),
+            companions: self.slow.buggy.clone().into_iter().collect(),
+            environment: self.slow.environment.clone(),
+            dropped_bag: self.slow.backpack,
+            dying,
+            ..Default::default()
+        }
+    }
+
+    /// Notes whether the player's dead. Dying and coming back both start the search for a
+    /// backpack over.
+    fn set_dying(&mut self, dying: bool) {
+        if dying != self.dying {
+            self.dying = dying;
+            self.slow.bag = BagSearch::default();
+        }
     }
 
     /// Ends a landing, wherever the player is: the character that was held walks again, if
@@ -269,7 +334,7 @@ impl Grounded2 {
         let ue = &cx.ue;
         let Some(state) = ue.get_obj(world, &self.m.game_state) else { return Vec::new() };
         let states: TArray<Obj> = ue.get(state, &self.m.player_array);
-        states.to_vec().into_iter().filter(|&s| s != 0 && ue.alive(s)).collect()
+        states.as_slice().iter().copied().filter(|&s| s != 0 && ue.alive(s)).collect()
     }
 
     /// Other players, with their characters.
@@ -317,31 +382,33 @@ impl Provider<UnrealEngine> for Grounded2 {
         }
         // A dead player has no character until they respawn: they're still in the world,
         // where they last were.
-        let Some(pawn) = local.pawn.filter(|&p| cx.location(p).is_some()) else {
-            return match &self.last {
-                Some(last) => WorldSnapshot { frame, dying: true, ..last.clone() },
-                None => WorldSnapshot { frame, ..Default::default() },
-            };
+        let Some((pawn, position)) = local.pawn.and_then(|p| Some((p, cx.location(p)?))) else {
+            if self.last_local.is_none() {
+                return WorldSnapshot { frame, ..Default::default() };
+            }
+            self.set_dying(true);
+            return self.as_read(frame, true);
         };
-        let Some(position) = cx.location(pawn) else { return WorldSnapshot { frame, ..Default::default() } };
         let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
-        let states = self.player_states(cx, local.world);
-        let others = self.read_others(cx, &states, Some(pawn));
-        self.other_pawns = others.iter().map(|(_, p)| *p).collect();
-        self.others = others.into_iter().map(|(o, _)| o).collect();
         let here = to_proto(position);
-        let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
-        let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
-        let player_name = player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy());
-        let (world, session) = match (&self.m.world, game_state) {
-            // Everyone in the world, not only those with a character: a friend who is dead
-            // or still loading hasn't left, and the world hasn't stopped being hosted.
-            (Some(w), Some(state)) => w.read(cx, state, pawn, states.len().max(1), player_name.clone()),
-            _ => (None, None),
-        };
-        if self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH) {
-            self.slow.at = Some(Instant::now());
-            if let Some(state) = game_state {
+        if self.players_at.is_none_or(|t| t.elapsed() >= PLAYERS_REFRESH) {
+            self.players_at = Some(Instant::now());
+            let states = self.player_states(cx, local.world);
+            (self.others, self.other_pawns) = self.read_others(cx, &states, Some(pawn)).into_iter().unzip();
+            let dying = self.m.is_dead.as_ref().and_then(|f| cx.call_bool(pawn, f)).unwrap_or(false);
+            self.set_dying(dying);
+            let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
+            if let Some(state) = game_state.filter(|_| self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH)) {
+                self.slow.at = Some(Instant::now());
+                let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
+                let player_name = player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy());
+                self.slow.standalone = cx.is_standalone(pawn).unwrap_or(false);
+                if let Some(w) = &self.m.world {
+                    // Everyone in the world, not only those with a character: a friend who is
+                    // dead or still loading hasn't left, and the world hasn't stopped being
+                    // hosted.
+                    (self.slow.world, self.slow.session) = w.read(cx, state, pawn, states.len().max(1), player_name.clone());
+                }
                 if let Some(c) = &self.m.creatures {
                     let players: Vec<Obj> = std::iter::once(pawn).chain(self.other_pawns.iter().copied()).collect();
                     let buggy = self.creature_reader.buggy(cx, c, pawn);
@@ -355,39 +422,35 @@ impl Provider<UnrealEngine> for Grounded2 {
                     self.slow.markers = read.markers;
                     self.slow.backpack = read.backpack;
                     let guid = player_state.zip(m.player_guid.as_ref()).map(|(s, p)| cx.ue.get::<[u32; 4]>(s, p));
-                    if self.slow.backpack.is_none() && self.slow.bag_scan.is_none_or(|t| t.elapsed() >= BACKPACK_REFRESH) {
-                        self.slow.bag_scan = Some(Instant::now());
-                        if let (Some(c), Some(g)) = (&self.m.creatures, guid) {
-                            self.slow.bag = self.creature_reader.backpack(cx, c, state, g);
+                    if let (None, Some(c), Some(g)) = (read.backpack, &self.m.creatures, guid) {
+                        if self.slow.bag.due(Instant::now()) {
+                            self.slow.bag.found = Creatures::find_backpack(cx, c, state, g);
+                        }
+                        if let Some(bag) = self.slow.bag.found {
+                            self.slow.backpack = Creatures::backpack_at(cx, c, bag, g);
+                            // Emptied, or it's another object now: looked for once more.
+                            if self.slow.backpack.is_none() {
+                                self.slow.bag = BagSearch::default();
+                            }
                         }
                     }
-                    self.slow.backpack = self.slow.backpack.or(self.slow.bag);
+                } else {
+                    self.slow.markers.clear();
                 }
+                // The app selects companions by their marker, and finds their card by its name.
+                self.slow.markers.extend(self.slow.buggy.as_ref().and_then(|b| {
+                    Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), icon: None, position: b.position? })
+                }));
                 self.slow.environment = self.m.world.as_ref().and_then(|w| w.environment(cx, state));
             }
         }
-        let dying = self.m.is_dead.as_ref().and_then(|f| cx.call_bool(pawn, f)).unwrap_or(false);
-        // The app selects companions by their marker, and finds their card by its name.
-        let mut markers = self.slow.markers.clone();
-        markers.extend(self.slow.buggy.as_ref().and_then(|b| {
-            Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), icon: None, position: b.position? })
-        }));
-        let snapshot = WorldSnapshot {
-            frame,
-            local: Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None }),
-            others: self.others.clone(),
-            markers,
-            creatures: self.slow.creatures.clone(),
-            session,
-            world,
-            companions: self.slow.buggy.clone().into_iter().collect(),
-            environment: self.slow.environment.clone(),
-            dropped_bag: self.slow.backpack,
-            dying,
-            ..Default::default()
-        };
-        self.last = Some(snapshot.clone());
-        snapshot
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None });
+        self.as_read(frame, self.dying)
+    }
+
+    fn reconnected(&mut self) {
+        // The player may have died while the app was away.
+        self.slow.bag = BagSearch::default();
     }
 
     /// A landing is seen through whether or not the app is still there: the player it holds
@@ -431,7 +494,7 @@ impl Provider<UnrealEngine> for Grounded2 {
 
     unsafe fn input_blocked(&mut self, cx: &UeCx) -> bool {
         match &self.m.markers {
-            Some(m) => self.marker_reader.chat_open(cx, m),
+            Some(m) => self.marker_reader.chat_open(cx, m, self.slow.standalone),
             None => false,
         }
     }
@@ -479,6 +542,25 @@ impl Provider<UnrealEngine> for Grounded2 {
                 self.move_pawn(cx, pawn, Vec3::new(p.x + 1.0, p.y + GROUND_CLEARANCE, p.z)).map(|()| None)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backpack_is_looked_for_only_for_a_while() {
+        let start = Instant::now();
+        let mut search = BagSearch::default();
+        let scans = (0..240).filter(|i| search.due(start + SLOW_REFRESH * *i)).count();
+        assert_eq!(scans, 7, "every 5 s for 30 s, not all of the two minutes");
+
+        // Found: nothing more to look for.
+        let mut search = BagSearch::default();
+        assert!(search.due(start));
+        search.found = Some(1);
+        assert!(!search.due(start + BACKPACK_REFRESH));
     }
 }
 

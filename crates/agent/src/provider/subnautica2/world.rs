@@ -23,7 +23,8 @@ impl Guid {
     }
 
     pub fn text(&self) -> String {
-        self.0.iter().map(|p| format!("{p:08x}")).collect()
+        let [a, b, c, d] = self.0;
+        format!("{a:08x}{b:08x}{c:08x}{d:08x}")
     }
 }
 
@@ -82,7 +83,8 @@ pub struct World {
 impl World {
     /// The save system's object: there's one for as long as the game runs.
     unsafe fn save_system(&mut self, cx: &UeCx, m: &WorldMembers) -> Option<Obj> {
-        if self.save_system.is_none_or(|s| !cx.ue.alive(s)) {
+        // Something else can be where it was, once it's gone.
+        if self.save_system.is_none_or(|s| !cx.ue.alive(s) || !cx.ue.is_a(s, m.save_system)) {
             if self.searched.is_some_and(|t| t.elapsed() < SAVE_SYSTEM_RETRY) {
                 return None;
             }
@@ -105,7 +107,8 @@ impl World {
         let session_id = m.session_id.as_ref().map(|p| ue.get::<FString>(game_state, p).to_string_lossy()).filter(|s| !s.is_empty());
         // The save is only loaded where the world runs. Someone who joined has the session
         // to go by, which is new every time the host starts the world.
-        let save = self.save_system(cx, m).map(|s| std::ptr::read_unaligned((s + m.active_save) as *const Obj)).filter(|&s| s != 0 && ue.alive(s));
+        let save_system = if kind == WorldKind::Joined { None } else { self.save_system(cx, m) };
+        let save = save_system.map(|s| std::ptr::read_unaligned((s + m.active_save) as *const Obj)).filter(|&s| s != 0 && ue.alive(s));
         let world = match save {
             Some(save) => {
                 let id: Guid = std::ptr::read_unaligned((save + m.save_id) as *const Guid);

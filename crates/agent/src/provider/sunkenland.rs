@@ -20,12 +20,13 @@ mod marks;
 mod places;
 mod session;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, CompanionOrderOption, PlaceInfo, CompanionStatus, Creature, Environment, GamePin, GameWorld, Wind, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldSnapshot};
-use unity_runtime::{read_string, Field, ListLayout, ManagedObject, Method, Runtime, Vector3};
+use unity_runtime::{read_string, Class, Field, ListLayout, ManagedObject, Method, Runtime, Vector3};
 
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
@@ -171,6 +172,8 @@ struct EntityMembers {
     assistant_position: Option<Field>,
     assistant_default_name: Option<Field>,
     assistant_name: Option<Method>,
+    /// `NetworkString<T>.get_Value`, of what `assistant_name` gives.
+    network_value: LateMethod,
     boat_position: Option<Field>,
     boat_display_name: Option<Method>,
     boat_destroyed: Option<Field>,
@@ -239,8 +242,42 @@ pub struct Sunkenland {
 // Raw object pointers are only dereferenced on the main thread.
 unsafe impl Send for Sunkenland {}
 
-fn static_field(rt: &Runtime, class: unity_runtime::Class, name: &str) -> Option<Field> {
+fn static_field(rt: &Runtime, class: Class, name: &str) -> Option<Field> {
     rt.field(class, name).ok().filter(|f| f.is_static)
+}
+
+/// A method of a closed generic type (Fusion's networked strings and dictionaries), which
+/// can only be looked up on a value of it: once for each type of value seen, which in
+/// practice is one.
+struct LateMethod {
+    name: &'static str,
+    /// Parameter types, for a name with overloads; none is one without parameters.
+    params: &'static [&'static str],
+    found: RefCell<Option<(Class, Method)>>,
+}
+
+impl LateMethod {
+    const fn new(name: &'static str, params: &'static [&'static str]) -> Self {
+        Self { name, params, found: RefCell::new(None) }
+    }
+
+    /// Calls it on the boxed value `on`.
+    ///
+    /// # Safety
+    /// As [`Runtime::invoke_boxed`].
+    unsafe fn call(&self, rt: &Runtime, on: *mut ManagedObject, args: &mut [*mut c_void]) -> Result<*mut ManagedObject, String> {
+        let class = rt.class_of(on).ok_or_else(|| format!("{}: nothing to call it on", self.name))?;
+        // Taken out for the call, so nothing is borrowed while the game's code runs.
+        let known = self.found.take().filter(|(of, _)| *of == class);
+        let method = match known {
+            Some((_, m)) => m,
+            None if self.params.is_empty() => rt.method(class, self.name, 0).map_err(|e| e.to_string())?,
+            None => rt.method_with_params(class, self.name, self.params).map_err(|e| e.to_string())?,
+        };
+        let result = rt.invoke_boxed(&method, on, args).map_err(|e| e.to_string());
+        self.found.replace(Some((class, method)));
+        result
+    }
 }
 
 impl Sunkenland {
@@ -346,6 +383,7 @@ impl Sunkenland {
             assistant_position: assistant.and_then(|c| rt.field(c, "TransformPosition").ok()),
             assistant_default_name: assistant.and_then(|c| rt.field(c, "DefaultName").ok()),
             assistant_name: assistant.and_then(|c| rt.method(c, "get_AssistantName", 0).ok()),
+            network_value: LateMethod::new("get_Value", &[]),
             boat_position: boat.and_then(|c| rt.field(c, "TransformPosition").ok()),
             boat_display_name: boat.and_then(|c| rt.method(c, "get_DisplayName", 0).ok()),
             boat_destroyed: boat.and_then(|c| rt.field(c, "Destroied").ok()),
@@ -628,12 +666,12 @@ impl Sunkenland {
     }
 
     /// Display name of an object, cached for [`NAME_REFRESH`].
-    unsafe fn cached_name(&mut self, obj: *mut ManagedObject, read: impl FnOnce() -> Option<String>) -> Option<String> {
-        if let Some(n) = self.names.get(&(obj as usize)) {
+    fn cached_name(names: &mut HashMap<usize, String>, obj: *mut ManagedObject, read: impl FnOnce() -> Option<String>) -> Option<String> {
+        if let Some(n) = names.get(&(obj as usize)) {
             return Some(n.clone());
         }
         let name = read().filter(|n| !n.trim().is_empty())?;
-        self.names.insert(obj as usize, name.clone());
+        names.insert(obj as usize, name.clone());
         Some(name)
     }
 
@@ -643,8 +681,6 @@ impl Sunkenland {
             return;
         };
         let players_field = w.players;
-        let Some(d) = &self.dummy else { return };
-        let (transform_f, name_m, cached_f) = (d.transform, d.name.clone(), d.cached_name);
         let player = self.player_character(cx);
         let local_dummy: *mut ManagedObject = match (self.player.dummy, player.is_null()) {
             (Some(f), false) => f.get(player),
@@ -652,23 +688,24 @@ impl Sunkenland {
         };
         let local_transform = self.local_transform(cx);
 
+        let dummies = self.list(cx, scene, players_field);
+        let Some(d) = &self.dummy else { return };
         let mut others = Vec::new();
-        for dummy in self.list(cx, scene, players_field) {
+        for dummy in dummies {
             if dummy == local_dummy {
                 continue;
             }
-            let transform: *mut ManagedObject = transform_f.get(dummy);
+            let transform: *mut ManagedObject = d.transform.get(dummy);
             if transform == local_transform || !cx.unity.is_alive(transform) {
                 continue;
             }
             let Ok(pos) = cx.unity.position(cx.rt, transform) else { continue };
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-            let name = self
-                .cached_name(dummy, || {
-                    let networked = name_m.as_ref().and_then(|m| read_string(cx.rt.invoke(m, dummy, &mut []).ok()?));
-                    networked.or_else(|| cached_f.and_then(|f| read_string(f.get(dummy))))
-                })
-                .unwrap_or_else(|| "Player".into());
+            let name = Self::cached_name(&mut self.names, dummy, || {
+                let networked = d.name.as_ref().and_then(|m| read_string(cx.rt.invoke(m, dummy, &mut []).ok()?));
+                networked.or_else(|| d.cached_name.and_then(|f| read_string(f.get(dummy))))
+            })
+            .unwrap_or_else(|| "Player".into());
             others.push(RemotePlayer { id: format!("{:x}", dummy as usize), name, color: None, position: to_proto(pos), forward });
         }
         if !self.logged_first_scan {
@@ -683,31 +720,28 @@ impl Sunkenland {
         if let Some((w, scene)) = self.world_scene(cx) {
             let (assistants_f, boats_f) = (w.assistants, w.boats);
 
-            let (pos_f, default_f, name_m) = (self.entities.assistant_position, self.entities.assistant_default_name, self.entities.assistant_name.clone());
-            if let Some(pos_f) = pos_f {
+            if let Some(pos_f) = self.entities.assistant_position {
                 for a in self.list(cx, scene, assistants_f) {
                     let position = to_proto(pos_f.get::<Vector3>(a));
                     if !position.is_finite() || position == Vec3::ZERO {
                         continue;
                     }
-                    let label = self.cached_name(a, || {
-                        name_m.as_ref().and_then(|m| network_string(cx.rt, m, a)).or_else(|| default_f.and_then(|f| read_string(f.get(a))))
-                    });
-                    markers.push(Marker { id: format!("assistant:{:x}", a as usize), kind: MarkerKind::Companion, label, icon: None, position });
+                    let label = Self::cached_name(&mut self.names, a, || self.entities.companion_name(cx.rt, a));
+                    markers.push(Marker { id: companion_id(a), kind: MarkerKind::Companion, label, icon: None, position });
                 }
             }
 
-            let (pos_f, name_m, destroyed_f) = (self.entities.boat_position, self.entities.boat_display_name.clone(), self.entities.boat_destroyed);
-            if let Some(pos_f) = pos_f {
+            if let Some(pos_f) = self.entities.boat_position {
                 for b in self.list(cx, scene, boats_f) {
-                    if destroyed_f.is_some_and(|f| f.get::<bool>(b)) {
+                    if self.entities.boat_destroyed.is_some_and(|f| f.get::<bool>(b)) {
                         continue;
                     }
                     let position = to_proto(pos_f.get::<Vector3>(b));
                     if !position.is_finite() || position == Vec3::ZERO {
                         continue;
                     }
-                    let label = self.cached_name(b, || name_m.as_ref().and_then(|m| read_string(cx.rt.invoke(m, b, &mut []).ok()?))).or(Some("Boat".into()));
+                    let name_m = self.entities.boat_display_name.as_ref();
+                    let label = Self::cached_name(&mut self.names, b, || name_m.and_then(|m| read_string(cx.rt.invoke(m, b, &mut []).ok()?))).or_else(|| Some("Boat".into()));
                     markers.push(Marker { id: format!("boat:{:x}", b as usize), kind: MarkerKind::Locator, label, icon: Some(BOAT_ICON.into()), position });
                 }
             }
@@ -746,18 +780,15 @@ impl Sunkenland {
             return;
         };
         let field = w.assistants;
-        let (default_f, name_m, pos_f) = (self.entities.assistant_default_name, self.entities.assistant_name.clone(), self.entities.assistant_position);
+        let assistants = self.list(cx, scene, field);
+        let Some(members) = &self.companion_members else { return };
         let mut statuses = Vec::new();
-        for a in self.list(cx, scene, field) {
-            let Some(members) = &self.companion_members else { break };
+        for a in assistants {
             if !members.is_recruited(cx.rt, a) {
                 continue;
             }
-            let name = self
-                .cached_name(a, || name_m.as_ref().and_then(|m| network_string(cx.rt, m, a)).or_else(|| default_f.and_then(|f| read_string(f.get(a)))))
-                .unwrap_or_else(|| "Companion".into());
-            let position = pos_f.map(|f| to_proto(f.get::<Vector3>(a)));
-            let Some(members) = &self.companion_members else { break };
+            let name = Self::cached_name(&mut self.names, a, || self.entities.companion_name(cx.rt, a)).unwrap_or_else(|| "Companion".into());
+            let position = self.entities.assistant_position.map(|f| to_proto(f.get::<Vector3>(a)));
             statuses.push(members.status(cx.rt, cx.unity, a, companion_id(a), name, position));
         }
         self.companions = statuses;
@@ -823,11 +854,16 @@ fn companion_id(assistant: *mut ManagedObject) -> String {
     format!("assistant:{:x}", assistant as usize)
 }
 
-/// Reads a Fusion `NetworkString<T>` property as a string.
-unsafe fn network_string(rt: &Runtime, getter: &Method, obj: *mut ManagedObject) -> Option<String> {
-    let boxed = rt.invoke(getter, obj, &mut []).ok().filter(|b| !b.is_null())?;
-    let value = rt.method(rt.class_of(boxed)?, "get_Value", 0).ok()?;
-    read_string(rt.invoke_boxed(&value, boxed, &mut []).ok()?)
+impl EntityMembers {
+    /// What a companion is called: the name the player gave them, or their own.
+    unsafe fn companion_name(&self, rt: &Runtime, assistant: *mut ManagedObject) -> Option<String> {
+        let given = self.assistant_name.as_ref().and_then(|m| {
+            // A Fusion `NetworkString<T>`.
+            let boxed = rt.invoke(m, assistant, &mut []).ok().filter(|b| !b.is_null())?;
+            read_string(self.network_value.call(rt, boxed, &mut []).ok()?)
+        });
+        given.or_else(|| self.assistant_default_name.and_then(|f| read_string(f.get(assistant))))
+    }
 }
 
 impl Provider for Sunkenland {
@@ -881,6 +917,17 @@ impl Provider for Sunkenland {
             self.last_flag_refresh = None;
             self.companions.clear();
             self.visited.clear();
+            self.wind = None;
+            self.dead = false;
+            // All of it is read again as soon as there's a player, not whenever it was next
+            // due in the world before.
+            self.names_at = None;
+            self.last_creature_refresh = None;
+            self.last_companion_refresh = None;
+            self.last_visited_refresh = None;
+            self.last_death_check = None;
+            self.last_remote_refresh = None;
+            self.last_marker_refresh = None;
         } else {
             // Sooner while there's none: a joined world's name comes from its host a moment
             // after the player is in.
@@ -1173,6 +1220,11 @@ mod tests {
         let mark = rt.class("", "MapMarkNetworkStruct").expect("map mark");
         assert!(unsafe { rt.new_object(mark) }.is_err());
         assert!(!unsafe { rt.new_value(mark) }.expect("zeroed mark").is_null());
+        // What's asked whether it's alive has to be one of the engine's objects.
+        let object = rt.class("UnityEngine", "Object").expect("engine object");
+        for name in ["Global", "GlobalData", "Mainframe", "RM", "UIMap", "WorldScene"] {
+            assert!(rt.is_assignable(object, rt.class("", name).expect(name)), "{name} isn't an engine object");
+        }
         let mut p = Sunkenland::detect(&rt).expect("provider detected");
         let notes = p.take_notes().join("\n");
         println!("{notes}");

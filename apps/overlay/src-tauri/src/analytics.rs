@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
+use crate::lock;
 use crate::mappacks::MapPacks;
 use crate::settings::{self, HookMode};
 
@@ -132,8 +133,10 @@ struct InstallId {
     new: bool,
 }
 
+#[derive(Default)]
 pub struct Analytics {
-    client: reqwest::Client,
+    /// Made for the first event: players who said no never need one.
+    client: OnceLock<reqwest::Client>,
     install_id: OnceLock<InstallId>,
     /// `app_started` went out: it can come at launch or when the setting is turned on.
     started: AtomicBool,
@@ -143,13 +146,9 @@ pub struct Analytics {
 }
 
 impl Analytics {
-    pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("GameMaps/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(15))
-            .build()
-            .expect("http client");
-        Self { client, install_id: OnceLock::new(), started: AtomicBool::new(false), session: Mutex::new(None), problems: Mutex::new(HashSet::new()) }
+    fn client(&self) -> reqwest::Client {
+        let make = || reqwest::Client::builder().user_agent(concat!("GameMaps/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(15)).build().expect("http client");
+        self.client.get_or_init(make).clone()
     }
 }
 
@@ -194,18 +193,12 @@ fn capture(app: &AppHandle, event: &'static str, properties: Value) {
     }
     let analytics = app.state::<Analytics>();
     let install_id = analytics.install_id.get_or_init(|| load_install_id(app));
-    let (client, body) = (analytics.client.clone(), event_body(&install_id.id, event, properties));
+    let (client, body) = (analytics.client(), event_body(&install_id.id, event, properties));
     tauri::async_runtime::spawn(async move {
         if let Err(e) = post(client, body).await {
             log::info!("analytics: {event} not sent: {e}");
         }
     });
-}
-
-/// The build number out of `ver`'s output, which ends `[Version 10.0.26100.2605]` in
-/// any language but with the word translated.
-fn windows_build(ver: &str) -> Option<&str> {
-    ver.trim().trim_end_matches(']').rsplit(' ').next()?.split('.').nth(2)
 }
 
 /// `en` from `en-US`: enough to decide on translations, without the country.
@@ -216,11 +209,10 @@ fn language(locale: &str) -> &str {
 fn app_started_properties(app: &AppHandle) -> Value {
     let settings = settings::get(app);
     let new = app.state::<Analytics>().install_id.get_or_init(|| load_install_id(app)).new;
-    let ver = crate::report::windows_version();
     json!({
         "first_run": new,
         "at_login": std::env::args().any(|a| a == crate::BACKGROUND_ARG),
-        "windows_build": windows_build(&ver),
+        "windows_build": crate::report::windows_version().map(|[_, _, build]| build.to_string()),
         "language": sys_locale::get_locale().as_deref().map(language),
         "auto_update": settings.auto_update,
         "second_monitor": settings.map_window.is_some(),
@@ -233,13 +225,13 @@ pub fn app_started(app: &AppHandle) {
         return;
     }
     let app = app.clone();
-    // Asking Windows for its version starts a process.
+    // Reads the install id's file, and the first request sets up the HTTP client.
     tauri::async_runtime::spawn_blocking(move || capture(&app, "app_started", app_started_properties(&app)));
 }
 
 /// A game connected: its session runs until [`game_closed`].
 pub fn game_connected(app: &AppHandle, game_id: &str) {
-    *app.state::<Analytics>().session.lock().unwrap() = Some(PlaySession::new(game_id));
+    *lock(&app.state::<Analytics>().session) = Some(PlaySession::new(game_id));
     let map_version = app.state::<MapPacks>().statuses().into_iter().find(|p| p.game_id == game_id).and_then(|p| p.installed);
     let hook_mode = match settings::get(app).hook_mode(game_id) {
         HookMode::Auto => "auto",
@@ -250,14 +242,14 @@ pub fn game_connected(app: &AppHandle, game_id: &str) {
 
 /// Adds to the session being played, if there is one.
 pub fn count(app: &AppHandle, feature: Feature) {
-    if let Some(session) = app.state::<Analytics>().session.lock().unwrap().as_mut() {
+    if let Some(session) = lock(&app.state::<Analytics>().session).as_mut() {
         session.count(feature);
     }
 }
 
 /// No game is running: sends the summary of the session that just ended, if any.
 pub fn game_closed(app: &AppHandle) {
-    let session = app.state::<Analytics>().session.lock().unwrap().take();
+    let session = lock(&app.state::<Analytics>().session).take();
     if let Some(session) = session {
         capture(app, "game_session_ended", session.properties());
     }
@@ -269,7 +261,7 @@ pub fn hook_failed(app: &AppHandle, game_id: &str, failure: HookFailure) {
 
 /// Counts `problem` once per run. Web views can fail while the app is still starting.
 pub fn problem(app: &AppHandle, problem: Problem) {
-    let first = app.try_state::<Analytics>().is_some_and(|a| a.problems.lock().unwrap().insert(problem));
+    let first = app.try_state::<Analytics>().is_some_and(|a| lock(&a.problems).insert(problem));
     if first {
         capture(app, "app_problem", json!({ "kind": problem.kind() }));
     }
@@ -306,13 +298,6 @@ mod tests {
             session.properties(),
             json!({ "game": "a", "minutes": 0, "map_opens": 2, "teleports": 1, "tracked": true, "multiplayer": false })
         );
-    }
-
-    #[test]
-    fn reads_the_build_from_ver_output_in_any_language() {
-        assert_eq!(windows_build("Microsoft Windows [Version 10.0.26100.2605]\r\n"), Some("26100"));
-        assert_eq!(windows_build("Microsoft Windows [Versión 10.0.19045.3803]"), Some("19045"));
-        assert_eq!(windows_build("unknown (no cmd)"), None);
     }
 
     #[test]

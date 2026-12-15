@@ -91,13 +91,17 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   const min: [number, number, number] = [f(16), f(20), f(24)]
   const max: [number, number, number] = [f(28), f(32), f(36)]
   const pad = (n: number) => Math.ceil(n / 4) * 4
-  const positions = new Uint16Array(buffer, HEADER_BYTES, vertices * 3)
   const normalOffset = HEADER_BYTES + pad(vertices * 6)
-  const normals = new Int8Array(buffer, normalOffset, vertices * 2)
   const indexOffset = normalOffset + pad(vertices * 2)
-  const indices = vertices <= 65536 ? new Uint16Array(buffer, indexOffset, triangles * 3) : new Uint32Array(buffer, indexOffset, triangles * 3)
-  if (indexOffset + indices.byteLength > buffer.byteLength) throw new Error('truncated mesh')
-  return { positions, normals, indices, min, max }
+  const Indices = vertices <= 65536 ? Uint16Array : Uint32Array
+  if (indexOffset + triangles * 3 * Indices.BYTES_PER_ELEMENT > buffer.byteLength) throw new Error('truncated mesh')
+  return {
+    positions: new Uint16Array(buffer, HEADER_BYTES, vertices * 3),
+    normals: new Int8Array(buffer, normalOffset, vertices * 2),
+    indices: new Indices(buffer, indexOffset, triangles * 3),
+    min,
+    max,
+  }
 }
 
 export async function loadMesh(gameId: string, file: string, signal?: AbortSignal): Promise<MeshData> {

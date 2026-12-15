@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::lock;
 use crate::mem::{self, Image};
 
 /// An `FName` as stored in objects: an entry in the pool, plus a number suffix.
@@ -73,16 +74,10 @@ impl Names {
 
     /// The text of pool entry `index`.
     pub fn entry(&self, index: u32) -> Option<Arc<str>> {
-        if let Some(s) = self.cache.lock().unwrap().get(&index) {
+        if let Some(s) = lock(&self.cache).get(&index) {
             return Some(s.clone());
         }
-        let block = index >> BLOCK_OFFSET_BITS;
-        let offset = (index & ((1 << BLOCK_OFFSET_BITS) - 1)) as usize * STRIDE;
-        if block >= MAX_BLOCKS {
-            return None;
-        }
-        let base = mem::try_read::<usize>(self.blocks + block as usize * 8).filter(|&b| b != 0)?;
-        let entry = base + offset;
+        let entry = self.address(index)?;
         let (wide, len) = header(mem::try_read::<u16>(entry)?);
         if len > MAX_LEN {
             return None;
@@ -98,10 +93,25 @@ impl Names {
                 return None;
             }
             let bytes = unsafe { std::slice::from_raw_parts((entry + 2) as *const u8, len) };
-            bytes.iter().map(|&b| b as char).collect::<String>().into()
+            match std::str::from_utf8(bytes) {
+                Ok(ascii) if bytes.is_ascii() => ascii.into(),
+                _ => bytes.iter().map(|&b| b as char).collect::<String>().into(),
+            }
         };
-        self.cache.lock().unwrap().insert(index, text.clone());
+        lock(&self.cache).insert(index, text.clone());
         Some(text)
+    }
+
+    /// Where pool entry `index` is, if its block exists.
+    fn address(&self, index: u32) -> Option<usize> {
+        let block = index >> BLOCK_OFFSET_BITS;
+        let offset = (index & ((1 << BLOCK_OFFSET_BITS) - 1)) as usize * STRIDE;
+        if block >= MAX_BLOCKS {
+            return None;
+        }
+        // The list of blocks is part of the pool, in the executable's own data.
+        let base = unsafe { mem::read::<usize>(self.blocks + block as usize * 8) };
+        (base != 0).then(|| base + offset)
     }
 
     /// The name's text, with its number as UE writes it (`Name_3` for number 4).
@@ -114,9 +124,23 @@ impl Names {
         }
     }
 
-    /// Whether `name` is `text` without a number.
+    /// Whether `name` is `text` without a number. Compared where the name is: searches ask
+    /// this of every object there is.
     pub fn is(&self, name: FName, text: &str) -> bool {
-        name.number == 0 && self.entry(name.index).is_some_and(|s| &*s == text)
+        if name.number != 0 {
+            return false;
+        }
+        let Some(entry) = self.address(name.index) else { return false };
+        let Some((wide, len)) = mem::try_read::<u16>(entry).map(header) else { return false };
+        if wide || !text.is_ascii() {
+            return self.entry(name.index).is_some_and(|s| &*s == text);
+        }
+        len == text.len() && entry_is(entry, text)
+    }
+
+    /// Whether [`Self::text`] would be `text`.
+    pub fn reads(&self, name: FName, text: &str) -> bool {
+        if name.number == 0 { self.is(name, text) } else { self.text(name) == text }
     }
 }
 
@@ -148,7 +172,11 @@ mod tests {
         // "ByteProperty" is 2 + 12 bytes: 7 units after it.
         assert_eq!(names.text(FName { index: 10, number: 0 }), "Actor");
         assert_eq!(names.text(FName { index: 10, number: 3 }), "Actor_2");
-        assert!(names.is(FName { index: 10, number: 0 }, "Actor"));
+        for (index, number, text, same) in [(10, 0, "Actor", true), (10, 0, "Acton", false), (10, 0, "Act", false), (10, 0, "Actors", false), (10, 1, "Actor", false), (3, 0, "ByteProperty", true)] {
+            assert_eq!(names.is(FName { index, number }, text), same, "{index}_{number} is {text}");
+        }
+        assert!(names.reads(FName { index: 10, number: 3 }, "Actor_2"));
+        assert!(!names.reads(FName { index: 10, number: 3 }, "Actor"));
         drop(block);
     }
 

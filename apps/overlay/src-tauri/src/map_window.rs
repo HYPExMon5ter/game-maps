@@ -36,14 +36,16 @@ pub fn monitors(app: &AppHandle) -> Vec<MonitorInfo> {
 /// Whether the window is minimized, kept from its events: asking the window itself means a
 /// trip to the main thread, and this is asked with every sample of the game.
 static MINIMIZED: AtomicBool = AtomicBool::new(false);
+/// Whether there is a window, kept for the same reason.
+static OPEN: AtomicBool = AtomicBool::new(false);
 
-pub fn is_open(app: &AppHandle) -> bool {
-    app.get_webview_window(WINDOW_LABEL).is_some()
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Relaxed)
 }
 
 /// Whether the map is there to be looked at. Minimized, nothing needs keeping current for it.
-pub fn is_shown(app: &AppHandle) -> bool {
-    is_open(app) && !MINIMIZED.load(Ordering::Relaxed)
+pub fn is_shown() -> bool {
+    is_open() && !MINIMIZED.load(Ordering::Relaxed)
 }
 
 /// Opens the map window on `monitor` (by name; another one if it's gone), moves it
@@ -81,6 +83,7 @@ pub fn apply(app: &AppHandle, monitor: Option<&str>) -> Result<(), String> {
             .visible(false)
             .build()
             .inspect(crate::recovery::watch_webview)
+            .inspect(|_| OPEN.store(true, Ordering::Relaxed))
             .map_err(|e| e.to_string())?,
     };
     win.set_position(PhysicalPosition::new(x + (40.0 * scale) as i32, y + (40.0 * scale) as i32)).map_err(|e| e.to_string())?;
@@ -115,6 +118,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
     }
     if let WindowEvent::Destroyed = event {
+        OPEN.store(false, Ordering::Relaxed);
         MINIMIZED.store(false, Ordering::Relaxed);
         crate::overlay::update_stream_rate(window.app_handle());
     }

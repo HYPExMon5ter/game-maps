@@ -18,7 +18,8 @@ impl Guid {
     }
 
     fn text(&self) -> String {
-        self.0.iter().map(|p| format!("{p:08x}")).collect()
+        let [a, b, c, d] = self.0;
+        format!("{a:08x}{b:08x}{c:08x}{d:08x}")
     }
 }
 
@@ -99,7 +100,7 @@ fn world_kind(server: bool, standalone: bool, players: usize) -> WorldKind {
 
 /// The day the clock is on, counting from day 1.
 fn day_number(total_hours: f32, hours_per_day: i32) -> Option<u32> {
-    (total_hours > 0.0 && hours_per_day > 0).then(|| (total_hours / hours_per_day as f32).floor() as u32 + 1)
+    (total_hours.is_finite() && total_hours > 0.0 && hours_per_day > 0).then(|| ((total_hours / hours_per_day as f32) as u32).saturating_add(1))
 }
 
 #[cfg(test)]
@@ -119,6 +120,9 @@ mod tests {
         assert_eq!(day_number(0.0, 24), None);
         assert_eq!(day_number(5.0, 24), Some(1));
         assert_eq!(day_number(49.5, 24), Some(3));
+        assert_eq!(day_number(f32::NAN, 24), None);
+        assert_eq!(day_number(f32::INFINITY, 24), None);
+        assert_eq!(day_number(f32::MAX, 1), Some(u32::MAX));
     }
 
     #[test]

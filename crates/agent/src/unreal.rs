@@ -13,13 +13,11 @@ use std::sync::{Arc, Mutex};
 
 use game_maps_protocol::{CameraView, PathInfo, Vec3};
 use unreal_runtime::{Args, FName, FRotator, FVector, Function, Obj, Property, TArray, Type, Unreal};
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetClientRect, GetWindowThreadProcessId, IsWindowVisible};
-use windows::core::BOOL;
 
 use crate::engine::Engine;
+use crate::lock;
 use crate::walk::{Hit, World};
+use crate::window::GameWindow;
 use unity_runtime::Vector3;
 
 /// Unreal units per meter.
@@ -187,8 +185,8 @@ pub struct UnrealEngine {
     pub notes: Mutex<Vec<String>>,
     /// The engine version, read on the first tick (also proves calls work).
     version: Mutex<Option<String>>,
-    /// The game window's aspect ratio, and when it was measured.
-    aspect: Mutex<Option<(std::time::Instant, f32)>>,
+    /// For the camera's aspect ratio.
+    window: GameWindow,
     /// Localized text already looked up, by string table and id.
     texts: Mutex<std::collections::HashMap<(i32, i32), String>>,
 }
@@ -212,12 +210,12 @@ impl UnrealEngine {
         if let Err(e) = &members {
             notes.push(format!("Unreal engine members: {e}"));
         }
-        Self { ue, members: members.ok(), engine: Mutex::new(None), notes: Mutex::new(notes), version: Mutex::new(None), texts: Mutex::new(Default::default()), aspect: Mutex::new(None) }
+        Self { ue, members: members.ok(), engine: Mutex::new(None), notes: Mutex::new(notes), version: Mutex::new(None), texts: Mutex::new(Default::default()), window: GameWindow::new(Some("UnrealWindow")) }
     }
 
     fn engine_object(&self) -> Option<Obj> {
         let m = self.members.as_ref()?;
-        let mut engine = self.engine.lock().unwrap();
+        let mut engine = lock(&self.engine);
         if engine.is_none_or(|e| !self.ue.alive(e)) {
             // The first there is: there's only one, and listing them all would go through
             // every object the game has, on its thread.
@@ -231,7 +229,7 @@ impl UnrealEngine {
     /// # Safety
     /// Game thread only.
     pub unsafe fn version(&self) -> Option<String> {
-        let mut v = self.version.lock().unwrap();
+        let mut v = lock(&self.version);
         if v.is_none() {
             *v = Some(self.ue.engine_version().unwrap_or_else(|e| format!("unknown ({e})")));
         }
@@ -247,7 +245,7 @@ impl UnrealEngine {
         let engine = self.engine_object()?;
         let instance = self.ue.get_obj(engine, &m.game_instance)?;
         let players: TArray<Obj> = self.ue.get(instance, &m.local_players);
-        let player = players.to_vec().into_iter().next().filter(|&p| p != 0 && self.ue.alive(p))?;
+        let player = players.as_slice().first().copied().filter(|&p| p != 0 && self.ue.alive(p))?;
         let controller = self.ue.get_obj(player, &m.player_controller)?;
         // An actor's outer is its level, and the level's is the world.
         let world = self.ue.outer(self.ue.outer(controller)?)?;
@@ -317,7 +315,7 @@ impl UnrealEngine {
     /// # Safety
     /// Game thread only.
     pub unsafe fn loc_text(&self, table: i32, id: i32) -> Option<String> {
-        if let Some(t) = self.texts.lock().unwrap().get(&(table, id)) {
+        if let Some(t) = lock(&self.texts).get(&(table, id)) {
             return Some(t.clone());
         }
         let f = self.members.as_ref()?.loc_text.as_ref()?;
@@ -325,7 +323,7 @@ impl UnrealEngine {
         args.set("LocString", [table as u32, id as u32, 0, 0]).ok()?;
         self.ue.call(0, &mut args).ok()?;
         let text = args.get::<unreal_runtime::FString>("ReturnValue").ok()?.to_string_lossy();
-        self.texts.lock().unwrap().insert((table, id), text.clone());
+        lock(&self.texts).insert((table, id), text.clone());
         Some(text)
     }
 
@@ -410,13 +408,17 @@ impl UnrealEngine {
         let line = self.members.as_ref()?.line_trace.as_ref()?;
         let from = from_proto(Vec3::new(at.x, at.y + above, at.z));
         let to = from_proto(Vec3::new(at.x, at.y - above, at.z));
-        self.trace(line, from, to, None, &WORLD_STATIC_AND_DYNAMIC).map(|(point, _, _)| to_proto(point).y)
+        self.trace(line, self.trace_context()?, from, to, None, &WORLD_STATIC_AND_DYNAMIC).map(|(point, _, _)| to_proto(point).y)
     }
 
-    /// A trace from `from` to `to` against `types`, ignoring the local player.
-    unsafe fn trace(&self, function: &Function, from: FVector, to: FVector, radius: Option<f32>, types: &ObjectTypes) -> Option<(FVector, FVector, f32)> {
+    /// Who traces are made for, and ignore: the local player.
+    unsafe fn trace_context(&self) -> Option<Obj> {
+        self.local().map(|l| l.pawn.unwrap_or(l.controller))
+    }
+
+    /// A trace from `from` to `to` against `types`, ignoring `context`.
+    unsafe fn trace(&self, function: &Function, context: Obj, from: FVector, to: FVector, radius: Option<f32>, types: &ObjectTypes) -> Option<(FVector, FVector, f32)> {
         let m = self.members.as_ref()?;
-        let context = self.local().and_then(|l| l.pawn.or(Some(l.controller)))?;
         let mut args = Args::new(function);
         let types = TArray { data: types.as_ptr(), num: types.len() as i32, max: types.len() as i32 };
         args.set("WorldContextObject", context).ok()?;
@@ -437,32 +439,6 @@ impl UnrealEngine {
     }
 }
 
-/// The size of this process's Unreal window, for the camera's aspect ratio.
-fn window_aspect() -> Option<f32> {
-    unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let mut class = [0u16; 32];
-        let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-        if pid == GetCurrentProcessId() && IsWindowVisible(hwnd).as_bool() && String::from_utf16_lossy(&class[..len]) == "UnrealWindow" {
-            *(data.0 as *mut HWND) = hwnd;
-            return BOOL(0);
-        }
-        BOOL(1)
-    }
-    let mut hwnd = HWND::default();
-    unsafe {
-        let _ = EnumWindows(Some(visit), LPARAM(&mut hwnd as *mut HWND as isize));
-        if hwnd.is_invalid() {
-            return None;
-        }
-        let mut rect = RECT::default();
-        GetClientRect(hwnd, &mut rect).ok()?;
-        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        (w > 0 && h > 0).then(|| w as f32 / h as f32)
-    }
-}
-
 impl Engine for UnrealEngine {
     type Cx<'a> = UeCx<'a>;
     type Solid = ObjectTypes;
@@ -478,18 +454,7 @@ impl Engine for UnrealEngine {
 
     unsafe fn camera(&self) -> Option<CameraView> {
         let (location, rotation, fov_x) = self.view()?;
-        let aspect = {
-            // Finding the window means going through every window: once a second is enough.
-            let mut cached = self.aspect.lock().unwrap();
-            match *cached {
-                Some((at, a)) if at.elapsed() < std::time::Duration::from_secs(1) => a,
-                _ => {
-                    let a = window_aspect().unwrap_or(16.0 / 9.0);
-                    *cached = Some((std::time::Instant::now(), a));
-                    a
-                }
-            }
-        };
+        let aspect = self.window.aspect();
         // Unreal keeps the horizontal field of view; the app wants the vertical one.
         let fov_y = 2.0 * ((fov_x.to_radians() / 2.0).tan() / aspect).atan().to_degrees();
         Some(CameraView { position: to_proto(location), forward: dir_to_proto(rotation.forward()), up: dir_to_proto(rotation.up()), fov_y, aspect })
@@ -527,7 +492,7 @@ impl Engine for UnrealEngine {
     unsafe fn with_world<T>(&self, types: ObjectTypes, f: &mut dyn FnMut(&dyn World) -> T) -> Result<T, String> {
         let m = self.members.as_ref().ok_or("the engine's members were not found")?;
         let (Some(line), Some(sphere)) = (m.line_trace.as_ref(), m.sphere_trace.as_ref()) else { return Err("this game has no traces".into()) };
-        Ok(f(&TraceWorld { engine: self, line, sphere, types }))
+        Ok(f(&TraceWorld { engine: self, context: self.trace_context(), line, sphere, types }))
     }
 
     unsafe fn describe_solid(&self, types: [ObjectTypes; 2]) -> String {
@@ -538,6 +503,8 @@ impl Engine for UnrealEngine {
 /// Route checks against the game's collision, through `KismetSystemLibrary` traces.
 struct TraceWorld<'a> {
     engine: &'a UnrealEngine,
+    /// Found once: a check makes hundreds of traces, all in one frame.
+    context: Option<Obj>,
     line: &'a Function,
     sphere: &'a Function,
     types: ObjectTypes,
@@ -550,7 +517,7 @@ const PAST_HIT: f32 = 0.02;
 
 impl TraceWorld<'_> {
     fn hit(&self, from: Vector3, to: Vector3) -> Option<Hit> {
-        let (point, normal, distance) = unsafe { self.engine.trace(self.line, walk_to_ue(from), walk_to_ue(to), None, &self.types) }?;
+        let (point, normal, distance) = unsafe { self.engine.trace(self.line, self.context?, walk_to_ue(from), walk_to_ue(to), None, &self.types) }?;
         Some(Hit { point: ue_to_walk(point), normal_y: dir_to_proto(normal).y, distance: distance / CM as f32 })
     }
 }
@@ -582,7 +549,7 @@ impl World for TraceWorld<'_> {
     }
 
     fn sweep_blocked(&self, from: Vector3, to: Vector3, radius: f32) -> bool {
-        unsafe { self.engine.trace(self.sphere, walk_to_ue(from), walk_to_ue(to), Some(radius * CM as f32), &self.types) }.is_some()
+        self.context.is_some_and(|context| unsafe { self.engine.trace(self.sphere, context, walk_to_ue(from), walk_to_ue(to), Some(radius * CM as f32), &self.types) }.is_some())
     }
 }
 

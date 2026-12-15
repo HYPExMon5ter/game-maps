@@ -1,8 +1,8 @@
 import { Download, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { backend, events, type PackStatus } from '../lib/backend'
+import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { packView } from '../launcher/view'
+import { useMapPacks } from '../state/backendState'
 import { useStore } from '../state/store'
 import { Button } from './controls'
 
@@ -39,13 +39,7 @@ export function MissingMap() {
 
 function MissingPack() {
   const game = useStore((s) => s.game)
-  const [packs, setPacks] = useState<PackStatus[]>([])
-  useEffect(() => {
-    const unlisten = events.mapPacks(setPacks)
-    void backend.mapPacks().then(setPacks)
-    return () => void unlisten.then((f) => f())
-  }, [])
-  const pack = packs.find((p) => p.game_id === game?.id)
+  const pack = useMapPacks().find((p) => p.game_id === game?.id)
   if (!game || !pack || pack.installed) return null
   const view = packView(pack)
   const download = () => void backend.installMapPack(game.id).catch((e: unknown) => logUiError(`could not download the map: ${String(e)}`))

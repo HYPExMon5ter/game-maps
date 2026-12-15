@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_store::StoreExt;
 
 use crate::games::GameEntry;
+use crate::lock;
 
 const STORE_FILE: &str = "app-settings.json";
 const STORE_KEY: &str = "settings";
@@ -190,13 +191,13 @@ impl SettingsState {
 }
 
 pub fn get(app: &AppHandle) -> AppSettings {
-    app.state::<SettingsState>().0.lock().unwrap().clone()
+    lock(&app.state::<SettingsState>().0).clone()
 }
 
 /// The key that opens `game`'s map. For what asks many times a second: nothing else is copied.
 pub fn map_hotkey(app: &AppHandle, game: &GameEntry) -> Option<Hotkey> {
     let state = app.state::<SettingsState>();
-    let settings = state.0.lock().unwrap();
+    let settings = lock(&state.0);
     if let Some(key) = settings.map_hotkeys.get(&game.id) {
         return Some(key.clone());
     }
@@ -209,7 +210,7 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut AppSettings)) -> Result<
     let next = {
         // Held until it's on disk: two changes at once would otherwise save in either
         // order, and the app only goes by a setting once it's saved.
-        let mut current = state.0.lock().unwrap();
+        let mut current = lock(&state.0);
         let mut next = current.clone();
         change(&mut next);
         let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;

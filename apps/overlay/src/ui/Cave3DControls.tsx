@@ -5,7 +5,7 @@ import { Box, Info, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Map3D } from '../lib/map3d'
 import { useStore } from '../state/store'
-import { AUTO_CLIP_ABOVE, useView3D, type Clip } from '../state/view3d'
+import { clipHeight, useView3D, type Clip } from '../state/view3d'
 import { Segmented, Switch } from './controls'
 import { useDismiss } from './useDismiss'
 
@@ -18,8 +18,6 @@ const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py
 export function Cave3DControls({ data }: { data: Map3D }) {
   const { clip, ground, current, tilt, setClip, setGround, focusMesh, tiltTo } = useView3D()
   const up = useStore((s) => s.map?.projection.up ?? 'y')
-  const playerUp = useStore((s) => (s.snapshot?.local?.layer === 'caves' ? (s.snapshot.local.position[up] ?? null) : null))
-  const unitsPerMeter = useStore((s) => s.game?.unitsPerMeter ?? 1)
   const mesh = data.meshes.find((m) => m.id === current) ?? null
   const axis = { x: 0, y: 1, z: 2 }[up]
   const low = mesh ? Math.floor(mesh.min[axis]) : 0
@@ -33,7 +31,9 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const setMode = (mode: Clip['mode']) => {
     if (mode !== 'height') return setClip({ mode })
     // Start the slider where the cut is now, else halfway down the cave in view.
-    const from = clip.mode === 'auto' && playerUp !== null ? playerUp + AUTO_CLIP_ABOVE * unitsPerMeter : (low + high) / 2
+    const { snapshot, game } = useStore.getState()
+    const player = snapshot?.local?.layer === 'caves' ? snapshot.local.position[up] : null
+    const from = (clip.mode === 'auto' ? clipHeight(clip, player, game?.unitsPerMeter ?? 1) : null) ?? (low + high) / 2
     setClip({ mode: 'height', height: Math.round(Math.min(Math.max(from, low), high)) })
   }
 

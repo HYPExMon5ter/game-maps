@@ -89,31 +89,34 @@ impl Creatures {
             Some(l) => l,
             None => *self.layout.insert(ListLayout::of(rt, list).map_err(|e| e.to_string())?),
         };
+        // Squared, as only the order and the radius matter.
         let near = |p: Vector3| {
             let (dx, dy, dz) = (p.x - around.x, p.y - around.y, p.z - around.z);
-            let d = (dx * dx + dy * dy + dz * dz).sqrt();
-            (d <= radius).then_some(d)
+            let d = dx * dx + dy * dy + dz * dz;
+            (d <= radius * radius).then_some(d)
         };
-        let mut found: Vec<(f32, Creature)> = Vec::new();
+        let mut found: Vec<Found> = Vec::new();
         for character in layout.elements(list, MAX_CHARACTERS) {
             if character.is_null() || !unity.is_alive(character) {
                 continue;
             }
-            let transform: *mut ManagedObject = self.transform.get(character);
-            let Ok(p) = unity.position(rt, transform) else { continue };
-            let Some(distance) = near(p) else { continue };
+            // Cheapest first: a field, then where it is, then a call into the game.
             let faction: *mut ManagedObject = self.faction.get(character);
-            let friendly = !faction.is_null() && self.is_friendly.get::<bool>(faction);
-            let dead = rt.invoke(&self.is_dead, character, &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(false);
-            let value: i32 = self.enemy_type.get(character);
-            if dead || friendly {
+            if !faction.is_null() && self.is_friendly.get::<bool>(faction) {
                 continue;
             }
+            let transform: *mut ManagedObject = self.transform.get(character);
+            let Ok(position) = unity.position(rt, transform) else { continue };
+            let Some(distance_sq) = near(position) else { continue };
+            if rt.invoke(&self.is_dead, character, &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(false) {
+                continue;
+            }
+            let value: i32 = self.enemy_type.get(character);
             let (name, kind) = match self.types.iter().find(|t| t.0 == value) {
                 Some(&(_, name, kind)) => (name, kind),
                 None => ("Enemy", CreatureKind::Hostile),
             };
-            found.push((distance, Creature { id: format!("actor:{:x}", character as usize), kind, name: name.into(), position: to_proto(p) }));
+            found.push(Found { distance_sq, id: ("actor", character as usize), kind, name, position });
         }
         if let (Some(boats), Some(position)) = (self.boats, self.boat_position) {
             let list: *mut ManagedObject = boats.get(scene);
@@ -122,17 +125,49 @@ impl Creatures {
                     if boat.is_null() || !unity.is_alive(boat) || self.boat_destroyed.is_some_and(|f| f.get::<bool>(boat)) {
                         continue;
                     }
-                    let p: Vector3 = position.get(boat);
-                    if let Some(distance) = near(p) {
-                        let creature = Creature { id: format!("ship:{:x}", boat as usize), kind: CreatureKind::Hostile, name: "Enemy ship".into(), position: to_proto(p) };
-                        found.push((distance, creature));
+                    let position: Vector3 = position.get(boat);
+                    if let Some(distance_sq) = near(position) {
+                        found.push(Found { distance_sq, id: ("ship", boat as usize), kind: CreatureKind::Hostile, name: "Enemy ship", position });
                     }
                 }
             }
         }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Ok(nearest(found))
+    }
+}
+
+/// One found around the player, before it's known to be among those reported.
+struct Found {
+    distance_sq: f32,
+    /// What its id starts with, and its address.
+    id: (&'static str, usize),
+    kind: CreatureKind,
+    name: &'static str,
+    position: Vector3,
+}
+
+/// The nearest [`MAX_CREATURES`] of `found`, nearest first.
+fn nearest(mut found: Vec<Found>) -> Vec<Creature> {
+    if found.len() > MAX_CREATURES {
+        found.select_nth_unstable_by(MAX_CREATURES, |a, b| a.distance_sq.total_cmp(&b.distance_sq));
         found.truncate(MAX_CREATURES);
-        let found = found.into_iter().map(|(_, c)| c).collect();
-        Ok(found)
+    }
+    found.sort_by(|a, b| a.distance_sq.total_cmp(&b.distance_sq));
+    found.into_iter().map(|f| Creature { id: format!("{}:{:x}", f.id.0, f.id.1), kind: f.kind, name: f.name.into(), position: to_proto(f.position) }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_are_reported_in_order() {
+        // 200 of them, in a jumbled order.
+        let found = (0..200usize)
+            .map(|i| (i * 73) % 200)
+            .map(|d| Found { distance_sq: (d * d) as f32, id: ("actor", d), kind: CreatureKind::Hostile, name: "Enemy", position: Vector3 { x: d as f32, y: 0.0, z: 0.0 } })
+            .collect();
+        let ids: Vec<String> = nearest(found).into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, (0..MAX_CREATURES).map(|d| format!("actor:{d:x}")).collect::<Vec<_>>());
     }
 }

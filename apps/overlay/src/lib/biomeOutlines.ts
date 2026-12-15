@@ -18,7 +18,20 @@ export interface BiomeOutlines {
 /** Shown when a game names no colour for a biome. */
 const FALLBACK_COLOR = '#c8b88a'
 
-export async function loadBiomeOutlines(gameId: string): Promise<BiomeOutlines | null> {
+const loaded = new Map<string, Promise<BiomeOutlines | null>>()
+
+/** A game's biome outlines, or null if its map pack has none. Fetched once for both maps. */
+export function loadBiomeOutlines(gameId: string): Promise<BiomeOutlines | null> {
+  let outlines = loaded.get(gameId)
+  if (!outlines) {
+    outlines = fetchOutlines(gameId)
+    loaded.set(gameId, outlines)
+    outlines.catch(() => loaded.delete(gameId))
+  }
+  return outlines
+}
+
+async function fetchOutlines(gameId: string): Promise<BiomeOutlines | null> {
   const res = await fetch(gameAssetUrl(gameId, 'biomes.json'))
   if (!res.ok) return null
   const outlines = (await res.json()) as BiomeOutlines

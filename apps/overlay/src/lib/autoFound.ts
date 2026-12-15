@@ -9,17 +9,49 @@ export const AUTO_FOUND_RADIUS = 2.5
 export const AUTO_FOUND_HEIGHT = 3
 
 /**
- * Everything `pinsReached` goes by, to tell when asking again can't give another answer:
- * snapshots arrive many times a second, most of them with the player where they were.
- * `found` and `world` are what the caller reads the found pins and their world from.
+ * Everything `pinsReached` goes by, as it was last asked, to tell when asking again can't
+ * give another answer: snapshots arrive many times a second, most of them with the player
+ * where they were. `found` and `world` are what the caller reads the found pins and their
+ * world from. Any step counts, however small: a pin can be edged into range.
  */
-export function reachInputs(pins: Pin[], categories: Category[], found: unknown, world: unknown, local: LocalPlayer, projection: Projection, unitsPerMeter: number): unknown[] {
-  const { x, y, z } = local.position
-  return [x, y, z, local.layer, pins, categories, found, world, projection, unitsPerMeter]
-}
+export class ReachInputs {
+  #x = NaN
+  #y = NaN
+  #z = NaN
+  #layer: unknown
+  #pins: unknown
+  #categories: unknown
+  #found: unknown
+  #world: unknown
+  #projection: unknown
 
-export function sameInputs(a: unknown[], b: unknown[]): boolean {
-  return a.length === b.length && a.every((v, i) => v === b[i])
+  /** Whether these differ from the last ones, which they then become. */
+  changed(pins: Pin[], categories: Category[], found: unknown, world: unknown, local: LocalPlayer, projection: Projection): boolean {
+    const { x, y, z } = local.position
+    if (
+      x === this.#x &&
+      y === this.#y &&
+      z === this.#z &&
+      local.layer === this.#layer &&
+      pins === this.#pins &&
+      categories === this.#categories &&
+      found === this.#found &&
+      world === this.#world &&
+      projection === this.#projection
+    ) {
+      return false
+    }
+    this.#x = x
+    this.#y = y
+    this.#z = z
+    this.#layer = local.layer
+    this.#pins = pins
+    this.#categories = categories
+    this.#found = found
+    this.#world = world
+    this.#projection = projection
+    return true
+  }
 }
 
 /** The pins that can be marked found by passing them, of the lists last asked about. */
@@ -51,10 +83,12 @@ export function pinsReached(
   const height = AUTO_FOUND_HEIGHT * unitsPerMeter
   const { east, north, up } = projection
   const p = local.position
+  const layer = local.layer === 'caves' ? 'caves' : 'surface'
   return passablePins(pins, categories).filter((pin) => {
-    if (found.has(pin.id)) return false
-    if ((pin.layer ?? 'surface') !== (local.layer === 'caves' ? 'caves' : 'surface')) return false
+    // Where it is first: that alone rules out nearly all of them.
     const q = pin.position
-    return Math.hypot(q[east] - p[east], q[north] - p[north]) <= radius && Math.abs(q[up] - p[up]) <= height
+    const de = q[east] - p[east]
+    const dn = q[north] - p[north]
+    return de * de + dn * dn <= radius * radius && Math.abs(q[up] - p[up]) <= height && (pin.layer ?? 'surface') === layer && !found.has(pin.id)
   })
 }

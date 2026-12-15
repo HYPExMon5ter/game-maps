@@ -85,14 +85,22 @@ struct Region {
     seen_ms: u64,
 }
 
-/// The regions seen last, and which of them the next one replaces.
+impl Region {
+    fn holds(&self, addr: usize, end: usize, now: u64) -> bool {
+        addr >= self.start && end <= self.end && now.saturating_sub(self.seen_ms) <= REGION_TTL_MS
+    }
+}
+
+/// The regions seen last, which of them the next one replaces, and which the last read was
+/// in: the next is mostly in the same one.
 struct Regions {
     seen: [Region; CACHED_REGIONS],
     next: usize,
+    last: usize,
 }
 
 thread_local! {
-    static REGIONS: RefCell<Regions> = const { RefCell::new(Regions { seen: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0 }) };
+    static REGIONS: RefCell<Regions> = const { RefCell::new(Regions { seen: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0, last: 0 }) };
 }
 
 fn now_ms() -> u64 {
@@ -108,24 +116,39 @@ pub fn readable(addr: usize, len: usize) -> bool {
     let now = now_ms();
     // Looked at where it is: this runs for every pointer followed, thousands of times a
     // walk, and the list is too big to copy out and back each time.
-    REGIONS.with_borrow_mut(|regions| {
-        if regions.seen.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
+    REGIONS.with(|regions| {
+        // Taken only if a panic left it that way: the system is asked each time then.
+        let Ok(mut regions) = regions.try_borrow_mut() else { return query_range(addr, end, |_, _| {}) };
+        let regions = &mut *regions;
+        if regions.seen[regions.last].holds(addr, end, now) {
             return true;
         }
-        let mut at = addr;
-        while at < end {
-            let mut info = MEMORY_BASIC_INFORMATION::default();
-            let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
-            if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) != 0 || info.Protect.0 == 0 {
-                return false;
-            }
-            let region_end = info.BaseAddress as usize + info.RegionSize;
-            regions.seen[regions.next] = Region { start: info.BaseAddress as usize, end: region_end, seen_ms: now };
-            regions.next = (regions.next + 1) % CACHED_REGIONS;
-            at = region_end;
+        if let Some(i) = regions.seen.iter().position(|r| r.holds(addr, end, now)) {
+            regions.last = i;
+            return true;
         }
-        true
+        query_range(addr, end, |start, region_end| {
+            regions.seen[regions.next] = Region { start, end: region_end, seen_ms: now };
+            regions.last = regions.next;
+            regions.next = (regions.next + 1) % CACHED_REGIONS;
+        })
     })
+}
+
+/// Whether `addr..end` is readable, asking the system; `found` hears of each region there.
+fn query_range(addr: usize, end: usize, mut found: impl FnMut(usize, usize)) -> bool {
+    let mut at = addr;
+    while at < end {
+        let mut info = MEMORY_BASIC_INFORMATION::default();
+        let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+        if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) != 0 || info.Protect.0 == 0 {
+            return false;
+        }
+        let region_end = info.BaseAddress as usize + info.RegionSize;
+        found(info.BaseAddress as usize, region_end);
+        at = region_end;
+    }
+    true
 }
 
 /// Reads a `T` at `addr` if the memory is there.

@@ -235,6 +235,8 @@ pub struct Valheim {
     localization: Option<Localization>,
     /// One layout serves every `List<T>` of reference types.
     list_layout: Option<ListLayout>,
+    /// `_items` and `_size` of `ZNet`'s list of players, a `List<T>` of structs.
+    player_list: Option<(Field, Field)>,
     notes: Vec<String>,
 
     /// Localized names by the game's text keys.
@@ -242,6 +244,8 @@ pub struct Valheim {
     /// A player has been seen in the current world (they're away while respawning).
     spawned: bool,
     game_world: Option<GameWorld>,
+    /// `m_uid` of `game_world`.
+    game_world_uid: Option<i64>,
     session: Option<MultiplayerSession>,
     environment: Option<Environment>,
     others: Vec<RemotePlayer>,
@@ -435,10 +439,12 @@ impl Valheim {
             input,
             localization,
             list_layout: None,
+            player_list: None,
             notes,
             names: HashMap::new(),
             spawned: false,
             game_world: None,
+            game_world_uid: None,
             session: None,
             environment: None,
             others: Vec::new(),
@@ -543,13 +549,8 @@ impl Valheim {
         Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None })
     }
 
-    /// The id of the world that's loaded right now (see [`Valheim::read_world`]).
-    unsafe fn live_world_id(&self, cx: &Cx) -> Option<String> {
-        self.read_world(cx, std::ptr::null_mut()).map(|(world, _)| world.id)
-    }
-
-    /// The world that's loaded, and the session that goes with it.
-    unsafe fn read_world(&self, cx: &Cx, player: *mut ManagedObject) -> Option<(GameWorld, Option<MultiplayerSession>)> {
+    /// `ZNet` and the world that's loaded right now.
+    unsafe fn live_world(&self, cx: &Cx) -> Option<(*mut ManagedObject, *mut ManagedObject)> {
         if let Some(field) = self.net.game {
             if !cx.unity.is_alive(cx.rt.static_value(field)) {
                 return None;
@@ -557,9 +558,17 @@ impl Valheim {
         }
         let net = self.net(cx)?;
         let world: *mut ManagedObject = cx.rt.static_value(self.net.world);
-        if world.is_null() || self.world_fields.menu.is_some_and(|f| f.get::<bool>(world)) {
-            return None;
-        }
+        (!world.is_null() && !self.world_fields.menu.is_some_and(|f| f.get::<bool>(world))).then_some((net, world))
+    }
+
+    /// `m_uid` of the world that's loaded right now.
+    unsafe fn live_world_uid(&self, cx: &Cx) -> Option<i64> {
+        self.live_world(cx).map(|(_, world)| self.world_fields.uid.get(world))
+    }
+
+    /// The world that's loaded, with its `m_uid`, and the session that goes with it.
+    unsafe fn read_world(&self, cx: &Cx, player: *mut ManagedObject) -> Option<(i64, GameWorld, Option<MultiplayerSession>)> {
+        let (net, world) = self.live_world(cx)?;
         let uid: i64 = self.world_fields.uid.get(world);
         let seed: i32 = self.world_fields.seed.map_or(0, |f| f.get(world));
         let name = self.world_fields.name.and_then(|f| read_string(f.get(world))).filter(|n| !n.is_empty());
@@ -575,7 +584,7 @@ impl Valheim {
             id: format!("{uid:x}-{seed:x}"),
             player_name: if player.is_null() { None } else { self.player_name(cx, player) },
         });
-        Some((GameWorld { id: format!("world-{uid}"), name, kind }, session))
+        Some((uid, GameWorld { id: world_id(uid), name, kind }, session))
     }
 
     unsafe fn read_environment(&self, cx: &Cx) -> Option<Environment> {
@@ -599,7 +608,6 @@ impl Valheim {
     }
 
     unsafe fn refresh_remote(&mut self, cx: &Cx, player: *mut ManagedObject) {
-        let local_name = self.player_name(cx, player);
         let mut others: Vec<RemotePlayer> = Vec::new();
         let loaded = self.player.all.as_ref().and_then(|m| cx.rt.invoke(m, std::ptr::null_mut(), &mut []).ok()).unwrap_or(std::ptr::null_mut());
         for other in self.list(cx, loaded, MAX_ENTITIES) {
@@ -612,9 +620,13 @@ impl Valheim {
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
             others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, position: to_proto(position), forward });
         }
-        for (name, position) in self.far_players(cx) {
-            if Some(&name) != local_name.as_ref() && !others.iter().any(|o| o.name == name) {
-                others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, position, forward: None });
+        // Nobody else is in a world that isn't open to anyone.
+        if self.game_world.as_ref().is_none_or(|w| w.kind != WorldKind::SinglePlayer) {
+            let local_name = self.player_name(cx, player);
+            for (name, position) in self.far_players(cx) {
+                if Some(&name) != local_name.as_ref() && !others.iter().any(|o| o.name == name) {
+                    others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, position, forward: None });
+                }
             }
         }
         if !self.logged_first_scan {
@@ -625,11 +637,13 @@ impl Valheim {
     }
 
     /// Everyone in the world who shares their position, from `ZNet`'s list of players.
-    unsafe fn far_players(&self, cx: &Cx) -> Vec<(String, Vec3)> {
+    unsafe fn far_players(&mut self, cx: &Cx) -> Vec<(String, Vec3)> {
         let (Some(fields), Some(method), Some(net)) = (&self.player_info, &self.net.player_list, self.net(cx)) else { return Vec::new() };
-        let Ok(list) = cx.rt.invoke(method, net, &mut []) else { return Vec::new() };
-        let Some(class) = (!list.is_null()).then(|| cx.rt.class_of(list)).flatten() else { return Vec::new() };
-        let (Ok(items), Ok(size)) = (cx.rt.field(class, "_items"), cx.rt.field(class, "_size")) else { return Vec::new() };
+        let Some(list) = cx.rt.invoke(method, net, &mut []).ok().filter(|l| !l.is_null()) else { return Vec::new() };
+        if self.player_list.is_none() {
+            self.player_list = cx.rt.class_of(list).and_then(|class| Some((cx.rt.field(class, "_items").ok()?, cx.rt.field(class, "_size").ok()?)));
+        }
+        let Some((items, size)) = self.player_list else { return Vec::new() };
         let array: *mut ManagedObject = items.get(list);
         if array.is_null() {
             return Vec::new();
@@ -639,10 +653,11 @@ impl Valheim {
         (0..array.len)
             .filter_map(|i| {
                 let info = array.element(i);
-                let position: Vector3 = fields.position.get_inline(info);
-                let shared: bool = fields.public_position.get_inline(info);
-                let name = read_string(fields.name.get_inline(info))?;
-                (shared && !name.is_empty() && to_proto(position) != Vec3::ZERO).then(|| (name, to_proto(position)))
+                let position = to_proto(fields.position.get_inline::<Vector3>(info));
+                if !fields.public_position.get_inline::<bool>(info) || position == Vec3::ZERO {
+                    return None;
+                }
+                read_string(fields.name.get_inline(info)).filter(|name| !name.is_empty()).map(|name| (name, position))
             })
             .collect()
     }
@@ -730,6 +745,9 @@ impl Valheim {
         let (Some(map), Some(fields)) = (&self.minimap, &self.pin_fields) else { return Err("the map is unavailable".into()) };
         let (Some((add, author_class)), Some(remove)) = (map.add_pin.clone(), map.remove_pin.clone()) else { return Err("pins are unavailable in this game version".into()) };
         let minimap: *mut ManagedObject = cx.rt.static_value(map.instance);
+        if !cx.unity.is_alive(minimap) {
+            return Err("the map isn't there".into());
+        }
         let list_field = map.pins;
         let (kind_f, position_f) = (fields.kind, fields.position);
         let existing: Vec<(*mut ManagedObject, Vec3)> = self
@@ -818,9 +836,7 @@ impl Valheim {
             let array = cx.rt.field(class, "m_array").map_err(|e| e.to_string())?;
             Ok(read_value_array::<u32>(array.get(bits), usize::MAX))
         };
-        let own = words(m.explored.get(minimap))?;
-        let others = words(m.explored_others.get(minimap))?;
-        Ok(own.iter().zip(others.iter().chain(std::iter::repeat(&0))).flat_map(|(a, b)| (a | b).to_le_bytes()).collect())
+        Ok(either(&words(m.explored.get(minimap))?, &words(m.explored_others.get(minimap))?))
     }
 
     /// The game has built its map and loaded the character's pins.
@@ -934,11 +950,23 @@ fn most_pressing<T>(mut found: Vec<(f32, CreatureKind, T)>, limit: usize) -> Vec
     found.into_iter().map(|(_, kind, creature)| (kind, creature)).collect()
 }
 
+/// The app's id for the world with this `m_uid`.
+fn world_id(uid: i64) -> String {
+    format!("world-{uid}")
+}
+
 fn same_spot(a: Vec3, b: Vec3) -> bool {
     (a.x - b.x).abs() < SAME_PIN_METERS && (a.z - b.z).abs() < SAME_PIN_METERS
 }
 
-/// Copies a `Dictionary<,>.ValueCollection` or `KeyCollection` into a new `T[]`.
+/// Two sets of bits packed in words, together, as bytes. Either may be the longer one.
+fn either(a: &[u32], b: &[u32]) -> Vec<u8> {
+    let word = |words: &[u32], i: usize| words.get(i).copied().unwrap_or(0);
+    (0..a.len().max(b.len())).flat_map(|i| (word(a, i) | word(b, i)).to_le_bytes()).collect()
+}
+
+/// Copies a `Dictionary<,>.ValueCollection` or `KeyCollection` into a new `T[]`, of which
+/// the caller gets to use up to `max`.
 ///
 /// # Safety
 /// `collection` must hold `element`s, and the array is only kept alive by the stack.
@@ -949,13 +977,14 @@ unsafe fn copy_collection(rt: &Runtime, collection: *mut ManagedObject, element:
     let class = rt.class_of(collection).ok_or("no collection")?;
     let count_method = rt.method(class, "get_Count", 0).map_err(|e| e.to_string())?;
     let count: i32 = rt.unbox(rt.invoke(&count_method, collection, &mut []).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let count = (count.max(0) as usize).min(max);
+    // Room for all of it, however much of it is used: the game copies everything or nothing.
+    let count = count.max(0) as usize;
     let copy = rt.method(class, "CopyTo", 2).map_err(|e| e.to_string())?;
     let array = rt.new_array(element, count).map_err(|e| e.to_string())?;
     let mut index = 0i32;
     let mut args = [array.object as *mut c_void, &mut index as *mut i32 as *mut c_void];
     rt.invoke(&copy, collection, &mut args).map_err(|e| e.to_string())?;
-    Ok((array, count))
+    Ok((array, count.min(max)))
 }
 
 /// The entries of `ZoneSystem.m_locationIcons`, a `Dictionary<Vector3, string>`.
@@ -1037,7 +1066,7 @@ impl Provider for Valheim {
         // What's read is filed under the world the app was last told of. The game may be
         // in another by now, which snapshots only catch up with every so often: nothing is
         // read until they have.
-        if self.live_world_id(cx) != self.game_world.as_ref().map(|w| w.id.clone()) {
+        if self.live_world_uid(cx) != self.game_world_uid {
             return None;
         }
         let wishbone = self.wearing_wishbone(player);
@@ -1052,7 +1081,8 @@ impl Provider for Valheim {
         if self.last_world_refresh.is_none_or(|t| now - t >= WORLD_REFRESH) {
             self.last_world_refresh = Some(now);
             let read = self.read_world(cx, player);
-            let (world, session) = read.map_or((None, None), |(w, s)| (Some(w), s));
+            let (uid, world, session) = read.map_or((None, None, None), |(uid, w, s)| (Some(uid), Some(w), s));
+            self.game_world_uid = uid;
             if session != self.session {
                 self.notes.push(match &session {
                     // Never the id: it's the room's password, and logs get shared.
@@ -1220,7 +1250,7 @@ impl Provider for Valheim {
     unsafe fn read_world_map(&mut self, cx: &Cx, world: &str, terrain: bool) -> Result<WorldMapCapture, String> {
         // Which world it is comes first, read now (what snapshots report is a moment old):
         // another one will never have this one's map, however long the app asks.
-        let loaded = self.live_world_id(cx);
+        let loaded = self.live_world_uid(cx).map(world_id);
         if loaded.as_deref().is_some_and(|id| id != world) {
             return Err(WORLD_MAP_OTHER_WORLD.into());
         }
@@ -1305,8 +1335,15 @@ mod tests {
 
     use game_maps_protocol::CreatureKind;
 
-    use super::{most_pressing, Valheim};
+    use super::{either, most_pressing, Valheim};
     use crate::provider::Provider;
+
+    #[test]
+    fn what_others_explored_counts_past_the_end_of_your_own() {
+        assert_eq!(either(&[1], &[2, 0x0100_0000]), [3, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(either(&[1, 5], &[2]), [3, 0, 0, 0, 5, 0, 0, 0]);
+        assert_eq!(either(&[7], &[]), [7, 0, 0, 0]);
+    }
 
     #[test]
     fn with_too_many_creatures_around_the_hostile_and_the_near_are_kept() {

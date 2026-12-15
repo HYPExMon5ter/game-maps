@@ -45,7 +45,8 @@ pub struct LoadedZone {
 
 struct Job {
     zone: usize,
-    container: *mut ManagedObject,
+    /// Weak, as the job outlasts the frame it starts in and the zone can unload meanwhile.
+    container: WeakRef,
     count: i32,
     next: i32,
     found: Vec<(&'static str, &'static str, Vec3)>,
@@ -93,8 +94,14 @@ impl Scanner {
         self.last_step.is_none_or(|t| t.elapsed() >= STEP)
     }
 
-    /// One step of reading. `loaded` lists the zones the game has loaded now; the one
-    /// nearest `around` that's due goes first.
+    /// The zone that's being read: the only one the next step needs to hear of.
+    pub fn reading(&self) -> Option<usize> {
+        self.job.as_ref().map(|j| j.zone)
+    }
+
+    /// One step of reading. `loaded` lists the zones the game has loaded now (only the one
+    /// that's being [`reading`](Self::reading) will do); the one nearest `around` that's due
+    /// goes first.
     ///
     /// # Safety
     /// Main thread only; `loaded` must hold live transforms.
@@ -104,7 +111,7 @@ impl Scanner {
             return None;
         }
         self.last_step = Some(now);
-        if self.job.as_ref().is_some_and(|j| !loaded.iter().any(|z| z.index == j.zone && z.container == j.container)) {
+        if self.job.as_ref().is_some_and(|j| !loaded.iter().any(|z| z.index == j.zone && z.container == j.container.get())) {
             // Unloaded while being read: start over next time it loads.
             self.job = None;
         }
@@ -112,9 +119,9 @@ impl Scanner {
             let due = loaded
                 .iter()
                 .filter(|z| self.scanned.get(&z.index).is_none_or(|t| now - *t >= RESCAN))
-                .min_by(|a, b| distance(a.center, around).total_cmp(&distance(b.center, around)))?;
+                .min_by(|a, b| distance_sq(a.center, around).total_cmp(&distance_sq(b.center, around)))?;
             let count = self.child_count(cx, due.container)?;
-            self.job = Some(Job { zone: due.index, container: due.container, count: count.clamp(0, MAX_CHILDREN), next: 0, found: Vec::new(), spawners: Vec::new() });
+            self.job = Some(Job { zone: due.index, container: cx.rt.weak_ref(due.container)?, count: count.clamp(0, MAX_CHILDREN), next: 0, found: Vec::new(), spawners: Vec::new() });
         }
         let started = Instant::now();
         let outcome = self.step(cx);
@@ -149,7 +156,8 @@ impl Scanner {
     /// Reads the next batch.
     unsafe fn step(&mut self, cx: &Cx) -> Step {
         let Some(job) = self.job.as_mut() else { return Step::Done };
-        if !cx.unity.is_alive(job.container) {
+        let container = job.container.get();
+        if !cx.unity.is_alive(container) {
             return Step::Aborted;
         }
         let end = (job.next + BATCH).min(job.count);
@@ -157,10 +165,9 @@ impl Scanner {
             let mut index = job.next;
             job.next += 1;
             let mut args = [&mut index as *mut i32 as *mut c_void];
-            let Ok(child) = cx.rt.invoke(&self.transform.child, job.container, &mut args) else {
+            let Ok(child) = cx.rt.invoke(&self.transform.child, container, &mut args) else {
                 // If the container shrank cleanly below `index`, we reached the end;
                 // otherwise an error mid-scan would commit a truncated zone.
-                let container = job.container;
                 let actual = self.child_count(cx, container);
                 return if actual.is_some_and(|c| index >= c) { Step::Done } else { Step::Aborted };
             };
@@ -183,11 +190,8 @@ enum Step {
     Aborted,
 }
 
-fn distance(a: Vec3, b: Vec3) -> f32 {
-    (a.x - b.x).hypot(a.z - b.z)
-}
-
-fn distance_sq(a: Vec3, b: Vec3) -> f32 {
+/// How far apart two spots are on the map, squared.
+pub fn distance_sq(a: Vec3, b: Vec3) -> f32 {
     let (dx, dz) = (a.x - b.x, a.z - b.z);
     dx * dx + dz * dz
 }

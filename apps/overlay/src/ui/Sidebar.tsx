@@ -1,13 +1,14 @@
 import { BiomeTools } from './BiomeTools'
 import { MapPinPlus, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { customPinAtPlayer, flyToPin } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
 import { iconUrl, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
 import { glyphColor } from '../map/badges'
 import { groundDistance } from '../lib/projection'
-import { PinSearch } from '../lib/search'
+import { logUiError } from '../lib/errors'
+import type { searchPins } from '../lib/search'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { CategoryMatches, CategoryTree, OnlyBanner } from './CategoryTree'
 import { Button, Switch } from './controls'
@@ -18,21 +19,28 @@ import { useSettings } from '../settings/store'
 
 const MAX_SEARCH_RESULTS = 200
 
-/** Retains the built MiniSearch index for a pin list so clearing search doesn't rebuild 10k pins. */
-const searchIndexCache = new WeakMap<Pin[], WeakMap<Category[], PinSearch>>()
+type SearchPins = typeof searchPins
 
-function getPinSearch(pins: Pin[], categories: Category[]): PinSearch {
-  let byCat = searchIndexCache.get(pins)
-  if (!byCat) {
-    byCat = new WeakMap()
-    searchIndexCache.set(pins, byCat)
-  }
-  let index = byCat.get(categories)
-  if (!index) {
-    index = new PinSearch(pins, categories)
-    byCat.set(categories, index)
-  }
-  return index
+/** The search itself, loaded once something is searched for. */
+let loadedSearch: SearchPins | null = null
+
+function useSearchPins(wanted: boolean): SearchPins | null {
+  const [search, setSearch] = useState<SearchPins | null>(() => loadedSearch)
+  useEffect(() => {
+    if (!wanted || search) return
+    let cancelled = false
+    import('../lib/search').then(
+      (m) => {
+        loadedSearch = m.searchPins
+        if (!cancelled) setSearch(() => m.searchPins)
+      },
+      (e: unknown) => logUiError(`could not load the search: ${String(e)}`),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [wanted, search])
+  return search
 }
 
 /** Highlights the first matching query term inside `text` without regex escaping overhead. */
@@ -107,9 +115,10 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
 
   const friendPins = useStore((s) => s.friendPins)
   const pins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
-  // Lazily build MiniSearch on first search and retain it in a WeakMap while pins/categories stay identical.
-  const searching = query.trim().length > 0
-  const index = useMemo(() => (game && searching ? getPinSearch(pins, game.categories) : null), [pins, game, searching])
+  const ownPins = useMemo(() => [...customPins, ...friendPins], [customPins, friendPins])
+  // Typing comes first: the results follow a moment later when there are many.
+  const searched = useDeferredValue(query)
+  const searchPins = useSearchPins(query.trim().length > 0)
   const hiddenByFog = usePinFog()
   const gameMarkers = useStore((s) => {
     const markers = s.snapshot?.markers
@@ -118,10 +127,11 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
     for (let i = 0; i < markers.length; i++) if (markers[i].kind !== 'companion') n++
     return n
   })
+  const gameCategories = game?.categories
   const search = useMemo(() => {
-    if (!index || !query.trim()) return null
+    if (!searchPins || !gameCategories || !searched.trim()) return null
     const matches: Pin[] = []
-    for (const id of index.search(query)) {
+    for (const id of searchPins(gamePins, ownPins, gameCategories, searched)) {
       const p = pinById(pins, id)
       if (p) matches.push(p)
     }
@@ -131,7 +141,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
       total: shown.length,
       unexplored: matches.length - shown.length,
     }
-  }, [index, query, pins, hiddenByFog])
+  }, [searchPins, searched, gamePins, ownPins, gameCategories, pins, hiddenByFog])
   const results = search?.results ?? null
   const rawActive = activeState.query === query ? activeState.index : 0
   const clampedActive = results && results.length > 0 ? Math.min(rawActive, results.length - 1) : 0

@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 use std::ffi::{c_void, CString};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 mod backend;
 mod il2cpp;
@@ -84,7 +84,16 @@ impl std::fmt::Display for BackendKind {
 pub struct Runtime {
     backend: Box<dyn Backend>,
     kind: BackendKind,
-    classes: Mutex<HashMap<(String, String), usize>>,
+    /// Classes found, by namespace and then name, so looking one up allocates nothing.
+    classes: Mutex<HashMap<String, HashMap<String, usize>>>,
+    /// `System.Enum.ToString()`, once asked for.
+    enum_to_string: OnceLock<Option<Method>>,
+}
+
+/// Locks `mutex`, also after a panic while it was held: panics are caught where the game
+/// calls in, and one mustn't turn every later call into another.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Runtime {
@@ -99,7 +108,7 @@ impl Runtime {
             Err(Error::NoRuntime) => (Box::new(mono::Mono::load()?), BackendKind::Mono),
             Err(e) => return Err(e),
         };
-        Ok(Self { backend, kind, classes: Mutex::new(HashMap::new()) })
+        Ok(Self { backend, kind, classes: Mutex::new(HashMap::new()), enum_to_string: OnceLock::new() })
     }
 
     pub fn kind(&self) -> BackendKind {
@@ -116,8 +125,7 @@ impl Runtime {
     /// Finds a class by namespace (may be empty) and name across all loaded assemblies.
     /// Nested types use `Outer/Inner` as `name`.
     pub fn class(&self, namespace: &str, name: &str) -> Result<Class> {
-        let key = (namespace.to_owned(), name.to_owned());
-        if let Some(&ptr) = self.classes.lock().unwrap().get(&key) {
+        if let Some(&ptr) = lock(&self.classes).get(namespace).and_then(|names| names.get(name)) {
             return Ok(Class(ptr as Ptr));
         }
         let full = if namespace.is_empty() { name.to_owned() } else { format!("{namespace}.{name}") };
@@ -146,7 +154,7 @@ impl Runtime {
             })
         };
         let class = found.ok_or_else(not_found)?;
-        self.classes.lock().unwrap().insert(key, class as usize);
+        lock(&self.classes).entry(namespace.to_owned()).or_default().insert(name.to_owned(), class as usize);
         Ok(Class(class))
     }
 
@@ -228,6 +236,26 @@ impl Runtime {
         }
         if p.is_null() {
             return Err(Error::IcallNotFound(name.into()));
+        }
+        Ok(std::mem::transmute_copy::<*const c_void, F>(&p))
+    }
+
+    /// [`Runtime::icall`], but only for a method the engine declares with exactly these
+    /// parameter types: engine versions change what their internal calls take, and one that
+    /// did is for the caller's fallback.
+    ///
+    /// # Safety
+    /// `F` must be a function pointer type matching an internal call with these parameters.
+    pub(crate) unsafe fn exact_icall<F: Copy>(&self, class: &str, method: &str, params: &[&str]) -> Result<F> {
+        assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<*const c_void>());
+        let m = self.method_with_params(self.class("UnityEngine", class)?, method, params)?;
+        let mut p = self.backend.icall_for_method(m.ptr);
+        if p.is_null() {
+            let name = format!("UnityEngine.{class}::{method}({})", params.join(","));
+            p = self.backend.icall_by_name(&name);
+            if p.is_null() {
+                return Err(Error::IcallNotFound(name));
+            }
         }
         Ok(std::mem::transmute_copy::<*const c_void, F>(&p))
     }
@@ -345,11 +373,7 @@ impl Runtime {
         match self.class_name(class).as_str() {
             "String" => read_string(boxed),
             "Guid" => {
-                let b = std::slice::from_raw_parts(self.backend.unbox(boxed as Ptr) as *const u8, 16);
-                // System.Guid's first three fields are little-endian.
-                let (a, c, d) = (u32::from_le_bytes([b[0], b[1], b[2], b[3]]), u16::from_le_bytes([b[4], b[5]]), u16::from_le_bytes([b[6], b[7]]));
-                let rest: String = b[8..].iter().map(|x| format!("{x:02x}")).collect();
-                Some(format!("{a:08x}-{c:04x}-{d:04x}-{}-{}", &rest[..4], &rest[4..]))
+                Some(guid_text(*(self.backend.unbox(boxed as Ptr) as *const [u8; 16])))
             }
             _ => None,
         }
@@ -364,8 +388,8 @@ impl Runtime {
         if boxed.is_null() {
             return None;
         }
-        let to_string = self.method(self.class("System", "Enum").ok()?, "ToString", 0).ok()?;
-        read_string(self.invoke(&to_string, boxed, &mut []).ok()?)
+        let to_string = self.enum_to_string.get_or_init(|| self.method(self.class("System", "Enum").ok()?, "ToString", 0).ok()).as_ref()?;
+        read_string(self.invoke(to_string, boxed, &mut []).ok()?)
     }
 
     /// Allocates a managed array `T[len]` where `element` is `T`. The array is only
@@ -443,7 +467,7 @@ impl Runtime {
 
     /// Allocates a managed string.
     pub fn new_string(&self, s: &str) -> *mut ManagedObject {
-        let c = CString::new(s.replace('\0', "")).unwrap();
+        let c = CString::new(s).unwrap_or_else(|_| CString::new(s.replace('\0', "")).expect("no NUL is left"));
         unsafe { self.backend.new_string(&c) as *mut ManagedObject }
     }
 
@@ -680,6 +704,37 @@ pub unsafe fn read_object_array(array: *mut ManagedObject, max_len: usize) -> Ve
     }
     let base = array as *const u8;
     let len = (*(base.add(layout::ARRAY_LENGTH) as *const usize)).min(max_len);
-    let data = base.add(layout::ARRAY_DATA) as *const *mut ManagedObject;
-    (0..len).map(|i| *data.add(i)).collect()
+    std::slice::from_raw_parts(base.add(layout::ARRAY_DATA) as *const *mut ManagedObject, len).to_vec()
+}
+
+/// A `System.Guid` the way .NET writes it. Its first three fields are little-endian.
+fn guid_text(b: [u8; 16]) -> String {
+    let (a, c, d) = (u32::from_le_bytes([b[0], b[1], b[2], b[3]]), u16::from_le_bytes([b[4], b[5]]), u16::from_le_bytes([b[6], b[7]]));
+    let rest = u64::from_be_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
+    format!("{a:08x}-{c:04x}-{d:04x}-{:04x}-{:012x}", rest >> 48, rest & 0xFFFF_FFFF_FFFF)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guids_read_as_dotnet_writes_them() {
+        let bytes = [0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66, 0x08, 0x99, 0x0a, 0xbb, 0xcc, 0xdd, 0xee, 0x0f];
+        assert_eq!(guid_text(bytes), "00112233-4455-6677-0899-0abbccddee0f");
+    }
+
+    /// A managed array of 8-byte elements: header, bounds, length, then the elements.
+    fn array(elements: &[usize]) -> Vec<usize> {
+        [&[0, 0, 0, elements.len()], elements].concat()
+    }
+
+    #[test]
+    fn object_arrays_are_read_up_to_the_limit() {
+        let a = array(&[0x10, 0x20, 0x30]);
+        let read = |max| unsafe { read_object_array(a.as_ptr() as *mut ManagedObject, max) }.into_iter().map(|p| p as usize).collect::<Vec<_>>();
+        assert_eq!(read(usize::MAX), [0x10, 0x20, 0x30]);
+        assert_eq!(read(2), [0x10, 0x20]);
+        assert!(unsafe { read_object_array(std::ptr::null_mut(), 5) }.is_empty());
+    }
 }

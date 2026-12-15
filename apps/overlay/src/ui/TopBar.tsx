@@ -1,11 +1,13 @@
 import { Crosshair, Layers, LocateFixed, Move, PanelLeftClose, PanelLeftOpen, PictureInPicture2, Settings, Undo2, Users, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { centerOnPlayer, teleportBack } from '../lib/actions'
 import { backend } from '../lib/backend'
-import { compassReading, formatDistance } from '../lib/compass'
+import { formatDistance } from '../lib/compass'
 import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
-import { movers, moversCount } from '../lib/movers'
+import { findMover, movers, moversCount } from '../lib/movers'
+import { groundDistance } from '../lib/projection'
 import { useSyncStore } from '../lib/sync/sync'
 import { CONNECTION_LABELS, connectionOf } from '../lib/together'
 import { useCanTeleport } from '../lib/teleport'
@@ -84,46 +86,55 @@ function PlayersMenu() {
   )
 }
 
-/** The open players menu: where everyone is, kept current with every snapshot. */
+/** The open players menu. The list only changes with who's there; each row follows its own. */
 function PlayersList({ onClose }: { onClose: () => void }) {
-  const snapshot = useStore((s) => s.snapshot)
-  const others = useMemo(() => movers(snapshot), [snapshot])
-  const local = snapshot?.local ?? null
-  const map = useStore((s) => s.map)
-  const game = useStore((s) => s.game)
+  const ids = useStore(useShallow((s) => movers(s.snapshot).map((m) => m.id)))
+  return (
+    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[280px] cursor-default overflow-y-auto rounded-xl p-1.5">
+      {ids.map((id) => (
+        <PlayerRow key={id} id={id} onClose={onClose} />
+      ))}
+    </div>
+  )
+}
+
+function PlayerRow({ id, onClose }: { id: string; onClose: () => void }) {
   const units = useSettings((s) => s.ui.units)
+  const row = useStore(
+    useShallow((s) => {
+      const m = findMover(s.snapshot, id)
+      if (!m) return null
+      const local = s.snapshot?.local
+      const distance = local && s.map && s.game ? formatDistance(groundDistance(s.map.projection, local.position, m.position) / s.game.unitsPerMeter, units) : null
+      return { name: m.name, kind: m.kind, color: m.color, distance }
+    }),
+  )
   const selectLive = useStore((s) => s.selectLive)
   const peers = useSyncStore((s) => s.peers)
   const inRoom = useSyncStore((s) => s.session !== null)
+  if (!row) return null
+  const connection = row.kind === 'player' && inRoom ? connectionOf(row, Object.values(peers)) : null
   return (
-    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[280px] cursor-default overflow-y-auto rounded-xl p-1.5">
-      {others.map((o) => {
-        const r = local && map && game ? compassReading(map.projection, local, o.position, game.unitsPerMeter) : null
-        const connection = o.kind === 'player' && inRoom ? connectionOf(o, Object.values(peers)) : null
-        return (
-          <div key={o.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-panel-raised">
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              title="Show details"
-              onClick={() => {
-                selectLive(o.id)
-                onClose()
-              }}
-            >
-              <span className="size-3 shrink-0 rounded-full ring-2 ring-white" style={{ background: o.color }} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px]">{o.name}</span>
-                {r && <span className="block text-[11px] text-ink-faint">{formatDistance(r.distance, units)}</span>}
-                {connection && (
-                  <span className={`block text-[11px] ${connection === 'connected' ? 'text-live' : connection === 'outdated' ? 'text-danger' : 'text-ink-faint'}`}>{CONNECTION_LABELS[connection]}</span>
-                )}
-              </span>
-            </button>
-            <LiveActions entity={o} compact />
-          </div>
-        )
-      })}
+    <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-panel-raised">
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        title="Show details"
+        onClick={() => {
+          selectLive(id)
+          onClose()
+        }}
+      >
+        <span className="size-3 shrink-0 rounded-full ring-2 ring-white" style={{ background: row.color }} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px]">{row.name}</span>
+          {row.distance && <span className="block text-[11px] text-ink-faint">{row.distance}</span>}
+          {connection && (
+            <span className={`block text-[11px] ${connection === 'connected' ? 'text-live' : connection === 'outdated' ? 'text-danger' : 'text-ink-faint'}`}>{CONNECTION_LABELS[connection]}</span>
+          )}
+        </span>
+      </button>
+      <LiveActions entity={{ id, name: row.name }} compact />
     </div>
   )
 }

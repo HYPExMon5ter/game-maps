@@ -18,6 +18,8 @@ const GUID: std::ops::Range<usize> = 0x0C..0x1C;
 pub struct Save {
     pub guid: String,
     pub slot: u32,
+    /// When it was written.
+    pub written: SystemTime,
 }
 
 /// The game's save folder for the Steam account `account` (the low half of its Steam id).
@@ -35,20 +37,21 @@ fn steam_path() -> Option<PathBuf> {
 }
 
 /// The world in `dir` whose save was written at or after `since`, the newest if several.
-pub fn written_since(dir: &Path, since: SystemTime) -> Option<Save> {
-    let mut best: Option<(SystemTime, Save)> = None;
+/// `known` is the one found before: only a save written after it is opened.
+pub fn written_since(dir: &Path, since: SystemTime, known: Option<&Save>) -> Option<Save> {
+    let mut best = known.cloned();
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(slot) = name.strip_prefix("world").and_then(|r| r.strip_suffix(".ksd")).and_then(|n| n.parse::<u32>().ok()) else { continue };
         let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else { continue };
-        if modified < since || best.as_ref().is_some_and(|(t, _)| *t >= modified) {
+        if modified < since || best.as_ref().is_some_and(|s| s.written >= modified) {
             continue;
         }
         if let Some(guid) = header_guid(&entry.path()) {
-            best = Some((modified, Save { guid, slot }));
+            best = Some(Save { guid, slot, written: modified });
         }
     }
-    best.map(|(_, s)| s)
+    best
 }
 
 /// The world GUID in a save's header, as lowercase hex.
@@ -78,13 +81,18 @@ mod tests {
         save(&dir, "world0.ksd", 0xaa);
         std::thread::sleep(std::time::Duration::from_millis(30));
         let entered = SystemTime::now();
-        assert_eq!(written_since(&dir, entered), None);
+        assert_eq!(written_since(&dir, entered, None), None);
         std::thread::sleep(std::time::Duration::from_millis(30));
         save(&dir, "world1.ksd", 0xbb);
         std::fs::write(dir.join("character0.ksd"), b"SV2Cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").unwrap();
-        assert_eq!(written_since(&dir, entered), Some(Save { guid: "bb".repeat(16), slot: 1 }));
+        let found = written_since(&dir, entered, None).expect("world1 was written");
+        assert_eq!((found.guid.as_str(), found.slot), ("bb".repeat(16).as_str(), 1));
         std::fs::write(dir.join("world2.ksd"), b"not a save").unwrap();
-        assert_eq!(written_since(&dir, entered).map(|s| s.slot), Some(1));
+        assert_eq!(written_since(&dir, entered, None).map(|s| s.slot), Some(1));
+        assert_eq!(written_since(&dir, entered, Some(&found)).as_ref(), Some(&found), "nothing newer: still the one known");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        save(&dir, "world0.ksd", 0xaa);
+        assert_eq!(written_since(&dir, entered, Some(&found)).map(|s| s.slot), Some(0), "another was written since");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

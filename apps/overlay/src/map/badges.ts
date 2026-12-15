@@ -6,6 +6,18 @@ import { iconUrl, type BadgeShape } from '../lib/game'
 
 const SIZE = 44 // logical px; drawn at 2x for crisp HiDPI rendering
 const RATIO = 2
+const PX = SIZE * RATIO
+
+// Every badge is drawn on the same two canvases, so nothing may wait between the first
+// line drawn on them and reading the badge back.
+let badgeCtx: CanvasRenderingContext2D | undefined
+let tintCtx: CanvasRenderingContext2D | undefined
+
+function scratch(): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = PX
+  return canvas.getContext('2d', { willReadFrequently: true })!
+}
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>()
 
@@ -42,15 +54,15 @@ export function glyphColor(background: string): string {
 
 /** Draws a white-on-transparent glyph image recolored to `color`. */
 function drawTinted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, color: string) {
-  const off = document.createElement('canvas')
-  off.width = Math.ceil(w)
-  off.height = Math.ceil(h)
-  const o = off.getContext('2d')!
+  const o = (tintCtx ??= scratch())
+  o.save()
+  o.clearRect(0, 0, PX, PX)
   o.drawImage(img, 0, 0, w, h)
   o.globalCompositeOperation = 'source-in'
   o.fillStyle = color
   o.fillRect(0, 0, w, h)
-  ctx.drawImage(off, x, y)
+  o.restore()
+  ctx.drawImage(o.canvas, x, y)
 }
 
 function drawPinGlyph(ctx: CanvasRenderingContext2D, s: number, color: string) {
@@ -88,10 +100,11 @@ function traceBadge(ctx: CanvasRenderingContext2D, px: number, r: number, shape:
 
 /** Renders a badge. `iconRef` may point to a full-color user image, drawn clipped to the badge. */
 export async function renderBadge(gameId: string, color: string, iconRef: string, shape: BadgeShape = 'circle'): Promise<ImageData> {
-  const px = SIZE * RATIO
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = px
-  const ctx = canvas.getContext('2d')!
+  const url = iconUrl(gameId, iconRef)
+  const img = url ? await loadImage(url) : null
+  const px = PX
+  const ctx = (badgeCtx ??= scratch())
+  ctx.clearRect(0, 0, px, px)
   // The diamond's points need the room.
   const r = (shape === 'circle' ? px / 2 - 3 * RATIO : px / 2 - 5 * RATIO)
 
@@ -107,8 +120,6 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
   ctx.strokeStyle = 'rgba(255,255,255,0.9)'
   ctx.stroke()
 
-  const url = iconUrl(gameId, iconRef)
-  const img = url ? await loadImage(url) : null
   if (img) {
     const user = iconRef.startsWith('user:')
     ctx.save()
@@ -129,16 +140,23 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
   return ctx.getImageData(0, 0, px, px)
 }
 
-const rendered = new Map<string, Promise<ImageData>>()
+/** The badges of one game: another's are dropped, with their icons, once it's shown. */
+let rendered = new Map<string, Promise<ImageData>>()
+let renderedGame = ''
 
 /** Shared rendered badge cache across 2D maps and 3D views. */
 export function getBadgeImage(gameId: string, key: string, color: string, iconRef: string, shape?: BadgeShape): Promise<ImageData> {
-  const id = `${gameId}/${key}`
-  let render = rendered.get(id)
+  if (gameId !== renderedGame) {
+    renderedGame = gameId
+    rendered = new Map()
+    imageCache.clear()
+  }
+  let render = rendered.get(key)
   if (!render) {
+    const cache = rendered
     render = renderBadge(gameId, color, iconRef, shape)
-    rendered.set(id, render)
-    render.catch(() => rendered.delete(id))
+    cache.set(key, render)
+    render.catch(() => cache.delete(key))
   }
   return render
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Category, Pin } from './game'
-import { PinSearch } from './search'
+import { PinSearch, searchPins } from './search'
 
 const categories: Category[] = [
   { id: 'weapon', name: 'Weapons & Armor', color: '#f00', icon: 'game:KnightVIcon', visible: true },
@@ -39,5 +39,30 @@ describe('PinSearch', () => {
 
   it('returns nothing for blank queries', () => {
     expect(s.search('   ')).toEqual([])
+  })
+})
+
+describe('searchPins', () => {
+  const own = [pin('mine', 'Rope Bridge', 'custom'), pin('camp', 'Base camp', 'custom')]
+
+  it('ranks own pins among the game’s as one index of all of them would', () => {
+    const together = new PinSearch([...pins, ...own], categories)
+    for (const query of ['rope', 'camp', 'gun', 'weapons']) expect(searchPins(pins, own, categories, query)).toEqual(together.search(query))
+  })
+
+  it('follows own pins as they come and go', () => {
+    expect(searchPins(pins, own, categories, 'bridge')).toEqual(['mine'])
+    expect(searchPins(pins, [pin('mine', 'Cellar', 'custom')], categories, 'bridge')).toEqual([])
+    expect(searchPins(pins, [pin('mine', 'Cellar', 'custom')], categories, 'cellar')).toEqual(['mine'])
+    expect(searchPins(pins, [], categories, 'cellar')).toEqual([])
+    expect(searchPins(pins, [], categories, 'shot')).toEqual(['1'])
+  })
+
+  it('leaves out an own pin with an id that is taken', () => {
+    const taken = [pin('1', 'Lighthouse', 'custom'), pin('x', 'Harbour', 'custom'), pin('x', 'Jetty', 'custom')]
+    expect(searchPins(pins, taken, categories, 'lighthouse')).toEqual([])
+    expect(searchPins(pins, taken, categories, 'harbour')).toEqual(['x'])
+    expect(searchPins(pins, taken, categories, 'jetty')).toEqual([])
+    expect(searchPins(pins, [], categories, 'shot')).toEqual(['1'])
   })
 })

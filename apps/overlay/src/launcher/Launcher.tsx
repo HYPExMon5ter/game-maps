@@ -6,9 +6,12 @@ import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIco
 import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events, type GameEntry, type PackStatus, type SetupChecks, type UpdateState } from '../lib/backend'
+import { logUiError } from '../lib/errors'
 import type { LinkStatus } from '../lib/protocol'
+import { unlisten } from '../lib/unlisten'
 import { hookMode, mapHotkey, useSettings } from '../settings/store'
 import { startSettings } from '../settings/sync'
+import { useBackendState, useMapPacks } from '../state/backendState'
 import { Button, IconButton, Segmented } from '../ui/controls'
 import { AnalyticsChoice, StarPrompt, Welcome } from '../ui/Onboarding'
 import { filterGames, gameView, packView, updateView, type GameFilter } from './view'
@@ -17,27 +20,26 @@ const SettingsView = lazy(() => import('../settings/SettingsView').then((m) => (
 
 function useLauncherData() {
   const games = useSettings((s) => s.games)
-  const [status, setStatus] = useState<LinkStatus | null>(null)
-  const [packs, setPacks] = useState<PackStatus[]>([])
-  const [update, setUpdate] = useState<UpdateState | null>(null)
+  const status = useBackendState(events.status, backend.status)
+  const packs = useMapPacks()
+  const update = useBackendState(events.updateState, backend.updateState)
   const [version, setVersion] = useState('')
 
   useEffect(() => {
-    const unlisten = [
-      startSettings(),
-      startAgentLogBuffer(),
-      events.status(setStatus),
-      events.mapPacks(setPacks),
-      events.updateState(setUpdate),
-    ]
-    void (async () => {
-      const [s, p, u, v] = await Promise.all([backend.status(), backend.mapPacks(), backend.updateState(), getVersion()])
-      setStatus(s)
-      setPacks(p)
-      setUpdate(u)
-      setVersion(v)
-    })()
-    return () => unlisten.forEach((p) => void p.then((f) => f()))
+    let cancelled = false
+    const settings = startSettings()
+    settings.catch((e: unknown) => logUiError(`could not load the settings: ${String(e)}`))
+    const logs = startAgentLogBuffer()
+    getVersion().then(
+      (v) => {
+        if (!cancelled) setVersion(v)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+      unlisten(settings, logs)
+    }
   }, [])
 
   return { games, status, packs, update, version }

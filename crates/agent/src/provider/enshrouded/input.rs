@@ -20,7 +20,7 @@
 //! destination entity named, with the game's own loading screen.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -192,10 +192,10 @@ pub struct Requests {
     travel: Mutex<Option<Travel>>,
     /// Counts fast travels sent.
     travels: AtomicU32,
-    /// The last fast travel written: its number (high half) and version (low half), and its
-    /// target (stored first).
-    written_travel: AtomicU64,
-    written_target: AtomicU32,
+    /// The last fast travel written. Behind a lock, as the server's systems must see it whole:
+    /// a version with another travel's target would be someone else's request. It's held
+    /// only to copy it, so they can wait for it.
+    written_travel: Mutex<Option<WrittenTravel>>,
     /// The requests written since the log last took them (room kept: never grows on the
     /// builder's thread).
     written: Mutex<Vec<Written>>,
@@ -234,8 +234,7 @@ impl Requests {
 
     /// The last fast travel the builder wrote.
     pub fn written_travel(&self) -> Option<WrittenTravel> {
-        let v = self.written_travel.load(Ordering::Acquire);
-        (v != 0).then(|| WrittenTravel { number: (v >> 32) as u32, version: v as u32, target: self.written_target.load(Ordering::Relaxed) })
+        *crate::lock(&self.written_travel)
     }
 
     /// Drops whatever is waiting: the player left the world.
@@ -286,8 +285,7 @@ impl Requests {
         if let Some(t) = travel.take() {
             // SAFETY: as above.
             let version = unsafe { layout.write_travel(input, t.target) };
-            self.written_target.store(t.target, Ordering::Relaxed);
-            self.written_travel.store(((t.number as u64) << 32) | version as u64, Ordering::Release);
+            *crate::lock(&self.written_travel) = Some(WrittenTravel { number: t.number, version, target: t.target });
             note(Written::Travel { target: t.target, version });
         }
         self.waiting.store(!waypoint.is_empty(), Ordering::Release);

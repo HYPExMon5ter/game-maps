@@ -18,9 +18,20 @@ export function withFilterSet(sets: FilterSet[], name: string, { hiddenCategorie
 
 /** The saved set showing exactly the categories `filters` shows, if any. */
 export function matchingFilterSet(sets: FilterSet[], categories: Category[], filters: Filters): FilterSet | undefined {
-  const kinds = (keys: string[]) => keys.filter((k) => k.includes('/')).sort()
-  const shown = (f: Filters) => JSON.stringify([categories.map((c) => isCategoryVisible(c, f)), kinds(f.hiddenCategories), kinds(f.shownCategories)])
-  return sets.find((s) => shown(s) === shown(filters))
+  return sets.find(
+    (s) =>
+      categories.every((c) => isCategoryVisible(c, s) === isCategoryVisible(c, filters)) &&
+      sameKinds(s.hiddenCategories, filters.hiddenCategories) &&
+      sameKinds(s.shownCategories, filters.shownCategories),
+  )
+}
+
+/** Whether two lists of filters name the same kinds (see `lib/filters`), whatever the order. */
+function sameKinds(a: string[], b: string[]): boolean {
+  const kinds = (keys: string[]) => new Set(keys.filter((k) => k.includes('/')))
+  const own = kinds(a)
+  const others = kinds(b)
+  return own.size === others.size && [...own].every((k) => others.has(k))
 }
 
 const setFilterSets = (filterSets: FilterSet[]) => useStore.setState((s) => ({ user: { ...s.user, filterSets } }))

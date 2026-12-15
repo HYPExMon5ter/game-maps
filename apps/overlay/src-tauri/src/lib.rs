@@ -17,19 +17,22 @@ mod recovery;
 mod report;
 mod settings;
 mod updates;
+mod watcher;
 mod worldmaps;
 
+use std::io::Read;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use game_maps_protocol::{CompanionOrderOption, GamePin, GroundPoint, Hotkey, HotkeyAction, PathInfo, PlaceInfo, RouteCheck, TeleportTarget, Vec3, WorldSnapshot};
 use tauri::http::{header, Response, StatusCode};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Listener, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 use tauri_plugin_opener::OpenerExt as _;
+use tokio::sync::Semaphore;
 
 use analytics::Analytics;
 use games::{AssetRoots, GameEntry};
@@ -58,6 +61,12 @@ struct Paths {
 
 struct Registry(Vec<GameEntry>);
 
+/// Locks `mutex`, whatever happened to whoever had it last: nothing here is left half
+/// changed by a panic, and one that's been caught mustn't take the rest of the app with it.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 // --- Map overlay -------------------------------------------------------------------
 
 #[tauri::command]
@@ -66,7 +75,7 @@ fn get_status(link: State<'_, Arc<AgentLink>>) -> LinkStatus {
 }
 
 #[tauri::command]
-fn get_last_snapshot(link: State<'_, Arc<AgentLink>>) -> Option<WorldSnapshot> {
+fn get_last_snapshot(link: State<'_, Arc<AgentLink>>) -> Option<Arc<WorldSnapshot>> {
     link.last_snapshot()
 }
 
@@ -81,8 +90,8 @@ async fn find_path(link: State<'_, Arc<AgentLink>>, to: Vec3) -> Result<PathInfo
     let result = link.inner().clone().find_path(to).await;
     if let Err(e) = &result {
         // Routes are requested every 1.5 s: log each distinct failure once.
-        static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-        let mut last = LAST.lock().unwrap();
+        static LAST: Mutex<Option<String>> = Mutex::new(None);
+        let mut last = lock(&LAST);
         if last.as_deref() != Some(e.as_str()) {
             log::info!("route unavailable: {e}");
             *last = Some(e.clone());
@@ -532,33 +541,41 @@ fn file_etag(meta: &std::fs::Metadata) -> String {
     format!("\"{:x}-{:x}\"", meta.len(), mtime)
 }
 
+/// How many asset files are read at once. The map asks for hundreds of tiles in one go, and
+/// each would get a thread of its own.
+const ASSET_READS: usize = 16;
+static ASSET_READERS: Semaphore = Semaphore::const_new(ASSET_READS);
+
 fn serve_asset(app: &AppHandle, uri_path: &str, is_head: bool, if_none_match: Option<&str>) -> Response<Vec<u8>> {
     let paths = app.state::<Paths>();
     let packs = app.state::<MapPacks>();
     let roots = AssetRoots { games: &paths.games, packs: packs.dir(), worlds: &paths.worlds, user: &paths.user, games_first: mappacks::local_data_first() };
     let decoded = percent_decode(uri_path);
-    let found = games::resolve_asset(&decoded, &roots).into_iter().find_map(|f| {
-        let meta = std::fs::metadata(&f).ok()?;
-        meta.is_file().then_some((f, meta))
+    // What's said about the file is about the one opened, even if it's replaced meanwhile.
+    let found = games::resolve_asset(&decoded, &roots).into_iter().find_map(|path| {
+        let file = std::fs::File::open(&path).ok()?;
+        let meta = file.metadata().ok()?;
+        meta.is_file().then_some((path, file, meta))
     });
     let response = |cache_control: &str| Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, cache_control);
     // What's missing now may be downloaded or made in a moment.
     let missing = || response("no-cache").status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
-    let Some((file, meta)) = found else { return missing() };
+    let Some((path, mut file, meta)) = found else { return missing() };
     let builder = response(if is_immutable_asset(&decoded) { "public, max-age=31536000, immutable" } else { "no-cache" });
     let etag = file_etag(&meta);
     if if_none_match.is_some_and(|tag| tag.trim() == etag) {
         return builder.status(StatusCode::NOT_MODIFIED).header(header::ETAG, etag).body(Vec::new()).unwrap();
     }
     let builder = builder
-        .header(header::CONTENT_TYPE, games::content_type(&file))
+        .header(header::CONTENT_TYPE, games::content_type(&path))
         .header(header::ETAG, etag)
         .header(header::CONTENT_LENGTH, meta.len().to_string());
     if is_head {
         return builder.body(Vec::new()).unwrap();
     }
-    match std::fs::read(&file) {
-        Ok(bytes) => builder.body(bytes).unwrap(),
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    match file.read_to_end(&mut bytes) {
+        Ok(_) => builder.body(bytes).unwrap(),
         Err(_) => missing(),
     }
 }
@@ -639,7 +656,10 @@ pub fn run() {
             let path = request.uri().path().to_owned();
             let is_head = request.method() == tauri::http::Method::HEAD;
             let if_none_match = request.headers().get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).map(str::to_owned);
-            tauri::async_runtime::spawn_blocking(move || responder.respond(serve_asset(&app, &path, is_head, if_none_match.as_deref())));
+            tauri::async_runtime::spawn(async move {
+                let _reading = ASSET_READERS.acquire().await;
+                let _ = tauri::async_runtime::spawn_blocking(move || responder.respond(serve_asset(&app, &path, is_head, if_none_match.as_deref()))).await;
+            });
         })
         .on_window_event(|window, event| match window.label() {
             overlay::WINDOW_LABEL if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) => {
@@ -663,32 +683,15 @@ pub fn run() {
             let ids: Vec<String> = registry.iter().filter(|g| !g.world_maps).map(|g| g.id.clone()).collect();
             app.manage(MapPacks::new(data_dir.join("maps"), &paths.games, &ids));
             app.manage(SettingsState::load(&handle));
-            app.manage(Analytics::new());
+            app.manage(Analytics::default());
             analytics::app_started(&handle);
             app.manage(paths);
-            // A game just started: pick up a map published since the last check, and its
-            // map if there is none yet and the player wants the app connecting to it.
-            // Before the link starts, so a game that's already running counts too.
-            let h = handle.clone();
-            app.listen_any("agent-status", move |event| {
-                let status = serde_json::from_str::<serde_json::Value>(event.payload()).unwrap_or_default();
-                let started = matches!(status.get("state").and_then(|v| v.as_str()), Some("connecting" | "ready"));
-                if started {
-                    mappacks::sync_soon(&h);
-                    if let Some(id) = status.get("game_id").and_then(|v| v.as_str()) {
-                        if settings::get(&h).hook_mode(id) == HookMode::Auto {
-                            mappacks::request(&h, id);
-                        }
-                    }
-                }
-            });
 
             let link = AgentLink::start(handle.clone(), LinkConfig { games: registry.clone(), agent_dll, staging_dir: data_dir.join("agent") });
             app.manage(link);
             app.manage(Registry(registry));
 
-            overlay::watch_focus(handle.clone());
-            checks::start_fullscreen_watch(handle.clone());
+            watcher::start(handle.clone());
             mappacks::start_background(handle.clone());
             updates::start_background(handle.clone());
 
@@ -761,8 +764,13 @@ pub fn run() {
             fog::delete_fog,
             fog::delete_unsaved_fog,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Game Maps");
+        .build(tauri::generate_context!())
+        .expect("error while starting Game Maps")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                worldmaps::save_all_remembered();
+            }
+        });
 }
 
 #[cfg(test)]

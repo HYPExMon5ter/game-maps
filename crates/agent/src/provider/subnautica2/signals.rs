@@ -2,7 +2,7 @@
 //! lifepod, other players' pings and the black box left where someone died. The game
 //! keeps them all in one list of "pings" on the game state, which every player has.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use game_maps_protocol::{Marker, MarkerKind, Vec3};
@@ -19,8 +19,10 @@ const DEATH_PING: &str = "Ping.PlayerDeath";
 const PASSING_PINGS: &[&str] = &["Ping.EchoLocation", "Ping.Fauna", "Ping.Flora", "Ping.Resource", "Ping.ResourceFinder", "Ping.FindTechSites", "Ping.Hold", "Ping.Alert"];
 /// How long a ping from the app stays in the game, seconds.
 const PING_SECONDS: f32 = 30.0;
-/// Names kept before they're forgotten and read again.
+/// Names kept before those of signals that are gone are forgotten.
 const MAX_NAMES: usize = 512;
+/// More signals than a world has: a broken count never runs away.
+const MAX_PINGS: usize = 8192;
 
 pub struct SignalMembers {
     /// `SN2GameState.PingSystemComponent`
@@ -78,9 +80,9 @@ pub struct SignalRead {
 
 #[derive(Default)]
 pub struct Signals {
-    /// Each signal's name, by its id and the text it was read from: reading one makes the
+    /// Each signal's name and the text it was read from, by its id: reading one makes the
     /// game allocate a string, so it's done once per name.
-    names: HashMap<(Guid, usize), String>,
+    names: HashMap<Guid, (usize, String)>,
     /// Each kind of ping, by its data asset: the kind's tag, and the asset's name, which
     /// the map pack has the kind's icon under.
     kinds: HashMap<Obj, (String, String)>,
@@ -108,13 +110,15 @@ impl Signals {
         if pings.data.is_null() || pings.num <= 0 || pings.num > pings.max {
             return out;
         }
-        if self.names.len() > MAX_NAMES {
-            self.names.clear();
+        let count = (pings.num as usize).min(MAX_PINGS);
+        let at = |i: usize| pings.data as usize + i * m.ping_size;
+        if self.names.len() > MAX_NAMES.max(2 * count) {
+            let active: HashSet<Guid> = (0..count).map(|i| ue.get(at(i), &m.id)).collect();
+            self.names.retain(|id, _| active.contains(id));
         }
-        for i in 0..pings.num as usize {
-            let ping = pings.data as usize + i * m.ping_size;
+        for ping in (0..count).map(at) {
             let Some(data) = ue.get_obj(ping, &m.data) else { continue };
-            let (kind, icon) = self.kinds.entry(data).or_insert_with(|| (ue.fname(ue.get::<FName>(data, &m.tag)), ue.name(data))).clone();
+            let (kind, icon) = &*self.kinds.entry(data).or_insert_with(|| (ue.fname(ue.get::<FName>(data, &m.tag)), ue.name(data)));
             if PASSING_PINGS.contains(&kind.as_str()) {
                 continue;
             }
@@ -135,16 +139,12 @@ impl Signals {
             }
             let text = ping + m.name.offset;
             // The text's data is its first pointer: another name is another text.
-            let key = (id, std::ptr::read_unaligned(text as *const usize));
-            let name = match self.names.get(&key) {
-                Some(n) => n.clone(),
-                None => {
-                    let n = cx.text(text).unwrap_or_default();
-                    self.names.insert(key, n.clone());
-                    n
-                }
-            };
-            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(&kind, &name, own)), icon: Some(icon), position });
+            let source = std::ptr::read_unaligned(text as *const usize);
+            let (read_from, name) = self.names.entry(id).or_insert_with(|| (source, cx.text(text).unwrap_or_default()));
+            if *read_from != source {
+                (*read_from, *name) = (source, cx.text(text).unwrap_or_default());
+            }
+            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(kind, name, own)), icon: Some(icon.clone()), position });
         }
         out
     }
@@ -180,14 +180,13 @@ impl Signals {
 /// What a signal is called on the map: its own name, or its kind when it has none. `own`:
 /// the local player made it.
 fn label(kind: &str, name: &str, own: bool) -> String {
-    let what = kind_name(kind);
     match (kind, name.trim()) {
         (PLAYER_PING, _) if own => "Your ping".to_owned(),
         (PLAYER_PING, "") => "Ping".to_owned(),
         (PLAYER_PING, who) => format!("{who}'s ping"),
         (DEATH_PING, "") => "Black box".to_owned(),
         (DEATH_PING, who) => format!("{who}'s black box"),
-        (_, "") => what,
+        (_, "") => kind_name(kind),
         (_, name) => name.to_owned(),
     }
 }

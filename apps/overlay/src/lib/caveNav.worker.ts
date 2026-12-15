@@ -1,7 +1,7 @@
 // Routes inside caves, off the UI thread (see `caveNav.ts`). Grids load once per cave
 // and keep their search buffers between requests.
 
-import { GridSearch, type CaveGrid, type GridRoute, type Link } from './gridRoute'
+import { GridSearch, readFloors, type CaveGrid, type GridRoute, type Link } from './gridRoute'
 import type { Vec3 } from './protocol'
 
 export interface CaveInfo {
@@ -52,7 +52,7 @@ async function load(baseUrl: string, cave: CaveInfo): Promise<GridSearch> {
     const bits = (file?: string) =>
       file ? fetch(`${baseUrl}/${file}`).then((r) => (r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : undefined), () => undefined) : undefined
     const [floors, water, dive] = await Promise.all([res.arrayBuffer(), bits(cave.water), bits(cave.dive)])
-    const grid: CaveGrid = { ...cave, floors: new Int16Array(floors), water, dive }
+    const grid: CaveGrid = { ...cave, floors: readFloors(floors, cave), water, dive }
     return new GridSearch(grid)
   })()
   searches.set(key, search)

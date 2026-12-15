@@ -65,7 +65,7 @@ impl Places {
     pub unsafe fn read(&self, rt: &Runtime, unity: &Unity, location: *mut ManagedObject) -> Result<PlaceInfo, String> {
         rt.invoke(&self.refresh, location, &mut []).map_err(|e| e.to_string())?;
         let text = |m: &Method| rt.invoke(m, location, &mut []).ok().and_then(|s| read_string(s));
-        let list = |m: &Method| self.names(rt, &set_items::<i32>(rt, rt.invoke(m, location, &mut []).unwrap_or(std::ptr::null_mut())));
+        let list = |m: &Method| self.names(rt, unity, &set_items::<i32>(rt, rt.invoke(m, location, &mut []).unwrap_or(std::ptr::null_mut())));
         let mut loot = vec![self.special_loot(rt, unity, location)];
         for (title, method) in [("Scarce", &self.scarce), ("Plants", &self.vegetation), ("Minerals", &self.mine)] {
             loot.push(PlaceLoot { title: title.into(), items: list(method).into_iter().map(|name| PlaceItem { name, taken: false }).collect() });
@@ -92,7 +92,7 @@ impl Places {
             let Ok(ids) = rt.method(class, "get_LootItemIDs", 0) else { continue };
             let taken = self.taken(rt, unity, loot);
             let ids = set_items::<i32>(rt, rt.invoke(&ids, loot, &mut []).unwrap_or(std::ptr::null_mut()));
-            for name in self.names(rt, &ids) {
+            for name in self.names(rt, unity, &ids) {
                 // Something that's in two places isn't gone until both are.
                 *items.entry(name).or_insert(true) &= taken;
             }
@@ -111,8 +111,11 @@ impl Places {
     }
 
     /// Item names, sorted, each once.
-    unsafe fn names(&self, rt: &Runtime, ids: &[i32]) -> Vec<String> {
+    unsafe fn names(&self, rt: &Runtime, unity: &Unity, ids: &[i32]) -> Vec<String> {
         let items: *mut ManagedObject = rt.static_value(self.items);
+        if !unity.is_alive(items) {
+            return Vec::new();
+        }
         let mut names: Vec<String> = ids.iter().take(MAX_ITEMS).filter_map(|&id| self.item_name(rt, items, id)).collect();
         names.sort();
         names.dedup();

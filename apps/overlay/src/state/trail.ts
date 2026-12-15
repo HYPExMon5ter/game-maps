@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { logUiError } from '../lib/errors'
 import { extendTrail, type TrailPoint } from '../lib/trail'
+import { unlisten } from '../lib/unlisten'
 import { useStore } from './store'
 
 interface TrailState {
@@ -33,10 +34,10 @@ export function useTrail() {
       const next = extendTrail(points, local, s.map.projection, s.game.unitsPerMeter)
       if (next !== trail.points) useTrailStore.setState({ worldId: s.world.id, points: next })
     })
-    const unlisten = listen(CLEARED, () => useTrailStore.setState({ points: [] }))
+    const cleared = listen(CLEARED, () => useTrailStore.setState({ points: [] }))
     return () => {
       stop()
-      void unlisten.then((f) => f())
+      unlisten(cleared)
     }
   }, [])
 }

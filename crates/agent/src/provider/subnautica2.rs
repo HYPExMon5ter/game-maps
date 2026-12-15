@@ -6,7 +6,7 @@ mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Creature, Environment, LocalPlayer, Marker, RemotePlayer, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MultiplayerSession, RemotePlayer, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, FString, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -22,7 +22,9 @@ const LAND_SEARCH_TOP: f32 = 600.0;
 /// Heights (meters) tried above a teleport's destination when the game finds no room at
 /// it: things to find sit on the seabed and against walls.
 const ROOM_ABOVE: [f32; 4] = [0.5, 2.0, 5.0, 10.0];
-/// How often what changes slowly is read again: signals, creatures, the clock.
+/// How often the other players are read, and whether the player's alive: calls into the game.
+const PLAYERS_REFRESH: Duration = Duration::from_millis(100);
+/// How often what changes slowly is read again: the world, signals, creatures, the clock.
 const SLOW_REFRESH: Duration = Duration::from_millis(500);
 /// How many reads of the world are timed before their cost is logged.
 const COST_SAMPLE: usize = 1000;
@@ -93,6 +95,8 @@ struct Slow {
     creatures: Vec<Creature>,
     black_box: Option<Vec3>,
     environment: Option<Environment>,
+    world: Option<GameWorld>,
+    session: Option<MultiplayerSession>,
 }
 
 pub struct Subnautica2 {
@@ -103,8 +107,11 @@ pub struct Subnautica2 {
     other_pawns: Vec<Obj>,
     /// The world everything below was read in.
     world: Option<Obj>,
-    /// The last snapshot with the player in it, for while they're dead.
-    last: Option<WorldSnapshot>,
+    /// The player as last seen, for while they're dead.
+    last_local: Option<LocalPlayer>,
+    /// When the players were last read, and whether the player's body was dead then.
+    players_at: Option<Instant>,
+    dying: bool,
     notes: Vec<String>,
     version_logged: bool,
     slow: Slow,
@@ -124,7 +131,7 @@ impl Subnautica2 {
         }
         // The game's compass has north at -Y.
         set_north(North::MinusY);
-        let mut notes: Vec<String> = std::mem::take(&mut *engine.notes.lock().unwrap());
+        let mut notes: Vec<String> = std::mem::take(&mut *crate::lock(&engine.notes));
         match Members::resolve(&engine.ue) {
             Ok(mut m) => {
                 m.resolve_features(&engine.ue, &mut notes);
@@ -133,7 +140,9 @@ impl Subnautica2 {
                     others: Vec::new(),
                     other_pawns: Vec::new(),
                     world: None,
-                    last: None,
+                    last_local: None,
+                    players_at: None,
+                    dying: false,
                     notes,
                     version_logged: false,
                     slow: Slow::default(),
@@ -170,12 +179,31 @@ impl Subnautica2 {
     /// into it.
     fn forget_world(&mut self, world: Option<Obj>) {
         self.world = world;
-        self.last = None;
+        self.last_local = None;
+        self.players_at = None;
+        self.dying = false;
         self.slow = Slow::default();
         self.others.clear();
         self.other_pawns.clear();
         self.signal_reader.forget();
         self.creature_reader.forget();
+    }
+
+    /// The world as it was last read.
+    fn as_read(&self, frame: u64, dying: bool) -> WorldSnapshot {
+        WorldSnapshot {
+            frame,
+            local: self.last_local.clone(),
+            others: self.others.clone(),
+            markers: self.slow.markers.clone(),
+            creatures: self.slow.creatures.clone(),
+            session: self.slow.session.clone(),
+            world: self.slow.world.clone(),
+            environment: self.slow.environment.clone(),
+            dropped_bag: self.slow.black_box,
+            dying,
+            ..Default::default()
+        }
     }
 
     /// Everyone in the world, the local player included, whether or not they have a
@@ -184,7 +212,7 @@ impl Subnautica2 {
         let ue = &cx.ue;
         let Some(state) = ue.get_obj(world, &self.m.game_state) else { return Vec::new() };
         let states: TArray<Obj> = ue.get(state, &self.m.player_array);
-        states.to_vec().into_iter().filter(|&s| s != 0 && ue.alive(s)).collect()
+        states.as_slice().iter().copied().filter(|&s| s != 0 && ue.alive(s)).collect()
     }
 
     /// Other players, where their pawn is: their body, or the vehicle they pilot.
@@ -272,10 +300,8 @@ impl Provider<UnrealEngine> for Subnautica2 {
             self.forget_world(Some(local.world));
         }
         let Some((pawn, position)) = local.pawn.and_then(|p| Some((p, cx.location(p)?))) else {
-            return match &self.last {
-                Some(last) => WorldSnapshot { frame, dying: true, ..last.clone() },
-                None => WorldSnapshot { frame, ..Default::default() },
-            };
+            // Dead, or not there yet.
+            return if self.last_local.is_some() { self.as_read(frame, true) } else { WorldSnapshot { frame, ..Default::default() } };
         };
         // The main menu is a scene of its own, with a camera to be the player and fish
         // swimming by: only a world with the game's own state is one to report.
@@ -285,23 +311,23 @@ impl Provider<UnrealEngine> for Subnautica2 {
             return WorldSnapshot { frame, ..Default::default() };
         }
         let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
-        let states = self.player_states(cx, local.world);
-        let others = self.read_others(cx, &states, pawn);
-        self.other_pawns = others.iter().map(|(_, p)| *p).collect();
-        self.others = others.into_iter().map(|(o, _)| o).collect();
         let here = to_proto(position);
-        let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
-        let player_name = player_state.map(|s| cx.ue.get::<FString>(s, &self.m.player_name).to_string_lossy());
-        let character = player_state.zip(self.m.character.as_ref()).and_then(|(s, p)| cx.ue.get_obj(s, p)).unwrap_or(pawn);
-        let (world, session) = match (&self.m.world, game_state) {
-            // Everyone in the world, not only those with a character: a friend who is dead
-            // or still loading hasn't left, and the world hasn't stopped being hosted.
-            (Some(w), Some(state)) => self.world_reader.read(cx, w, state, pawn, states.len().max(1), player_name),
-            _ => (None, None),
-        };
-        if self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH) {
-            self.slow.at = Some(Instant::now());
-            if let Some(state) = game_state {
+        if self.players_at.is_none_or(|t| t.elapsed() >= PLAYERS_REFRESH) {
+            self.players_at = Some(Instant::now());
+            let states = self.player_states(cx, local.world);
+            (self.others, self.other_pawns) = self.read_others(cx, &states, pawn).into_iter().unzip();
+            let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
+            let character = player_state.zip(self.m.character.as_ref()).and_then(|(s, p)| cx.ue.get_obj(s, p)).unwrap_or(pawn);
+            self.dying = self.dead(cx, character);
+            if let Some(state) = game_state.filter(|_| self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH)) {
+                self.slow.at = Some(Instant::now());
+                if let Some(w) = &self.m.world {
+                    let player_name = player_state.map(|s| cx.ue.get::<FString>(s, &self.m.player_name).to_string_lossy());
+                    // Everyone in the world, not only those with a character: a friend who is
+                    // dead or still loading hasn't left, and the world hasn't stopped being
+                    // hosted.
+                    (self.slow.world, self.slow.session) = self.world_reader.read(cx, w, state, pawn, states.len().max(1), player_name);
+                }
                 if let Some(m) = &self.m.signals {
                     let mine: Vec<Obj> = [Some(pawn), Some(character), player_state, Some(local.controller)].into_iter().flatten().collect();
                     let read = self.signal_reader.read(cx, m, state, player_state, &mine);
@@ -315,20 +341,8 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 self.slow.environment = self.m.world.as_ref().and_then(|w| World::environment(cx, w, state));
             }
         }
-        let snapshot = WorldSnapshot {
-            frame,
-            local: Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None }),
-            others: self.others.clone(),
-            markers: self.slow.markers.clone(),
-            creatures: self.slow.creatures.clone(),
-            session,
-            world,
-            environment: self.slow.environment.clone(),
-            dropped_bag: self.slow.black_box,
-            dying: self.dead(cx, character),
-            ..Default::default()
-        };
-        self.last = Some(snapshot.clone());
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None });
+        let snapshot = self.as_read(frame, self.dying);
         self.measure(started.elapsed());
         snapshot
     }

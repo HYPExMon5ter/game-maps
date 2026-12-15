@@ -136,12 +136,13 @@ impl Layout {
         })
     }
 
-    fn read(&self, view: &QueryView, row: usize) -> Option<MapMarker> {
+    /// The marker `entity`, which is the one in `row`.
+    fn read(&self, view: &QueryView, row: usize, entity: u32) -> Option<MapMarker> {
         let marker = view.component(row, self.marker)?;
         let kind = fnv1a32(mem::try_bytes(marker + self.marker_type, 16)?);
         let position = mem::try_read::<[i64; 3]>(view.component(row, self.transform)? + self.position)?;
         let visibility = self.visibility.and_then(|(column, at)| mem::try_read::<u8>(view.component(row, column)? + at));
-        Some(MapMarker { entity: view.entity(row)?, kind, position, visibility })
+        Some(MapMarker { entity, kind, position, visibility })
     }
 }
 
@@ -189,16 +190,18 @@ struct State {
     /// reserved, so inserting never allocates).
     seen: HashSet<u32>,
     known: Vec<MapMarker>,
-    /// Complete passes published (and resets), so readers know when `known` changed.
-    passes: u64,
 }
 
 /// The map's markers, as the last complete pass found them.
 pub struct MapMarkers {
     epoch: Instant,
-    /// A pass is going on, or due at `due_ms`: the fast check before a view is built.
-    collecting: AtomicBool,
+    /// A pass is going on or due: the fast check before a view is built.
+    wanted: AtomicBool,
+    /// When the next pass is due.
     due_ms: AtomicU64,
+    /// Complete passes published (and resets), so readers know when `known` changed without
+    /// taking the lock the system needs.
+    passes: AtomicU64,
     state: Mutex<State>,
 }
 
@@ -206,15 +209,15 @@ impl Default for MapMarkers {
     fn default() -> Self {
         Self {
             epoch: Instant::now(),
-            collecting: AtomicBool::new(false),
+            wanted: AtomicBool::new(true),
             due_ms: AtomicU64::new(0),
+            passes: AtomicU64::new(0),
             state: Mutex::new(State {
                 discovered: None,
                 pass: Pass::default(),
                 found: Vec::with_capacity(ROOM),
                 seen: HashSet::with_capacity(ROOM),
                 known: Vec::with_capacity(ROOM),
-                passes: 0,
             }),
         }
     }
@@ -226,17 +229,28 @@ impl MapMarkers {
     }
 
     /// Whether this call of the system is wanted: a pass is going on or due. Cheap: checked
-    /// before the call's view is built.
+    /// before the call's view is built, and without asking the time, 2 000 times a second.
     pub fn wanted(&self) -> bool {
-        self.collecting.load(Ordering::Relaxed) || self.now() >= self.due_ms.load(Ordering::Relaxed)
+        self.wanted.load(Ordering::Relaxed)
+    }
+
+    /// Asks for the next pass once it's due. Called as the world is read for the app, so with
+    /// no one looking the list isn't read either.
+    pub fn refresh(&self) {
+        if self.now() >= self.due_ms.load(Ordering::Relaxed) {
+            self.wanted.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Inside the system: adds this call's markers to the pass. Never waits or allocates.
     pub fn read(&self, layout: &Layout, view: &QueryView) {
         let Ok(mut s) = self.state.try_lock() else { return };
         let now = self.now();
-        let Some(restart) = s.pass.call(now) else { return };
-        self.collecting.store(true, Ordering::Relaxed);
+        let Some(restart) = s.pass.call(now) else {
+            // Asked for too early, as the last pass ended.
+            self.wanted.store(false, Ordering::Relaxed);
+            return;
+        };
         if restart {
             s.found.clear();
             s.seen.clear();
@@ -246,18 +260,19 @@ impl MapMarkers {
             if s.found.len() == ROOM {
                 break;
             }
-            if let Some(m) = layout.read(view, row) {
-                if s.seen.insert(m.entity) {
-                    s.found.push(m);
-                }
+            // A pass is many frames long, so most of what comes by has been read already.
+            let Some(entity) = view.entity(row).filter(|e| !s.seen.contains(e)) else { continue };
+            if let Some(m) = layout.read(view, row, entity) {
+                s.seen.insert(entity);
+                s.found.push(m);
             }
         }
         if s.pass.done(now) {
             let s = &mut *s;
             std::mem::swap(&mut s.found, &mut s.known);
-            s.passes += 1;
+            self.passes.fetch_add(1, Ordering::Release);
             self.due_ms.store(s.pass.due, Ordering::Relaxed);
-            self.collecting.store(false, Ordering::Relaxed);
+            self.wanted.store(false, Ordering::Relaxed);
         }
     }
 
@@ -268,9 +283,9 @@ impl MapMarkers {
             s.found.clear();
             s.seen.clear();
             s.known.clear();
-            s.passes += 1;
+            self.passes.fetch_add(1, Ordering::Release);
             self.due_ms.store(0, Ordering::Relaxed);
-            self.collecting.store(false, Ordering::Relaxed);
+            self.wanted.store(true, Ordering::Relaxed);
         }
     }
 
@@ -293,7 +308,7 @@ impl MapMarkers {
 
     /// How many passes have been published: `known` changes only when this does.
     pub fn passes(&self) -> u64 {
-        self.state.lock().map(|s| s.passes).unwrap_or(0)
+        self.passes.load(Ordering::Acquire)
     }
 
     /// Where the places the player has discovered are (fixed point), sorted, so the same
@@ -408,6 +423,19 @@ mod tests {
         assert!(markers.nearest_destination(at(0.0, 0.0)).is_some());
         markers.reset();
         assert!(markers.nearest_destination(at(0.0, 0.0)).is_none());
+        assert!(markers.wanted());
+    }
+
+    #[test]
+    fn a_pass_is_asked_for_once_its_due() {
+        let markers = MapMarkers::default();
+        assert!(markers.wanted(), "the first at once");
+        markers.wanted.store(false, Ordering::Relaxed);
+        markers.due_ms.store(u64::MAX, Ordering::Relaxed);
+        markers.refresh();
+        assert!(!markers.wanted(), "not due yet");
+        markers.due_ms.store(0, Ordering::Relaxed);
+        markers.refresh();
         assert!(markers.wanted());
     }
 }

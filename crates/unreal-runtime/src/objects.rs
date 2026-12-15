@@ -62,7 +62,13 @@ impl Objects {
 
     /// How many slots are in use (some may be empty).
     pub fn len(&self) -> usize {
-        mem::try_read::<i32>(self.array + 0x14).unwrap_or(0).max(0) as usize
+        // The table is a static in the executable's data: always there once it's been found.
+        unsafe { mem::read::<i32>(self.array + 0x14) }.max(0) as usize
+    }
+
+    /// The list of chunks.
+    fn chunks(&self) -> usize {
+        unsafe { mem::read::<usize>(self.array) }
     }
 
     /// The `FUObjectItem` for slot `index`.
@@ -70,8 +76,7 @@ impl Objects {
         if index >= self.len() {
             return None;
         }
-        let chunks = mem::try_read::<usize>(self.array)?;
-        let chunk = mem::try_read::<usize>(chunks + index / CHUNK * 8).filter(|&c| c != 0)?;
+        let chunk = mem::try_read::<usize>(self.chunks() + index / CHUNK * 8).filter(|&c| c != 0)?;
         Some(chunk + index % CHUNK * self.stride)
     }
 
@@ -86,7 +91,7 @@ impl Objects {
     /// count, the chunk list, the chunk and the item again for every slot.
     pub fn range(&self, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
         let to = to.min(self.len());
-        let chunks = mem::try_read::<usize>(self.array).unwrap_or(0);
+        let chunks = self.chunks();
         (from / CHUNK..ceil_div(to, CHUNK)).flat_map(move |c| {
             let first = (c * CHUNK).max(from);
             let last = ((c + 1) * CHUNK).min(to);

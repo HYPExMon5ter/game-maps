@@ -55,6 +55,26 @@ function dotRadius(map: GameMap, size: number): ExpressionSpecification {
   return ['interpolate', ['linear'], ['zoom'], z(-1), 2 * size, z(3), 3 * size, z(5), 4 * size]
 }
 
+/** Whether a pin is found, as its feature state says (see `markFoundPins`). */
+const IS_FOUND: ExpressionSpecification = ['boolean', ['feature-state', 'found'], false]
+
+/**
+ * Sets which pins are drawn as found. `marked`: the ones that are, kept up to date here, so
+ * only those that changed are touched.
+ */
+export function markFoundPins(ml: Pick<MlMap, 'setFeatureState' | 'removeFeatureState'>, marked: Set<string>, found: ReadonlySet<string>) {
+  for (const id of marked) {
+    if (found.has(id)) continue
+    ml.removeFeatureState({ source: 'pins', id }, 'found')
+    marked.delete(id)
+  }
+  for (const id of found) {
+    if (marked.has(id)) continue
+    ml.setFeatureState({ source: 'pins', id }, { found: true })
+    marked.add(id)
+  }
+}
+
 /** Applies the user's pin size and declutter settings to a loaded map. */
 export function applyPinDisplay(ml: MlMap, map: GameMap, display: PinDisplay) {
   ml.setLayoutProperty('pins', 'icon-size', pinIconSize(map, display.size, false))
@@ -85,7 +105,9 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
         maxzoom: map.tiles.maxNativeZoom,
         bounds: insetBounds(mapBounds(map.projection)),
       },
-      pins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      // By id, so marking one found changes that one (feature state) instead of sending
+      // thousands of pins to be tiled again.
+      pins: { type: 'geojson', promoteId: 'id', data: { type: 'FeatureCollection', features: [] } },
       'selected-pin': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       track: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       trail: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
@@ -195,8 +217,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
           'circle-radius': dotRadius(map, DEFAULT_PIN_DISPLAY.size),
           'circle-stroke-color': 'rgba(0,0,0,0.6)',
           'circle-stroke-width': 1,
-          'circle-opacity': ['*', ['case', ['get', 'found'], 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
-          'circle-stroke-opacity': ['*', ['case', ['get', 'found'], 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
+          'circle-opacity': ['*', ['case', IS_FOUND, 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
+          'circle-stroke-opacity': ['*', ['case', IS_FOUND, 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
         },
       },
       {
@@ -222,11 +244,11 @@ export function buildStyle(game: GameDefinition, map: GameMap, assetOrigin: stri
         },
         paint: {
           // Pins on the other layer (underground vs. surface) stay visible but faded.
-          'icon-opacity': ['*', ['case', ['get', 'found'], 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
+          'icon-opacity': ['*', ['case', IS_FOUND, 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
           'text-color': '#ffffff',
           'text-halo-color': 'rgba(0,0,0,0.75)',
           'text-halo-width': 1.4,
-          'text-opacity': ['case', ['get', 'found'], 0.5, 1],
+          'text-opacity': ['case', IS_FOUND, 0.5, 1],
         },
       },
       {

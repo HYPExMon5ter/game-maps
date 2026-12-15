@@ -208,20 +208,25 @@ struct Session {
 const TICKS_PER_SECOND: f64 = 60.0;
 /// Slack on how far the tick can run in a time: a quarter more, and a second's worth.
 const TICK_SLACK: f64 = 1.25;
+/// The tick going back by no more than this is the same world: two calls of the system that
+/// came in the other order, or a joined client put right by its host.
+const TICK_BACK: u32 = 30;
 
 impl Session {
     /// The local player was seen at simulation tick `tick`, at `now`: whether that's a new
-    /// world. Only what can't be the same world counts: the tick going back (a world loaded
-    /// in the place of the last starts again near zero), or moving on further than the
-    /// simulation can run in the time since it was last seen. A tick that stood still (an
+    /// world. Only what can't be the same world counts: the tick going back by more than
+    /// [`TICK_BACK`] (a world loaded in the place of the last starts again near zero), or
+    /// moving on further than the simulation can run in the time since it was last seen. A tick that stood still (an
     /// offline pause) or ran on at its rate (a host's or a joined client's menus and loading
     /// screens, where the game doesn't stop) is the same world.
     fn saw(&mut self, tick: u32, now: Instant) -> bool {
         let new = self.last.is_some_and(|(last, at)| {
             let most = now.duration_since(at).as_secs_f64() * TICKS_PER_SECOND * TICK_SLACK + TICKS_PER_SECOND;
-            tick < last || f64::from(tick - last) > most
+            last.saturating_sub(tick) > TICK_BACK || f64::from(tick.saturating_sub(last)) > most
         });
-        self.last = Some((tick, now));
+        // The furthest it got, so small steps back don't add up to a large one unnoticed.
+        let furthest = self.last.filter(|_| !new).map_or(tick, |(last, _)| last.max(tick));
+        self.last = Some((furthest, now));
         new
     }
 }
@@ -249,6 +254,8 @@ pub struct Enshrouded {
     worlds: u32,
     /// Which of the player's own worlds is loaded (see `saves`).
     own_world: OwnWorld,
+    /// The folder of the player's saves, once found: it's the same as long as the game runs.
+    save_folder: Option<std::path::PathBuf>,
     /// The discovered places, the markers made in play and the grave, as of the marker pass
     /// numbered first.
     visited: (u64, Vec<game_maps_protocol::Vec3>),
@@ -309,6 +316,7 @@ impl Enshrouded {
             player_name: None,
             worlds: 0,
             own_world: OwnWorld::default(),
+            save_folder: None,
             visited: (0, Vec::new()),
             made: (Vec::new(), None),
         };
@@ -366,26 +374,26 @@ impl Enshrouded {
                 return;
             };
             reads.note_once(&seen_once, || format!("{PLAYERS}: {}", view.describe()));
-            let local = view.local_player();
-            let now = Instant::now();
+            let local = view.local_row();
             if let Ok(mut p) = reads.players.try_lock() {
+                // The time is taken with the lock held: the system can be entered on several
+                // threads at once, and a time from before another's would go backwards.
+                let now = Instant::now();
                 for row in 0..view.rows() {
                     let Some(at) = view.component(row, column) else { continue };
                     let (Some(entity), Some(pose)) = (view.entity(row), body.read(at)) else { continue };
-                    let is_local = Some(entity) == local;
+                    let is_local = Some(row) == local;
                     let local_tick = if is_local { mem::try_read::<u32>(at + tick) } else { None };
                     if is_local && local_tick.is_none() {
                         continue;
                     }
                     p.saw(entity, pose, local_tick, now);
                 }
-            }
-            if let (Some((column, at)), Some(row)) = (health, view.local_row()) {
-                if let (Some(h), Ok(mut p)) = (view.component(row, column).and_then(|c| mem::try_read::<u16>(c + at)), reads.players.try_lock()) {
+                if let Some(h) = health.zip(local).and_then(|((column, at), row)| mem::try_read::<u16>(view.component(row, column)? + at)) {
                     p.dying = h == 0;
                 }
             }
-            let (Some((column, fov_y)), Some(row)) = (input, view.local_row()) else { return };
+            let (Some((column, fov_y)), Some(row)) = (input, local) else { return };
             if let Some(fov) = view.component(row, column).and_then(|at| mem::try_read::<f32>(at + fov_y)).filter(|v| *v > 0.1 && *v < 3.0) {
                 reads.fov_y.store(fov.to_bits(), Ordering::Relaxed);
             }
@@ -465,8 +473,8 @@ impl Enshrouded {
         if !server.here() {
             return Vec::new();
         }
-        let mut markers: Vec<Marker> = server
-            .waypoints()
+        let (waypoints, pings) = server.marks();
+        let mut markers: Vec<Marker> = waypoints
             .into_iter()
             .map(|(player, p)| Marker {
                 id: format!("waypoint:{player}"),
@@ -476,7 +484,7 @@ impl Enshrouded {
                 position: to_proto(p),
             })
             .collect();
-        markers.extend(server.pings().into_iter().map(|p| Marker {
+        markers.extend(pings.into_iter().map(|p| Marker {
             id: format!("ping:{}", p.number),
             kind: MarkerKind::Locator,
             label: Some(if Some(p.player) == local { "Your ping".into() } else { "Ping".into() }),
@@ -600,10 +608,12 @@ impl Enshrouded {
         }
         if self.own_world.looked.is_none_or(|at| at.elapsed() >= SAVE_LOOK_EVERY) {
             self.own_world.looked = Some(Instant::now());
-            let folder = self.steam().and_then(Steam::account_id).and_then(saves::folder);
+            if self.save_folder.is_none() {
+                self.save_folder = self.steam().and_then(Steam::account_id).and_then(saves::folder);
+            }
             let w = &mut self.own_world;
-            if let Some(save) = folder.zip(w.entered).and_then(|(dir, since)| saves::written_since(&dir, since)) {
-                w.save = Some(save);
+            if let Some((dir, since)) = self.save_folder.as_ref().zip(w.entered) {
+                w.save = saves::written_since(dir, since, w.save.as_ref());
             }
         }
         match &self.own_world.save {
@@ -650,6 +660,7 @@ impl Provider<KeenEngine> for Enshrouded {
         snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None });
         snap.markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
+            m.refresh();
             let passes = m.passes();
             if self.visited.0 != passes {
                 self.visited = (passes, m.discovered().into_iter().map(to_proto).collect());
@@ -795,6 +806,13 @@ mod tests {
         assert_eq!(run(&[(0.0, 34_938), (51.0, 976)]), vec![false, true]);
         // Further than 2 s can run.
         assert_eq!(run(&[(0.0, 500), (2.0, 5_000)]), vec![false, true]);
+    }
+
+    #[test]
+    fn a_tick_a_little_behind_is_the_same_world() {
+        assert_eq!(run(&[(0.0, 5_000), (0.001, 4_998), (0.016, 5_001), (0.016, 4_971)]), vec![false; 4]);
+        // Going back step by step is going back all the same.
+        assert_eq!(run(&[(0.0, 5_000), (0.016, 4_980), (0.016, 4_960)]), vec![false, false, true]);
     }
 
     #[test]

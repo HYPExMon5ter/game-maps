@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GridSearch, NONE, walkableRoute, type CaveGrid, type LegCheck } from './gridRoute'
+import { GridSearch, NONE, readFloors, walkableRoute, type CaveGrid, type LegCheck } from './gridRoute'
 
 /** A grid from rows of characters (south row first): `.` floor at 0 m, digits floor at that many meters, `#` rock. */
 function grid(rows: string[], layers: string[][] = []): CaveGrid {
@@ -117,6 +117,26 @@ describe('GridSearch', () => {
     const under = [1, 2, 3, 4, 5].map((c) => plane + 3 * 7 + c)
     const route = new GridSearch({ ...g, water: bits(under), dive: bits(under) }).route(at(0, 3), at(6, 3))
     expect(route?.moves).toEqual(['dive', 'dive', 'dive', 'dive', 'dive', 'dive'])
+  })
+
+  it('searches the same grid again and again without leftovers', () => {
+    const g = grid(['.....', '####.', '.....'])
+    const search = new GridSearch(g)
+    const fresh = () => new GridSearch(g)
+    const open = at(4, 1)
+    const gap = 1 * 5 + 4
+    for (let i = 0; i < 3; i++) {
+      expect(search.route(at(0, 0), at(0, 2))).toEqual(fresh().route(at(0, 0), at(0, 2)))
+      // The gap blocked, then open again.
+      expect(search.route(at(0, 0), at(0, 2), new Set([gap]))).toBeNull()
+      expect(search.route(at(0, 2), open)).toEqual(fresh().route(at(0, 2), open))
+    }
+  })
+
+  it('refuses a grid file that stops short', () => {
+    const size = { width: 2, height: 2, layers: 1 }
+    expect(() => readFloors(new ArrayBuffer(7), size)).toThrow('truncated')
+    expect(readFloors(new Int16Array([1, 2, 3, 4, 5]).buffer, size)).toEqual(new Int16Array([1, 2, 3, 4]))
   })
 
   it('returns only the corners of straight runs', () => {

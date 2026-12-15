@@ -3,8 +3,8 @@
 
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError, RwLock};
 
 use windows::Win32::System::Diagnostics::Debug::{IMAGE_NT_HEADERS64, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_WRITE, IMAGE_SECTION_HEADER};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -99,8 +99,19 @@ const CONFIRMED_TTL_MS: u64 = 3_000;
 /// Most regions kept confirmed.
 const MAX_CONFIRMED: usize = 4096;
 
-/// Regions [`refresh`] confirmed readable, sorted by start, as (start, end).
-static CONFIRMED: RwLock<Vec<(usize, usize)>> = RwLock::new(Vec::new());
+/// Refreshes a region stays confirmed for without a thread looking it up.
+const MAX_IDLE: u32 = 60;
+
+/// A region [`refresh`] confirmed readable.
+struct Confirmed {
+    start: usize,
+    end: usize,
+    /// Refreshes since a thread last looked it up.
+    idle: AtomicU32,
+}
+
+/// The confirmed regions, sorted by start and apart from each other.
+static CONFIRMED: RwLock<Vec<Confirmed>> = RwLock::new(Vec::new());
 /// When [`refresh`] last confirmed them (ms since boot).
 static CONFIRMED_MS: AtomicU64 = AtomicU64::new(0);
 /// Regions game threads found themselves, for the next refresh to take on. Its room is
@@ -208,9 +219,12 @@ fn confirmed(addr: usize, end: usize, now: u64) -> Option<(usize, usize)> {
         return None;
     }
     let list = CONFIRMED.try_read().ok()?;
-    let i = list.partition_point(|&(start, _)| start <= addr).checked_sub(1)?;
-    let (start, region_end) = list[i];
-    (end <= region_end).then_some((start, region_end))
+    let region = &list[list.partition_point(|r| r.start <= addr).checked_sub(1)?];
+    if end > region.end {
+        return None;
+    }
+    region.idle.store(0, Ordering::Relaxed);
+    Some((region.start, region.end))
 }
 
 /// What `VirtualQuery` says of the region at `addr`: its bounds, if it's readable.
@@ -224,16 +238,39 @@ fn query(addr: usize) -> Option<(usize, usize)> {
 /// Asks the system again about every region the game threads use, so they don't have to:
 /// call about once a second from a thread of the agent's own, never a game thread.
 pub fn refresh() {
-    let found = FOUND.lock().map(|mut f| std::mem::replace(&mut *f, Vec::with_capacity(FOUND_ROOM))).unwrap_or_default();
-    let known = CONFIRMED.read().map(|c| c.clone()).unwrap_or_default();
-    let mut regions: Vec<(usize, usize)> = known.iter().chain(&found).filter_map(|&(start, _)| query(start)).collect();
-    regions.sort_unstable();
-    regions.dedup_by(|b, a| b.0 < a.1);
-    regions.truncate(MAX_CONFIRMED);
-    if let Ok(mut c) = CONFIRMED.write() {
-        *c = regions;
-    }
+    let room = Vec::with_capacity(FOUND_ROOM);
+    let found = std::mem::replace(&mut *FOUND.lock().unwrap_or_else(PoisonError::into_inner), room);
+    // Where each region starts, and how long it's been out of use.
+    let mut starts: Vec<(usize, u32)> = found.into_iter().map(|(start, _)| (start, 0)).collect();
+    starts.extend(CONFIRMED.read().unwrap_or_else(PoisonError::into_inner).iter().map(|r| (r.start, r.idle.load(Ordering::Relaxed) + 1)));
+    let regions = keep(starts, query);
+    *CONFIRMED.write().unwrap_or_else(PoisonError::into_inner) = regions;
     CONFIRMED_MS.store(now_ms(), Ordering::Relaxed);
+}
+
+/// The regions at `starts` (each with how many refreshes it's been out of use) that `query`
+/// still reads, each asked about once: the ones in use most recently, if there are too many.
+fn keep(mut starts: Vec<(usize, u32)>, query: impl Fn(usize) -> Option<(usize, usize)>) -> Vec<Confirmed> {
+    starts.sort_unstable();
+    // The first of each start is the one used last.
+    starts.dedup_by_key(|&mut (start, _)| start);
+    starts.retain(|&(_, idle)| idle <= MAX_IDLE);
+    if starts.len() > MAX_CONFIRMED {
+        starts.select_nth_unstable_by_key(MAX_CONFIRMED, |&(_, idle)| idle);
+        starts.truncate(MAX_CONFIRMED);
+    }
+    let mut regions: Vec<Confirmed> = starts.into_iter().filter_map(|(at, idle)| query(at).map(|(start, end)| Confirmed { start, end, idle: idle.into() })).collect();
+    regions.sort_unstable_by_key(|r| r.start);
+    // What was two regions may be one by now, or overlap.
+    regions.dedup_by(|b, a| {
+        let overlaps = b.start < a.end;
+        if overlaps {
+            a.end = a.end.max(b.end);
+            *a.idle.get_mut() = (*a.idle.get_mut()).min(*b.idle.get_mut());
+        }
+        overlaps
+    });
+    regions
 }
 
 /// Reads a `T` at `addr` if the memory is there.
@@ -287,6 +324,38 @@ mod tests {
         assert!(confirmed(at, at + 64, now).is_some());
         assert!(std::thread::spawn(move || confirmed(at, at + 64, now_ms()).is_some()).join().unwrap());
         assert_eq!(confirmed(0x10, 0x20, now), None);
+    }
+
+    fn bounds(regions: &[Confirmed]) -> Vec<(usize, usize)> {
+        regions.iter().map(|r| (r.start, r.end)).collect()
+    }
+
+    #[test]
+    fn overlapping_regions_become_one_that_reaches_the_furthest_end() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let query = |at: usize| {
+            asked.borrow_mut().push(at);
+            match at {
+                0x1000 => Some((0x1000, 0x3000)),
+                0x2000 => Some((0x2000, 0x5000)),
+                0x8000 => Some((0x8000, 0x9000)),
+                _ => None,
+            }
+        };
+        let kept = keep(vec![(0x8000, 1), (0x2000, 0), (0x1000, 3), (0x2000, 2), (0x7000, 0)], query);
+        assert_eq!(bounds(&kept), [(0x1000, 0x5000), (0x8000, 0x9000)]);
+        assert_eq!(kept[0].idle.load(Ordering::Relaxed), 0);
+        assert_eq!(*asked.borrow(), [0x1000, 0x2000, 0x7000, 0x8000]);
+    }
+
+    #[test]
+    fn regions_out_of_use_make_way_for_the_others() {
+        let query = |at: usize| Some((at, at + 0x1000));
+        // The ones in use are the highest addresses.
+        let starts = (0..MAX_CONFIRMED + 10).map(|i| (0x10000 + i * 0x1000, if i < 10 { 5 } else { 0 })).collect();
+        let kept = keep(starts, query);
+        assert_eq!((kept.len(), kept[0].start), (MAX_CONFIRMED, 0x10000 + 10 * 0x1000));
+        assert!(keep(vec![(0x1000, MAX_IDLE + 1)], query).is_empty());
     }
 
     #[test]

@@ -550,6 +550,25 @@ pub enum AgentMessage {
     ZonePins(ZonePins),
 }
 
+impl AgentMessage {
+    /// Drops what has a position that isn't a number, for the reason
+    /// [`WorldSnapshot::sanitize`] gives. (A [`GroundPoint`] without a height is one
+    /// without a floor, which is what its `null` reads as.)
+    pub fn sanitize(&mut self) {
+        match self {
+            Self::Snapshot(snapshot) => snapshot.sanitize(),
+            Self::ZonePins(zone) => zone.pins.retain(|p| p.position.is_finite()),
+            Self::WorldMapResult { map: Some(WorldMap { pins: Some(pins), .. }), .. } => pins.retain(|p| p.position.is_finite()),
+            Self::PathResult { path: Some(path), .. } => path.corners.retain(|c| c.is_finite()),
+            Self::ExportResult { export: Some(export), .. } => {
+                export.entries.retain(|e| e.position.is_finite());
+                export.caves.retain(|c| c.origin_x.is_finite() && c.origin_z.is_finite() && c.cell.is_finite());
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Everything remembered in one area (see `Provider::next_zone_pins`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ZonePins {
@@ -673,9 +692,15 @@ pub fn encode_line<T: Serialize>(msg: &T) -> Vec<u8> {
     buf
 }
 
-/// Encodes one message into an existing buffer as a single JSON line (with trailing `\n`).
+/// Encodes one message into an existing buffer as a single JSON line (with trailing `\n`),
+/// in place of what it held.
 pub fn encode_line_into<T: Serialize>(msg: &T, buf: &mut Vec<u8>) {
     buf.clear();
+    append_line(msg, buf);
+}
+
+/// Adds one message to an existing buffer as a single JSON line (with trailing `\n`).
+pub fn append_line<T: Serialize>(msg: &T, buf: &mut Vec<u8>) {
     serde_json::to_writer(&mut *buf, msg).expect("protocol messages always serialize");
     buf.push(b'\n');
 }
@@ -822,6 +847,34 @@ mod tests {
         let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None }), ..Default::default() };
         lost.sanitize();
         assert_eq!(lost.local, None);
+    }
+
+    #[test]
+    fn answers_with_positions_that_are_not_numbers_can_still_be_read() {
+        let nan = Vec3::new(0.0, f32::NAN, 0.0);
+        let at = Vec3::new(1.0, 2.0, 3.0);
+        let pin = |id: &str, position| WorldPin { id: id.into(), category: "ore".into(), name: "Ore".into(), position, hidden: false, respawn_seconds: None, respawn_at: None };
+        let entry = |name: &str, position| ExportEntry { kind: "pickup".into(), name: name.into(), position, active: true, props: BTreeMap::new() };
+        let cave = |cell| CaveScan { cell, ..Default::default() };
+        let read = |mut message: AgentMessage| {
+            message.sanitize();
+            decode_line::<AgentMessage>(&encode_line(&message)).expect("what was sent can be read")
+        };
+
+        let AgentMessage::ZonePins(zone) = read(AgentMessage::ZonePins(ZonePins { x: 1, y: 2, pins: vec![pin("a", nan), pin("b", at)] })) else { panic!() };
+        assert_eq!(zone.pins, [pin("b", at)]);
+        let map = WorldMap { size: 16, pins: Some(vec![pin("a", at), pin("b", nan)]) };
+        let AgentMessage::WorldMapResult { map: Some(map), .. } = read(AgentMessage::WorldMapResult { request_id: 1, map: Some(map), error: None }) else { panic!() };
+        assert_eq!(map.pins, Some(vec![pin("a", at)]));
+        let path = PathInfo { corners: vec![at, nan, at], complete: true };
+        let AgentMessage::PathResult { path: Some(path), .. } = read(AgentMessage::PathResult { request_id: 2, path: Some(path), error: None }) else { panic!() };
+        assert_eq!(path.corners, [at, at]);
+        let export = WorldExport { entries: vec![entry("a", nan), entry("b", at)], caves: vec![cave(f32::INFINITY), cave(2.0)], ..Default::default() };
+        let AgentMessage::ExportResult { export: Some(export), .. } = read(AgentMessage::ExportResult { request_id: 3, export: Some(export), error: None }) else { panic!() };
+        assert_eq!((export.entries, export.caves), (vec![entry("b", at)], vec![cave(2.0)]));
+        let points = vec![GroundPoint { y: Some(f32::NAN), visible: true }];
+        let AgentMessage::GroundProbeResult { points: Some(points), .. } = read(AgentMessage::GroundProbeResult { request_id: 4, points: Some(points), error: None }) else { panic!() };
+        assert_eq!(points, [GroundPoint { y: None, visible: true }]);
     }
 
     #[test]

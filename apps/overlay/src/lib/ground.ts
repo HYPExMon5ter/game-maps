@@ -79,7 +79,7 @@ export function withGroundLayer(snapshot: WorldSnapshot | null, gameId: string, 
 }
 
 export function groundGrid(bytes: ArrayBuffer, p: Projection, unitsPerMeter: number): GroundGrid | null {
-  const heights = new Uint16Array(bytes.slice(0, bytes.byteLength - (bytes.byteLength % 2)))
+  const heights = new Uint16Array(bytes, 0, bytes.byteLength >> 1)
   const size = Math.round(Math.sqrt(heights.length))
   if (size === 0 || size * size !== heights.length) return null
   return { size, heights, minEast: p.minEast, minNorth: p.minNorth, cell: (p.maxEast - p.minEast) / size, unitsPerMeter }

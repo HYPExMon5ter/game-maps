@@ -14,8 +14,10 @@ pub struct DroppedBag {
     /// object at any time, and a raw pointer kept across frames would then point at
     /// whatever took its place.
     action: Option<WeakRef>,
-    /// Searching every object takes long enough to feel: once per world, and after a death.
+    /// Searching every object takes long enough to feel: once per world, and around a death.
     searched: bool,
+    /// The player was dying at the last read.
+    was_dying: bool,
 }
 
 // Only used on the main thread.
@@ -30,6 +32,7 @@ impl DroppedBag {
             position: rt.field(class, "_droppedInventoryPosition").ok()?,
             action: None,
             searched: false,
+            was_dying: false,
         })
     }
 
@@ -38,12 +41,13 @@ impl DroppedBag {
         self.searched = false;
     }
 
-    /// Where the bag is, while it's on the ground. `search_again`: the object wasn't there
-    /// before, but may be now.
+    /// Where the bag is, while it's on the ground.
     ///
     /// # Safety
     /// Must run on the game's main thread, while in a world.
-    pub unsafe fn read(&mut self, rt: &Runtime, unity: &Unity, search_again: bool) -> Option<Vec3> {
+    pub unsafe fn read(&mut self, rt: &Runtime, unity: &Unity, dying: bool) -> Option<Vec3> {
+        // An object that wasn't there may be once the player goes down, or gets up again.
+        let search_again = std::mem::replace(&mut self.was_dying, dying) != dying;
         let mut action = self.action.as_ref().map_or(std::ptr::null_mut(), |a| a.get());
         if !unity.is_alive(action) {
             // One that was there and went is looked for at once: the game may have made

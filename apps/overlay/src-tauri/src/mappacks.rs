@@ -25,6 +25,8 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::analytics::{self, Problem};
+use crate::files::swap_into_place;
+use crate::lock;
 
 pub const MANIFEST_URL: &str = "https://github.com/HYPExMon5ter/game-maps/releases/download/maps/maps.json";
 
@@ -54,6 +56,7 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(2 * 60);
 /// How many times to try for a map the player asked for: about an hour.
 const REQUEST_TRIES: u32 = 30;
 const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const MAX_UNPACK_THREADS: usize = 8;
 /// A game start re-checks unless the last check is more recent than this.
 const GAME_START_MAX_AGE: Duration = Duration::from_secs(2 * 60);
 
@@ -174,6 +177,10 @@ pub struct MapPacks {
     dir: PathBuf,
     client: reqwest::Client,
     statuses: Mutex<HashMap<String, PackStatus>>,
+    /// The game build each installed map was made from, for those that say.
+    builds: Mutex<HashMap<String, String>>,
+    /// What interrupted downloads left behind, until it's deleted.
+    leftovers: Mutex<Vec<PathBuf>>,
     last_refresh: Mutex<Option<Instant>>,
     /// Games the player needs the map of (see [`request`]): nothing else gets downloaded.
     requested: Mutex<HashSet<String>>,
@@ -204,26 +211,29 @@ fn extra_needs_update(status: &PackStatus, name: &'static str) -> bool {
     extra.downloading.is_none() && extra.installed.as_deref().is_some_and(|v| v != "development" && v != remote.version)
 }
 
-/// Removes what an interrupted download left behind.
-fn remove_leftovers(dir: &Path) {
+/// Puts back the pack of a swap that was cut off, and returns what else an interrupted
+/// download left behind, to be deleted.
+fn find_leftovers(dir: &Path) -> Vec<PathBuf> {
+    let mut leftovers = Vec::new();
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
-        let removed = if name.ends_with(".staging") {
-            std::fs::remove_dir_all(&path)
-        } else if name.ends_with(".part") {
-            std::fs::remove_file(&path)
-        } else if let Some(pack) = name.strip_suffix(".old") {
-            // A swap that was cut off: the old pack is the one to keep if the new one
-            // didn't make it.
-            let target = dir.join(pack);
-            if target.exists() {
-                std::fs::remove_dir_all(&path)
-            } else {
-                std::fs::rename(&path, target)
+        // The old pack is the one to keep if the new one didn't make it.
+        let cut_off = name.strip_suffix(".old").map(|pack| dir.join(pack)).filter(|target| !target.exists());
+        if let Some(target) = cut_off {
+            if let Err(e) = std::fs::rename(&path, target) {
+                log::warn!("could not put back {}: {e}", path.display());
             }
-        } else {
-            continue;
-        };
+        } else if [".staging", ".part", ".old"].iter().any(|end| name.ends_with(end)) {
+            leftovers.push(path);
+        }
+    }
+    leftovers
+}
+
+/// Deletes what [`find_leftovers`] found: thousands of tiles, so not while the app starts.
+fn remove_leftovers(leftovers: Vec<PathBuf>) {
+    for path in leftovers {
+        let removed = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
         if let Err(e) = removed {
             log::warn!("could not remove {}: {e}", path.display());
         }
@@ -233,14 +243,19 @@ fn remove_leftovers(dir: &Path) {
 impl MapPacks {
     /// `bundled`: the app's game folders; map data found there (development) counts as installed.
     pub fn new(dir: PathBuf, bundled: &Path, game_ids: &[String]) -> Self {
-        remove_leftovers(&dir);
+        let mut leftovers = find_leftovers(&dir);
         for name in EXTRAS {
-            remove_leftovers(&Part::Extra(name).dir(&dir));
+            leftovers.extend(find_leftovers(&Part::Extra(name).dir(&dir)));
         }
+        let mut builds = HashMap::new();
         let statuses = game_ids
             .iter()
             .map(|id| {
-                let installed = read_installed(&dir, id)
+                let pack = read_installed(&dir, id);
+                if let Some(build) = pack.as_ref().and_then(|p| p.game_build.clone()) {
+                    builds.insert(id.clone(), build);
+                }
+                let installed = pack
                     .map(|p| p.version)
                     .or_else(|| bundled.join(id).join("tiles").is_dir().then(|| "development".to_owned()));
                 let extras = EXTRAS
@@ -266,6 +281,8 @@ impl MapPacks {
             dir,
             client,
             statuses: Mutex::new(statuses),
+            builds: Mutex::new(builds),
+            leftovers: Mutex::new(leftovers),
             last_refresh: Mutex::new(None),
             requested: Mutex::new(HashSet::new()),
             requesting: Mutex::new(HashSet::new()),
@@ -280,17 +297,21 @@ impl MapPacks {
 
     /// The game build the installed map of `id` was made from, if it says.
     pub fn installed_build(&self, id: &str) -> Option<String> {
-        read_installed(&self.dir, id)?.game_build
+        lock(&self.builds).get(id).cloned()
+    }
+
+    fn is_installed(&self, id: &str) -> bool {
+        lock(&self.statuses).get(id).is_some_and(|s| s.installed.is_some())
     }
 
     pub fn statuses(&self) -> Vec<PackStatus> {
-        let mut list: Vec<_> = self.statuses.lock().unwrap().values().cloned().collect();
+        let mut list: Vec<_> = lock(&self.statuses).values().cloned().collect();
         list.sort_by(|a, b| a.game_id.cmp(&b.game_id));
         list
     }
 
     fn edit(&self, app: &AppHandle, id: &str, f: impl FnOnce(&mut PackStatus)) {
-        if let Some(s) = self.statuses.lock().unwrap().get_mut(id) {
+        if let Some(s) = lock(&self.statuses).get_mut(id) {
             f(s);
         }
         let _ = app.emit(EVENT, self.statuses());
@@ -305,12 +326,12 @@ impl MapPacks {
         .await
         .map_err(|e| format!("could not check for map updates: {e}"))?;
         {
-            let mut statuses = self.statuses.lock().unwrap();
+            let mut statuses = lock(&self.statuses);
             for (id, status) in statuses.iter_mut() {
                 status.available = manifest.packs.get(id).cloned();
             }
         }
-        *self.last_refresh.lock().unwrap() = Some(Instant::now());
+        *lock(&self.last_refresh) = Some(Instant::now());
         let _ = app.emit(EVENT, self.statuses());
         Ok(())
     }
@@ -320,7 +341,7 @@ impl MapPacks {
     /// Returns whether everything worked.
     pub async fn sync(&self, app: &AppHandle, max_age: Duration) -> bool {
         let _sync = self.sync_lock.lock().await;
-        let fresh = self.last_refresh.lock().unwrap().is_some_and(|t| t.elapsed() < max_age);
+        let fresh = lock(&self.last_refresh).is_some_and(|t| t.elapsed() < max_age);
         if !fresh {
             if let Err(e) = self.refresh(app).await {
                 log::info!("{e}");
@@ -328,7 +349,7 @@ impl MapPacks {
             }
         }
         let mut ok = true;
-        let requested = self.requested.lock().unwrap().clone();
+        let requested = lock(&self.requested).clone();
         let mut wanted: Vec<(String, Part)> = Vec::new();
         for s in self.statuses() {
             if needs_download(&s, requested.contains(&s.game_id)) {
@@ -343,18 +364,18 @@ impl MapPacks {
         for (id, part) in wanted {
             let key = part.key(&id);
             // A pack that keeps failing shouldn't be downloaded in full every time.
-            if self.failures.lock().unwrap().get(&key).is_some_and(|(_, next)| Instant::now() < *next) {
+            if lock(&self.failures).get(&key).is_some_and(|(_, next)| Instant::now() < *next) {
                 ok = false;
                 continue;
             }
             match self.install_part(app, &id, part).await {
                 Ok(()) => {
-                    self.failures.lock().unwrap().remove(&key);
+                    lock(&self.failures).remove(&key);
                 }
                 Err(e) => {
                     log::warn!("map pack {key}: {e}");
                     ok = false;
-                    let mut failures = self.failures.lock().unwrap();
+                    let mut failures = lock(&self.failures);
                     let tries = failures.get(&key).map_or(0, |(n, _)| n + 1);
                     failures.insert(key, (tries, Instant::now() + failure_delay(tries)));
                 }
@@ -377,7 +398,7 @@ impl MapPacks {
 
     async fn install_part(&self, app: &AppHandle, id: &str, part: Part) -> Result<(), String> {
         let remote = {
-            let mut statuses = self.statuses.lock().unwrap();
+            let mut statuses = lock(&self.statuses);
             let status = statuses.get_mut(id).ok_or("unknown game")?;
             let remote = part.remote(status);
             let (_, downloading, error) = part.fields(status);
@@ -392,6 +413,13 @@ impl MapPacks {
         let _ = app.emit(EVENT, self.statuses());
         log::info!("installing map pack {} {}", part.key(id), remote.version);
         let result = self.download_and_extract(app, id, part, &remote).await;
+        if result.is_ok() && part == Part::Map {
+            let mut builds = lock(&self.builds);
+            match remote.game_build.clone() {
+                Some(build) => builds.insert(id.to_owned(), build),
+                None => builds.remove(id),
+            };
+        }
         self.edit(app, id, |s| {
             let (installed, downloading, error) = part.fields(s);
             *downloading = None;
@@ -426,7 +454,10 @@ impl MapPacks {
                 .await
                 .map_err(|e| e.to_string())??;
             let (from, to) = (staging.clone(), dir.join(id));
-            tauri::async_runtime::spawn_blocking(move || swap_into_place(&from, &to)).await.map_err(|e| e.to_string())?
+            tauri::async_runtime::spawn_blocking(move || swap_into_place(&from, &to))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("could not install the map: {e}"))
         }
         .await;
         let _ = tauri::async_runtime::spawn_blocking(move || {
@@ -442,7 +473,7 @@ impl MapPacks {
         let mut res = self.client.get(&remote.url).send().await.map_err(err)?.error_for_status().map_err(err)?;
         let total = res.content_length().unwrap_or(remote.size);
         let emit_step = (total / 100).max(65_536);
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(16);
         let to_path = to.to_owned();
         let writer = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
             let file = std::fs::File::create(&to_path).map_err(|e| e.to_string())?;
@@ -452,8 +483,8 @@ impl MapPacks {
                 buf.write_all(&chunk).map_err(|e| e.to_string())?;
                 hasher.update(&chunk);
             }
+            // Not forced onto the disk: it's unpacked right away and deleted.
             buf.flush().map_err(|e| e.to_string())?;
-            buf.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(|e| e.to_string())?;
             Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
         });
         let (mut received, mut last_emit) = (0u64, 0u64);
@@ -464,7 +495,7 @@ impl MapPacks {
                 Err(e) => break Some(err(e)),
             };
             received += chunk.len() as u64;
-            if tx.send(chunk.to_vec()).await.is_err() {
+            if tx.send(chunk).await.is_err() {
                 break None; // writing failed: the writer says why
             }
             // About one progress event per percent (at least 64 KiB apart).
@@ -501,53 +532,27 @@ fn read_installed(dir: &Path, id: &str) -> Option<InstalledPack> {
 
 /// Extracts a pack into `out` (zip entries are confined to it) and marks it complete.
 fn extract(zip: &Path, out: &Path, version: &str, game_build: Option<&str>) -> Result<(), String> {
-    let file = std::io::BufReader::with_capacity(256 * 1024, std::fs::File::open(zip).map_err(|e| e.to_string())?);
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("invalid map pack: {e}"))?;
-    archive.extract(out).map_err(|e| format!("could not unpack the map: {e}"))?;
+    let open = || std::fs::File::open(zip).map(|file| std::io::BufReader::with_capacity(64 * 1024, file));
+    let mut archive = zip::ZipArchive::new(open().map_err(|e| e.to_string())?).map_err(|e| format!("invalid map pack: {e}"))?;
+    // Thousands of small files: making them takes the time, not unpacking them. Not on every
+    // core, as a game may be running.
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MAX_UNPACK_THREADS);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
+    pool.install(|| archive.par_extract_with_reader_factory(out, open)).map_err(|e| format!("could not unpack the map: {e}"))?;
     let marker = serde_json::to_vec(&InstalledPack { version: version.to_owned(), game_build: game_build.map(str::to_owned) }).map_err(|e| e.to_string())?;
     std::fs::write(out.join(PACK_FILE), marker).map_err(|e| e.to_string())
-}
-
-/// Replaces `target` with `staging`. The old folder is renamed aside first, so a
-/// failure leaves the previous pack in place.
-fn swap_into_place(staging: &Path, target: &Path) -> Result<(), String> {
-    let mut old_name = target.as_os_str().to_os_string();
-    old_name.push(".old");
-    let old = PathBuf::from(old_name);
-    let _ = std::fs::remove_dir_all(&old);
-    if target.exists() {
-        retry(|| std::fs::rename(target, &old)).map_err(|e| format!("could not replace the old map: {e}"))?;
-    }
-    if let Err(e) = retry(|| std::fs::rename(staging, target)) {
-        if old.exists() {
-            let _ = retry(|| std::fs::rename(&old, target));
-        }
-        return Err(format!("could not install the map: {e}"));
-    }
-    let _ = std::fs::remove_dir_all(&old);
-    Ok(())
-}
-
-/// Folder renames fail while another process briefly holds a file open (antivirus
-/// scans, the map reading a tile), so try a few times.
-fn retry(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
-    let mut attempt = 0;
-    loop {
-        match op() {
-            Ok(()) => return Ok(()),
-            Err(e) if attempt >= 10 => return Err(e),
-            Err(_) => {
-                attempt += 1;
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        }
-    }
 }
 
 /// Checks for pack updates at startup and every few hours, installing updates to
 /// packs the user already has.
 pub fn start_background(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        {
+            let packs = app.state::<MapPacks>();
+            let _sync = packs.sync_lock.lock().await;
+            let leftovers = std::mem::take(&mut *lock(&packs.leftovers));
+            let _ = tauri::async_runtime::spawn_blocking(move || remove_leftovers(leftovers)).await;
+        }
         loop {
             let ok = app.state::<MapPacks>().sync(&app, Duration::ZERO).await;
             tokio::time::sleep(if ok { CHECK_INTERVAL } else { RETRY_INTERVAL }).await;
@@ -566,24 +571,25 @@ pub fn sync_soon(app: &AppHandle) {
 pub fn request(app: &AppHandle, id: &str) {
     let packs = app.state::<MapPacks>();
     // Nothing to get either for a game whose maps are made from the running game.
-    if packs.statuses().iter().find(|s| s.game_id == id).is_none_or(|s| s.installed.is_some()) {
+    if lock(&packs.statuses).get(id).is_none_or(|s| s.installed.is_some()) {
         return;
     }
-    if !packs.requesting.lock().unwrap().insert(id.to_owned()) {
+    if !lock(&packs.requesting).insert(id.to_owned()) {
         return;
     }
     log::info!("map pack {id}: needed, getting it");
-    packs.requested.lock().unwrap().insert(id.to_owned());
+    lock(&packs.requested).insert(id.to_owned());
     let (app, id) = (app.clone(), id.to_owned());
     tauri::async_runtime::spawn(async move {
         let packs = app.state::<MapPacks>();
         for _ in 0..REQUEST_TRIES {
-            if packs.sync(&app, GAME_START_MAX_AGE).await {
+            // Another game's pack failing doesn't make this one's any less here.
+            if packs.sync(&app, GAME_START_MAX_AGE).await || packs.is_installed(&id) {
                 break;
             }
             tokio::time::sleep(RETRY_INTERVAL).await;
         }
-        packs.requesting.lock().unwrap().remove(&id);
+        lock(&packs.requesting).remove(&id);
     });
 }
 
@@ -659,7 +665,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("game-1.staging")).unwrap();
         std::fs::write(dir.join("game-1.zip.part"), b"x").unwrap();
         std::fs::create_dir_all(dir.join("game.old")).unwrap();
-        remove_leftovers(&dir);
+        remove_leftovers(find_leftovers(&dir));
         assert!(dir.join("game").exists());
         assert!(!dir.join("game-1.staging").exists());
         assert!(!dir.join("game-1.zip.part").exists());
@@ -670,7 +676,7 @@ mod tests {
     fn an_interrupted_swap_keeps_the_old_pack() {
         let dir = temp_dir("interrupted-swap");
         std::fs::create_dir_all(dir.join("game.old")).unwrap();
-        remove_leftovers(&dir);
+        remove_leftovers(find_leftovers(&dir));
         assert!(dir.join("game").exists());
         assert!(!dir.join("game.old").exists());
     }
