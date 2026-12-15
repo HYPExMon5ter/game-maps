@@ -1,5 +1,6 @@
 // Click-to-rebind key field, shared by the launcher and the map's settings.
 
+import { t } from '../i18n'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { hotkeyLabel, vkFromCode } from '../lib/keys'
@@ -62,18 +63,18 @@ export function HotkeyInput({
       <Button
         tone={capturing ? 'primary' : 'default'}
         className="min-w-24"
-        title="Click, then press the key you want (Esc cancels)"
+        title={t('Click, then press the key you want (Esc cancels)')}
         aria-label={label}
         onClick={() => setCapturing((c) => !c)}
       >
-        {capturing ? 'Press a key…' : value ? hotkeyLabel(value) : 'Off'}
+        {capturing ? t('Press a key…') : value ? hotkeyLabel(value) : t('Off')}
       </Button>
       {onClear && value && !capturing && (
-        <Button title="Turn this key off" aria-label={label ? `Turn off ${label}` : 'Turn off'} onClick={onClear}>
+        <Button title={t('Turn this key off')} aria-label={label ? t('Turn off {{key}}', { key: label }) : t('Turn off')} onClick={onClear}>
           <X className="size-3.5" />
         </Button>
       )}
-      {onReset && !isDefault && !capturing && <Button onClick={onReset}>Reset</Button>}
+      {onReset && !isDefault && !capturing && <Button onClick={onReset}>{t('Reset')}</Button>}
     </div>
   )
 }

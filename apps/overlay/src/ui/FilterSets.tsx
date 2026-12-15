@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { BookmarkPlus, Check, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { applyFilterSet, deleteFilterSet, matchingFilterSet, saveFilterSet } from '../lib/filterSets'
@@ -46,8 +47,8 @@ export function FilterSets() {
           <button
             type="button"
             className="hidden cursor-pointer pr-1.5 text-ink-faint hover:text-ink group-hover:inline-flex group-has-focus-visible:inline-flex"
-            aria-label={`Delete ${set.name}`}
-            title={`Delete ${set.name}`}
+            aria-label={t('Delete {{name}}', { name: set.name })}
+            title={t('Delete {{name}}', { name: set.name })}
             onClick={() => deleteFilterSet(set.id)}
           >
             <X className="size-3" />
@@ -59,7 +60,7 @@ export function FilterSets() {
           <input
             autoFocus
             className="min-w-0 flex-1 bg-transparent py-0.5 text-[12px] outline-none placeholder:text-ink-faint"
-            placeholder="Name this view"
+            placeholder={t('Name this view')}
             maxLength={MAX_NAME}
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -76,8 +77,8 @@ export function FilterSets() {
           <button
             type="button"
             className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-accent hover:bg-accent/20"
-            aria-label="Save view"
-            title="Save view"
+            aria-label={t('Save view')}
+            title={t('Save view')}
             onMouseDown={(e) => e.preventDefault()}
             onClick={save}
           >
@@ -88,10 +89,10 @@ export function FilterSets() {
         <button
           type="button"
           className="flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
-          title="Save the categories shown now, to come back to in one click"
+          title={t('Save the categories shown now, to come back to in one click')}
           onClick={() => setNaming(true)}
         >
-          <BookmarkPlus className="size-3.5" /> Save view
+          <BookmarkPlus className="size-3.5" /> {t('Save view')}
         </button>
       )}
     </div>

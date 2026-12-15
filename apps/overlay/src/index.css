@@ -139,6 +139,7 @@ input[type='range']:hover::-webkit-slider-thumb {
 
 /* Player markers (created imperatively in map/players.ts). */
 .player-local {
+  color: #38bdf8;
   filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.6));
   pointer-events: none;
 }

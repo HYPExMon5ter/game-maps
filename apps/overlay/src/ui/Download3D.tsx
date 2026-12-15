@@ -1,6 +1,8 @@
 // Over the map once the player picks 3D without having the 3D data yet: what it is and
 // how big, then the download's progress. The 3D view turns on by itself when it's done.
 
+import { useEffect } from 'react'
+import { t } from '../i18n'
 import { Box, Download } from 'lucide-react'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
@@ -14,60 +16,63 @@ export function Download3D() {
   const gameId = useStore((s) => s.game?.id)
   const offer = useView3D((s) => s.offer)
   const setOffer = useView3D((s) => s.setOffer)
-  const on = useSettings((s) => s.ui.map3d)
+  const withCaves = useStore((s) => !!s.map?.layerTiles?.caves)
   const setUi = useSettings((s) => s.setUi)
   const download = use3DDownload()
-  if (!gameId || !(offer || on) || (download.state !== 'available' && download.state !== 'downloading')) return null
+  useEffect(() => {
+    if (offer && (offer !== gameId || download.state === 'installed')) setOffer(null)
+  }, [offer, gameId, download.state, setOffer])
+  if (!gameId || offer !== gameId || (download.state !== 'available' && download.state !== 'downloading')) return null
 
   const start = () => {
     setUi({ map3d: true })
-    setOffer(false)
     void backend.installMapExtra(gameId, EXTRA_3D).catch((e: unknown) => logUiError(`could not download the 3D map: ${String(e)}`))
   }
   const use2d = () => {
     setUi({ map3d: false })
-    setOffer(false)
+    setOffer(null)
   }
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-      <div className="glass pointer-events-auto w-[340px] rounded-2xl p-4 text-center" role="dialog" aria-label="Download the 3D map">
+      <div className="glass pointer-events-auto w-[340px] rounded-2xl p-4 text-center" role="dialog" aria-label={t('Download the 3D map')}>
         <Box className="mx-auto size-5 text-accent" />
         {download.state === 'downloading' ? (
           <>
-            <p className="mt-1.5 font-display text-[15px] font-semibold">Downloading the 3D map</p>
+            <p className="mt-1.5 font-display text-[15px] font-semibold">{t('Downloading the 3D map')}</p>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/40">
               <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${download.progress * 100}%` }} />
             </div>
             <p className="mt-1.5 text-[12.5px] tabular-nums text-ink-dim">
-              {Math.round(download.progress * 100)}% of {formatSize(download.total)}. It opens as soon as it's here.
+              {t("{{percent}}% of {{size}}. It opens as soon as it's here.", { percent: Math.round(download.progress * 100), size: formatSize(download.total) })}
             </p>
             <Button className="mt-3" onClick={use2d}>
-              Use 2D for now
+              {t('Use 2D for now')}
             </Button>
           </>
         ) : download.error ? (
           <>
-            <p className="mt-1.5 font-display text-[15px] font-semibold">The 3D map didn't download</p>
-            <p className="mt-1 text-[12.5px] text-danger">{download.error}</p>
+            <p className="mt-1.5 font-display text-[15px] font-semibold">{t('The 3D map didn\'t download')}</p>
+            <p className="mt-1 text-[12.5px] text-danger">{t(download.error)}</p>
             <div className="mt-3 flex justify-center gap-2">
-              <Button onClick={use2d}>Use 2D</Button>
+              <Button onClick={use2d}>{t('Use 2D')}</Button>
               <Button tone="primary" onClick={start}>
-                <Download className="size-4" /> Try again
+                <Download className="size-4" /> {t('Try again')}
               </Button>
             </div>
           </>
         ) : (
           <>
-            <p className="mt-1.5 font-display text-[15px] font-semibold">Download the 3D map?</p>
+            <p className="mt-1.5 font-display text-[15px] font-semibold">{t('Download the 3D map?')}</p>
             <p className="mt-1 text-[12.5px] text-ink-dim">
-              It tilts the island to show its hills, and shows every cave and bunker as a 3D model you can turn around. It's a
-              separate {formatSize(download.size)} download, so the map stays small unless you want it.
+              {withCaves
+                ? t('Tilt the island to see its hills and rotate 3D models of caves and bunkers. This optional download is {{size}}.', { size: formatSize(download.size) })
+                : t('Tilt and rotate the terrain. This optional download is {{size}}.', { size: formatSize(download.size) })}
             </p>
             <div className="mt-3 flex justify-center gap-2">
-              <Button onClick={use2d}>Not now</Button>
+              <Button onClick={() => setOffer(null)}>{t('Not now')}</Button>
               <Button tone="primary" onClick={start}>
-                <Download className="size-4" /> Download {formatSize(download.size)}
+                <Download className="size-4" /> {t('Download')} {formatSize(download.size)}
               </Button>
             </div>
           </>

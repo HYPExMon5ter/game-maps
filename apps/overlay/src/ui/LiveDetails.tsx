@@ -1,16 +1,21 @@
+import { t } from '../i18n'
+import { Radio } from 'lucide-react'
+import { sendPing, useGamePings } from '../lib/sync/sync'
 import { useShallow } from 'zustand/react/shallow'
 import { formatDistance } from '../lib/compass'
-import { iconUrl } from '../lib/game'
+import { markerLook } from '../lib/markers'
+import { CategoryIcon } from './Sidebar'
 import { findMover, MOVER_KIND_LABELS } from '../lib/movers'
 import { groundDistance } from '../lib/projection'
-import { useStore } from '../state/store'
+import { selectViewLayer, useStore } from '../state/store'
 import { CompanionPanel } from './CompanionPanel'
-import { ButtonGrid, CloseButton } from './controls'
+import { Button, ButtonGrid, CloseButton } from './controls'
 import { LiveActions } from './LiveActions'
 import { useSettings } from '../settings/store'
 
 /** Details of the selected live entity (player, companion, golf cart, ...) with its actions. */
 export function LiveDetails() {
+  const gamePings = useGamePings()
   const id = useStore((s) => s.selectedLiveId)
   const game = useStore((s) => s.game)
   const map = useStore((s) => s.map)
@@ -20,7 +25,7 @@ export function LiveDetails() {
   const entity = useStore(
     useShallow((s) => {
       const e = s.selectedLiveId ? findMover(s.snapshot, s.selectedLiveId) : undefined
-      return e && { id: e.id, name: e.name, kind: e.kind, color: e.color, icon: e.icon }
+      return e && { id: e.id, name: e.name, kind: e.kind, color: e.color, icon: e.icon, appearance: e.appearance }
     }),
   )
   const distance = useStore((s) => {
@@ -33,30 +38,43 @@ export function LiveDetails() {
     // Gone from the game (left, despawned, or out of range): keep the card until closed.
     return (
       <div className="glass surface-in pointer-events-auto flex w-[340px] max-w-full items-center gap-3 rounded-2xl p-4">
-        <p className="flex-1 text-[13px] text-ink-dim">No longer on the map.</p>
+        <p className="flex-1 text-[13px] text-ink-dim">{t('No longer on the map.')}</p>
         <CloseButton onClick={() => selectLive(null)} />
       </div>
     )
   }
-  const icon = entity.icon ? iconUrl(game.id, `game:${entity.icon}`) : null
+  const look = entity.kind === 'marker' ? markerLook({ icon: entity.icon ?? null, appearance: entity.appearance }, game.markerArt) : null
 
   return (
     <div className="glass surface-in scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
       <div className="flex items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full ring-2 ring-white/80" style={{ background: entity.color }}>
-          {icon && <img src={icon} alt="" className="size-5 object-contain" />}
-        </span>
+        {look ? <CategoryIcon gameId={game.id} {...look} size={36} /> : (
+          <span className="size-9 shrink-0 rounded-full ring-2 ring-white/80" style={{ background: entity.color }} />
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-[16px] font-semibold leading-tight">{entity.name}</h2>
           <p className="text-[12px] text-ink-faint">
-            {MOVER_KIND_LABELS[entity.kind]}
-            {distance ? ` · ${distance} away` : ''}
+            {t(MOVER_KIND_LABELS[entity.kind])}
+            {distance ? ` · ${t('{{distance}} away', { distance })}` : ''}
           </p>
         </div>
         <CloseButton className="-mr-1 -mt-1" onClick={() => selectLive(null)} />
       </div>
       <ButtonGrid className="mt-4">
         <LiveActions entity={entity} />
+        {gamePings && (
+          <Button
+            title={game?.id === 'grounded-2' ? t('Move your shared in-game waypoint here') : t('Ping this location for players in the game')}
+            onClick={() => {
+              const current = useStore.getState()
+              const at = findMover(current.snapshot, entity.id)?.position
+              if (at) sendPing(at, selectViewLayer(current))
+              else current.notify(t('This marker is no longer available'), 'error')
+            }}
+          >
+            <Radio className="size-4 shrink-0" /> {t('Ping in game')}
+          </Button>
+        )}
       </ButtonGrid>
       {entity.kind === 'companion' && <CompanionPanel name={entity.name} />}
     </div>

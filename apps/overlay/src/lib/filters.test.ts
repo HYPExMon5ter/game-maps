@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { filterGroups, isItemVisible, isPinVisible, onlyFilters, withCategories, withItem, type Filters } from './filters'
-import type { Category, GameDefinition, Pin } from './game'
+import { filterGroups, isItemVisible, isPinVisible, onlyFilters, shownPins, withCategories, withItem, type Filters } from './filters'
+import { withFriendsCategory, type Category, type GameDefinition, type Pin } from './game'
 
 const ore: Category = { id: 'ore', name: 'Ore', color: '#000', icon: 'builtin:gem', visible: false, split: true, mergeNames: { 'Iron vein': 'Iron' } }
 const fish: Category = { id: 'fish', name: 'Fish', color: '#000', icon: 'builtin:gem', visible: true }
@@ -18,9 +18,15 @@ describe('filterGroups', () => {
     expect([nature.total, nature.found]).toEqual([4, 1])
   })
 
-  it('puts what no group holds in My Pins', () => {
-    expect(own.name).toBe('My Pins')
+  it('puts what no group holds in Pins', () => {
+    expect(own.name).toBe('Pins')
     expect(own.items.map((i) => i.key)).toEqual(['custom'])
+  })
+
+  it('separates the game’s live markers from personal and shared pins', () => {
+    const [, live, saved] = filterGroups(withFriendsCategory(game), pins, new Set())
+    expect(live.items.map((i) => i.key)).toEqual(['game-markers'])
+    expect(saved.items.map((i) => i.key)).toEqual(['custom', 'friends'])
   })
 
   it('keeps a split category with nothing in it yet as one line', () => {
@@ -37,6 +43,13 @@ describe('visibility', () => {
     expect(isPinVisible(ore, pins[0], noIron)).toBe(false)
     expect(isPinVisible(ore, pins[1], noIron)).toBe(false)
     expect(isPinVisible(ore, pins[2], noIron)).toBe(true)
+  })
+
+  it('keeps tracked and selected cave pins through category filters while respecting fog', () => {
+    const shown = shownPins(pins, new Map([[ore.id, ore], [fish.id, fish]]), none, new Set(['2']), {
+      selected: '1', tracked: '2', showFound: false, hiddenByFog: (pin) => pin.id === '4',
+    })
+    expect(shown.map((v) => v.pin.id)).toEqual(['1', '2'])
   })
 
   it('shows one kind while its category is off', () => {

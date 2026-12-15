@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { checkLines, type LineTone } from '../lib/sync/connectionCheck'
@@ -28,7 +29,7 @@ export function ConnectionCheck({ label, hint, gameId }: { label: ReactNode; hin
       <span className="block text-[13px]">{label}</span>
       {hint && <span className="block pb-1.5 text-[11px] text-ink-faint">{hint}</span>}
       <Button disabled={checking} onClick={() => void runConnectionCheck()}>
-        <RefreshCw className={`size-4 ${checking ? 'animate-spin' : ''}`} /> {checking ? 'Checking…' : report ? 'Check again' : 'Check connection'}
+        <RefreshCw className={`size-4 ${checking ? 'animate-spin' : ''}`} /> {checking ? t('Checking…') : report ? t('Check again') : t('Check connection')}
       </Button>
       {lines.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1.5">
@@ -38,8 +39,8 @@ export function ConnectionCheck({ label, hint, gameId }: { label: ReactNode; hin
               <li key={i} className="flex gap-2 text-[12px] leading-snug">
                 <Icon className={`mt-px size-4 shrink-0 ${className}`} />
                 <span>
-                  <span className="block">{title}</span>
-                  {detail && <span className="block text-ink-faint">{detail}</span>}
+                  <span className="block">{t(title)}</span>
+                  {detail && <span className="block text-ink-faint">{t(detail)}</span>}
                 </span>
               </li>
             )

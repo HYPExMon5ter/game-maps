@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Wind, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD,Capabilities, Creature, CreatureKind, Environment, GamePin, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, PathInfo, RemotePlayer, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot};
+use game_maps_protocol::{Wind, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD,Capabilities, Creature, CreatureKind, Environment, GamePin, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot};
 use unity_runtime::{read_object_array, read_string, read_value_array, Class, Field, ListLayout, ManagedArray, ManagedObject, Method, Quaternion, Runtime, Vector3};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -546,7 +546,7 @@ impl Valheim {
             return None;
         }
         let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None })
+        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None })
     }
 
     /// `ZNet` and the world that's loaded right now.
@@ -727,12 +727,13 @@ impl Valheim {
             }
             let Some((icon, default_label)) = marker_icon(kind) else { continue };
             let text = read_string(name_f.get(pin)).filter(|n| !n.trim().is_empty());
+            let translate_label = text.is_none();
             let label = match text {
                 Some(t) if t.starts_with('$') => self.localized(cx, &t),
                 Some(t) => t,
                 None => default_label.to_owned(),
             };
-            markers.push(Marker { id: format!("pin:{kind}:{:.0},{:.0}", position.x, position.z), kind: MarkerKind::Locator, label: Some(label), icon: Some(icon.to_owned()), position });
+            markers.push(Marker { id: format!("pin:{kind}:{:.0},{:.0}", position.x, position.z), kind: MarkerKind::Locator, label: Some(label), appearance: None, translate_label, icon: Some(icon.to_owned()), position });
         }
         self.markers = markers;
         self.dropped_bag = grave;
@@ -1017,7 +1018,7 @@ impl Provider for Valheim {
 
     fn capabilities(&self) -> Capabilities {
         let pins = self.minimap.as_ref().is_some_and(|m| m.add_pin.is_some() && m.remove_pin.is_some());
-        Capabilities { game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, game_pings: self.input.ping.is_some() }
+        Capabilities { game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, resource_survey: false, game_pings: self.input.ping.is_some() }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
@@ -1172,7 +1173,7 @@ impl Provider for Valheim {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let player = self.local_player(cx);
         if player.is_null() {
             return Err("not in a world".into());

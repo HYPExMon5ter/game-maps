@@ -120,6 +120,8 @@ impl Flags {
             flags.push(Marker {
                 id: format!("flag:{:x}", buoy as usize),
                 kind: MarkerKind::Locator,
+                appearance: None,
+                translate_label: name.as_ref().is_none_or(|n| n.trim().is_empty()),
                 label: Some(name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Flag".into())),
                 icon: Some(MARK_ICON.into()),
                 position: to_proto(self.position.get::<Vector3>(buoy)),
@@ -242,7 +244,7 @@ impl MapMarks {
                 let p: Vector2 = rt.unbox(self.walk.position.call(rt, mark, &mut [])?).map_err(|e| e.to_string())?;
                 let name = self.walk.name.call(rt, mark, &mut [])?;
                 let label = read_string(self.walk.name_text.call(rt, name, &mut [])?).filter(|n| !n.trim().is_empty());
-                Ok(Marker { id: format!("mark:{key}"), kind: MarkerKind::Locator, label: Some(label.unwrap_or_else(|| "Map mark".into())), icon: Some(MARK_ICON.into()), position: to_proto(Vector3 { x: p.x, y, z: p.y }) })
+                Ok(Marker { id: format!("mark:{key}"), kind: MarkerKind::Locator, appearance: None, translate_label: label.is_none(), label: Some(label.unwrap_or_else(|| "Map mark".into())), icon: Some(MARK_ICON.into()), position: to_proto(Vector3 { x: p.x, y, z: p.y }) })
             };
             if let Ok(marker) = read() {
                 marks.push(marker);

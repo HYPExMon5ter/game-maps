@@ -25,14 +25,18 @@ other players, and teleport. Press a key and it's there.**
 - **Interactive map** of the whole world, built from the game's own files, with every
   cave, bunker, weapon, tool, key item and collectible pinned. Search, mark pins as found,
   and save the filters you use as a named view.
+- **Pictures on pins** show landmarks, items and resources when the game has a matching
+  image. Click the picture to enlarge it. Location photos load only when you open a pin.
+- **Five languages** for the launcher, maps, settings and notifications. Read
+  [Languages and custom translations](docs/languages.md) to add your own wording.
 - **Filter down to one thing**: categories sit in groups that open up into each kind of
   thing, like iron ore or copper ore. Hide any of them, or click **Only** to see nothing
   else, and **Show all** to get your filters back.
 - **Live location** of you, other players in multiplayer, and what the game itself puts
   on its map: companions, placed GPS locators and flags, moved vehicles. Hide these with
   the **In-game markers** category.
-- **Teleport** anywhere on the map, to any pin, or to another player, including into
-  caves and bunkers, and **teleport back** (Backspace) to where you were.
+- **Teleport** to a map point, a pin or a live marker where the game allows it. Use
+  **Backspace** to return. In co-op the game still decides where you can travel.
 - **Track** a pin, player, companion or vehicle with an on-screen compass and a
   **waypoint drawn over the game**, follow them on the map, and keep a click-through
   **mini-map** in a corner while you play.
@@ -55,7 +59,8 @@ other players, and teleport. Press a key and it's there.**
   Deep and the places Enshrouded charts as you reach them are marked found by themselves.
 - **Your pins on the game's own map** in Valheim and Sunkenland, so friends without Game
   Maps see them too. In Valheim, Grounded 2, Enshrouded and Subnautica 2 your pings go
-  out the game's own way, and in Enshrouded what you track becomes the game's waypoint.
+  out the game's own way. In Enshrouded what you track becomes the game's waypoint.
+  In Grounded 2, tracking a resource can use a free PEEP.R survey slot.
 - **Your bag, marked**: when you die in Sons of the Forest, a pin goes where your gear
   dropped, and it's gone once you pick it up. In Valheim and Enshrouded it marks your
   grave, in Grounded 2 your backpack, and in Subnautica 2 your black box.
@@ -135,7 +140,7 @@ Each game has its own page with everything it can do, and screenshots.
 <td width="50%" align="center"><a href="docs/supported-games/stranded-deep.md"><img src="docs/images/stranded-deep/map.png" alt="Stranded Deep in Game Maps"></a><br><b><a href="docs/supported-games/stranded-deep.md">Stranded Deep</a></b><br><sub>Every island of your world, wrecks and loot as you find them, the bosses</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><a href="docs/supported-games/grounded-2.md"><img src="docs/images/grounded-2/map.png" alt="Grounded 2 in Game Maps"></a><br><b><a href="docs/supported-games/grounded-2.md">Grounded 2</a></b><br><sub>The park and the Abyss, every collectible and resource node</sub></td>
+<td width="50%" align="center"><a href="docs/supported-games/grounded-2.md"><img src="docs/images/grounded-2/map.png" alt="Grounded 2 in Game Maps"></a><br><b><a href="docs/supported-games/grounded-2.md">Grounded 2</a></b><br><sub>The park and the Abyss, with landmark photos and resource tracking</sub></td>
 <td width="50%" align="center"><a href="docs/supported-games/enshrouded.md"><img src="docs/images/enshrouded/map.png" alt="Enshrouded in Game Maps"></a><br><b><a href="docs/supported-games/enshrouded.md">Enshrouded</a></b><br><sub>Embervale shaded by height, its biomes, every spire and shrine</sub></td>
 </tr>
 <tr>
@@ -152,6 +157,8 @@ except where the table says otherwise. What's different:
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Map comes from | Download | Download | Your world, as you load it | Your world, as you load it | Download | Download | Download |
 | Underground map | ✓ | | | | The Abyss | Loot in caves and dungeons | |
+| Optional 3D terrain | ✓ | ✓ | | | ✓ | ✓ | ✓ |
+| Pin previews | Items | Locations and items | Resources | Resources | Landmarks and items | Items | Resources and items |
 | Walking routes through caves | ✓ | | | | | | |
 | Companion stats and orders | ✓ | ✓ | | | Your buggy | | |
 | Your bag or grave marked | ✓ | | ✓ | | ✓ | ✓ | Your black box |
@@ -159,14 +166,14 @@ except where the table says otherwise. What's different:
 | Details for each location | | ✓ | | | | | |
 | Biomes on the map | | | | | | ✓ | ✓ |
 | Nearest biome | | | ✓ | Land, shallows, open and deep sea | | ✓ | ✓ |
-| Resource nodes | | | Remembered as you pass | Remembered as you pass | Every node, by resource | | Every deposit and node, by resource |
+| Resource nodes | | Ores and plants | Remembered as you pass | Remembered as you pass | By resource, with PEEP.R support | | Deposits and nodes by resource |
 | Depth on the mini-map and pins | | | | | | | ✓ |
 | Your pins on the game's own map | | ✓ | ✓ | | | | |
 | Your pings on the game's own map | | | ✓ | | ✓ | ✓ | ✓ |
 | What you track as the game's waypoint | | | | | | ✓ | |
 | Wind arrow on the mini-map | | ✓ | ✓ | | | | |
 | Time and weather on the mini-map | ✓ | | ✓ | ✓ | Time | | Time |
-| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | In your own world; fast travel in a friend's | To a pin, or the surface over a spot |
+| Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | Exact in your own world, unlocked fast travel as a guest | To a pin or the surface over a spot |
 | Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet | ✓ |
 
 Games with anti-cheat aren't supported. If Game Maps finds Easy Anti-Cheat or BattlEye in
@@ -191,13 +198,14 @@ the app and your maps up to date. To run it from source instead, see
 1. In the game's display settings, set the display mode to **Fullscreen Window**
    (borderless) or a regular window. The map is drawn over the game and can't appear
    over exclusive fullscreen.
-2. Open **Game Maps** and choose how you want to play: discover the map as you go, see
-   all of it, or see all of it with teleport. You can change this in the settings at any
-   time.
-3. Choose whether to share anonymous usage counts ([what's sent](#privacy)). Nothing is
-   sent unless you choose **Share**.
-4. Click **Play**, or start the game as usual.
-5. In game, press **M** to open or close the map.
+2. Open **Game Maps**. On first launch it uses your Windows language when supported.
+   Otherwise choose a language from the list. You can change it in **Settings → General**.
+3. Choose how you want to play. **Discover as I play** keeps unexplored locations hidden.
+   You can also reveal the whole map, with or without teleport.
+4. Choose whether to share [anonymous usage counts](#privacy). Nothing is sent unless
+   you choose **Share**.
+5. Click **Play**, or start the game as usual.
+6. In game, press **M** to open or close the map.
 
 <img src="docs/images/launcher.png" alt="The Game Maps window" width="420" align="right">
 
@@ -251,9 +259,22 @@ While Game Maps is connected, the game doesn't see the map key, so only this map
 opens (the in-game map works as usual when Game Maps isn't running). The zoom keys and
 the F6 to F8 keys can be changed or turned off in **Settings**.
 
+### Zoom and 3D
+
+Zoom out to see the main landmarks. Nearby resources that overlap turn into dots.
+Zoom in for individual icons and names. A selected pin, a tracked target and visible
+quest objectives get priority. In **Settings → Full map** you can change **Tracked and
+objective size**, **Pin names**, **Declutter pins** and **Pin previews**.
+
+Choose **3D** on a supported map to see the download size before installing the terrain.
+You can return to **2D** at any time. Sons of the Forest also has 3D cave and bunker
+models. Surface terrain shows the shape of the land and can omit buildings, plants and
+underground spaces. The mini-map stays in 2D.
+
 ### Pins and tracking
 
-Click a pin for what's there, then **Track** it, **Teleport**, or **Mark found**. Players,
+Click a pin to see what's there. Click its picture for a larger view and press **Esc**
+to close it. **Track** the pin, **Teleport** if enabled, or **Mark found**. Players,
 companions and vehicles work the same way, with **Follow** to keep them centered. While
 tracking, a compass and a waypoint show over the game, and a walking route shows on the
 map (Settings → Tracking turns either off). Use **Show found** to leave out what you've
@@ -357,6 +378,12 @@ playing. Closing the window turns it off.
 **Play together** is on by default (Settings → Multiplayer). Everyone in the same
 multiplayer session running Game Maps finds each other automatically, with no account or
 server.
+Host and guest travel work independently of **Play together**. You don't need Game Maps
+on the host's PC to try a move as a guest. In Grounded 2 and Subnautica 2, the app checks
+for arrival before adding a guest's Return entry. If it can't confirm the move, check
+your position. Enshrouded guests use unlocked fast travel. Other game restrictions still
+apply.
+
 Right-click to ping a spot, share custom pins (they appear under **Friends' pins**), and
 ask each other to track something. **Friends over the game** shows other players' names
 and distances, and **Share progress** merges found items and explored areas with friends

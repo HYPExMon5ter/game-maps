@@ -1,5 +1,6 @@
 // Pin sets as files, to share outside a multiplayer session or keep as a backup.
 
+import { t } from '../i18n'
 import type { Pin } from './game'
 import { parseSharedPin, toSharedPin, type SharedPin } from './sync/messages'
 
@@ -25,12 +26,12 @@ export function importPins(text: string, gameId: string): SharedPin[] {
   try {
     data = JSON.parse(text)
   } catch {
-    throw new Error("That isn't a pins file")
+    throw new Error(t("That isn't a pins file"))
   }
   const file = data as Partial<PinFile> | null
-  if (file?.format !== FORMAT || !Array.isArray(file.pins)) throw new Error("That isn't a pins file")
-  if (file.game !== gameId) throw new Error(`Those pins are for another game (${file.game})`)
-  if (file.pins.length > MAX_IMPORT) throw new Error('That file has too many pins')
+  if (file?.format !== FORMAT || !Array.isArray(file.pins)) throw new Error(t("That isn't a pins file"))
+  if (file.game !== gameId) throw new Error(t('Those pins are for another game ({{game}})', { game: file.game ?? t('Unknown') }))
+  if (file.pins.length > MAX_IMPORT) throw new Error(t('That file has too many pins'))
   return file.pins.map(parseSharedPin).filter((p) => p !== null)
 }
 

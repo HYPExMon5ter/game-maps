@@ -43,7 +43,8 @@ pub enum Command {
     CompanionOrder { request_id: u32, companion: String, order: String },
     ReadWorldMap { request_id: u32, dir: String, world: String, terrain: bool },
     SetGamePins(Vec<GamePin>),
-    GamePing(Vec3),
+    GamePing { request_id: u32, position: Vec3 },
+    SurveyResource { request_id: u32, world: String, row: Option<String> },
     SetGameWaypoint(Option<Vec3>),
     SetGameOptions(std::collections::BTreeMap<String, bool>),
 }
@@ -57,11 +58,13 @@ impl Command {
             | Self::FindPath { .. }
             | Self::CheckRoute { .. }
             | Self::ProbeGround { .. }
+            | Self::GamePing { .. }
+            | Self::SurveyResource { .. }
             | Self::CompanionOrders { .. }
             | Self::PlaceInfo { .. }
             | Self::CompanionOrder { .. }
             | Self::ReadWorldMap { .. } => true,
-            Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::GamePing(_) | Self::SetGameWaypoint(_) | Self::SetGameOptions(_) => false,
+            Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::SetGameWaypoint(_) | Self::SetGameOptions(_) => false,
         }
     }
 }
@@ -102,6 +105,16 @@ fn answer(reply: Option<Reply>, message: AgentMessage) {
     }
 }
 
+/// A survey change may need two round trips (release our old slot, then add).
+/// Keep the reply reserved while the game acknowledges each step.
+struct SurveyJob {
+    request_id: u32,
+    world: String,
+    row: Option<String>,
+    reply: Reply,
+    poll_at: Instant,
+}
+
 struct MainState<E: Engine> {
     provider: Option<Box<dyn Provider<E>>>,
     hotkeys: Hotkeys,
@@ -113,6 +126,7 @@ struct MainState<E: Engine> {
     last_local: Option<(Vec3, WorldLayer)>,
     /// Running world export: request id, start time and where its answer goes.
     export: Option<(u32, Instant, Option<Reply>)>,
+    survey: Option<SurveyJob>,
     /// What's solid for walk checks, on the surface and underground (resolved on first use).
     solid: Option<[E::Solid; 2]>,
     /// An app was connected on the last tick.
@@ -173,6 +187,7 @@ impl Shared {
             last_sample_at: None,
             last_local: None,
             export: None,
+            survey: None,
             solid: None,
             app_here: false,
         });
@@ -446,10 +461,20 @@ impl<E: Engine> Ticker for Main<E> {
                         unsafe { p.set_game_pins(&cx, pins) };
                     }
                 }
-                Command::GamePing(position) => {
-                    let result = st.provider.as_mut().map_or(Err("this game has no pings".to_owned()), |p| unsafe { p.game_ping(&cx, position) });
-                    if let Err(e) = result {
-                        s.log(LogLevel::Warn, format!("game ping failed: {e}"));
+                Command::GamePing { request_id, position } => {
+                    let result = match st.provider.as_mut() {
+                        Some(p) if position.is_finite() => unsafe { p.game_ping(&cx, position) },
+                        Some(_) => Err("invalid destination".into()),
+                        None => Err("this game has no pings".into()),
+                    };
+                    answer(reply, AgentMessage::MapActionResult { request_id, error: result.err() });
+                }
+                Command::SurveyResource { request_id, world, row } => {
+                    let Some(reply) = reply else { continue };
+                    if st.survey.is_some() {
+                        reply.send(AgentMessage::MapActionResult { request_id, error: Some("Resource tracking is still updating".into()) });
+                    } else {
+                        st.survey = Some(SurveyJob { request_id, world, row, reply, poll_at: Instant::now() });
                     }
                 }
                 Command::SetGameWaypoint(position) => {
@@ -493,6 +518,21 @@ impl<E: Engine> Ticker for Main<E> {
             }
         }
 
+        if let Some(job) = st.survey.as_mut() {
+            if job.reply.session != s.session() {
+                st.survey = None;
+            } else if Instant::now() >= job.poll_at {
+                let result = match st.provider.as_mut() {
+                    Some(p) => unsafe { p.survey_resource(&cx, &job.world, job.row.as_deref()) },
+                    None => Err("resource tracking is unavailable".into()),
+                };
+                if matches!(result, Ok(std::task::Poll::Pending)) {
+                    job.poll_at = Instant::now() + Duration::from_millis(50);
+                } else if let Some(done) = st.survey.take() {
+                    done.reply.send(AgentMessage::MapActionResult { request_id: done.request_id, error: result.err() });
+                }
+            }
+        }
         if let Some(p) = st.provider.as_mut() {
             unsafe { p.every_frame(&cx) };
         }
@@ -700,6 +740,7 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub struct Seen {
         pub teleports: u32,
+        survey_polls: u32,
         reconnects: u32,
         zones_read: u32,
     }
@@ -726,15 +767,23 @@ pub(crate) mod tests {
         unsafe fn snapshot(&mut self, _cx: &(), frame: u64) -> WorldSnapshot {
             WorldSnapshot {
                 frame,
-                local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None }),
+                local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None, color: None }),
                 world: Some(GameWorld { id: "world-1".into(), name: None, kind: WorldKind::SinglePlayer }),
                 ..Default::default()
             }
         }
 
-        unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<Option<String>, String> {
+        unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<Option<game_maps_protocol::TeleportNote>, String> {
             self.0.lock().unwrap().teleports += 1;
             Ok(None)
+        }
+
+        unsafe fn survey_resource(&mut self, _cx: &(), world: &str, row: Option<&str>) -> Result<std::task::Poll<()>, String> {
+            assert_eq!(world, "world-1");
+            assert_eq!(row, Some("Sap"));
+            let mut seen = self.0.lock().unwrap();
+            seen.survey_polls += 1;
+            Ok(if seen.survey_polls == 1 { std::task::Poll::Pending } else { std::task::Poll::Ready(()) })
         }
 
         unsafe fn next_zone_pins(&mut self, _cx: &()) -> Option<ZonePins> {
@@ -765,6 +814,26 @@ pub(crate) mod tests {
     fn tick_with_sample(shared: &Shared) {
         std::thread::sleep(interval_for(DEFAULT_MAX_HZ) + Duration::from_millis(5));
         shared.tick();
+    }
+
+    #[test]
+    fn survey_reply_waits_for_the_game_and_is_scoped_to_the_connection() {
+        for disconnect in [false, true] {
+            let (shared, mut outbox, seen) = connected(16);
+            shared.push_command(Command::SurveyResource { request_id: 9, world: "world-1".into(), row: Some("Sap".into()) });
+            shared.tick();
+            let replied = |m: &Content| matches!(m, Content::Message(AgentMessage::MapActionResult { request_id: 9, error: None }));
+            assert!(!drain(&shared, &mut outbox).iter().any(replied));
+            assert_eq!(seen.lock().unwrap().survey_polls, 1);
+            if disconnect {
+                shared.set_connected(false);
+                shared.set_connected(true);
+            }
+            std::thread::sleep(Duration::from_millis(65));
+            shared.tick();
+            assert_eq!(drain(&shared, &mut outbox).iter().any(replied), !disconnect);
+            assert_eq!(seen.lock().unwrap().survey_polls, if disconnect { 1 } else { 2 });
+        }
     }
 
     #[test]

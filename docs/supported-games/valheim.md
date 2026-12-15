@@ -59,6 +59,11 @@ Filter down to bosses, raspberries or anything else. Open a group, click **Only*
 
 ### Resources you pass are remembered
 
+A small download adds inventory pictures to supported finds. Open a resource
+pin to see the item or search for its name in English or your selected language.
+Your terrain and discoveries still come from your own world. Without the icon
+pack the map uses built-in symbols.
+
 Ore, plants, ships, carts and portals aren't placed until you get near them, so Game Maps
 remembers them as you pass. Each resource has its own filter: copper, tin, silver,
 obsidian, flametal, muddy scrap piles, cores, raspberries, blueberries, mushrooms, yellow

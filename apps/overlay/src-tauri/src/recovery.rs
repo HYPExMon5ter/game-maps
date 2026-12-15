@@ -113,7 +113,8 @@ fn restart<R: Runtime>(app: &AppHandle<R>) {
     let Some(recent) = allow_restart(&previous, now_secs()) else {
         log::error!("the web view keeps failing; not restarting again (more than {MAX_RESTARTS} times in {} minutes)", RESTART_WINDOW.as_secs() / 60);
         // Every window is dead at this point: this is the only way left to say so.
-        app.dialog().message("Game Maps keeps crashing and stopped restarting itself. Close it from the tray and start it again. If this keeps happening, please report it with the log files.").title("Game Maps").show(|_| {});
+        let message = crate::desktop_labels(app).map(|s| s.recovery).unwrap_or_else(|| "Game Maps keeps crashing and stopped restarting itself. Close it from the tray and start it again. If this keeps happening, please report it with the log files.".into());
+        app.dialog().message(message).title("Game Maps").show(|_| {});
         return;
     };
     if let Ok(json) = serde_json::to_vec(&recent) {

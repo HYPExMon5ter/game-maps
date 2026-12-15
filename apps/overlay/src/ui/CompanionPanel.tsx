@@ -1,6 +1,7 @@
 // A companion's condition and, when they take orders, the menu to give them: the same
 // orders as in the game, from the map.
 
+import { errorText, t } from '../i18n'
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { backend } from '../lib/backend'
@@ -15,7 +16,7 @@ function StatBar({ stat }: { stat: CompanionStat }) {
   return (
     <div>
       <div className="mb-0.5 flex justify-between text-[11px] text-ink-faint">
-        <span>{stat.name}</span>
+        <span>{t(stat.name)}</span>
         <span className="tabular-nums text-ink-dim">{Math.round(stat.value)}</span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-black/40" role="presentation">
@@ -60,10 +61,10 @@ export function CompanionPanel({ name }: { name: string }) {
   const menu = useMemo(() => orderMenu(orders), [orders])
   if (!status) return null
 
-  const give = (order: CompanionOrderOption, label = order.label) => {
+  const give = (order: CompanionOrderOption, label = t(order.label)) => {
     backend.companionOrder(status.id, order.id).then(
       () => notify(`${status.name}: ${label}`),
-      (e) => notify(`${status.name} can't do that: ${String(e)}`, 'error'),
+      (e) => notify(t("{{name}} can't do that: {{error}}", { name: status.name, error: errorText(e) }), 'error'),
     )
   }
   const basics = menu.groups.find((g) => g.title === 'Basics')
@@ -84,23 +85,23 @@ export function CompanionPanel({ name }: { name: string }) {
         <div className="mb-1 flex flex-wrap gap-1.5">
           {basics.orders.map((o) => (
             <Button key={o.id} onClick={() => give(o)}>
-              {o.label}
+              {t(o.label)}
             </Button>
           ))}
         </div>
       )}
       {menu.fetch.length > 0 && (
-        <Section title="Get">
+        <Section title={t('Get')}>
           {menu.fetch.map((f) => (
             <Button key={f.item} tone={f.item === fetching ? 'primary' : 'default'} onClick={() => setFetching(f.item === fetching ? null : f.item)}>
-              {f.item[0].toUpperCase() + f.item.slice(1)}
+              {t(f.item[0].toUpperCase() + f.item.slice(1))}
             </Button>
           ))}
           {item && (
             <div className="flex w-full flex-wrap gap-1.5 pt-1">
               {item.drops.map((d) => (
-                <Button key={d.id} onClick={() => give(d, `get ${item.item}, ${d.label.toLowerCase()}`)}>
-                  {d.label}
+                <Button key={d.id} onClick={() => give(d, t('Get {{item}}, {{action}}', { item: t(item.item[0].toUpperCase() + item.item.slice(1)), action: t(d.label) }))}>
+                  {t(d.label)}
                 </Button>
               ))}
             </div>
@@ -108,10 +109,10 @@ export function CompanionPanel({ name }: { name: string }) {
         </Section>
       )}
       {rest.map((g) => (
-        <Section key={g.title} title={g.title}>
+        <Section key={g.title} title={t(g.title)}>
           {g.orders.map((o) => (
-            <Button key={o.id} onClick={() => give(o, `${g.title.toLowerCase()}: ${o.label.toLowerCase()}`)}>
-              {o.label}
+            <Button key={o.id} onClick={() => give(o, `${t(g.title)}: ${t(o.label)}`)}>
+              {t(o.label)}
             </Button>
           ))}
         </Section>

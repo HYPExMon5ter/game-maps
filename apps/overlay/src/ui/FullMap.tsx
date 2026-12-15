@@ -1,6 +1,8 @@
+import { pinName } from '../i18n/pins'
+import { errorText, t } from '../i18n'
 import { AlertCircle, Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, Zap } from 'lucide-react'
 import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { findPin, navigateTo, newCustomPinAt, teleportToMapPoint, teleportToWorld } from '../lib/actions'
+import { findPin, navigateTo, newCustomPinAt, teleportToLive, teleportToMapPoint, teleportToPin, teleportToWorld } from '../lib/actions'
 import { backend } from '../lib/backend'
 import type { GameMap, Pin } from '../lib/game'
 import type { CompanionStatus, Vec3 } from '../lib/protocol'
@@ -8,8 +10,9 @@ import { fitRect, HANDLES, minMapPanel, moveRect, resizeRect, toFractions, toPix
 import { foundSet } from '../lib/lookup'
 import { toastMs } from '../lib/toast'
 import { toLngLat, toWorld } from '../lib/projection'
-import { readyPeers, sendPing, useSyncStore } from '../lib/sync/sync'
+import { readyPeers, sendPing, useGamePings, useSyncStore } from '../lib/sync/sync'
 import { useUiScale, useWindowSize } from '../lib/uiScale'
+import { findMover } from '../lib/movers'
 import { MapView, type MapContextMenuEvent } from '../map/MapView'
 import { Cave3DView } from '../map/Cave3DView'
 import { use3DMode, useMap3D, useView3D } from '../state/view3d'
@@ -22,13 +25,14 @@ import { Download3D } from './Download3D'
 import { FogTip } from './Onboarding'
 import { Compass } from './Compass'
 import { LiveDetails } from './LiveDetails'
-import { MapScaleAndCoords, MapZoomControls } from './MapHud'
+import { MapAreas, MapScaleAndCoords, MapZoomControls } from './MapHud'
 import { PinDetails } from './PinDetails'
 import { SettingsPanel } from './SettingsPanel'
 import { Sidebar } from './Sidebar'
 import { SyncRequests } from './SyncRequests'
 import { applyRect, trackDrag } from './dragRect'
 import { useDismiss } from './useDismiss'
+import { TravelPrompt } from './TravelPrompt'
 import { LinkProblem, TopBar } from './TopBar'
 import { useSettings } from '../settings/store'
 import { IS_MAP_WINDOW } from '../lib/view'
@@ -41,8 +45,8 @@ function sendCompanion(c: CompanionStatus, at: Vec3, map: GameMap) {
   const p = map.projection
   const { notify } = useStore.getState()
   backend.companionOrder(c.id, `go:${at[p.east]},${at[p.north]}`).then(
-    () => notify(`${c.name} is on the way`),
-    (e) => notify(`${c.name} can't go there: ${String(e)}`, 'error'),
+    () => notify(t('{{name}} is on the way', { name: c.name })),
+    (e) => notify(t("{{name}} can't go there: {{error}}", { name: c.name, error: errorText(e) }), 'error'),
   )
 }
 
@@ -64,13 +68,20 @@ function ContextMenu({
   const notify = useStore((s) => s.notify)
   const layer = useStore(selectViewLayer)
   const together = useSyncStore((s) => readyPeers(s).length > 0)
-  const gamePings = useStore((s) => !!s.status?.capabilities?.game_pings)
+  const gamePings = useGamePings()
   const canSend = useStore((s) => !!s.game?.sendCompanions)
   const companions = useStore((s) => s.snapshot?.companions)
   const sendable = useMemo(() => (canSend ? (companions ?? []).filter((c) => c.alive) : []), [canSend, companions])
-  const world = at.world ?? (map ? toWorld(map.projection, at.lngLat) : null)
-  const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
   const pin = at.pinId ? findPin(at.pinId) : undefined
+  const live = at.liveId ? findMover(useStore.getState().snapshot, at.liveId) : undefined
+  const world = pin?.position ?? live?.position ?? at.world ?? (map ? toWorld(map.projection, at.lngLat) : null)
+  function travel() {
+    onClose()
+    if (at.liveId) return teleportToLive(at.liveId, live?.name ?? t('Live marker'))
+    if (pin) return teleportToPin(pin)
+    return at.world ? teleportToWorld(at.world, layer) : teleportToMapPoint(at.lngLat)
+  }
+  const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
   // Back inside the map when it wouldn't fit below or to the right of the click: the
   // map's panel cuts off what sticks out.
   const ref = useRef<HTMLDivElement>(null)
@@ -98,29 +109,33 @@ function ContextMenu({
         <PinMenuItems pin={pin} item={item} onEdit={onAddPin} onClose={onClose} />
       ) : (
         <button className={item} onClick={() => (onAddPin(newCustomPinAt(at.lngLat, at.world)), onClose())}>
-          <MapPinPlus className="size-4" /> Add pin here
+          <MapPinPlus className="size-4" /> {t('Add pin here')}
         </button>
       )}
       {!pin && (
-        <button className={item} onClick={() => (void navigateTo(at.lngLat, at.world, layer), onClose())}>
-          <Navigation className="size-4" /> Navigate here
+        <button className={item} onClick={() => {
+          if (live) useStore.getState().setTracked({ kind: 'live', id: live.id })
+          else void navigateTo(at.lngLat, at.world, layer)
+          onClose()
+        }}>
+          <Navigation className="size-4" /> {t('Navigate here')}
         </button>
       )}
       {teleportOffered && (
-        <button className={item} disabled={!canTeleport} onClick={() => (void (at.world ? teleportToWorld(at.world, layer) : teleportToMapPoint(at.lngLat)), onClose())}>
-          <Zap className="size-4" /> Teleport here
+        <button className={item} disabled={!canTeleport} onClick={() => void travel()}>
+          <Zap className="size-4" /> {t('Teleport here')}
         </button>
       )}
       {world &&
         map &&
         sendable.map((c) => (
           <button key={c.id} className={item} onClick={() => (sendCompanion(c, world, map), onClose())}>
-            <Footprints className="size-4" /> Send {c.name} here
+            <Footprints className="size-4" /> {t('Send {{name}} here', { name: c.name })}
           </button>
         ))}
       {(together || gamePings) && world && (
-        <button className={item} onClick={() => (sendPing(world, layer), onClose())}>
-          <Radio className="size-4" /> Ping here
+        <button className={item} onClick={() => (sendPing(world, pin?.layer ?? layer), onClose())}>
+          <Radio className="size-4" /> {gamePings ? t('Ping in game') : t('Ping here')}
         </button>
       )}
       {world && (
@@ -128,7 +143,7 @@ function ContextMenu({
           className={item}
           onClick={() => {
             void navigator.clipboard.writeText(`${world.x.toFixed(1)}, ${world.z.toFixed(1)}`)
-            notify('Coordinates copied')
+            notify(t('Coordinates copied'))
             onClose()
           }}
         >
@@ -152,23 +167,23 @@ function PinMenuItems({ pin, item, onEdit, onClose }: { pin: Pin; item: string; 
   }
   return (
     <>
-      <p className="truncate px-2.5 pb-1 pt-1.5 text-[12px] font-semibold text-ink-dim">{pin.name}</p>
+      <p className="truncate px-2.5 pb-1 pt-1.5 text-[12px] font-semibold text-ink-dim">{pinName(pin)}</p>
       <button className={item} onClick={run(() => selectPin(pin.id))}>
-        <Info className="size-4" /> Details
+        <Info className="size-4" /> {t('Details')}
       </button>
       <button className={item} onClick={run(() => setTracked(tracked ? null : { kind: 'pin', id: pin.id }))}>
-        <Navigation className="size-4" /> {tracked ? 'Stop tracking' : 'Track'}
+        <Navigation className="size-4" /> {tracked ? t('Stop tracking') : t('Track')}
       </button>
       <button className={item} onClick={run(() => toggleFound(pin.id))}>
-        <Check className="size-4" /> {found ? 'Not found yet' : 'Mark found'}
+        <Check className="size-4" /> {found ? t('Not found yet') : t('Mark found')}
       </button>
       {pin.custom && (
         <>
           <button className={item} onClick={run(() => onEdit(pin))}>
-            <Pencil className="size-4" /> Edit
+            <Pencil className="size-4" /> {t('Edit')}
           </button>
           <button className={`${item} text-danger`} onClick={deleting ? run(() => deleteCustomPin(pin.id)) : () => setDeleting(true)}>
-            <Trash2 className="size-4" /> {deleting ? 'Click again to delete' : 'Delete'}
+            <Trash2 className="size-4" /> {deleting ? t('Click again to delete') : t('Delete')}
           </button>
         </>
       )}
@@ -292,6 +307,7 @@ export function FullMap() {
         // The map was closed with its key: it comes back as a map, not mid-task.
         if (!IS_MAP_WINDOW && prev.mode === 'open' && s.mode !== 'open') {
           setMenu(null)
+          useView3D.getState().setOffer(null)
           if (s.editingLayout) s.setEditingLayout(false)
         }
       }),
@@ -316,6 +332,11 @@ export function FullMap() {
         e.preventDefault()
         return
       }
+      if (useView3D.getState().offer) {
+        useView3D.getState().setOffer(null)
+        e.preventDefault()
+        return
+      }
       if (settingsOpen) {
         setSettingsOpen(false)
         e.preventDefault()
@@ -324,11 +345,6 @@ export function FullMap() {
       const s = useStore.getState()
       if (s.editingLayout) {
         s.setEditingLayout(false)
-        e.preventDefault()
-        return
-      }
-      if (useView3D.getState().offer) {
-        useView3D.getState().setOffer(false)
         e.preventDefault()
         return
       }
@@ -367,7 +383,7 @@ export function FullMap() {
         style={{ ...rect, opacity, borderRadius: fills ? 0 : undefined }}
       >
         <MapView variant="full" onContextMenu={setMenu} fitPadding={fitPadding} />
-        {mode3d === 'caves' && data3d && <Cave3DView data={data3d} onContextMenu={setMenu} />}
+        {mode3d === 'caves' && data3d && <Cave3DView data={data3d} fitPadding={fitPadding} onContextMenu={setMenu} />}
 
         {/* Interface layer, scaled for the screen size; the map underneath is not. Paused
             while the map is closed: it would keep up with every snapshot for nobody. */}
@@ -394,7 +410,8 @@ export function FullMap() {
               )}
               <div className="relative flex min-w-0 flex-1 items-end justify-center">
                 {mode3d !== 'caves' && (
-                  <div className="absolute bottom-0 left-0">
+                  <div className="absolute bottom-0 left-0 flex max-w-full flex-col items-start gap-2">
+                    <MapAreas />
                     <MapScaleAndCoords uiScale={uiScale} />
                   </div>
                 )}
@@ -444,6 +461,7 @@ export function FullMap() {
               <PinEditor pin={editing} onClose={() => setEditing(null)} />
             </Suspense>
           )}
+          <TravelPrompt />
           <Toast />
         </div>
         </Activity>

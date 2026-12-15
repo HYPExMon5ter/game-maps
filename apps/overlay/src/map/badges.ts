@@ -2,7 +2,7 @@
 // transparent), rendered once per category/icon and registered with MapLibre.
 
 import type { Map as MapLibreMap } from 'maplibre-gl'
-import { iconUrl, type BadgeShape } from '../lib/game'
+import { flagSymbol, iconUrl, inventoryIcon, nativeMapSymbol, type BadgeShape } from '../lib/game'
 
 const SIZE = 44 // logical px; drawn at 2x for crisp HiDPI rendering
 const RATIO = 2
@@ -105,19 +105,33 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
   const px = PX
   const ctx = (badgeCtx ??= scratch())
   ctx.clearRect(0, 0, px, px)
+  if (img && (nativeMapSymbol(iconRef) || flagSymbol(iconRef))) {
+    ctx.save()
+    ctx.drawImage(img, 0, 0, px, px)
+    if (flagSymbol(iconRef)) {
+      ctx.globalCompositeOperation = 'multiply'
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, px, px)
+      ctx.globalCompositeOperation = 'destination-in'
+      ctx.drawImage(img, 0, 0, px, px)
+    }
+    ctx.restore()
+    return ctx.getImageData(0, 0, px, px)
+  }
   // The diamond's points need the room.
   const r = (shape === 'circle' ? px / 2 - 3 * RATIO : px / 2 - 5 * RATIO)
 
-  ctx.shadowColor = 'rgba(0,0,0,0.45)'
+  const inventory = !!img && inventoryIcon(iconRef)
+  ctx.shadowColor = 'rgba(0,0,0,0.55)'
   ctx.shadowBlur = 4 * RATIO
   ctx.shadowOffsetY = 1 * RATIO
-  ctx.fillStyle = color
+  ctx.fillStyle = inventory ? '#16202d' : color
   ctx.lineJoin = 'round'
   traceBadge(ctx, px, r, shape)
   ctx.fill()
   ctx.shadowColor = 'transparent'
-  ctx.lineWidth = 2 * RATIO
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+  ctx.lineWidth = (inventory ? 2.6 : 2) * RATIO
+  ctx.strokeStyle = inventory ? color : 'rgba(255,255,255,0.9)'
   ctx.stroke()
 
   if (img) {
@@ -125,13 +139,13 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
     ctx.save()
     traceBadge(ctx, px, r - 1.5 * RATIO, shape)
     ctx.clip()
-    const inset = user ? 0 : r * 0.45
+    const inset = user ? 0 : r * (inventory ? 0.12 : 0.4)
     const box = (r - inset) * 2
     // Keep aspect ratio inside the box.
     const scale = Math.min(box / img.width, box / img.height)
     const w = img.width * scale
     const h = img.height * scale
-    if (user) ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
+    if (user || inventory) ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
     else drawTinted(ctx, img, (px - w) / 2, (px - h) / 2, w, h, glyphColor(color))
     ctx.restore()
   } else {

@@ -5,6 +5,7 @@
 // Explored areas (fog of war) are a file per world, kept by the backend (`src-tauri/src/fog.rs`).
 // Older versions had them in the store, under `keys.fog`; they move when first read.
 
+import { t } from '../i18n'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { backend } from '../lib/backend'
@@ -29,7 +30,7 @@ import {
   type WorldIndex,
 } from './worlds'
 
-onSaveFailure(() => useStore.getState().notify('Could not save your map data. It stays here while the app is open', 'error'))
+onSaveFailure(() => useStore.getState().notify(t('Could not save your map data. It stays here while the app is open'), 'error'))
 
 /** Category filters. Older versions kept them with the pins under `game:<id>`. */
 export async function loadPrefs(gameId: string): Promise<GamePrefs> {

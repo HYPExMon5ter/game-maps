@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "overlay",
+        "create": false,
         "title": "Game Maps",
         "width": 1280,
         "height": 800,
@@ -27,6 +28,7 @@
       },
       {
         "label": "launcher",
+        "create": false,
         "title": "Game Maps",
         "url": "launcher.html",
         "width": 500,

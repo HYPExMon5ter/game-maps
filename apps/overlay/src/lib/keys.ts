@@ -1,5 +1,6 @@
 // Browser key codes <-> Windows virtual-key codes, for hotkey binding.
 
+import { t } from '../i18n'
 import type { Hotkey } from './protocol'
 
 const NAMED: Record<string, number> = {
@@ -61,7 +62,7 @@ export function vkLabel(vk: number): string {
   if (vk >= 0x70 && vk <= 0x87) return `F${vk - 0x6f}`
   if (LABELS[vk]) return LABELS[vk]
   const name = Object.entries(NAMED).find(([, v]) => v === vk)?.[0]
-  return name ?? `Key ${vk}`
+  return name ?? t('Key {{key}}', { key: vk })
 }
 
 export function hotkeyLabel(h: Hotkey): string {

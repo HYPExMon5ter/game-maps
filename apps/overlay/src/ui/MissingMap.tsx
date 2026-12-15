@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { Download, Loader2 } from 'lucide-react'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
@@ -17,13 +18,13 @@ function MissingWorldMap() {
       <div className="glass pointer-events-auto w-[320px] rounded-2xl p-4 text-center">
         {loaded ? (
           <>
-            <p className="font-display text-[15px] font-semibold">Drawing this world's map</p>
+            <p className="font-display text-[15px] font-semibold">{t('Drawing this world\'s map')}</p>
             <Loader2 className="mx-auto mt-2 size-4 animate-spin text-ink-faint" />
           </>
         ) : (
           <>
-            <p className="font-display text-[15px] font-semibold">No map of this world yet</p>
-            <p className="mt-1 text-[12.5px] text-ink-dim">Every {name} world is different. Load this one with Game Maps connected, and its map is drawn from the game.</p>
+            <p className="font-display text-[15px] font-semibold">{t('No map of this world yet')}</p>
+            <p className="mt-1 text-[12.5px] text-ink-dim">{t('Every {{game}} world is different. Load this one with Game Maps connected, and its map is drawn from the game.', { game: name ?? t('Unknown') })}</p>
           </>
         )}
       </div>
@@ -46,7 +47,7 @@ function MissingPack() {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
       <div className="glass pointer-events-auto w-[320px] rounded-2xl p-4 text-center">
-        <p className="font-display text-[15px] font-semibold">The {game.name} map isn't downloaded yet</p>
+        <p className="font-display text-[15px] font-semibold">{t("The {{game}} map isn't downloaded yet", { game: game.name })}</p>
         <p className={`mt-1 text-[12.5px] ${view.tone === 'error' ? 'text-danger' : 'text-ink-dim'}`}>{view.text}</p>
         {view.progress !== null && (
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/40">

@@ -111,6 +111,8 @@ impl GpsMarkers {
                 id: format!("gps:{:x}", locator as usize),
                 kind: if companion { MarkerKind::Companion } else { MarkerKind::Locator },
                 label: companion.then(|| "Kelvin".to_owned()),
+                appearance: None,
+                translate_label: false,
                 icon: Some(icon),
                 position: to_proto(pos),
             });

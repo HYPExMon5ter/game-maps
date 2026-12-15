@@ -1,3 +1,4 @@
+import { errorText, t } from '../i18n'
 import { ImagePlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
@@ -39,12 +40,12 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
       const ref = await backend.saveUserIcon(file.name, new Uint8Array(await file.arrayBuffer()))
       setDraft((d) => ({ ...d, icon: `user:${ref.replace(/^user\//, '')}` }))
     } catch (e) {
-      notify(String(e), 'error')
+      notify(errorText(e), 'error')
     }
   }
 
   const save = () => {
-    upsert({ ...draft, name: draft.name.trim() || 'Pin' })
+    upsert({ ...draft, name: draft.name.trim() || t('Pin') })
     useStore.getState().selectPin(draft.id)
     onClose()
   }
@@ -67,12 +68,12 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
       >
         <div className="mb-4 flex items-center gap-3">
           <CategoryIcon gameId={game.id} category={category} icon={draft.icon} color={draft.color} size={40} />
-          <h2 className="font-display flex-1 text-[17px] font-semibold">{pin.custom && pin.name !== 'New pin' ? 'Edit pin' : 'New pin'}</h2>
+          <h2 className="font-display flex-1 text-[17px] font-semibold">{pin.custom && pin.name !== t('New pin') ? t('Edit pin') : t('New pin')}</h2>
           <CloseButton className="-mr-1" onClick={onClose} />
         </div>
 
         <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] text-ink-dim">Name</span>
+          <span className="mb-1 block text-[12px] text-ink-dim">{t('Name')}</span>
           <input
             autoFocus
             value={draft.name}
@@ -83,7 +84,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         </label>
 
         <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] text-ink-dim">Notes</span>
+          <span className="mb-1 block text-[12px] text-ink-dim">{t('Notes')}</span>
           <textarea
             rows={2}
             value={draft.description ?? ''}
@@ -93,7 +94,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         </label>
 
         <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] text-ink-dim">Category</span>
+          <span className="mb-1 block text-[12px] text-ink-dim">{t('Category')}</span>
           <select
             value={draft.category}
             onChange={(e) => setDraft({ ...draft, category: e.target.value })}
@@ -101,25 +102,25 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
           >
             {game.categories.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {t(c.name)}
               </option>
             ))}
           </select>
         </label>
 
         <div className="mb-3">
-          <span className="mb-1.5 block text-[12px] text-ink-dim">Color</span>
+          <span className="mb-1.5 block text-[12px] text-ink-dim">{t('Color')}</span>
           <div className="flex flex-wrap gap-1.5">
             <button
               className={`h-6 rounded-full px-2 text-[11px] ring-1 ${!draft.color ? 'ring-accent' : 'ring-line'}`}
               onClick={() => setDraft({ ...draft, color: undefined })}
             >
-              Category
+              {t('Category')}
             </button>
             {SWATCHES.map((c) => (
               <button
                 key={c}
-                aria-label={`Color ${c}`}
+                aria-label={t('Color {{color}}', { color: c })}
                 className={`size-6 rounded-full ring-2 ${draft.color === c ? 'ring-accent' : 'ring-transparent'}`}
                 style={{ background: c }}
                 onClick={() => setDraft({ ...draft, color: c })}
@@ -127,12 +128,12 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
             ))}
             <label
               className="relative size-6 cursor-pointer overflow-hidden rounded-full ring-1 ring-line transition-transform hover:scale-105"
-              title="Custom color"
+              title={t('Custom color')}
               style={{ background: draft.color ?? category?.color ?? '#ffffff' }}
             >
               <input
                 type="color"
-                aria-label="Custom color"
+                aria-label={t('Custom color')}
                 value={draft.color ?? category?.color ?? '#ffffff'}
                 onChange={(e) => setDraft({ ...draft, color: e.target.value })}
                 className="absolute inset-0 size-full cursor-pointer opacity-0"
@@ -143,22 +144,22 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
 
         <div className="mb-3">
           <Toggle
-            label="Share with players on this server"
-            hint="Others running Game Maps in your game see it while you're both connected"
+            label={t('Share with players on this server')}
+            hint={t('Others running Game Maps in your game see it while you\'re both connected')}
             checked={!!draft.shared}
             onChange={(shared) => setDraft({ ...draft, shared: shared || undefined })}
           />
         </div>
 
         <div className="mb-5">
-          <span className="mb-1.5 block text-[12px] text-ink-dim">Icon</span>
+          <span className="mb-1.5 block text-[12px] text-ink-dim">{t('Icon')}</span>
           <div className="scroll-thin grid max-h-[132px] grid-cols-9 gap-1.5 overflow-y-auto p-0.5">
             <button
-              title="Category icon"
+              title={t('Category icon')}
               className={`grid aspect-square place-items-center rounded-lg text-[10px] ring-1 ${!draft.icon ? 'ring-accent' : 'ring-line'}`}
               onClick={() => setDraft({ ...draft, icon: undefined })}
             >
-              Auto
+              {t('Auto')}
             </button>
             {icons.map((name) => (
               <button
@@ -171,7 +172,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
               </button>
             ))}
             <button
-              title="Upload an image"
+              title={t('Upload an image')}
               className={`grid aspect-square place-items-center rounded-lg ring-1 ${draft.icon?.startsWith('user:') ? 'ring-accent' : 'ring-line'}`}
               onClick={() => fileRef.current?.click()}
             >
@@ -192,9 +193,9 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         </div>
 
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button tone="primary" onClick={save}>
-            Save pin
+            {t('Save pin')}
           </Button>
         </div>
       </div>

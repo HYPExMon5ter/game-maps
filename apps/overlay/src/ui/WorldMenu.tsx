@@ -1,6 +1,7 @@
 // The world (save or server) whose pins, found items and explored areas the map shows,
 // and a picker to look at another one while it isn't loaded in the game.
 
+import { activeLocale, t } from '../i18n'
 import { Check, ChevronDown, Globe } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { pickWorld } from '../state/useWorlds'
@@ -10,7 +11,7 @@ import { hasData, pickerWorlds, worldKindLabel, worldLabel, type WorldInfo } fro
 
 function lastPlayed(w: WorldInfo): string | null {
   if (!w.lastPlayed) return null
-  return new Date(w.lastPlayed).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(w.lastPlayed).toLocaleDateString(activeLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function WorldMenu() {
@@ -34,7 +35,7 @@ export function WorldMenu() {
       <button
         type="button"
         className="flex max-w-[260px] cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
-        title={locked ? 'The world loaded in the game' : 'Show another world'}
+        title={locked ? t('The world loaded in the game') : t('Show another world')}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -47,12 +48,12 @@ export function WorldMenu() {
         <div data-menu className="glass surface-in scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5" style={{ background: 'var(--color-panel-solid)' }}>
           <p className="px-2 pb-1.5 pt-1 text-[11px] text-ink-faint">
             {locked
-              ? 'Each world keeps its own pins, found items and explored areas. The map follows the world loaded in the game.'
-              : 'Each world keeps its own pins, found items and explored areas. Pick one to look at it.'}
+              ? t('Each world keeps its own pins, found items and explored areas. The map follows the world loaded in the game.')
+              : t('Each world keeps its own pins, found items and explored areas. Pick one to look at it.')}
           </p>
           {worlds.map((w) => {
             const current = w.id === world.id
-            const details = [worldKindLabel(w.kind), w.id === inGame ? 'in the game now' : lastPlayed(w)].filter(Boolean).join(' · ')
+            const details = [worldKindLabel(w.kind), w.id === inGame ? t('in the game now') : lastPlayed(w)].filter(Boolean).join(' · ')
             return (
               <button
                 key={w.id}

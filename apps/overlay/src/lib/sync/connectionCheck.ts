@@ -2,6 +2,7 @@
 // this side only (a failed link can't say which side blocked it), so the wording says
 // what's known and where to look.
 
+import { t } from '../../i18n'
 import { connectionOf } from '../together'
 import type { Peer } from './sync'
 
@@ -192,22 +193,22 @@ const NETWORK_LINES: Record<NetworkKind, CheckLine> = {
 }
 
 function peerLine(peer: Peer, probe: PeerProbe | undefined): CheckLine {
-  const name = peer.name ?? 'A player'
-  if (!peer.ready) return { tone: 'bad', title: `${name} needs to update Game Maps`, detail: 'You reached each other, but you need the same version to share anything.' }
-  const route = probe?.route === 'local' ? 'same network' : probe?.route === 'internet' ? 'over the internet' : null
-  const ms = probe?.ms != null ? `${Math.round(probe.ms)} ms` : null
+  const name = peer.name ?? t('A player')
+  if (!peer.ready) return { tone: 'bad', title: t('{{name}} needs to update Game Maps', { name }), detail: 'You reached each other, but you need the same version to share anything.' }
+  const route = probe?.route === 'local' ? t('same network') : probe?.route === 'internet' ? t('over the internet') : null
+  const ms = probe?.ms != null ? t('{{time}} ms', { time: Math.round(probe.ms) }) : null
   const how = [route, ms].filter(Boolean).join(', ')
-  return { tone: 'ok', title: `Connected with ${name}`, detail: how || undefined }
+  return { tone: 'ok', title: t('Connected with {{name}}', { name }), detail: how || undefined }
 }
 
 const FAILURE_LINES: Record<FailureKind, (count: number) => CheckLine> = {
   network: (count) => ({
     tone: 'bad',
-    title: count === 1 ? 'Found a player, but could not link up' : `Found ${count} players, but could not link up`,
+    title: count === 1 ? 'Found a player, but could not link up' : t('Found {{count}} players, but could not link up', { count }),
     detail: 'A network on one side is blocking the link. Each of you should run this check: whoever shows a strict or blocked network is the side to fix.',
   }),
   mismatch: () => ({ tone: 'bad', title: 'A player is on a different session', detail: 'Rejoin the same game, then check again.' }),
-  other: (count) => ({ tone: 'warn', title: count === 1 ? 'A connection attempt failed' : `${count} connection attempts failed`, detail: 'Check again in a minute. The logs have the details.' }),
+  other: (count) => ({ tone: 'warn', title: count === 1 ? 'A connection attempt failed' : t('{{count}} connection attempts failed', { count }), detail: 'Check again in a minute. The logs have the details.' }),
 }
 
 /** The result, as lines to show: what's wrong first within each step. */
@@ -216,7 +217,7 @@ export function checkLines({ report, playTogether, session, players, peers, fail
   const lines: CheckLine[] = [
     reached > 0
       ? { tone: 'ok', title: 'Reached the servers that find your friends' }
-      : { tone: 'bad', title: `Could not reach the servers that find your friends (${tried} tried)`, detail: 'Check your internet connection, firewall and antivirus.' },
+      : { tone: 'bad', title: t('Could not reach the servers that find your friends ({{count}} tried)', { count: tried }), detail: 'Check your internet connection, firewall and antivirus.' },
     NETWORK_LINES[report.network],
   ]
   if (!playTogether) return [...lines, { tone: 'bad', title: 'Play together is off', detail: 'Turn it on above to connect with friends.' }]
@@ -231,7 +232,7 @@ export function checkLines({ report, playTogether, session, players, peers, fail
   if (missing.length) {
     lines.push({
       tone: 'warn',
-      title: `Not connected with ${missing.map((p) => p.name).join(', ')}`,
+      title: t('Not connected with {{names}}', { names: missing.map((p) => p.name).join(', ') }),
       detail: 'They need Game Maps running and connected to the game, with Play together on.',
     })
   }

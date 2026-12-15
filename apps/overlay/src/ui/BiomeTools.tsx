@@ -1,5 +1,6 @@
 // A world's biomes: what's under the cursor, and the way to the nearest of each.
 
+import { t } from '../i18n'
 import { Compass } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { logUiError } from '../lib/errors'
@@ -16,6 +17,7 @@ export function BiomeTools() {
   const game = useStore((s) => s.game)
   const worldId = useStore((s) => s.world.id)
   const version = useStore((s) => s.worldMapVersion)
+  const worldReady = useStore((s) => s.worldMapReady)
   const map = useStore((s) => s.map)
   const [grid, setGrid] = useState<BiomeGrid | null>(null)
   const [under, setUnder] = useState<number | null>(null)
@@ -29,7 +31,7 @@ export function BiomeTools() {
     setGrid(null)
     setUnder(null)
     setMissing(null)
-    if (!game?.biomes || !map) return
+    if (!game?.biomes || !map || game.pendingPack || (game.worldMaps && !worldReady)) return
     let current = true
     loadBiomes(game.id, game.worldMaps ? worldId : null, map.projection)
       .then((g) => current && setGrid(g))
@@ -37,7 +39,7 @@ export function BiomeTools() {
     return () => {
       current = false
     }
-  }, [game, worldId, version, map])
+  }, [game, worldId, version, map, worldReady])
 
   // Spoils nothing: what's under clouds isn't told while the map is hidden.
   const hiding = useSettings((s) => s.ui.fogOfWar && s.ui.fogHideMap)
@@ -74,7 +76,7 @@ export function BiomeTools() {
     const position = groundPoint(p, spot.east, spot.north)
     // A height for the compass and arrival: the pack's ground, or the player's own.
     position[p.up] = (s.game ? packGroundAt(s.game.id, spot.east, spot.north) : null) ?? (here ? here[p.up] : 0)
-    s.setTracked({ kind: 'point', name, position })
+    s.setTracked({ kind: 'point', name: t(name), position })
     const ll = toLngLat(p, position)
     ml?.flyTo({ center: [ll.lng, ll.lat] })
   }
@@ -82,16 +84,16 @@ export function BiomeTools() {
   return (
     <div className="mt-3 px-2">
       <div className="pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-        Nearest biome{under !== null && names.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {names.get(under)} under the cursor</span>}
+        {t('Nearest biome')}{under !== null && names.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {t('{{biome}} under the cursor', { biome: t(names.get(under) ?? '') })}</span>}
       </div>
       <div className="flex flex-wrap gap-1">
         {game.biomes.map((b) => (
           <button key={b.id} className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-panel-raised px-1.5 py-0.5 text-[11.5px] transition-colors hover:bg-white/10" onClick={() => find(b.id, b.name)}>
-            <Compass className="size-3 text-ink-faint" /> {b.name}
+            <Compass className="size-3 text-ink-faint" /> {t(b.name)}
           </button>
         ))}
       </div>
-      {missing && <p className="mt-1 text-[11.5px] text-ink-faint">No {missing} found{hiding ? " in what you've explored" : ''}.</p>}
+      {missing && <p className="mt-1 text-[11.5px] text-ink-faint">{hiding ? t("No {{biome}} found in what you've explored.", { biome: t(missing) }) : t('No {{biome}} found.', { biome: t(missing) })}</p>}
     </div>
   )
 }

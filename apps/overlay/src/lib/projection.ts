@@ -11,14 +11,17 @@ import type { Vec3 } from './protocol'
 
 export type Axis = 'x' | 'y' | 'z'
 
-export interface Projection {
-  east: Axis
-  north: Axis
-  up: Axis
+export interface WorldBounds {
   minEast: number
   maxEast: number
   minNorth: number
   maxNorth: number
+}
+
+export interface Projection extends WorldBounds {
+  east: Axis
+  north: Axis
+  up: Axis
   /** Mercator tile the map image occupies (XYZ scheme). Defaults to the whole world. */
   tileZoom?: number
   tileX?: number
@@ -71,9 +74,9 @@ export function groundDistance(p: Projection, a: Vec3, b: Vec3): number {
 }
 
 /** Bounds of the map image as [west, south, east, north] in degrees. */
-export function mapBounds(p: Projection): [number, number, number, number] {
-  const sw = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: p.minEast, [p.north]: p.minNorth } as Vec3)
-  const ne = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: p.maxEast, [p.north]: p.maxNorth } as Vec3)
+export function mapBounds(p: Projection, bounds: WorldBounds = p): [number, number, number, number] {
+  const sw = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: bounds.minEast, [p.north]: bounds.minNorth } as Vec3)
+  const ne = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: bounds.maxEast, [p.north]: bounds.maxNorth } as Vec3)
   return [sw.lng, sw.lat, ne.lng, ne.lat]
 }
 

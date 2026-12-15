@@ -24,7 +24,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use game_maps_protocol::{CompanionOrderOption, GamePin, GroundPoint, Hotkey, HotkeyAction, PathInfo, PlaceInfo, RouteCheck, TeleportTarget, Vec3, WorldSnapshot};
+use game_maps_protocol::{CompanionOrderOption, GamePin, GroundPoint, Hotkey, HotkeyAction, PathInfo, PlaceInfo, RouteCheck, TeleportNote, TeleportTarget, Vec3, WorldSnapshot};
 use tauri::http::{header, Response, StatusCode};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -61,6 +61,10 @@ struct Paths {
 
 struct Registry(Vec<GameEntry>);
 
+/// Remember the launcher's choice across webview startup and pack reloads, for this run only.
+#[derive(Default)]
+struct RequestedMap(Mutex<Option<String>>);
+
 /// Locks `mutex`, whatever happened to whoever had it last: nothing here is left half
 /// changed by a panic, and one that's been caught mustn't take the rest of the app with it.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -80,7 +84,7 @@ fn get_last_snapshot(link: State<'_, Arc<AgentLink>>) -> Option<Arc<WorldSnapsho
 }
 
 #[tauri::command]
-async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<Option<String>, String> {
+async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<Option<TeleportNote>, String> {
     link.inner().clone().teleport(&app, target).await
 }
 
@@ -132,7 +136,7 @@ async fn companion_order(link: State<'_, Arc<AgentLink>>, companion: String, ord
 
 /// Returns the player to where they were before their last teleport.
 #[tauri::command]
-async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<Option<String>, String> {
+async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<Option<TeleportNote>, String> {
     link.inner().clone().teleport_back().await
 }
 
@@ -186,7 +190,7 @@ async fn save_as(app: &AppHandle, name: &str, kind: (&str, &str), contents: Stri
 
 #[tauri::command]
 async fn save_text_file(app: AppHandle, name: String, contents: String) -> Result<bool, String> {
-    save_as(&app, &name, ("Pins", "json"), contents).await
+    save_as(&app, &name, ("JSON", "json"), contents).await
 }
 
 /// Saves a problem report (see [`report`]). `ui` is what the asking window knows.
@@ -244,8 +248,13 @@ fn save_host_pins(app: AppHandle, link: State<'_, Arc<AgentLink>>, pins: Vec<gam
 }
 
 #[tauri::command]
-fn game_ping(link: State<'_, Arc<AgentLink>>, position: Vec3) -> Result<(), String> {
-    link.game_ping(position)
+async fn game_ping(link: State<'_, Arc<AgentLink>>, position: Vec3) -> Result<(), String> {
+    link.inner().clone().game_ping(position).await
+}
+
+#[tauri::command]
+async fn survey_resource(link: State<'_, Arc<AgentLink>>, world: String, row: Option<String>) -> Result<(), String> {
+    link.inner().clone().survey_resource(world, row).await
 }
 
 /// Sets the game's own waypoint to `position`, or clears it with `None`.
@@ -274,9 +283,15 @@ fn get_overlay_mode(app: AppHandle) -> OverlayMode {
     overlay::mode(&app)
 }
 
+#[tauri::command]
+fn requested_map(requested: State<'_, RequestedMap>) -> Option<String> {
+    lock(&requested.0).clone()
+}
+
 /// Opens `game_id`'s map. A running game's map stays shown over any other.
 #[tauri::command]
-fn open_map(app: AppHandle, game_id: String) {
+fn open_map(app: AppHandle, game_id: String, requested: State<'_, RequestedMap>) {
+    *lock(&requested.0) = Some(game_id.clone());
     mappacks::request(&app, &game_id);
     let _ = app.emit("show-game", game_id);
     overlay::open(&app);
@@ -605,11 +620,49 @@ pub(crate) fn percent_decode(s: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(String::from_utf8_lossy(&out).into_owned())
 }
 
+#[tauri::command]
+fn system_locale() -> Option<String> {
+    sys_locale::get_locale()
+}
+
+#[derive(Clone, serde::Deserialize)]
+struct NativeText {
+    launcher: String,
+    map: String,
+    quit: String,
+    update: String,
+    now: String,
+    later: String,
+    prompt: String,
+    recovery: String,
+}
+
+struct DesktopLabels {
+    launcher: MenuItem<tauri::Wry>,
+    map: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+    text: std::sync::Mutex<Option<NativeText>>,
+}
+
+fn desktop_labels<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<NativeText> {
+    app.try_state::<DesktopLabels>()?.text.lock().ok()?.clone()
+}
+
+#[tauri::command]
+fn set_native_text(desktop: State<'_, DesktopLabels>, labels: NativeText) -> Result<(), String> {
+    desktop.launcher.set_text(&labels.launcher).map_err(|e| e.to_string())?;
+    desktop.map.set_text(&labels.map).map_err(|e| e.to_string())?;
+    desktop.quit.set_text(&labels.quit).map_err(|e| e.to_string())?;
+    *desktop.text.lock().map_err(|e| e.to_string())? = Some(labels);
+    Ok(())
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let launcher_item = MenuItem::with_id(app, "launcher", "Open Game Maps", true, None::<&str>)?;
     let map_item = MenuItem::with_id(app, "map", "Open map", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit Game Maps", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&launcher_item, &map_item, &quit_item])?;
+    app.manage(DesktopLabels { launcher: launcher_item, map: map_item, quit: quit_item, text: Default::default() });
     TrayIconBuilder::new()
         .icon(app.default_window_icon().cloned().expect("app icon"))
         .tooltip("Game Maps")
@@ -649,6 +702,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::Builder::new().args([BACKGROUND_ARG]).build())
         .manage(OverlayState::default())
+        .manage(RequestedMap::default())
         .manage(Updates::default())
         .manage(checks::FullscreenWatch::default())
         .register_asynchronous_uri_scheme_protocol("gamemaps", |ctx, request, responder| {
@@ -672,15 +726,12 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             recovery::protect_save_files(&handle);
-            for window in handle.webview_windows().values() {
-                recovery::watch_webview(window);
-            }
             let (paths, agent_dll) = resolve_paths(&handle);
             log::info!("Game Maps {} - games: {}, agent: {}", env!("CARGO_PKG_VERSION"), paths.games.display(), agent_dll.display());
             let registry = games::load_registry(&paths.games);
             let data_dir = paths.user.parent().unwrap().to_owned();
-            // Games whose maps come from the running game have no pack to get.
-            let ids: Vec<String> = registry.iter().filter(|g| !g.world_maps).map(|g| g.id.clone()).collect();
+            // Generated worlds use the same download path for a small icons-only pack.
+            let ids: Vec<String> = registry.iter().map(|g| g.id.clone()).collect();
             app.manage(MapPacks::new(data_dir.join("maps"), &paths.games, &ids));
             app.manage(SettingsState::load(&handle));
             app.manage(Analytics::default());
@@ -690,13 +741,21 @@ pub fn run() {
             let link = AgentLink::start(handle.clone(), LinkConfig { games: registry.clone(), agent_dll, staging_dir: data_dir.join("agent") });
             app.manage(link);
             app.manage(Registry(registry));
+            build_tray(app)?;
+
+            // A cached webview can invoke commands before setup runs. Both windows
+            // use create=false so even the first request sees the restored stores,
+            // settings, game registry and native menu items.
+            for config in handle.config().app.windows.iter().filter(|w| !w.create) {
+                let window = tauri::WebviewWindowBuilder::from_config(&handle, config)?.build()?;
+                recovery::watch_webview(&window);
+            }
 
             watcher::start(handle.clone());
             mappacks::start_background(handle.clone());
             updates::start_background(handle.clone());
 
             map_window::restore(&handle);
-            build_tray(app)?;
             if !std::env::args().any(|a| a == BACKGROUND_ARG) {
                 launcher::show(&handle);
             }
@@ -709,6 +768,7 @@ pub fn run() {
             set_game_options,
             save_host_pins,
             game_ping,
+            survey_resource,
             set_game_waypoint,
             teleport,
             teleport_back,
@@ -725,6 +785,8 @@ pub fn run() {
             teleport_back_steps,
             set_back_key,
             set_action_key,
+            system_locale,
+            set_native_text,
             save_text_file,
             save_report,
             open_issue_page,
@@ -733,6 +795,7 @@ pub fn run() {
             open_posthog_page,
             export_world,
             get_overlay_mode,
+            requested_map,
             open_map,
             close_overlay,
             set_pin_config,

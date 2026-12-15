@@ -144,7 +144,7 @@ impl Signals {
             if *read_from != source {
                 (*read_from, *name) = (source, cx.text(text).unwrap_or_default());
             }
-            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, label: Some(label(kind, name, own)), icon: Some(icon.clone()), position });
+            out.markers.push(Marker { id: id.text(), kind: MarkerKind::Locator, appearance: None, translate_label: name.trim().is_empty() || matches!(kind.as_str(), PLAYER_PING | DEATH_PING), label: Some(label(kind, name, own)), icon: Some(icon.clone()), position });
         }
         out
     }

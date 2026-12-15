@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Pin } from '../game'
+import { pinDescription } from '../../i18n/pins'
 import { friendPin, parseMessage, toSharedPin } from './messages'
 
 const at = { x: 1, y: 2, z: 3 }
@@ -46,7 +47,8 @@ describe('shared pins', () => {
     const p = friendPin('peer1', 'Ana', toSharedPin({ ...pin, description: 'Our base' }))
     expect(p.id).toBe('friend:peer1:custom-1')
     expect(p.category).toBe('friends')
-    expect(p.description).toBe('Shared by Ana\nOur base')
+    expect(p.description).toBe('Our base')
+    expect(pinDescription(p)).toBe('Shared by Ana\nOur base')
     expect(p.custom).toBeUndefined()
   })
 })

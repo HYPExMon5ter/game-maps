@@ -29,7 +29,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, WorldKind, LocalPlayer, Marker, MultiplayerSession, PathInfo, RemotePlayer, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, WorldKind, LocalPlayer, Marker, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
 use unity_runtime::{read_string, Class, Color, Field, ListLayout, ManagedObject, Method, Runtime, Vector3, WeakRef};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -360,7 +360,7 @@ impl SonsOfTheForest {
             self.dying = self.is_dying(cx);
         }
 
-        Some(LocalPlayer { position, forward, layer: self.layer, camera: None })
+        Some(LocalPlayer { position, forward, layer: self.layer, camera: None, color: None })
     }
 
     unsafe fn refresh_remote(&mut self, cx: &Cx, local_transform: *mut ManagedObject) {
@@ -603,7 +603,7 @@ impl Provider for SonsOfTheForest {
             other_players: self.remote.is_some(),
             hotkeys: true,
             game_map: false,
-            game_pings: false,
+            resource_survey: false, game_pings: false,
         }
     }
 
@@ -716,7 +716,7 @@ impl Provider for SonsOfTheForest {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         if self.local.teleport.is_none() {
             return Err("teleport is not available in this game version".into());
         }
@@ -769,6 +769,7 @@ impl Provider for SonsOfTheForest {
         // there until it loads (see `every_frame`).
         if entering_cave && !self.floor_under(cx, dest) {
             self.landing = Some(PendingLanding { dest, until: Instant::now() + CAVE_LOAD_WAIT });
+            return Ok(Some(TeleportNote::AwaitingGround));
         }
         Ok(None)
     }

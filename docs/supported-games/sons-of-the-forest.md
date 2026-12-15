@@ -43,6 +43,10 @@ them.
 
 ## 3D view
 
+Zoom in for finer paths, shorelines and surface contours. In a cave or bunker,
+choose a pin to see its picture when the game has one. Tracked and selected
+pins stand out, and a height cut hides pins above it along with the geometry.
+
 The **2D / 3D** switch in the top bar turns the map 3D. The first time, Game Maps asks
 before downloading the 3D map (about 14 MB, on top of the regular map), shows its
 progress, and opens it as soon as it's there; it stays up to date from then on. Without

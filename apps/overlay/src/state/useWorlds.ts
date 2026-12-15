@@ -29,7 +29,7 @@ export async function loadWorldView(
     loadPrefs(gameId),
     loadWorldData(gameId, world.id),
     loadSession(gameId, world.id),
-    game.worldMaps ? loadWorldPins(gameId, world.id, gameSettings(useSettings.getState().ui, gameId).showSilver) : undefined,
+    game.worldMaps ? (world.id === DEFAULT_WORLD ? null : loadWorldPins(gameId, world.id, gameSettings(useSettings.getState().ui, gameId).showSilver)) : undefined,
   ])
   return { user: userData(prefs, data), world, index, session, pins }
 }

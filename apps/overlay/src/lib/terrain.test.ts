@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { decodeTerrainRgb, sampleTile, tilePixel } from './terrain'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { decodeTerrainRgb, heightTile, sampleTile, tilePixel } from './terrain'
 import type { TerrainInfo } from './map3d'
 import type { Projection } from './projection'
 
@@ -13,6 +13,37 @@ describe('decodeTerrainRgb', () => {
     const [a, b] = decodeTerrainRgb(px, 2)
     expect(a).toBeCloseTo(123.4, 1)
     expect(b).toBeCloseTo(-19, 1)
+  })
+})
+
+describe('heightTile', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('coalesces pending requests, retries missing tiles and invalidates replaced packs', async () => {
+    const request = vi.fn(async () => new Response(null, { status: 404 }))
+    vi.stubGlobal('fetch', request)
+    const get = (info = TERRAIN) => heightTile('test', info, 5, 12, 12)
+    const first = get()
+    expect(get()).toBe(first)
+    const refreshed = get({ ...TERRAIN })
+    expect(refreshed).not.toBe(first)
+    expect(await first).toBeNull()
+    expect(await refreshed).toBeNull()
+    expect(await get()).toBeNull()
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+
+  it('retains frequently used tiles and evicts the oldest ones', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+    const get = (x: number) => heightTile('evict', TERRAIN, 7, x, 14)
+    const oldest = get(0)
+    const hot = get(1)
+    for (let i = 2; i < 50; i++) {
+      void get(i)
+      expect(get(1)).toBe(hot)
+    }
+    expect(get(0)).not.toBe(oldest)
+    await Promise.all([oldest, hot])
   })
 })
 

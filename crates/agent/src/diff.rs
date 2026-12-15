@@ -82,6 +82,7 @@ fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
         (None, None) => false,
         (Some(a), Some(b)) => {
             a.layer != b.layer
+                || a.color != b.color
                 || a.position.distance_sq(b.position) > LOCAL_MOVE_EPSILON * LOCAL_MOVE_EPSILON
                 || forward_changed(a.forward, b.forward)
                 || camera_changed(a.camera.as_ref(), b.camera.as_ref())
@@ -252,7 +253,7 @@ mod tests {
     fn snap(pos: Vec3, fwd: Vec3) -> WorldSnapshot {
         WorldSnapshot {
             frame: 0,
-            local: Some(LocalPlayer { position: pos, forward: Some(fwd), layer: WorldLayer::Surface, camera: None }),
+            local: Some(LocalPlayer { position: pos, forward: Some(fwd), layer: WorldLayer::Surface, camera: None, color: None }),
             others: vec![],
             markers: vec![],
             creatures: vec![],
@@ -313,6 +314,16 @@ mod tests {
         let mut b = a.clone();
         b.local.as_mut().unwrap().layer = WorldLayer::Caves;
         assert!(has_meaningful_change(&a, &b));
+    }
+
+    #[test]
+    fn changing_the_local_player_color_updates_a_stationary_marker() {
+        let a = snap(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0));
+        let mut b = a.clone();
+        b.local.as_mut().unwrap().color = Some([140, 50, 180]);
+        assert!(has_meaningful_change(&a, &b));
+        assert!(!has_meaningful_change(&b, &b.clone()));
+        assert!(has_meaningful_change(&b, &a));
     }
 
     #[test]

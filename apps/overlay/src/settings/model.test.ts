@@ -33,6 +33,15 @@ describe('settings model', () => {
     expect(gameSettings(s, null)).toEqual(DEFAULT_GAME_SETTINGS)
   })
 
+  it('keeps survey tracking independent of pings and respects the existing master switch', () => {
+    const g = 'grounded-2'
+    const upgraded = readSettings({ games: { [g]: { gameMap: false } } }, [g], 'ru-RU').settings
+    expect(gameSettings(upgraded, g).gameMap).toBe(false)
+    const settings = withGameSettings(upgraded, g, { gameMap: true, surveyTracked: false })
+    const { settings: saved } = readSettings(settings, [g])
+    expect(gameSettings(saved, g)).toMatchObject({ gameMap: true, surveyTracked: false })
+  })
+
   it('turns the old square mini-map size into width and height', () => {
     expect(migrateHud({ size: 420, opacity: 0.5 })).toEqual({ ...DEFAULT_SETTINGS.hud, width: 420, height: 420, opacity: 0.5 })
     expect(migrateHud(undefined)).toEqual(DEFAULT_SETTINGS.hud)

@@ -1,5 +1,6 @@
 // Controls of the tilted 3D surface: how to move it, and a way back to the starting view.
 
+import { t } from '../i18n'
 import { Info, RotateCcw } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { mapHandle } from '../map/handle'
@@ -19,17 +20,17 @@ export function Surface3DControls() {
       <button
         type="button"
         className="flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-ink-dim transition-colors hover:bg-white/10 hover:text-ink"
-        title="North up, at the starting tilt"
+        title={t('North up, at the starting tilt')}
         onClick={() => mapHandle.current?.easeTo({ bearing: 0, pitch: START_PITCH, duration: 400 })}
       >
-        <RotateCcw className="size-3.5" /> Reset view
+        <RotateCcw className="size-3.5" /> {t('Reset view')}
       </button>
       <div ref={helpRef} className="relative">
         <button
           type="button"
           className={`grid size-7 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}
-          title={SURFACE_HELP}
-          aria-label="3D surface controls help"
+          title={t(SURFACE_HELP)}
+          aria-label={t('3D surface controls help')}
           aria-expanded={helpOpen}
           onClick={() => setHelpOpen((o) => !o)}
         >
@@ -37,7 +38,7 @@ export function Surface3DControls() {
         </button>
         {helpOpen && (
           <div className="glass surface-in absolute bottom-9 right-0 z-20 w-[230px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
-            {SURFACE_HELP}
+            {t(SURFACE_HELP)}
           </div>
         )}
       </div>

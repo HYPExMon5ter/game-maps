@@ -18,6 +18,7 @@ export interface Capabilities {
   game_map?: boolean
   /** The game has a ping of its own. */
   game_pings?: boolean
+  resource_survey?: boolean
   /** The game's own waypoint can be set and cleared. */
   game_waypoint?: boolean
 }
@@ -28,6 +29,8 @@ export interface LocalPlayer {
   layer: WorldLayer
   /** The game's main camera (absent from older agents). */
   camera?: CameraView | null
+  /** sRGB color assigned by the game. */
+  color?: [number, number, number] | null
 }
 
 /** A walking route from the game's navigation mesh (or the app's cave grids). */
@@ -79,13 +82,17 @@ export interface RemotePlayer {
   forward: Vec3 | null
 }
 
-export type MarkerKind = 'companion' | 'locator'
+export type MarkerKind = 'companion' | 'locator' | 'objective'
 
 /** Live marker from the game's own map/GPS (companions, placed locators, vehicles). */
 export interface Marker {
   id: string
   kind: MarkerKind
   label: string | null
+  /** False for player names or text already translated by the game. */
+  translate_label?: boolean
+  /** The game's chosen symbol and tint for a player marker, when available. */
+  appearance?: { group: string; variant: number; color_variant: number; color: [number, number, number] | null }
   /** Game icon name (`games/<id>/icons/game/<icon>.png`). */
   icon: string | null
   position: Vec3
@@ -230,6 +237,11 @@ export interface Hotkey {
   shift?: boolean
   alt?: boolean
 }
+
+export type TeleportNote =
+  | { kind: 'awaiting_ground' }
+  | { kind: 'sea_surface' }
+  | { kind: 'via' | 'nearest' | 'nearest_unlocked'; destination: string; meters: number }
 
 export type TeleportTarget =
   | { kind: 'position'; position: Vec3; snap_to_ground: boolean; layer?: WorldLayer }

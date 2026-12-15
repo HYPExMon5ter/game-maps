@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { Crosshair, Layers, LocateFixed, Move, PanelLeftClose, PanelLeftOpen, PictureInPicture2, Settings, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -25,12 +26,12 @@ import { mapHotkey, useSettings } from '../settings/store'
 export function LinkProblem() {
   const status = useStore((s) => s.status)
   const failed = status?.state === 'error'
-  const message = failed ? (status.message ?? 'Connection error') : status?.state === 'connected' ? status.message : null
+  const message = failed ? (status.message ?? t('Connection error')) : status?.state === 'connected' ? status.message : null
   if (!message) return null
   return (
     <p className="glass mt-2 select-text rounded-xl px-3 py-1.5 text-[12.5px] leading-snug break-words">
-      {message}
-      {failed && <span className="text-ink-dim"> The map still works, and live data comes back by itself.</span>}
+      {t(message)}
+      {failed && <span className="text-ink-dim"> {t('The map still works, and live data comes back by itself.')}</span>}
     </p>
   )
 }
@@ -41,18 +42,18 @@ function StatusChip() {
   const game = useStore((s) => s.game)
   const environment = useStatusLine()
   let tone = 'bg-white/30'
-  let text = 'Start the game to see your location'
+  let text = t('Start the game to see your location')
   if (status?.state === 'ready') {
-    text = 'Not connected. Click Connect in the Game Maps window'
+    text = t('Not connected. Click Connect in the Game Maps window')
   } else if (status?.state === 'connecting') {
     tone = 'bg-amber-300 animate-pulse'
-    text = 'Connecting to game…'
+    text = t('Connecting to game…')
   } else if (status?.state === 'error') {
     tone = 'bg-danger'
-    text = 'Live data lost'
+    text = t('Live data lost')
   } else if (status?.state === 'connected') {
     tone = hasLocation ? 'bg-live' : 'bg-amber-300'
-    text = status.message ? 'Connected, with a problem' : hasLocation ? 'Live' : 'Load into a world to see your location'
+    text = status.message ? t('Connected, with a problem') : hasLocation ? t('Live') : t('Load into a world to see your location')
   }
   return (
     <div className="flex min-w-0 items-center gap-2 px-1" title={text}>
@@ -75,7 +76,7 @@ function PlayersMenu() {
   if (count === 0) return null
   return (
     <div ref={root} className="relative">
-      <IconButton label="Players & companions" active={open} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <IconButton label={t('Players & companions')} active={open} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="relative">
           <Users className="size-[18px]" />
           <span className="absolute -right-2 -top-1.5 rounded-full bg-live px-1 text-[9px] font-bold text-black">{count}</span>
@@ -119,7 +120,7 @@ function PlayerRow({ id, onClose }: { id: string; onClose: () => void }) {
       <button
         type="button"
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        title="Show details"
+        title={t('Show details')}
         onClick={() => {
           selectLive(id)
           onClose()
@@ -130,7 +131,7 @@ function PlayerRow({ id, onClose }: { id: string; onClose: () => void }) {
           <span className="block truncate text-[13px]">{row.name}</span>
           {row.distance && <span className="block text-[11px] text-ink-faint">{row.distance}</span>}
           {connection && (
-            <span className={`block text-[11px] ${connection === 'connected' ? 'text-live' : connection === 'outdated' ? 'text-danger' : 'text-ink-faint'}`}>{CONNECTION_LABELS[connection]}</span>
+            <span className={`block text-[11px] ${connection === 'connected' ? 'text-live' : connection === 'outdated' ? 'text-danger' : 'text-ink-faint'}`}>{t(CONNECTION_LABELS[connection])}</span>
           )}
         </span>
       </button>
@@ -174,18 +175,23 @@ export function TopBar({
   const data3d = useMap3D()
   const download3d = use3DDownload()
   // Offered once there's 3D data to show or to download.
-  const has3d = data3d !== null || download3d.state === 'available' || download3d.state === 'downloading'
-  const map3d = useSettings((s) => s.ui.map3d)
+  const withCaves = data3d ? data3d.meshes.length > 0 : !!gameMap?.layerTiles?.caves
+  const hasLayer = viewLayer === 'caves' ? withCaves : viewLayer === 'surface' && (!data3d || !!data3d.terrain)
+  const has3d = hasLayer && (data3d !== null || download3d.state === 'available' || download3d.state === 'downloading')
+  const map3d = useSettings((s) => s.ui.map3d) && data3d !== null
   const setUi = useSettings((s) => s.setUi)
   const setOffer = useView3D((s) => s.setOffer)
   // 3D without the data asks before downloading it (see `Download3D`).
   const pick3d = useCallback(
     (on: boolean) => {
-      if (on && data3d === null && download3d.state === 'available') return setOffer(true)
-      setOffer(false)
+      if (on && !data3d && game?.id) {
+        if (download3d.state === 'downloading') setUi({ map3d: true })
+        return setOffer(game.id)
+      }
+      setOffer(null)
       setUi({ map3d: on })
     },
-    [data3d, download3d.state, setOffer, setUi],
+    [data3d, download3d.state, game, setOffer, setUi],
   )
   useEffect(() => {
     if (!has3d) return
@@ -199,38 +205,38 @@ export function TopBar({
 
   return (
     <header className={`glass @container flex h-12 items-center gap-1 rounded-2xl px-2 ${onMove ? 'cursor-move touch-none' : ''}`} onPointerDown={onMove} onDoubleClick={onToggleFill}>
-      <IconButton label={sidebarOpen ? 'Hide sidebar ([)' : 'Show sidebar ([)'} active={!sidebarOpen} onClick={onToggleSidebar}>
+      <IconButton label={sidebarOpen ? t('Hide sidebar ([)') : t('Show sidebar ([)')} active={!sidebarOpen} onClick={onToggleSidebar}>
         {sidebarOpen ? <PanelLeftClose className="size-[18px]" /> : <PanelLeftOpen className="size-[18px]" />}
       </IconButton>
       <StatusChip />
       <div className="flex-1" />
       {hasCaves && (
-        <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="group" aria-label="Map layer">
+        <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="group" aria-label={t('Map layer')}>
           <Layers className="mx-1.5 size-3.5 text-ink-faint" />
           {(['surface', 'caves'] as const).map((l) => (
             <button
               key={l}
               type="button"
               aria-pressed={viewLayer === l}
-              title={override === l ? 'Pinned to this layer — click again to auto-follow (L)' : `Show the ${LAYER_LABELS[l].toLowerCase()} map (L)`}
+              title={override === l ? t('Pinned to this layer — click again to auto-follow (L)') : t('Show the {{layer}} map (L)', { layer: t(LAYER_LABELS[l]) })}
               className={`flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition-colors ${viewLayer === l ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => setViewLayer(override === l ? null : l)}
             >
-              {LAYER_LABELS[l]}
+              {t(LAYER_LABELS[l])}
               {override === l && <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />}
             </button>
           ))}
         </div>
       )}
       {has3d && (
-        <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="radiogroup" aria-label="Map view">
+        <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="radiogroup" aria-label={t('Map view')}>
           {([false, true] as const).map((on) => (
             <button
               key={String(on)}
               type="button"
               role="radio"
               aria-checked={map3d === on}
-              title={on ? 'Tilt the terrain; see caves and bunkers as 3D models (3)' : 'The flat map (3)'}
+              title={!on ? t('The flat map (3)') : withCaves ? t('Tilt the terrain; see caves and bunkers as 3D models (3)') : t('Tilt and rotate the terrain (3)')}
               className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${map3d === on ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => pick3d(on)}
             >
@@ -241,7 +247,7 @@ export function TopBar({
       )}
       {canTeleport && (
         <IconButton
-          label={backSteps > 0 ? `Teleport back to where you were${backKey ? ` (${hotkeyLabel(backKey)})` : ''}` : 'Teleport back (after a teleport)'}
+          label={backSteps > 0 ? `${t('Teleport back to where you were')}${backKey ? ` (${hotkeyLabel(backKey)})` : ''}` : t('Teleport back (after a teleport)')}
           disabled={backSteps === 0}
           onClick={() => void teleportBack()}
         >
@@ -249,27 +255,27 @@ export function TopBar({
         </IconButton>
       )}
       <PlayersMenu />
-      <IconButton label="Center on me (C)" disabled={!hasLocation} onClick={centerOnPlayer}>
+      <IconButton label={t('Center on me (C)')} disabled={!hasLocation} onClick={centerOnPlayer}>
         <LocateFixed className="size-[18px]" />
       </IconButton>
-      <IconButton label={follow ? 'Stop following (F)' : 'Follow me (F)'} active={follow} disabled={!hasLocation} onClick={() => setFollowPlayer(!follow)}>
+      <IconButton label={follow ? t('Stop following (F)') : t('Follow me (F)')} active={follow} disabled={!hasLocation} onClick={() => setFollowPlayer(!follow)}>
         <Crosshair className="size-[18px]" />
       </IconButton>
-      <IconButton label={hud.minimap ? 'Hide mini-map while playing' : 'Show mini-map while playing'} active={hud.minimap} onClick={() => setHud({ minimap: !hud.minimap })}>
+      <IconButton label={hud.minimap ? t('Hide mini-map while playing') : t('Show mini-map while playing')} active={hud.minimap} onClick={() => setHud({ minimap: !hud.minimap })}>
         <PictureInPicture2 className="size-[18px]" />
       </IconButton>
       {!IS_MAP_WINDOW && (
-        <IconButton label="Move and resize the mini-map and the map" onClick={() => useStore.getState().setEditingLayout(true)}>
+        <IconButton label={t('Move and resize the mini-map and the map')} onClick={() => useStore.getState().setEditingLayout(true)}>
           <Move className="size-[18px]" />
         </IconButton>
       )}
-      <IconButton label="Settings" active={settingsOpen} onClick={onSettings}>
+      <IconButton label={t('Settings')} active={settingsOpen} onClick={onSettings}>
         <Settings className="size-[18px]" />
       </IconButton>
       {!IS_MAP_WINDOW && (
         <>
           <div className="mx-1 h-6 w-px bg-line" />
-          <IconButton label={`Close${hotkey ? ` (${hotkeyLabel(hotkey)})` : ''}`} onClick={() => void backend.closeOverlay()}>
+          <IconButton label={`${t('Close')}${hotkey ? ` (${hotkeyLabel(hotkey)})` : ''}`} onClick={() => void backend.closeOverlay()}>
             <X className="size-[18px]" />
           </IconButton>
         </>

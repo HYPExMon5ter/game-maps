@@ -3,6 +3,8 @@
 // choose, their progress. The overlay runs the connection; the map window mirrors its
 // state and sends its actions over (see `useSyncMirror`).
 
+import { errorText, t } from '../../i18n'
+import { pinName } from '../../i18n/pins'
 import { emit, listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
@@ -17,7 +19,7 @@ import { IS_MAP_WINDOW } from '../view'
 import { gameSettings } from '../../settings/model'
 import { useGameSetting, useSettings } from '../../settings/store'
 import { currentFog, fogLoadedFor, mergeFriendFog, useFogStore } from '../../state/fog'
-import { selectAllPins, useStore } from '../../state/store'
+import { selectAllPins, selectInShownWorld, useStore } from '../../state/store'
 import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type PeerFailure, type PeerProbe } from './connectionCheck'
 import { hostPins, sharedLocations } from '../worldExtras'
 import { friendPin, MAX_PINS, SYNC_VERSION, toSharedPin, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
@@ -121,7 +123,7 @@ export function hasSyncNotice(s: Pick<SyncState, 'requests' | 'notices'>): boole
   return s.requests.length > 0 || s.notices.length > 0
 }
 
-const peerName = (peerId: string) => useSyncStore.getState().peers[peerId]?.name ?? 'A player'
+const peerName = (peerId: string) => useSyncStore.getState().peers[peerId]?.name ?? t('A player')
 
 function myName(): string | null {
   return useStore.getState().snapshot?.session?.player_name ?? null
@@ -200,7 +202,7 @@ export const handlers: SyncHandlers = {
       updateFriendPins()
       // Only the first: a repeated hello doesn't need another round of everything.
       if (ready && !peer?.ready) {
-        announce(`${message.name ?? 'A player'} is using Game Maps with you`, 'friends')
+        announce(t('{{name}} is using Game Maps with you', { name: peerName(peerId) }), 'friends')
         sendProgress(peerId)
       }
       return
@@ -213,18 +215,19 @@ export const handlers: SyncHandlers = {
         useSyncStore.setState((s) => ({
           requests: [...s.requests.filter((r) => r.peerId !== peerId), { id: ++seq, peerId, from: peerName(peerId), target: message.target, at: now }].slice(-MAX_REQUESTS),
         }))
-        useStore.getState().notify(`${peerName(peerId)} wants you to track ${message.target.name}`)
+        useStore.getState().notify(t('{{name}} wants you to track {{target}}', { name: peerName(peerId), target: sharedTargetName(message.target) }))
         break
       case 'ping':
         addPing({ id: ++seq, from: peerName(peerId), position: message.position, layer: message.layer, at: now })
-        useStore.getState().notify(`${peerName(peerId)} pinged the map`)
+        useStore.getState().notify(t('{{name}} pinged the map', { name: peerName(peerId) }))
         break
       case 'pins': {
         const known = new Set(useSyncStore.getState().peerPins[peerId]?.map((p) => p.id))
         const added = message.pins.filter((p) => !known.has(p.id))
         useSyncStore.setState((s) => ({ peerPins: { ...s.peerPins, [peerId]: message.pins } }))
         updateFriendPins()
-        if (added.length > 0) announce(`${peerName(peerId)} shared ${added.length === 1 ? added[0].name : `${added.length} pins`}`, 'friends')
+        if (added.length === 1) announce(t('{{name}} shared {{pin}}', { name: peerName(peerId), pin: added[0].name }), 'friends')
+        else if (added.length > 1) announce(t('{{name}} shared {{count}} pins', { name: peerName(peerId), count: added.length }), 'friends')
         break
       }
       case 'found':
@@ -321,12 +324,19 @@ function forwarded(action: SyncAction): boolean {
   return IS_MAP_WINDOW
 }
 
+/** Translate known map items on the receiving computer. Keep a friend's wording
+ * for their own pin and for targets missing from the local map pack. */
+export function sharedTargetName(target: SharedTarget): string {
+  const pin = target.pinId && pinById(useStore.getState().gamePins, target.pinId)
+  return pin ? pinName(pin) : target.name
+}
+
 /** Asks everyone in the session to track `target` too. */
 export function shareTrack(target: SharedTarget) {
   if (forwarded({ kind: 'track', target })) return
   const sent = send({ type: 'track', target })
   logUiInfo(`play together: asked ${sent} player(s) to track ${target.name}`)
-  useStore.getState().notify(sent ? `Asked ${sent === 1 ? '1 player' : `${sent} players`} to track ${target.name}` : 'Nobody else is connected. See the connection check in Settings, Multiplayer', sent ? 'info' : 'error')
+  useStore.getState().notify(sent ? t('Tracking request for {{target}} sent to {{count}}', { target: sharedTargetName(target), count: sent }) : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), sent ? 'info' : 'error')
 }
 
 /** Measures what's between the player and their friends (see `connectionCheck`). */
@@ -371,14 +381,29 @@ function keepHostLocations(peerId: string, locations: Location[]) {
   backend.saveHostPins(hostPins(locations, game.categories, map.projection)).catch((e: unknown) => logUiError(`could not keep the host's locations: ${String(e)}`))
 }
 
+/** Only offer a native ping in the loaded world, with the game's map enabled.
+ * The overlay checks again on receipt in case the map window was a frame behind. */
+export function canPingGame(s: ReturnType<typeof useStore.getState>, enabled: boolean): boolean {
+  return enabled && s.status?.state === 'connected' && !!s.status.capabilities?.game_pings && !!s.snapshot?.local && !s.snapshot.dying && selectInShownWorld(s)
+}
+
+export function useGamePings() {
+  const gameId = useStore((s) => s.game?.id)
+  const enabled = useGameSetting(gameId, 'gameMap')
+  return useStore((s) => canPingGame(s, enabled))
+}
+
 /** Pings a spot on everyone's map (yours included). */
 export function sendPing(position: Vec3, layer: WorldLayer) {
   if (forwarded({ kind: 'ping', position, layer })) return
   addPing({ id: ++seq, from: null, position, layer, at: Date.now() })
   send({ type: 'ping', position, layer })
-  const { status, game } = useStore.getState()
-  if (status?.capabilities?.game_pings && gameSettings(useSettings.getState().ui, game?.id).gameMap) {
-    void backend.gamePing(position).catch((e: unknown) => logUiError(`could not ping in the game: ${String(e)}`))
+  const state = useStore.getState()
+  if (canPingGame(state, gameSettings(useSettings.getState().ui, state.game?.id).gameMap)) {
+    void backend.gamePing(position).catch((e: unknown) => {
+      logUiError(`could not ping in the game: ${String(e)}`)
+      useStore.getState().notify(t('In-game ping failed: {{error}}', { error: errorText(e) }), 'error')
+    })
   }
 }
 
@@ -403,7 +428,7 @@ export function acceptLatestRequest(): boolean {
   const latest = useSyncStore.getState().requests.at(-1)
   if (!latest) return false
   acceptRequest(latest.id)
-  announce(`Tracking ${latest.target.name}`, 'tracking')
+  announce(t('Tracking {{target}}', { target: sharedTargetName(latest.target) }), 'tracking')
   return true
 }
 

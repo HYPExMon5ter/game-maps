@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Pin } from './game'
-import type { AgentLog, CompanionOrderOption, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
+import type { AgentLog, CompanionOrderOption, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportNote, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
 
 /** A supported game as bundled with the app (subset of `game.json`). */
 export interface GameEntry {
@@ -15,6 +15,8 @@ export interface GameEntry {
   defaultHotkeys: Hotkey[]
   /** Has live location and teleport; otherwise a static map. */
   liveFeatures: boolean
+  /** The game supplies the terrain and discoveries. Its pack only supplies icons. */
+  worldMaps?: boolean
   /** Pins and pings can go on the game's own map. */
   gameMap?: boolean
 }
@@ -98,12 +100,14 @@ export interface SetupChecks {
 }
 
 export const backend = {
+  systemLocale: () => invoke<string | null>('system_locale'),
+  setNativeText: (labels: Record<string, string>) => invoke<void>('set_native_text', { labels }),
   status: () => invoke<LinkStatus>('get_status'),
   lastSnapshot: () => invoke<WorldSnapshot | null>('get_last_snapshot'),
   /** Resolves to the game's note on what it did instead of an exact teleport, if any. */
-  teleport: (target: TeleportTarget) => invoke<string | null>('teleport', { target }),
+  teleport: (target: TeleportTarget) => invoke<TeleportNote | null>('teleport', { target }),
   /** Back to where the player was before their last teleport (one step per call). */
-  teleportBack: () => invoke<string | null>('teleport_back'),
+  teleportBack: () => invoke<TeleportNote | null>('teleport_back'),
   /** Brings the game's own map in line with the player's pins. */
   setGamePins: (pins: GamePin[]) => invoke<void>('set_game_pins', { pins }),
   /** The player's options for this game that the agent acts on. */
@@ -111,6 +115,7 @@ export const backend = {
   /** Keeps the locations this world's host shared. */
   saveHostPins: (pins: Pin[]) => invoke<void>('save_host_pins', { pins }),
   /** Pings a spot the way the game does, for everyone in the world. */
+  surveyResource: (world: string, row: string | null) => invoke<void>('survey_resource', { world, row }),
   gamePing: (position: Vec3) => invoke<void>('game_ping', { position }),
   setGameWaypoint: (position: Vec3 | null) => invoke<void>('set_game_waypoint', { position }),
   /** A walking route from the player to `to`, on the game's navigation mesh. */
@@ -129,6 +134,7 @@ export const backend = {
   /** Dev tooling: scans the loaded world; resolves to the saved file path. */
   exportWorld: () => invoke<string>('export_world'),
   overlayMode: () => invoke<OverlayMode>('get_overlay_mode'),
+  requestedMap: () => invoke<string | null>('requested_map'),
   openMap: (gameId: string) => invoke<void>('open_map', { gameId }),
   closeOverlay: () => invoke<void>('close_overlay'),
   setPinConfig: (config: PinConfig) => invoke<void>('set_pin_config', { config }),
@@ -227,8 +233,8 @@ export const events = {
   /** The launcher asked for this game's map. */
   showGame: (cb: (gameId: string) => void): Promise<UnlistenFn> => listen<string>('show-game', (e) => cb(e.payload)),
   /** The teleport back key was used in the game; the payload is the error, if any. */
-  teleportBack: (cb: (result: { error: string | null; note: string | null }) => void): Promise<UnlistenFn> =>
-    listen<{ error: string | null; note: string | null }>('teleport-back', (e) => cb(e.payload)),
+  teleportBack: (cb: (result: { error: string | null; note: TeleportNote | null }) => void): Promise<UnlistenFn> =>
+    listen<{ error: string | null; note: TeleportNote | null }>('teleport-back', (e) => cb(e.payload)),
   /** A key for something the map does itself was pressed in the game. */
   hotkeyAction: (cb: (action: HotkeyAction) => void): Promise<UnlistenFn> => listen<HotkeyAction>('hotkey-action', (e) => cb(e.payload)),
   /** A zoom key was pressed in the game while the mini-map is shown; `steps` is +1 or -1. */

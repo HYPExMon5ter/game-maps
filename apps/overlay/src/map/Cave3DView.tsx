@@ -3,6 +3,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { shownPins } from '../lib/filters'
+import { useLanguage } from '../i18n'
+import { pinName } from '../i18n/pins'
+import { useSettings } from '../settings/store'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { usePinFog } from '../state/fog'
 import { loadMesh, meshAt, meshContains, type Map3D, type MeshInfo } from '../lib/map3d'
@@ -19,6 +22,7 @@ import { clipHeight, useView3D } from '../state/view3d'
 import { useUiScale } from '../lib/uiScale'
 import { badgeKey, getBadgeImage } from './badges'
 import { mapHandle, view3dHandle } from './handle'
+import type { Insets } from '../lib/layout'
 import type { MapContextMenuEvent } from './MapView'
 import type { Cave3D, PinMarker } from './cave3d'
 
@@ -39,7 +43,7 @@ function cavePins(game: GameDefinition, meshes: MeshInfo[], pins: ReturnType<typ
   return pins.filter(({ pin }) => (pin.layer === 'caves' || entrances.has(pin.category)) && meshes.some((m) => meshContains(m, pin.position, 10)))
 }
 
-export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu?: (e: MapContextMenuEvent) => void }) {
+export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; fitPadding: Insets; onContextMenu?: (e: MapContextMenuEvent) => void }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const tipRef = useRef<HTMLDivElement>(null)
   const [cave, setCave] = useState<Cave3D | null>(null)
@@ -47,6 +51,10 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const uiScale = useUiScale()
+  const revision = useLanguage()
+  const pinSize = useSettings((s) => s.ui.pinSize)
+  const focusSize = useSettings((s) => s.ui.focusSize)
+  const declutter = useSettings((s) => s.ui.declutter)
   const menuRef = useRef(onContextMenu)
   useEffect(() => {
     menuRef.current = onContextMenu
@@ -79,6 +87,11 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
       setCave(null)
     }
   }, [gameMap, started])
+
+  // The cave controls occupy the bottom edge, in addition to the map panels.
+  useEffect(() => {
+    cave?.setInsets({ ...fitPadding, bottom: fitPadding.bottom + 54 * uiScale })
+  }, [cave, fitPadding, uiScale])
 
   // Models: the one to look at first, then the rest.
   useEffect(() => {
@@ -237,6 +250,7 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
   const shownCategories = useStore((s) => s.user.shownCategories)
   const friendPins = useStore((s) => s.friendPins)
   const selected = useStore((s) => s.selectedPinId)
+  const tracked = useStore((s) => s.tracked?.kind === 'pin' ? s.tracked.id : null)
   const showFound = useStore((s) => s.showFound)
   const hiddenByFog = usePinFog()
   const allPins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
@@ -245,25 +259,28 @@ export function Cave3DView({ data, onContextMenu }: { data: Map3D; onContextMenu
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const found = new Set(foundIds)
-    const shown = cavePins(game, data.meshes, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, showFound, hiddenByFog }))
+    const shown = cavePins(game, data.meshes, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog }))
+    const rank = new Map(game.categories.map((category, i) => [category.id, i]))
     const markers: PinMarker[] = shown.map((v) => ({
+      rank: v.pin.custom || v.pin.shared ? -1 : (rank.get(v.pin.category) ?? rank.size),
+      color: v.color,
       id: v.pin.id,
-      name: v.pin.name,
+      name: pinName(v.pin),
       position: v.pin.position,
       badge: badgeKey(v.color, v.icon, v.shape),
       found: found.has(v.pin.id),
-      selected: v.pin.id === selected,
+      focused: v.pin.id === selected || v.pin.id === tracked,
     }))
     const needed = new Map(shown.map((v) => [badgeKey(v.color, v.icon, v.shape), v]))
     void Promise.all(
       [...needed].map(([key, v]) => getBadgeImage(game.id, key, v.color, v.icon, v.shape).then((img) => cave.setBadge(key, img), () => {})),
     ).then(() => {
-      if (!cancelled) cave.setPins(markers)
+      if (!cancelled) cave.setPins(markers, pinSize, focusSize, declutter)
     })
     return () => {
       cancelled = true
     }
-  }, [cave, game, data, allPins, foundIds, hiddenCategories, shownCategories, selected, showFound, hiddenByFog, active])
+  }, [cave, game, data, allPins, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
 
   // Clicks, the right-click menu and the hover tip (positioned directly via DOM ref so
   // hovering never triggers React re-renders and stays clamped inside the viewport).

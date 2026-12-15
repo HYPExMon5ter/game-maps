@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useEffect, useState } from 'react'
 import { companionAlerts } from './lib/companions'
 import { pinsReached, ReachInputs } from './lib/autoFound'
 import { resolveTracked } from './lib/tracking'
+import { travelNotice } from './lib/teleport'
 import { bagMoved, centerOnPlayer, clearDeathPin, findPin, markBag, markDeath, quickMark, refreshBackSteps, trackNearestUnfound } from './lib/actions'
 import { caveAt, caveIndex, caveRoute } from './lib/caveNav'
 import { foundSet } from './lib/lookup'
@@ -17,6 +18,7 @@ import { steppedZoom } from './lib/zoom'
 import { fitMapHandle, mapHandle, view3dHandle } from './map/handle'
 import { reset3d } from './lib/map3d'
 import { applyUpdate } from './lib/snapshot'
+import { installedPack, useInstalledPack } from './state/backendState'
 import { useView3D } from './state/view3d'
 import { acceptLatestRequest, announce, useSync, useSyncMirror } from './lib/sync/sync'
 import { startPersisting } from './state/persist'
@@ -31,6 +33,8 @@ import { unlisten } from './lib/unlisten'
 import { useOverGame } from './lib/overGame'
 import { gameSettings } from './settings/model'
 import { mapHotkey, useGameHud, useSettings } from './settings/store'
+import { pinName } from './i18n/pins'
+import { errorText, t, useLanguage } from './i18n'
 import { startSettings } from './settings/sync'
 import { IS_MAP_WINDOW } from './lib/view'
 import { ErrorBoundary } from './ui/ErrorBoundary'
@@ -74,7 +78,7 @@ function useBackendSync(windowed: boolean) {
         void refreshBackSteps()
         // Pressed in the game, so the map's toasts wouldn't show. A game without an exact
         // teleport says where it went instead.
-        const text = error ? `Teleport back failed: ${error}` : (note ?? 'Teleported back')
+        const text = error ? t('Teleport back failed: {{error}}', { error: t(error) }) : note ? travelNotice(note, useSettings.getState().ui.units) : t('Teleported back')
         if (useStore.getState().mode === 'pinned') announce(text, error ? 'failed' : 'done')
         else if (useStore.getState().mode === 'open') notify(text, error ? 'error' : 'info')
       }),
@@ -108,7 +112,9 @@ function useBackendSync(windowed: boolean) {
       // New map data for the shown game: reload so tiles, icons and pins all switch
       // over, but not while the user is looking at the map.
       events.mapPackInstalled((gameId) => {
-        if (useStore.getState().game?.id !== gameId) return
+        const { game } = useStore.getState()
+        // Generated worlds only download pictures, which useWorldArt applies in place.
+        if (game?.id !== gameId || game.worldMaps || game.pendingPack) return
         if (useStore.getState().mode === 'open' && !windowed) reloadWhenClosed = true
         else window.location.reload()
       }),
@@ -254,7 +260,7 @@ function useAutoFound() {
       const reached = pinsReached(s.gamePins, s.game.categories, foundSet(s.user.found), local, s.map.projection, s.game.unitsPerMeter)
       if (reached.length === 0) return
       s.markFound(reached.map((p) => p.id))
-      if (s.mode !== 'hidden') s.notify(`Found: ${reached.map((p) => p.name).join(', ')}`)
+      if (s.mode !== 'hidden') s.notify(t('Found: {{names}}', { names: reached.map(pinName).join(', ') }))
     })
   }, [])
 }
@@ -278,12 +284,12 @@ function useActionKeys() {
     const keys = events.hotkeyAction((action) => {
       if (action === 'quick_mark') {
         const pin = quickMark()
-        announce(pin ? `Marked: ${pin.name}` : 'Nowhere to mark yet', pin ? 'pin' : 'failed')
+        announce(pin ? t('Marked: {{name}}', { name: pinName(pin) }) : t('Nowhere to mark yet'), pin ? 'pin' : 'failed')
       } else if (action === 'nearest_unfound') {
         const pin = trackNearestUnfound()
-        announce(pin ? `Tracking the nearest: ${pin.name}` : 'Nothing left to find nearby', pin ? 'tracking' : 'failed')
+        announce(pin ? t('Tracking the nearest: {{name}}', { name: pinName(pin) }) : t('Nothing left to find nearby'), pin ? 'tracking' : 'failed')
       } else if (action === 'accept_request' && !acceptLatestRequest()) {
-        announce('No requests to accept', 'failed')
+        announce(t('No requests to accept'), 'failed')
       }
     })
     return () => unlisten(keys)
@@ -303,10 +309,10 @@ function useDeathMarker() {
         // Better than where the player fell: it's where their things actually are.
         if (bag && bagMoved(prev.snapshot?.dropped_bag, bag)) {
           markBag(bag, alive?.layer)
-          if (prev.snapshot?.local) announce('Marked where your bag is', 'bag')
+          if (prev.snapshot?.local) announce(t('Marked where your bag is'), 'bag')
         } else if (!bag && prev.snapshot?.dropped_bag && snapshot.local) {
           clearDeathPin()
-          announce('Bag recovered', 'bag')
+          announce(t('Bag recovered'), 'bag')
         }
       }
       if (!snapshot.dying) {
@@ -315,7 +321,7 @@ function useDeathMarker() {
       }
       if (prev.snapshot?.dying || !alive || !s.game || !gameSettings(useSettings.getState().ui, s.game.id).deathMarker) return
       markDeath(alive)
-      announce('Marked where you died', 'death')
+      announce(t('Marked where you died'), 'death')
     })
   }, [])
 }
@@ -332,7 +338,10 @@ function usePinTimers() {
       const { due, running } = dueTimers(s.user.timers, Date.now())
       if (due.length === 0) return
       s.setPinTimers(running)
-      for (const pinId of due) announce(`Time's up: ${findPin(pinId)?.name ?? 'a pin'}`, 'timer')
+      for (const pinId of due) {
+        const pin = findPin(pinId)
+        announce(t("Time's up: {{name}}", { name: pin ? pinName(pin) : t('a pin') }), 'timer')
+      }
     }, TIMER_CHECK_MS)
     return () => clearInterval(id)
   }, [])
@@ -345,25 +354,50 @@ const MAP_RETRY_MS = 5000
 function useGameLoader() {
   const detected = useStore((s) => s.status?.game_id ?? null)
   const current = useStore((s) => s.game?.id ?? null)
+  // On the first download the user is looking at a progress panel, so there is
+  // no old map to keep until close. Catch installs that raced the initial load.
+  const pending = useStore((s) => s.game?.pendingPack ? s.game.id : undefined)
+  const arrived = useInstalledPack(pending)
   // Bumped to try again after a failed load.
   const [attempt, setAttempt] = useState(0)
-  const [requested, setRequested] = useState<string | null>(null)
+  // undefined until the listener is active and we have caught up with launcher
+  // clicks made while this webview was starting or reloading a downloaded pack.
+  const [requested, setRequested] = useState<string | null>()
   useEffect(() => {
+    let active = true
     const asked = events.showGame((id) => {
-      const { status, game } = useStore.getState()
-      if (!status?.game_id && game?.id !== id) setRequested(id)
+      // Even a click on the current game cancels an in-flight switch to another.
+      if (active && !useStore.getState().status?.game_id) setRequested(id)
     })
-    return () => unlisten(asked)
+    void asked.then(backend.requestedMap).catch((error: unknown) => {
+      logUiError(`could not read the requested map: ${String(error)}`)
+      return null
+    }).then((id) => {
+      if (active) setRequested((latest) => latest === undefined ? id : latest)
+    })
+    return () => {
+      active = false
+      unlisten(asked)
+    }
   }, [])
   useEffect(() => {
+    if (!detected && requested === undefined) return
     let cancelled = false
     let retry: ReturnType<typeof setTimeout> | undefined
     void (async () => {
       let id = detected ?? requested ?? current
       try {
         id ??= (await backend.listGames())[0]?.id
-        if (!id || id === current) return
-        const { game, pins } = await loadGame(id)
+        if (!id || (id === current && !arrived) || cancelled) return
+        const { game, pins } = await loadGame(id, !!installedPack(id))
+        if (cancelled) return
+        if (id === current) {
+          // Keep the shown world, search, selections and edits made while waiting.
+          useStore.setState((s) => s.game?.id === id && s.game.pendingPack
+            ? { game, gamePins: pins, map: game.maps[0] ?? null }
+            : s)
+          return
+        }
         const view = await loadWorldView(game)
         if (cancelled) return
         useStore.getState().setGame(game, view.pins ?? pins, view.user, view.world, view.index, view.session, !!view.pins)
@@ -372,7 +406,7 @@ function useGameLoader() {
         // Another map is on its way already.
         if (cancelled) return
         logUiError(`could not load map ${id}: ${String(e)}`)
-        useStore.getState().notify(`Could not load map: ${String(e)}`, 'error')
+        useStore.getState().notify(t('Could not load map: {{error}}', { error: errorText(e) }), 'error')
         retry = setTimeout(() => setAttempt((a) => a + 1), MAP_RETRY_MS)
       }
     })()
@@ -380,7 +414,21 @@ function useGameLoader() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [detected, requested, current, attempt])
+  }, [detected, requested, current, arrived, attempt])
+
+  // Don't let a search or click land in the previous game's session as the
+  // launcher opens a different map. A pack arriving for this game keeps its UI.
+  const wanted = detected ?? requested
+  return current !== null && (!wanted || current === wanted)
+}
+
+function OpeningMap() {
+  const error = useStore((s) => s.toast?.tone === 'error' ? s.toast.text : null)
+  return (
+    <div role="status" className="absolute inset-0 grid place-items-center bg-black/30">
+      <span className="max-w-md rounded-xl bg-panel px-4 py-3 text-sm text-ink shadow-lg">{error ?? t('Loading map…')}</span>
+    </div>
+  )
 }
 
 /** Keeps the backend's HUD window geometry in line with what the HUD shows. */
@@ -442,7 +490,7 @@ function useOverlayKeys(closes: boolean) {
     }
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable]')) return
+      if (target.closest('input, textarea, select, [contenteditable], dialog[open]')) return
       if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
         e.preventDefault()
         // If the sidebar was collapsed, open it before focusing search.
@@ -521,6 +569,7 @@ function useOverlayKeys(closes: boolean) {
 }
 
 export default function App() {
+  useLanguage()
   // Around the windows' hooks too: without it, one error there ends the page for good,
   // and its listeners with it.
   return <ErrorBoundary>{IS_MAP_WINDOW ? <MapWindowApp /> : <OverlayApp />}</ErrorBoundary>
@@ -534,10 +583,11 @@ const Hud = lazy(() => loadHud().then((m) => ({ default: memo(m.Hud) })))
 
 /** The map window: the full map only. The overlay does the rest (recording, multiplayer, HUD). */
 function MapWindowApp() {
-  const hasGame = useStore((s) => s.game !== null)
+  const hasGame = useGameLoader()
   return (
     <>
       <MapWindowBackground />
+      {!hasGame && <OpeningMap />}
       {hasGame && (
         <ErrorBoundary>
           <Suspense fallback={null}>
@@ -555,7 +605,6 @@ function MapWindowApp() {
 function MapWindowBackground() {
   useBackendSync(true)
   useRoute()
-  useGameLoader()
   useWorldTracking(false)
   useFog(false)
   useWorldMaps(false)
@@ -591,7 +640,7 @@ function useResting(): boolean {
 
 function OverlayApp() {
   const mode = useStore((s) => s.mode)
-  const hasGame = useStore((s) => s.game !== null)
+  const hasGame = useGameLoader()
   const running = useStore((s) => !!s.status?.game_id)
   // Ready before the map key is first pressed in the game.
   useEffect(() => {
@@ -615,6 +664,7 @@ function OverlayApp() {
       <OverlayBackground />
       <ErrorBoundary>
         <HudSync />
+        {!hasGame && mode === 'open' && <OpeningMap />}
         {hasGame && fullMapMounted && (
           <div className={`absolute inset-0 ${mode === 'open' ? '' : 'invisible'}`} aria-hidden={mode !== 'open'}>
             <Suspense fallback={null}>
@@ -645,7 +695,6 @@ function OverlayBackground() {
   useDeathMarker()
   usePinTimers()
   useTrail()
-  useGameLoader()
   useWorldTracking(true)
   useFog(true)
   useWorldMaps(true)

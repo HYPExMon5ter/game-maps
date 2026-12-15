@@ -1,3 +1,4 @@
+import { detectLanguage, isBuiltin, type Language } from '../i18n/languages'
 // What the user can set in the map UI, and how saved settings from older versions
 // are read. Two scopes: `Settings` applies to every game; `GameSettings` is kept per
 // game (under `Settings.games`). Settings the backend owns (keys, how each game
@@ -51,6 +52,10 @@ export interface GameSettings {
   pingsInGame: boolean
   /** Put the player's pins and pings on the game's own map too. */
   gameMap: boolean
+  /** Grounded 2: offer one free survey slot to a resource tracked on the map. */
+  surveyTracked: boolean
+  /** Use the native orientation on maps that turn the artwork. */
+  gameOrientation: boolean
   /** Valheim: show silver the player hasn't found with a wishbone. */
   showSilver: boolean
   /** Valheim: teleport with what portals don't let through. */
@@ -79,6 +84,8 @@ export interface Onboarding {
 
 /** Settings for every game. */
 export interface Settings {
+  /** A null choice is the first-launch language picker. */
+  language: Language | null
   onboarding: Onboarding
   /** Offer teleporting, in games that can. */
   teleport: boolean
@@ -92,6 +99,12 @@ export interface Settings {
   uiScale: number | null
   /** Pin badge size multiplier (1 = default; badges also scale with zoom). */
   pinSize: number
+  /** Extra scale for a selected pin, tracked destination or active objective. */
+  focusSize: number
+  /** Show ordinary pin names when zoomed in. */
+  pinLabels: boolean
+  /** Show pictures for selected locations and items. */
+  pinPreviews: boolean
   /** Overlapping pins give way to more important ones, which leave a dot behind. */
   declutter: boolean
   units: Units
@@ -126,6 +139,8 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   dangerMeters: 30,
   pingsInGame: true,
   gameMap: true,
+  surveyTracked: true,
+  gameOrientation: true,
   showSilver: false,
   teleportRestricted: false,
   resourceTimers: false,
@@ -146,6 +161,7 @@ export function cornerAnchor(corner: Corner): { x: number; y: number } {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  language: 'en',
   onboarding: { welcomed: false, fogTip: false, star: false },
   teleport: true,
   opacity: 0.96,
@@ -153,6 +169,9 @@ export const DEFAULT_SETTINGS: Settings = {
   mapMaximized: false,
   uiScale: null,
   pinSize: 1,
+  focusSize: 1.35,
+  pinLabels: true,
+  pinPreviews: true,
   declutter: true,
   units: 'imperial',
   showRoute: true,
@@ -207,12 +226,15 @@ type SavedHud = Partial<HudSettings> & { size?: number; corner?: Corner }
  * returns the map hotkey older versions stored here, which now lives per game in the
  * backend's settings.
  */
-export function readSettings(saved: SavedSettings | null | undefined, gameIds: string[]): { settings: Settings; legacyHotkey: Hotkey | null } {
+export function readSettings(saved: SavedSettings | null | undefined, gameIds: string[], locale = 'en'): { settings: Settings; legacyHotkey: Hotkey | null } {
   const raw = saved ?? {}
   const settings: Settings = { ...DEFAULT_SETTINGS }
   for (const key of SETTING_KEYS) {
     if (raw[key] !== undefined) (settings as unknown as Record<string, unknown>)[key] = raw[key]
   }
+  // Never switch an existing English installation to a different UI language.
+  if (!saved) settings.language = detectLanguage(locale)
+  else if (settings.language !== 'custom' && settings.language !== null && !isBuiltin(settings.language)) settings.language = 'en'
   settings.hud = migrateHud(raw.hud)
   // Settings from before these messages: this isn't a first run.
   if (saved && !raw.onboarding) settings.onboarding = { welcomed: true, fogTip: true, star: false }

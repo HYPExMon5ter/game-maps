@@ -13,5 +13,5 @@ export function queryWords(query: string): string[] {
 export function matchesQuery(words: string[], texts: (string | undefined)[]): boolean {
   if (!words.length) return true
   const haystack = queryWords(texts.filter(Boolean).join(' '))
-  return words.every((w) => haystack.some((h) => h.startsWith(w)))
+  return words.every((w) => haystack.some((h) => h.startsWith(w) || (/\p{Script=Han}/u.test(w) && h.includes(w))))
 }

@@ -2,7 +2,8 @@
 // thing in them ("Ore" into iron, copper...). A filter is a category id, or
 // `<category>/<kind>` for one kind; a kind follows its category until it's set by itself.
 
-import type { BadgeShape, Category, GameDefinition, Pin } from './game'
+import { worldIcon } from './kindIcons'
+import { GAME_MARKERS_CATEGORY, type BadgeShape, type Category, type GameDefinition, type Pin } from './game'
 
 export interface Filters {
   hiddenCategories: string[]
@@ -37,7 +38,7 @@ export interface OnlyFilter {
 }
 
 /** Holds whatever a game's groups don't: the player's own pins, friends' pins and so on. */
-const OWN_PINS_GROUP = { id: 'own-pins', name: 'My Pins' }
+const OWN_PINS_GROUP = { id: 'own-pins', name: 'Pins' }
 
 const setCache = new WeakMap<readonly string[], Set<string>>()
 
@@ -111,6 +112,9 @@ function itemsOf(category: Category, pins: Pin[], found: ReadonlySet<string>): F
   const kinds = [...items.values()].sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
   // With nothing in it yet, as in a world that's still being explored, it's one line.
   if (category.split && kinds.length > 0) return kinds
+  // A single resource (e.g. Copper) can supply its inventory picture for the
+  // whole category. Never let the first arbitrary item stand for a mixed group.
+  if (kinds.length && worldIcon(kinds[0].icon) && pins.every((pin) => pin.name === category.name)) return kinds
   return kinds.length > 0 ? kinds.map((k) => ({ ...k, icon: undefined, color: undefined })) : [{ key: category.id, category, label: category.name, total: 0, found: 0 }]
 }
 
@@ -137,8 +141,11 @@ function groupPins(game: GameDefinition, pins: Pin[], found: ReadonlySet<string>
   }
   const categories = new Map(game.categories.map((c) => [c.id, c]))
   const grouped = new Set((game.groups ?? []).flatMap((g) => g.categories))
-  const rest = game.categories.filter((c) => !grouped.has(c.id)).map((c) => c.id)
-  const groups = [...(game.groups ?? []), ...(rest.length > 0 ? [{ ...OWN_PINS_GROUP, categories: rest }] : [])]
+  const rest = game.categories.filter((c) => !grouped.has(c.id) && c.id !== GAME_MARKERS_CATEGORY).map((c) => c.id)
+  const groups = [...(game.groups ?? [])]
+  const live = categories.get(GAME_MARKERS_CATEGORY)
+  if (live && !grouped.has(live.id)) groups.push({ id: live.id, name: live.name, categories: [live.id] })
+  if (rest.length) groups.push({ ...OWN_PINS_GROUP, categories: rest })
   return groups.map(({ id, name, categories: ids }) => {
     const members = ids.flatMap((c) => categories.get(c) ?? [])
     const items = members.flatMap((c) => itemsOf(c, byCategory.get(c.id) ?? [], found))
@@ -156,19 +163,19 @@ export interface ShownPin {
 
 /**
  * The pins a map shows: those its filters let through, less found ones (unless found
- * pins are shown) and those the fog of war hides. The selected pin always shows.
+ * pins are shown) and those the fog of war hides. Focus overrides category and found filters.
  */
 export function shownPins(
   pins: Pin[],
   categories: Map<string, Category>,
   filters: Filters,
   found: ReadonlySet<string>,
-  options: { selected: string | null; showFound: boolean; hiddenByFog?: ((pin: Pin) => boolean) | null },
+  options: { selected: string | null; tracked?: string | null; showFound: boolean; hiddenByFog?: ((pin: Pin) => boolean) | null },
 ): ShownPin[] {
   const out: ShownPin[] = []
   for (const pin of pins) {
     const cat = categories.get(pin.category)
-    const selected = pin.id === options.selected
+    const selected = pin.id === options.selected || pin.id === options.tracked
     if (!selected && !isPinVisible(cat, pin, filters)) continue
     if (!selected && !options.showFound && found.has(pin.id)) continue
     if (options.hiddenByFog?.(pin)) continue

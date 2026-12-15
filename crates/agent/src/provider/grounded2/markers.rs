@@ -4,15 +4,80 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use game_maps_protocol::{Marker, MarkerKind, Vec3};
+use game_maps_protocol::{Marker, MarkerAppearance, MarkerKind, Vec3};
 use unreal_runtime::{Args, FString, FVector, Function, Obj, Property, TArray, Unreal};
 
 use crate::unreal::{from_proto, to_proto, UeCx};
 
 /// `EHUDMarkerType`
-const MARKER_BUILDING: u8 = 3;
 const DROPPED_BACKPACK: u8 = 7;
 const PLAYER_WAYPOINT: u8 = 20;
+
+/// Entries the game can put on its map. Other players, mounts and the local bag
+/// have dedicated layers. Ignore editor previews and unknown values on new builds.
+fn marker_style(kind: u8) -> Option<(&'static str, &'static str, MarkerKind)> {
+    use MarkerKind::{Locator, Objective};
+    Some(match kind {
+        1 => ("Construction", "hammer", Locator),
+        2 => ("Resting spot", "bed", Locator),
+        3 => ("Trail marker", "signpost", Locator),
+        4 => ("Mission objective", "target", Objective),
+        5 => ("Starting point", "tent", Locator),
+        8 => ("Dropped item", "box", Locator),
+        9 => ("Radar signal", "radar", Locator),
+        10 => ("Storage", "chest", Locator),
+        11 => ("Quest item", "key", Objective),
+        12 => ("Theft in progress", "alert", Locator),
+        14 => ("Needs repair", "wrench", Locator),
+        15 => ("Tutorial", "book", Objective),
+        16 => ("Optical disk", "disc", Locator),
+        17 => ("Under attack", "sword", Locator),
+        18 => ("Fragile", "fragile", Locator),
+        PLAYER_WAYPOINT => ("Waypoint", "flag", Locator),
+        21 => ("Power source", "zap", Locator),
+        22 => ("Power receiver", "plug", Locator),
+        23 => ("Base under attack", "shield-alert", Objective),
+        24 => ("Resource waypoint", "pickaxe", Locator),
+        25 => ("Super chip", "cpu", Locator),
+        26 => ("Party member", "person", Locator),
+        27 => ("Conversation", "message", Objective),
+        28 => ("Defense point", "shield", Objective),
+        29 => ("Wave spawn", "skull", Locator),
+        30 => ("Thrown item", "move-up-right", Locator),
+        32 => ("Upgrade", "gem", Locator),
+        33 => ("Paint", "palette", Locator),
+        34 => ("Map marker", "pin", Locator),
+        35 => ("BURG.L quest", "bot", Objective),
+        37 => ("Buggy backpack", "backpack", Locator),
+        38 => ("Haulable", "logs", Locator),
+        39 => ("Surveyed resources", "scan", Locator),
+        40 => ("Aquatic disc", "waves", Locator),
+        _ => return None,
+    })
+}
+
+fn flag_group(kind: u8) -> Option<&'static str> {
+    match kind {
+        3 => Some("MarkerBuilding"),
+        34 => Some("UGCMarker"),
+        _ => None,
+    }
+}
+
+/// Unreal stores FColor as BGRA. A transparent or untinted default leaves
+/// the map palette in charge of the background.
+pub(super) fn marker_rgb([b, g, r, a]: [u8; 4]) -> Option<[u8; 3]> {
+    (a > 0 && [r, g, b] != [255; 3]).then_some([r, g, b])
+}
+
+type Guid = [u32; 4];
+
+fn visible_to(mine: Option<Guid>, restricted: Guid, hidden: &[Guid]) -> bool {
+    let mine = mine.filter(|g| *g != [0; 4]);
+    (restricted == [0; 4] || Some(restricted) == mine)
+        && (hidden.is_empty() || mine.is_some_and(|g| !hidden.contains(&g)))
+}
+
 /// Object slots looked through per tick for the chat box, which is made when the HUD is
 /// (not at all in single player).
 const CHAT_SEARCH_SLOTS: usize = 8 * 1024;
@@ -30,8 +95,14 @@ pub struct MarkerMembers {
     array_markers: Property,
     location: Property,
     kind: Property,
+    variant: Option<Property>,
+    color_variant: Option<Property>,
+    color: Option<Property>,
     name: Property,
     restricted_to: Property,
+    hidden_by: Property,
+    current_location: Option<Arc<Function>>,
+    should_show: Option<Arc<Function>>,
     pub player_guid: Option<Property>,
     add_waypoint: Option<Arc<Function>>,
     chat_class: Option<Obj>,
@@ -39,6 +110,10 @@ pub struct MarkerMembers {
 }
 
 impl MarkerMembers {
+    pub fn can_ping(&self) -> bool {
+        self.add_waypoint.is_some()
+    }
+
     pub fn resolve(ue: &Unreal) -> unreal_runtime::Result<Self> {
         let class = |path: &str| ue.find_struct(path);
         let manager = class("/Script/Maine.HUDMarkerManagerComponent")?;
@@ -48,6 +123,9 @@ impl MarkerMembers {
             "RegisteredLODActorMarkerData",
             "RegisteredSpecificLocationMarkerData",
             "RegisteredPlayerWaypointMarkerData",
+            "RegisteredItemObjectiveMarkerData",
+            "RegisteredActorTagObjectiveMarkerData",
+            "RegisteredResourcesMarkerData",
         ]
         .iter()
         .filter_map(|name| ue.property_of(manager, name, "Struct<HUDMarkerArray>").ok())
@@ -60,8 +138,14 @@ impl MarkerMembers {
             array_markers: ue.property_of(class("/Script/Maine.HUDMarkerArray")?, "MarkerArray", "Array<Object<HUDMarkerData>>")?,
             location: ue.property_of(marker, "Location", "Struct<Vector_NetQuantize>")?,
             kind: ue.property_of(marker, "MarkerType", "Enum<EHUDMarkerType>")?,
+            variant: ue.property_of(marker, "MarkerTypeVariant", "Int8").ok(),
+            color_variant: ue.property_of(marker, "MarkerTypeColorVariant", "Int8").ok(),
+            color: ue.property_of(marker, "Color", "Struct<Color>").ok(),
             name: ue.property_of(marker, "DisplayName", "Str")?,
             restricted_to: ue.property_of(marker, "RestrictedToPlayer", "Struct<Guid>")?,
+            hidden_by: ue.property_of(marker, "HiddenByPlayers", "Array<Struct<Guid>>")?,
+            current_location: ue.function(marker, "GetLocation").ok(),
+            should_show: ue.function(marker, "GetShouldShow").ok(),
             player_guid: class("/Script/Maine.SurvivalPlayerState").ok().and_then(|s| ue.property_of(s, "PlayerGuid", "Struct<Guid>").ok()),
             add_waypoint: class("/Script/Maine.SurvivalPlayerController").ok().and_then(|c| ue.function(c, "ServerAddWaypoint").ok()),
             chat_open: chat_class.and_then(|c| ue.function(c, "IsChatBoxOpen").ok()),
@@ -110,26 +194,54 @@ impl Markers {
                 continue;
             }
             let kind: u8 = ue.get(marker, &m.kind);
-            if !matches!(kind, MARKER_BUILDING | DROPPED_BACKPACK | PLAYER_WAYPOINT) {
+            let style = marker_style(kind);
+            if style.is_none() && kind != DROPPED_BACKPACK {
                 continue;
             }
-            let position = to_proto(ue.get::<FVector>(marker, &m.location));
-            let restricted: [u32; 4] = ue.get(marker, &m.restricted_to);
-            if kind == DROPPED_BACKPACK {
-                if mine.is_some_and(|g| g == restricted) {
+            let restricted: Guid = ue.get(marker, &m.restricted_to);
+            let hidden = ue.get::<TArray<Guid>>(marker, &m.hidden_by);
+            if !visible_to(mine, restricted, hidden.as_slice())
+                || m.should_show.as_ref().is_some_and(|f| cx.call_bool(marker, f) == Some(false))
+            {
+                continue;
+            }
+            // A marker attached to an actor can move without updating its stored position.
+            let at = m.current_location.as_ref().and_then(|f| cx.call_get::<FVector>(marker, f))
+                .unwrap_or_else(|| ue.get::<FVector>(marker, &m.location));
+            let position = to_proto(at);
+            if !position.is_finite() || (position.x == 0.0 && position.y == 0.0 && position.z == 0.0) {
+                continue;
+            }
+            let Some((fallback, icon, marker_kind)) = style else {
+                if restricted != [0; 4] && mine == Some(restricted) {
                     out.backpack = Some(position);
                 }
                 continue;
-            }
+            };
             let name = ue.get::<FString>(marker, &m.name).to_string_lossy();
+            let translate_label = kind == PLAYER_WAYPOINT || name.is_empty();
             let label = match kind {
                 PLAYER_WAYPOINT if name.is_empty() => "Waypoint".to_owned(),
                 PLAYER_WAYPOINT if Some(name.as_str()) == player_name => "Your waypoint".to_owned(),
                 PLAYER_WAYPOINT => format!("{name}'s waypoint"),
-                _ if name.is_empty() => "Marker".to_owned(),
+                _ if name.is_empty() => fallback.to_owned(),
                 _ => name,
             };
-            out.markers.push(Marker { id: format!("{marker:x}"), kind: MarkerKind::Locator, label: Some(label), icon: None, position });
+            let appearance = flag_group(kind).map(|group| MarkerAppearance {
+                group: group.into(),
+                variant: m.variant.as_ref().map_or(-1, |p| ue.get(marker, p)),
+                color_variant: m.color_variant.as_ref().map_or(-1, |p| ue.get(marker, p)),
+                color: m.color.as_ref().and_then(|p| marker_rgb(ue.get(marker, p))),
+            });
+            out.markers.push(Marker {
+                id: format!("hud:{marker:x}"),
+                kind: marker_kind,
+                label: Some(label),
+                translate_label,
+                appearance,
+                icon: Some(format!("builtin:{icon}")),
+                position,
+            });
         }
         out
     }
@@ -177,5 +289,47 @@ impl Markers {
             self.chat_pause = (found.is_none() && next == 0).then(std::time::Instant::now);
         }
         self.chat.is_some_and(|c| cx.call_bool(c, f).unwrap_or(false))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn personal_and_hidden_markers_follow_the_local_guid() {
+        let me = [42; 4];
+        let other = [17; 4];
+        assert!(visible_to(None, [0; 4], &[]));
+        assert!(visible_to(Some(me), me, &[other]));
+        assert!(!visible_to(None, me, &[]));
+        assert!(!visible_to(Some(other), me, &[]));
+        assert!(!visible_to(Some(me), [0; 4], &[me]));
+        assert!(!visible_to(Some([0; 4]), [0; 4], &[other]));
+    }
+
+    #[test]
+    fn trail_variants_are_separate_from_waypoints_and_preserve_real_colors() {
+        assert_eq!(flag_group(3), Some("MarkerBuilding"));
+        assert_eq!(flag_group(34), Some("UGCMarker"));
+        assert_eq!(flag_group(PLAYER_WAYPOINT), None);
+        assert_eq!(marker_rgb([71, 69, 174, 255]), Some([174, 69, 71]));
+        assert_eq!(marker_rgb([255; 4]), None);
+        assert_eq!(marker_rgb([0; 4]), None);
+    }
+
+    #[test]
+    fn real_map_markers_have_icons_and_objectives_are_distinct() {
+        for kind in [2, 3, 10, 20, 24, 37, 39] {
+            let (_, icon, category) = marker_style(kind).unwrap();
+            assert!(!icon.is_empty());
+            assert_eq!(category, MarkerKind::Locator);
+        }
+        for kind in [4, 11, 15, 35] {
+            assert_eq!(marker_style(kind).unwrap().2, MarkerKind::Objective);
+        }
+        for kind in [0, 6, 7, 13, 19, 31, 36, 255] {
+            assert!(marker_style(kind).is_none());
+        }
     }
 }

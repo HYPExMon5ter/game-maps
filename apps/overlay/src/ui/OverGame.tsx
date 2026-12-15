@@ -5,6 +5,7 @@
 // They move with the camera, so each snapshot goes straight to the page (see `state/live`);
 // React only hears about who and what there is to mark.
 
+import { t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { formatDistance } from '../lib/compass'
@@ -146,7 +147,7 @@ export function DangerAlert() {
     show(label.current, threats.length > 0)
     if (threats.length > 0 && game) {
       const nearest = formatDistance(threats[0].distance / game.unitsPerMeter, units)
-      setText(label.current, `${threats.length === 1 ? '1 hostile' : `${threats.length} hostiles`} nearby · ${nearest}`)
+      setText(label.current, t('Hostiles nearby: {{count}} · {{distance}}', { count: threats.length, distance: nearest }))
     }
     parts.current.forEach(({ here, glow, chevron }, i) => {
       const threat = threats[i]

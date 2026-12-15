@@ -1,6 +1,7 @@
 // How deep something is, in games played under the sea (`seaLevel` in game.json): there,
 // a height matters as a depth, the way the game's own depth gauge shows it.
 
+import { t } from '../i18n'
 import { formatHeight, type Units } from './compass'
 import type { GameDefinition } from './game'
 import type { Projection } from './projection'
@@ -20,5 +21,5 @@ export function depthMeters(game: Pick<GameDefinition, 'seaLevel' | 'unitsPerMet
 export function depthText(game: Pick<GameDefinition, 'seaLevel' | 'unitsPerMeter'> | null, projection: Projection | null | undefined, position: Vec3 | null | undefined, units: Units): string | null {
   if (!game || !projection || !position) return null
   const depth = depthMeters(game, projection, position)
-  return depth === null ? null : `${formatHeight(depth, units)} deep`
+  return depth === null ? null : t('{{depth}} deep', { depth: formatHeight(depth, units) })
 }

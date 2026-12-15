@@ -101,3 +101,28 @@ export function anchorOf(rect: Rect, screen: Size, margin: number): { x: number;
     y: roomY > 0 ? clamp((rect.top - margin) / roomY, 0, 1) : 0,
   }
 }
+
+/** Screen-space insets in CSS pixels. */
+export interface Insets {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export const NO_PADDING: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
+/** Smallest map area kept free when panels would otherwise cover nearly everything. */
+const MIN_FREE_PX = 160
+
+/** Padding that leaves at least `MIN_FREE_PX` of map visible in each direction. */
+export function usablePadding(p: Insets, width: number, height: number): Insets {
+  const shrink = (a: number, b: number, size: number) => {
+    const over = a + b + MIN_FREE_PX - size
+    if (over <= 0) return [a, b]
+    const k = Math.max(0, (size - MIN_FREE_PX) / (a + b || 1))
+    return [a * k, b * k]
+  }
+  const [left, right] = shrink(p.left, p.right, width)
+  const [top, bottom] = shrink(p.top, p.bottom, height)
+  return { top, right, bottom, left }
+}

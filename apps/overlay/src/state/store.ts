@@ -1,7 +1,10 @@
 import { create } from 'zustand'
 import { withGroundLayer } from '../lib/ground'
 import type { FilterSet } from '../lib/filterSets'
-import { isCategoryVisible, isItemVisible, onlyFilters, withCategories, withItem, type FilterItem, type Filters, type OnlyFilter } from '../lib/filters'
+import { GAME_MARKERS_CATEGORY } from '../lib/game'
+import { withKindIcons } from '../lib/kindIcons'
+import { pinById } from '../lib/lookup'
+import { isCategoryVisible, isItemVisible, isPinVisible, onlyFilters, withCategories, withItem, type FilterItem, type Filters, type OnlyFilter } from '../lib/filters'
 import type { GameDefinition, GameMap, Pin } from '../lib/game'
 import type { LinkStatus, OverlayMode, PathInfo, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
 import type { PinTimers } from '../lib/timers'
@@ -102,6 +105,8 @@ interface AppState {
   worldIndex: WorldIndex
   /** The shown generated world has a map (see `GameDefinition.worldMaps`). */
   worldMapReady: boolean
+  /** Inventory pictures for the current game's discoveries, shared by its worlds. */
+  worldIcons?: Record<string, string>
   /** Bumped when a generated world's map files change. */
   worldMapVersion: number
   /** How many teleports "teleport back" can undo. */
@@ -121,6 +126,8 @@ interface AppState {
   viewLayerOverride: WorldLayer | null
   /** Where the full map was last looking (restored when it opens). */
   mapView: SavedMapView | null
+  /** Pending only while this map is open in the same world. Never persisted. */
+  travelPrompt: { area: string; warning: string; proceed: () => void } | null
   toast: { id: number; text: string; tone: 'info' | 'error' } | null
   /** Moving and resizing the map and mini-map (see `ui/LayoutEditor`). */
   editingLayout: boolean
@@ -135,6 +142,7 @@ interface AppState {
   setWorld(world: WorldInfo, index: WorldIndex, user: GameUserData, session: MapSession, worldPins?: Pin[] | null): void
   /** A generated world's map files changed; `tiles` if not only its pins did. */
   setWorldMap(pins: Pin[], tiles: boolean): void
+  setWorldIcons(gameId: string, icons: Record<string, string>): void
   setWorldIndex(index: WorldIndex): void
   setBackSteps(steps: number): void
   setRoute(route: PathInfo | null): void
@@ -194,32 +202,47 @@ export const useStore = create<AppState>((set) => ({
   viewLayerOverride: null,
   mapView: null,
   toast: null,
+  travelPrompt: null,
   editingLayout: false,
 
   setEditingLayout: (editingLayout) => set({ editingLayout }),
   setStatus: (status) => set({ status }),
-  setMode: (mode) => set({ mode }),
+  setMode: (mode) => set(mode === 'open' ? { mode } : { mode, travelPrompt: null }),
   // A pinned surface/underground view lasts until the player changes layer themselves
   // (enters or leaves a cave); then the map follows them again.
   setSnapshot: (reported) =>
     set((s) => {
-      const snapshot = s.game?.layerFromGround && s.map ? withGroundLayer(reported, s.game.id, s.map.projection, s.game.unitsPerMeter) : reported
+      const snapshot = s.game?.layerFromGround && !s.game.pendingPack && s.map ? withGroundLayer(reported, s.game.id, s.map.projection, s.game.unitsPerMeter) : reported
       const layer = snapshot?.local?.layer
       const changed = layer !== undefined && s.snapshot?.local?.layer !== undefined && layer !== s.snapshot.local.layer
       return { snapshot, viewLayerOverride: changed ? null : s.viewLayerOverride }
     }),
   setGame: (game, gamePins, user, world, worldIndex, session, worldMapReady = false) =>
-    set({ game, map: game.maps[0] ?? null, gamePins, worldMapReady, user, world, worldIndex, route: null, ...session }),
-  setWorld: (world, worldIndex, user, session, worldPins) =>
     set({
+      game, travelPrompt: null, map: game.maps[0] ?? null,
+      gamePins: game.worldMaps ? withKindIcons(game.id, gamePins) : gamePins,
+      worldIcons: undefined, worldMapReady,
+      user, world, worldIndex, route: null, ...session,
+    }),
+  setWorld: (world, worldIndex, user, session, worldPins) =>
+    set((s) => ({
       world,
       worldIndex,
       user,
+      travelPrompt: null,
       route: null,
       ...session,
-      ...(worldPins === undefined ? {} : { gamePins: worldPins ?? [], worldMapReady: worldPins !== null }),
-    }),
-  setWorldMap: (gamePins, tiles) => set((s) => ({ gamePins, worldMapReady: true, worldMapVersion: s.worldMapVersion + (tiles ? 1 : 0) })),
+      ...(worldPins === undefined ? {} : { gamePins: withKindIcons(s.game?.id ?? '', worldPins ?? [], s.worldIcons), worldMapReady: worldPins !== null }),
+    })),
+  setWorldMap: (pins, tiles) => set((s) => ({
+    gamePins: withKindIcons(s.game?.id ?? '', pins, s.worldIcons),
+    worldMapReady: true,
+    worldMapVersion: s.worldMapVersion + (tiles ? 1 : 0),
+  })),
+  setWorldIcons: (gameId, worldIcons) => set((s) => {
+    if (s.game?.id !== gameId || !s.game.worldMaps) return s
+    return { worldIcons, gamePins: withKindIcons(gameId, s.gamePins, worldIcons) }
+  }),
   setWorldIndex: (worldIndex) => set({ worldIndex }),
   setBackSteps: (backSteps) => set({ backSteps }),
   setRoute: (route) => set({ route }),
@@ -245,7 +268,16 @@ export const useStore = create<AppState>((set) => ({
     set((s) => {
       if (!s.game) return {}
       const before: Filters = s.user.only?.before ?? { hiddenCategories: s.user.hiddenCategories, shownCategories: s.user.shownCategories }
-      return { user: { ...s.user, ...onlyFilters(s.game.categories, key), only: { key, label, before } } }
+      const filters = onlyFilters(s.game.categories, key)
+      // Keep a matching card, never a different location over the results.
+      // Tracking is independent of the selection and stays active.
+      const pin = s.selectedPinId ? pinById(selectAllPins(s), s.selectedPinId) : undefined
+      const category = pin && s.game.categories.find((c) => c.id === pin.category)
+      return {
+        selectedPinId: pin && isPinVisible(category, pin, filters) ? pin.id : null,
+        selectedLiveId: key === GAME_MARKERS_CATEGORY ? s.selectedLiveId : null,
+        user: { ...s.user, ...filters, only: { key, label, before } },
+      }
     }),
   showAllAgain: () => set((s) => (s.user.only ? { user: { ...s.user, ...s.user.only.before, only: null } } : {})),
   toggleGroupOpen: (id) =>
@@ -316,6 +348,12 @@ export function selectInShownWorld(s: Pick<AppState, 'status' | 'game' | 'world'
   if (playing && playing !== s.game?.id) return false
   const world = s.snapshot?.world
   return !world || world.id === s.world.id
+}
+
+/** A game can stay connected at a menu or while a different save is loading. */
+export function selectCanTeleport(s: AppState): boolean {
+  return !!(s.status?.state === 'connected' && s.status.capabilities?.teleport && s.game &&
+    s.snapshot?.local && !s.snapshot.dying && selectInShownWorld(s))
 }
 
 /** Game pins plus the user's custom pins. */

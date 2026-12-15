@@ -9,7 +9,7 @@ mod subnautica2;
 mod sunkenland;
 mod valheim;
 
-use game_maps_protocol::{Capabilities, CompanionOrderOption, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
+use game_maps_protocol::{Capabilities, CompanionOrderOption, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
 use unity_runtime::{Physics, Runtime, Vector3};
 
 pub use crate::engine::Cx;
@@ -54,7 +54,7 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     ///
     /// # Safety
     /// Must run on the game's main thread.
-    unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<Option<String>, String>;
+    unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<Option<TeleportNote>, String>;
 
     /// Starts exporting the loaded world (items, points of interest, cave layouts) for
     /// dev tooling. The export may span many frames; see [`Provider::poll_export`].
@@ -147,6 +147,16 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// Must run on the game's main thread.
     unsafe fn game_ping(&mut self, _cx: &E::Cx<'_>, _position: Vec3) -> Result<(), String> {
         Err("this game has no pings".into())
+    }
+
+    /// Follows the tracked resource on the native map while still in `world`.
+    /// Pending means that the game is replicating a change. On the next call
+    /// inspect the result of that request without issuing the same change again.
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn survey_resource(&mut self, _cx: &E::Cx<'_>, _world: &str, _row: Option<&str>) -> Result<std::task::Poll<()>, String> {
+        Err("resource tracking is unavailable".into())
     }
 
     /// Sets the game's own waypoint, or clears it with `None` (see

@@ -1,4 +1,6 @@
-import { Check, Copy, LocateFixed, Navigation, Pencil, Send, Timer, Trash2, Zap } from 'lucide-react'
+import { pinDescription, pinName } from '../i18n/pins'
+import { t } from '../i18n'
+import { Check, Copy, LocateFixed, Navigation, Pencil, Radio, Send, Timer, Trash2, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { findPin, flyToPin, teleportToPin } from '../lib/actions'
 import { formatDistance, type Units } from '../lib/compass'
@@ -7,15 +9,16 @@ import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { groundDistance, type Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
-import { readyPeers, shareTrack, targetOfPin, useSyncStore } from '../lib/sync/sync'
+import { readyPeers, sendPing, shareTrack, targetOfPin, useGamePings, useSyncStore } from '../lib/sync/sync'
 import { formatRemaining } from '../lib/timers'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { linkedPortals } from '../lib/worldExtras'
 import { useStore } from '../state/store'
-import { Button, ButtonGrid, CloseButton, ConfirmButton } from './controls'
+import { Button, ButtonGrid, CloseButton, ConfirmButton, Toggle } from './controls'
+import { PinPreview } from './PinPreview'
 import { PlaceDetails } from './PlaceDetails'
 import { CategoryIcon } from './Sidebar'
-import { useSettings } from '../settings/store'
+import { useGameSetting, useSettings } from '../settings/store'
 
 /** Countdowns offered on a pin, in minutes. */
 const TIMER_MINUTES = [5, 15, 30, 60]
@@ -26,7 +29,7 @@ function PinDistance({ position, projection, unitsPerMeter, units }: { position:
     const local = s.snapshot?.local
     return local ? formatDistance(groundDistance(projection, local.position, position) / unitsPerMeter, units) : null
   })
-  return distance && <span className="tabular-nums"> · {distance} away</span>
+  return distance && <span className="tabular-nums"> · {t('{{distance}} away', { distance })}</span>
 }
 
 /** The player's own note and countdown on a pin (any pin, not just their own). */
@@ -75,8 +78,8 @@ function PinExtras({ pinId }: { pinId: string }) {
       <textarea
         rows={2}
         value={draft ?? note}
-        placeholder="Add a note…"
-        aria-label="Your note on this pin"
+        placeholder={t('Add a note…')}
+        aria-label={t('Your note on this pin')}
         onChange={(e) => {
           unsaved.current = e.target.value
           setDraft(e.target.value)
@@ -91,7 +94,7 @@ function PinExtras({ pinId }: { pinId: string }) {
             <Timer className="size-3.5 text-accent" />
             <span className="tabular-nums text-ink">{formatRemaining(endsAt - now)}</span>
             <button type="button" className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-panel-raised hover:text-ink" onClick={() => setPinTimer(pinId, null)}>
-              Stop
+              {t('Stop')}
             </button>
           </>
         ) : (
@@ -102,10 +105,10 @@ function PinExtras({ pinId }: { pinId: string }) {
                 key={m}
                 type="button"
                 className="cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums hover:bg-panel-raised hover:text-ink"
-                title={`Remind me in ${m} minutes`}
+                title={t('Remind me in {{minutes}} minutes', { minutes: m })}
                 onClick={() => setPinTimer(pinId, Date.now() + m * 60_000)}
               >
-                {m}m
+                {t('{{minutes}}m', { minutes: m })}
               </button>
             ))}
           </>
@@ -121,8 +124,8 @@ function PortalLink({ pin, others }: { pin: Pin; others: Pin[] }) {
   const units = useSettings((s) => s.ui.units)
   const game = useStore((s) => s.game)
   const map = useStore((s) => s.map)
-  if (others.length === 0) return <p className="mt-3 text-[12.5px] text-ink-dim">No other portal named this has been seen yet.</p>
-  if (others.length > 1) return <p className="mt-3 text-[12.5px] text-ink-dim">{others.length} other portals share this name, so it could link to any of them.</p>
+  if (others.length === 0) return <p className="mt-3 text-[12.5px] text-ink-dim">{t('No other portal named this has been seen yet.')}</p>
+  if (others.length > 1) return <p className="mt-3 text-[12.5px] text-ink-dim">{t('{{count}} other portals share this name, so it could link to any of them.', { count: others.length })}</p>
   const distance = game && map ? Math.hypot(pin.position[map.projection.east] - others[0].position[map.projection.east], pin.position[map.projection.north] - others[0].position[map.projection.north]) / game.unitsPerMeter : null
   return (
     <button
@@ -133,8 +136,26 @@ function PortalLink({ pin, others }: { pin: Pin; others: Pin[] }) {
         flyToPin(others[0])
       }}
     >
-      Linked to the portal {distance !== null ? `${formatDistance(distance, units)} away` : 'with this name'}
+      {distance !== null ? t('Linked to the portal {{distance}} away', { distance: formatDistance(distance, units) }) : t('Linked to the portal with this name')}
     </button>
+  )
+}
+
+/** The preference applies to the next resource too. It never promises a locked survey is active. */
+function SurveyPreference({ gameId }: { gameId: string }) {
+  const supported = useStore((s) => s.status?.state === 'connected' && s.status.game_id === gameId && s.status.capabilities?.resource_survey)
+  const enabled = useGameSetting(gameId, 'gameMap')
+  const checked = useGameSetting(gameId, 'surveyTracked')
+  if (!supported || !enabled) return null
+  return (
+    <div className="mt-2">
+      <Toggle
+        label={t('Track resources in PEEP.R')}
+        hint={t('Uses one free survey slot while you track a resource. Your own selections stay in place.')}
+        checked={checked}
+        onChange={(surveyTracked) => useSettings.getState().setGameSettings(gameId, { surveyTracked })}
+      />
+    </div>
   )
 }
 
@@ -151,6 +172,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const gamePins = useStore((s) => s.gamePins)
   const teleportOffered = useTeleportOffered()
   const canTeleport = useCanTeleport()
+  const gamePings = useGamePings()
   const together = useSyncStore((s) => readyPeers(s).length > 0)
   const { selectPin, toggleFound, setTracked, deleteCustomPin, notify } = useStore.getState()
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -170,7 +192,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
 
   const copyCoords = () => {
     void navigator.clipboard.writeText(`${pin.position.x.toFixed(1)}, ${pin.position.z.toFixed(1)}`)
-    notify('Coordinates copied')
+    notify(t('Coordinates copied'))
     setCopiedId(pin.id)
     clearTimeout(copiedTimer.current)
     copiedTimer.current = setTimeout(() => setCopiedId(null), 1500)
@@ -181,10 +203,10 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
       <div className="flex items-start gap-3">
         <CategoryIcon gameId={game.id} category={category} icon={pin.icon} color={pin.color} size={36} />
         <div className="min-w-0 flex-1">
-          <h2 className="font-display text-[16px] font-semibold leading-tight">{pin.name}</h2>
+          <h2 className="font-display text-[16px] font-semibold leading-tight">{pinName(pin)}</h2>
           <p className="text-[12px] text-ink-faint">
-            {category?.name ?? pin.category}
-            {pin.layer && pin.layer !== 'surface' ? ` · ${LAYER_LABELS[pin.layer]}` : ''}
+            {t(category?.name ?? pin.category)}
+            {pin.layer && pin.layer !== 'surface' ? ` · ${t(LAYER_LABELS[pin.layer])}` : ''}
             {depth ? ` · ${depth}` : ''}
             <PinDistance position={pin.position} projection={map.projection} unitsPerMeter={game.unitsPerMeter} units={units} />
           </p>
@@ -194,48 +216,58 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
             type="button"
             className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
             onClick={() => flyToPin(pin)}
-            aria-label="Locate on map"
-            title="Locate on map"
+            aria-label={t('Locate on map')}
+            title={t('Locate on map')}
           >
             <LocateFixed className="size-3.5" />
           </button>
           <CloseButton onClick={() => selectPin(null)} />
         </div>
       </div>
-      {pin.description && <p className="mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-dim">{pin.description}</p>}
+      <PinPreview gameId={game.id} pin={pin} />
+      {(pin.description || pin.sharedBy) && <p className="mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-dim">{pinDescription(pin)}</p>}
       {portals && <PortalLink pin={pin} others={portals} />}
       {category?.placeInfo && live && <PlaceDetails key={`place:${pin.id}`} position={pin.position} />}
       <PinExtras key={pin.id} pinId={pin.id} />
+      {pin.resourceRow && <SurveyPreference gameId={game.id} />}
       <ButtonGrid className="mt-4">
         <Button tone={isTracked ? 'primary' : 'default'} onClick={() => setTracked(isTracked ? null : { kind: 'pin', id: pin.id })}>
-          <Navigation className="size-4" /> {isTracked ? 'Tracking' : 'Track'}
+          <Navigation className="size-4" /> {isTracked ? t('Tracking') : t('Track')}
         </Button>
         {teleportOffered && (
-          <Button disabled={!canTeleport} title={canTeleport ? undefined : 'Teleport needs the game running'} onClick={() => teleportToPin(pin)}>
-            <Zap className="size-4" /> Teleport
+          <Button disabled={!canTeleport} title={canTeleport ? undefined : t('Load your character in this world to teleport')} onClick={() => teleportToPin(pin)}>
+            <Zap className="size-4" /> {t('Teleport')}
+          </Button>
+        )}
+        {gamePings && (
+          <Button
+            title={game.id === 'grounded-2' ? t('Move your shared in-game waypoint here') : t('Ping this location for players in the game')}
+            onClick={() => sendPing(pin.position, pin.layer ?? 'surface')}
+          >
+            <Radio className="size-4 shrink-0" /> {t('Ping in game')}
           </Button>
         )}
         {together && (
           <Button
-            title="Ask the other players to track this too"
+            title={t('Ask the other players to track this too')}
             onClick={() => {
               const target = targetOfPin(pin.id)
               if (target) shareTrack(target)
             }}
           >
-            <Send className="size-4" /> Share
+            <Send className="size-4" /> {t('Share')}
           </Button>
         )}
         <Button tone={found ? 'primary' : 'default'} onClick={() => toggleFound(pin.id)}>
-          <Check className="size-4" /> {found ? 'Found' : 'Mark found'}
+          <Check className="size-4" /> {found ? t('Found') : t('Mark found')}
         </Button>
         {pin.custom && (
           <>
             <Button onClick={() => onEdit(pin)}>
-              <Pencil className="size-4" /> Edit
+              <Pencil className="size-4" /> {t('Edit')}
             </Button>
-            <ConfirmButton key={pin.id} confirm="Delete for good?" onConfirm={() => deleteCustomPin(pin.id)}>
-              <Trash2 className="size-4" /> Delete
+            <ConfirmButton key={pin.id} confirm={t('Delete for good?')} onConfirm={() => deleteCustomPin(pin.id)}>
+              <Trash2 className="size-4" /> {t('Delete')}
             </ConfirmButton>
           </>
         )}
@@ -243,7 +275,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
       <button
         type="button"
         onClick={copyCoords}
-        title="Copy coordinates"
+        title={t('Copy coordinates')}
         className="mt-3 flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-[11px] text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
       >
         {copied ? <Check className="size-3 text-live" /> : <Copy className="size-3" />}

@@ -3,13 +3,18 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './setup'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { NO_PADDING, usablePadding, type Insets } from '../lib/layout'
 import { events } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { GAME_MARKERS_CATEGORY, tileUrl, type GameDefinition, type GameMap } from '../lib/game'
-import { LiveMarkerFilter, markerIcon, markerName, withoutAppPings } from '../lib/markers'
+import { t, useLanguage } from '../i18n'
+import { pinName } from '../i18n/pins'
+import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../lib/markers'
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
-import { bearingOf, mapBounds, mapCenter, toLngLat, zoomToFit, type LngLat, type Projection } from '../lib/projection'
+import { mapBounds, mapCenter, toLngLat, zoomToFit, type LngLat, type Projection, type WorldBounds } from '../lib/projection'
+import { gameSettings } from '../settings/model'
+import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
 import { PING_MS, useSyncStore, type Ping } from '../lib/sync/sync'
 import type { Creature, Marker, PathInfo, Vec3, WorldLayer } from '../lib/protocol'
@@ -31,7 +36,7 @@ import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectViewLayer, use
 import { badgeKey, ensureBadge } from './badges'
 import { fitMapHandle, mapHandle, setMapHandle } from './handle'
 import { PlayerMarkers } from './players'
-import { applyPinDisplay, buildStyle, CAVES_LAYER, insetBounds, LABEL_ZOOM, markFoundPins } from './style'
+import { applyPinDisplay, buildStyle, CAVES_LAYER, FOG_LAYER, insetBounds, LABEL_ZOOM, markFoundPins, pinLabelZoom, showFog } from './style'
 import { mapZoom } from '../lib/projection'
 import { gameAssetUrl, trueScaleExaggeration } from '../lib/map3d'
 import { START_PITCH, use3DMode, useMap3D } from '../state/view3d'
@@ -44,6 +49,7 @@ export interface MapContextMenuEvent {
   y: number
   /** The pin clicked on, if any. */
   pinId?: string
+  liveId?: string
   /** The exact spot, height included, when the view knows it (the 3D view). */
   world?: Vec3
 }
@@ -55,46 +61,21 @@ interface Props {
   fitPadding?: Insets
 }
 
-/** Screen-space insets in CSS pixels. */
-export interface Insets {
-  top: number
-  right: number
-  bottom: number
-  left: number
-}
-
-const NO_PADDING: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
-/** Smallest map area kept free when panels would otherwise cover nearly everything. */
-const MIN_FREE_PX = 160
-
-/** Padding that leaves at least `MIN_FREE_PX` of map visible in each direction. */
-function usablePadding(p: Insets, width: number, height: number): Insets {
-  const shrink = (a: number, b: number, size: number) => {
-    const over = a + b + MIN_FREE_PX - size
-    if (over <= 0) return [a, b]
-    const k = Math.max(0, (size - MIN_FREE_PX) / (a + b || 1))
-    return [a * k, b * k]
-  }
-  const [left, right] = shrink(p.left, p.right, width)
-  const [top, bottom] = shrink(p.top, p.bottom, height)
-  return { top, right, bottom, left }
-}
-
 /** Mini-map zoom at the default `hud.zoom` of 0: about 1 screen pixel per world unit. */
 function miniBaseZoom(p: Projection): number {
   return zoomToFit(p, p.maxEast - p.minEast)
 }
 
-/** Shows the whole island in the part of the map not covered by panels. */
-function fitIsland(m: MlMap, p: Projection, padding: Insets) {
-  const [w, s, e, n] = mapBounds(p)
+/** Fit an area in the visible space. Keep the full image projection for pins and tiles. */
+function fitIsland(m: MlMap, gameMap: GameMap, padding: Insets, area?: WorldBounds) {
+  const [w, s, e, n] = mapBounds(gameMap.projection, area)
   const c = m.getContainer()
   m.fitBounds(
     [
       [w, s],
       [e, n],
     ],
-    { padding: usablePadding(padding, c.clientWidth, c.clientHeight), animate: false },
+    { padding: usablePadding(padding, c.clientWidth, c.clientHeight), bearing: m.getBearing(), animate: false },
   )
 }
 
@@ -109,7 +90,9 @@ function worldTiles(game: GameDefinition, gameMap: GameMap, worldId: string, ver
 /** One map per game: its layers and images don't carry over to another. */
 export function MapView(props: Props) {
   const gameId = useStore((s) => s.game?.id)
-  return <GameMapView key={gameId} {...props} />
+  // Mount with the right tile version once the download or world generation finishes.
+  const waiting = useStore((s) => s.game?.pendingPack || (!!s.game?.worldMaps && !s.worldMapReady))
+  return waiting ? null : <GameMapView key={gameId} {...props} />
 }
 
 function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props) {
@@ -156,8 +139,9 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
     const initialZoom = full && mapView ? mapView.zoom : miniBaseZoom(p) + (full ? 0 : useSettings.getState().ui.hud.zoom)
     const m = new MlMap({
       container,
-      style: buildStyle(game, gameMap, window.location.origin, game.worldMaps ? worldTiles(game, gameMap, world.id, worldMapVersion) : undefined),
+      style: buildStyle(game, gameMap, game.worldMaps ? worldTiles(game, gameMap, world.id, worldMapVersion) : undefined),
       center: initialCenter,
+      bearing: mapBearing(gameMap, gameSettings(useSettings.getState().ui, game.id).gameOrientation),
       zoom: initialZoom,
       minZoom: zoomToFit(p, 256),
       maxZoom: gameMap.tiles.maxZoom,
@@ -207,28 +191,24 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       if (el) el.style.display = 'none'
     }
     if (full) {
-      if (!mapView) fitIsland(m, p, fitPaddingRef.current)
+      if (!mapView) fitIsland(m, gameMap, fitPaddingRef.current, gameMap.areas?.[0])
       setMapHandle(m)
-      fitMapHandle.current = () => {
+      fitMapHandle.current = (area) => {
         const s = useStore.getState()
         if (s.followPlayer) s.setFollowPlayer(false)
         if (s.followId) s.setFollow(null)
-        fitIsland(m, p, fitPaddingRef.current)
+        fitIsland(m, gameMap, fitPaddingRef.current, area)
       }
-      const labelZoom = mapZoom(p, LABEL_ZOOM)
-      const interactiveLayers = ['selected-pin', 'pins', 'pin-dots', 'markers']
-      for (const layer of ['selected-pin', 'pins', 'pin-dots']) {
-        m.on('click', layer, (e) => {
-          if (e.defaultPrevented) return // a badge on top already took the click
-          const id = e.features?.[0]?.properties?.id as string | undefined
-          if (id) useStore.getState().selectPin(id)
-          e.preventDefault()
-        })
-      }
-      m.on('click', 'markers', (e) => {
-        if (e.defaultPrevented) return
-        const id = e.features?.[0]?.properties?.id as string | undefined
-        if (id) useStore.getState().selectLive(id)
+      const interactiveLayers = ['selected-pin', 'focus-markers', 'pins', 'pin-dots', 'markers']
+      const hitAt = (point: Parameters<typeof m.queryRenderedFeatures>[0]) =>
+        m.queryRenderedFeatures(point, { layers: interactiveLayers.filter((id) => m.getLayer(id)) })[0]
+      m.on('click', (e) => {
+        if (e.defaultPrevented || (e.originalEvent.target as HTMLElement | null)?.closest('.player-remote')) return
+        const hit = hitAt(e.point)
+        const id = hit?.properties?.id as string | undefined
+        if (!id) return
+        if (hit.source === 'markers') useStore.getState().selectLive(id)
+        else useStore.getState().selectPin(id)
         e.preventDefault()
       })
       // Unified rAF-throttled hover check: eliminates cursor flicker between overlapping
@@ -237,12 +217,13 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
         const pt = e.point
         cancelAnimationFrame(hoverFrame)
         hoverFrame = requestAnimationFrame(() => {
-          const layers = interactiveLayers.filter((id) => m.getLayer(id))
-          const hit = layers.length ? m.queryRenderedFeatures(pt, { layers })[0] : undefined
+          const hit = hitAt(pt)
           const canvas = m.getCanvas()
           canvas.style.cursor = hit ? 'pointer' : ''
           const name = hit?.properties?.name as string | undefined
-          const showTip = hit && name && (hit.layer.id === 'pin-dots' || m.getZoom() < labelZoom)
+          const { declutter, pinLabels } = useSettings.getState().ui
+          const minZoom = declutter && hit?.layer.id === 'pins' ? Number(hit.properties?.nameZoom ?? LABEL_ZOOM) : LABEL_ZOOM
+          const showTip = hit && name && (hit.layer.id === 'pin-dots' || !pinLabels || Math.floor(m.getZoom()) < mapZoom(p, minZoom))
           const el = tipRef.current
           if (!el) return
           if (!showTip) {
@@ -280,9 +261,10 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       })
       m.on('contextmenu', (e) => {
         hideTip()
-        // On a pin, the menu is for the pin.
-        const pinId = m.queryRenderedFeatures(e.point, { layers: ['selected-pin', 'pins', 'pin-dots'] })[0]?.properties?.id as string | undefined
-        contextMenuRef.current?.({ lngLat: e.lngLat, x: e.point.x, y: e.point.y, pinId })
+        const hit = hitAt(e.point)
+        const id = hit?.properties?.id as string | undefined
+        const entity = hit?.source === 'markers' ? { liveId: id } : { pinId: id }
+        contextMenuRef.current?.({ lngLat: e.lngLat, x: e.point.x, y: e.point.y, ...entity })
       })
     }
     return () => {
@@ -410,6 +392,7 @@ function samePins(a: DrawnPin[], b: DrawnPin[]): boolean {
 }
 
 function usePinsLayer(map: MlMap | null, active: boolean) {
+  const revision = useLanguage()
   /** What the map shows, and what that was worked out from. */
   const drawn = useRef<{ map: MlMap; inputs: unknown[]; viewLayer: WorldLayer; pins: DrawnPin[] } | null>(null)
   const marked = useRef<{ map: MlMap; found: Set<string> } | null>(null)
@@ -450,7 +433,7 @@ function usePinsLayer(map: MlMap | null, active: boolean) {
       return
     }
     if (!active || !game || !gameMap) return
-    const inputs = [game, gameMap, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog]
+    const inputs = [game, gameMap, revision, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog]
     const last = drawn.current?.map === map ? drawn.current : null
     // Coming back to a map that nothing has changed on.
     if (last && last.inputs.every((v, i) => v === inputs[i])) return
@@ -470,7 +453,7 @@ function usePinsLayer(map: MlMap | null, active: boolean) {
       hiddenByFog,
     }).map((v) => ({ ...v, key: keyOf(v) }))
     // Exploring re-runs this every couple of seconds, usually with the same pins showing.
-    if (last && last.inputs[0] === game && last.inputs[1] === gameMap && last.viewLayer === viewLayer && samePins(last.pins, visible)) {
+    if (last && last.inputs[0] === game && last.inputs[1] === gameMap && last.inputs[2] === revision && last.viewLayer === viewLayer && samePins(last.pins, visible)) {
       last.inputs = inputs
       return
     }
@@ -479,6 +462,7 @@ function usePinsLayer(map: MlMap | null, active: boolean) {
       if (cancelled) return
       drawn.current = { map, inputs, viewLayer, pins: visible }
       const source = map.getSource<GeoJSONSource>('pins')
+      const nameZoom = pinLabelZoom(gameMap)
       source?.setData({
         type: 'FeatureCollection',
         features: visible.map(({ pin, key, color }) => ({
@@ -488,8 +472,9 @@ function usePinsLayer(map: MlMap | null, active: boolean) {
             id: pin.id,
             icon: key,
             color,
-            rank: rank.get(pin.category) ?? game.categories.length,
-            name: pin.name,
+            rank: pin.custom || pin.category === 'friends' ? -1 : (rank.get(pin.category) ?? game.categories.length),
+            name: pinName(pin),
+            nameZoom: nameZoom(pin),
             // Entrances connect both layers, so they stay fully visible on either.
             otherLayer: (pin.layer ?? 'surface') !== viewLayer && !categories.get(pin.category)?.entrance,
           },
@@ -499,16 +484,18 @@ function usePinsLayer(map: MlMap | null, active: boolean) {
     return () => {
       cancelled = true
     }
-  }, [map, active, game, gameMap, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog])
+  }, [map, active, game, gameMap, revision, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog])
 }
 
 const NOTHING_FOUND: string[] = []
 
-/** Draws only the currently selected pin on a dedicated 1-feature source (O(1) on click). */
+/** Selected and tracked pins stay visible, even if their category is filtered out. */
 function useSelectedPinLayer(map: MlMap | null) {
+  const revision = useLanguage()
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const selectedId = useStore((s) => s.selectedPinId)
+  const trackedId = useStore((s) => (s.tracked?.kind === 'pin' ? s.tracked.id : null))
   const gamePins = useStore((s) => s.gamePins)
   const customPins = useStore((s) => s.user.customPins)
   const friendPins = useStore((s) => s.friendPins)
@@ -518,62 +505,56 @@ function useSelectedPinLayer(map: MlMap | null) {
     if (!map || !game || !gameMap) return
     const source = map.getSource<GeoJSONSource>('selected-pin')
     if (!source) return
-    if (!selectedId) {
-      source.setData({ type: 'FeatureCollection', features: [] })
-      return
-    }
-    const pin = pinById(gamePins, selectedId) ?? pinById(customPins, selectedId) ?? pinById(friendPins, selectedId)
-    if (!pin) {
-      source.setData({ type: 'FeatureCollection', features: [] })
-      return
-    }
+    const ids = new Set([trackedId, selectedId])
+    const focused = [...ids].flatMap((id) => {
+      if (!id) return []
+      const pin = pinById(gamePins, id) ?? pinById(customPins, id) ?? pinById(friendPins, id)
+      return pin ? [pin] : []
+    })
     let cancelled = false
-    const cat = game.categories.find((c) => c.id === pin.category)
-    const color = pin.color ?? cat?.color ?? '#ffffff'
-    const icon = pin.icon ?? cat?.icon ?? 'builtin:pin'
-    const key = badgeKey(color, icon, cat?.shape)
-    void ensureBadge(map, key, game.id, color, icon, cat?.shape).then(() => {
-      if (cancelled) return
-      source.setData({
-        type: 'FeatureCollection',
-        features: [
-          {
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: projectedCoords(gameMap.projection, pin.position) },
-            properties: {
-              id: pin.id,
-              icon: key,
-              name: pin.name,
-              found: foundSet(foundIds).has(pin.id),
-            },
-          },
-        ],
-      })
+    const features = focused.map(async (pin) => {
+      const cat = game.categories.find((c) => c.id === pin.category)
+      const color = pin.color ?? cat?.color ?? '#ffffff'
+      const icon = pin.icon ?? cat?.icon ?? 'builtin:pin'
+      const key = badgeKey(color, icon, cat?.shape)
+      await ensureBadge(map, key, game.id, color, icon, cat?.shape)
+      return {
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: projectedCoords(gameMap.projection, pin.position) },
+        properties: { id: pin.id, icon: key, name: pinName(pin), found: foundSet(foundIds).has(pin.id), tracked: pin.id === trackedId },
+      }
+    })
+    void Promise.all(features).then((features) => {
+      if (!cancelled) source.setData({ type: 'FeatureCollection', features })
     })
     return () => {
       cancelled = true
     }
-  }, [map, game, gameMap, selectedId, gamePins, customPins, friendPins, foundIds])
+  }, [map, revision, game, gameMap, selectedId, trackedId, gamePins, customPins, friendPins, foundIds])
 }
 
 /** Applies the user's pin size and declutter settings. */
 function usePinDisplay(map: MlMap | null) {
   const gameMap = useStore((s) => s.map)
   const size = useSettings((s) => s.ui.pinSize)
+  const focusSize = useSettings((s) => s.ui.focusSize)
+  const labels = useSettings((s) => s.ui.pinLabels)
   const declutter = useSettings((s) => s.ui.declutter)
   useEffect(() => {
-    if (map && gameMap) applyPinDisplay(map, gameMap, { size, declutter })
-  }, [map, gameMap, size, declutter])
+    if (map && gameMap) applyPinDisplay(map, gameMap, { size, declutter, focusSize, labels })
+  }, [map, gameMap, size, declutter, focusSize, labels])
 }
 
 /** Color of live GPS marker badges, distinct from every pin category. */
-const LIVE_MARKER_COLOR = '#475569'
 
 /** Draws the game's live GPS markers that the static pins don't already cover. */
 function useLiveMarkers(map: MlMap | null) {
+  const revision = useLanguage()
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const gamePins = useStore((s) => s.gamePins)
+  const selectedId = useStore((s) => s.selectedLiveId)
+  const trackedId = useStore((s) => (s.tracked?.kind === 'live' ? s.tracked.id : null))
   const filter = useMemo(() => (game ? new LiveMarkerFilter(gamePins, game.unitsPerMeter) : null), [gamePins, game])
   const shown = useStore((s) => isCategoryVisible(s.game?.categories.find((c) => c.id === GAME_MARKERS_CATEGORY), s.user))
 
@@ -584,22 +565,24 @@ function useLiveMarkers(map: MlMap | null) {
     let cancelled = false
     let seq = 0
     const apply = (markers: Marker[]) => {
-      const visible = shown ? withoutAppPings(filter.visible(markers), useSyncStore.getState().pings, game.unitsPerMeter) : []
-      const key = visible.map((m) => `${m.id}:${m.icon}:${m.position.x.toFixed(0)},${m.position.z.toFixed(0)}`).join('|')
+      const visible = shown ? withoutAppPings(filter.visible(markers, selectedId, trackedId), useSyncStore.getState().pings, game.unitsPerMeter) : markers.filter((m) => m.kind !== 'companion' && (m.id === trackedId || m.id === selectedId))
+      const looks = visible.map((m) => markerLook(m, game.markerArt))
+      const key = visible.map((m, i) => `${m.id}:${looks[i].icon}:${looks[i].color}:${m.label}:${m.translate_label}:${m.kind}:${m.position[gameMap.projection.east].toFixed(1)},${m.position[gameMap.projection.north].toFixed(1)}`).join('|')
       if (key === last) return
       last = key
       const run = ++seq
-      const icons = new Set(visible.map(markerIcon))
-      void Promise.all([...icons].map((icon) => ensureBadge(map, badgeKey(LIVE_MARKER_COLOR, icon), game.id, LIVE_MARKER_COLOR, icon))).then(() => {
+      const keys = looks.map(({ color, icon }) => badgeKey(color, icon))
+      const icons = new Map(keys.map((k, i) => [k, looks[i]]))
+      void Promise.all([...icons].map(([key, { color, icon }]) => ensureBadge(map, key, game.id, color, icon))).then(() => {
         if (cancelled || run !== seq) return
         map.getSource<GeoJSONSource>('markers')?.setData({
           type: 'FeatureCollection',
-          features: visible.map((m) => {
+          features: visible.map((m, i) => {
             const ll = toLngLat(gameMap.projection, m.position)
             return {
               type: 'Feature',
               geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] },
-              properties: { id: m.id, name: markerName(m), icon: badgeKey(LIVE_MARKER_COLOR, markerIcon(m)) },
+              properties: { id: m.id, name: markerName(m), objective: m.kind === 'objective', tracked: m.id === trackedId, focus: m.kind === 'objective' || m.id === trackedId || m.id === selectedId, icon: keys[i] },
             }
           }),
         })
@@ -613,11 +596,12 @@ function useLiveMarkers(map: MlMap | null) {
       cancelled = true
       unsubscribe()
     }
-  }, [map, game, gameMap, filter, shown])
+  }, [map, revision, game, gameMap, filter, shown, trackedId, selectedId])
 }
 
 /** Creatures around the player, refreshed with each snapshot. */
 function useCreatures(map: MlMap | null) {
+  const revision = useLanguage()
   const gameMap = useStore((s) => s.map)
   const gameId = useStore((s) => s.game?.id)
   const show = useGameSetting(gameId, 'showCreatures')
@@ -639,7 +623,7 @@ function useCreatures(map: MlMap | null) {
           return {
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] },
-            properties: { id: c.id, name: creatureName(c.name), color: CREATURE_COLORS[c.kind] },
+            properties: { id: c.id, name: t(creatureName(c.name)), color: CREATURE_COLORS[c.kind] },
           }
         }),
       })
@@ -648,11 +632,12 @@ function useCreatures(map: MlMap | null) {
     return useStore.subscribe((s, prev) => {
       if (s.snapshot?.creatures !== prev.snapshot?.creatures) apply(s.snapshot?.creatures)
     })
-  }, [map, gameMap, show, animals])
+  }, [map, revision, gameMap, show, animals])
 }
 
 /** Spots players pinged, fading out over `PING_MS`. */
 function usePings(map: MlMap | null) {
+  const revision = useLanguage()
   const gameMap = useStore((s) => s.map)
   useEffect(() => {
     if (!map || !gameMap) return
@@ -675,7 +660,7 @@ function usePings(map: MlMap | null) {
           return {
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] },
-            properties: { label: p.from ?? 'You', fade: Math.max(0.15, 1 - (now - p.at) / PING_MS) },
+            properties: { label: p.from ?? t('You'), fade: Math.max(0.15, 1 - (now - p.at) / PING_MS) },
           }
         }),
       })
@@ -695,14 +680,13 @@ function usePings(map: MlMap | null) {
       unsubscribe()
       stopTimer()
     }
-  }, [map, gameMap])
+  }, [map, gameMap, revision])
 }
 
 /** How long the map has to stay put before its position is saved. */
 const VIEW_SAVE_MS = 500
 
 const FOG_SOURCE = 'fog'
-const FOG_LAYER = 'fog'
 
 /** Most often the fog image is redrawn while exploring. */
 const FOG_REDRAW_MS = 1500
@@ -742,6 +726,7 @@ function showFogPicture(map: MlMap, painter: FogPainter, changed: PixelRect | nu
       // Above the imagery and cave layouts (hidden on the surface), under routes and pins.
       'trail-line',
     )
+    showFog(map, true)
     source = map.getSource<ImageSource>(FOG_SOURCE)
   }
   if (!source) return
@@ -810,7 +795,7 @@ function useFogLayer(map: MlMap | null, active: boolean, variant: 'full' | 'mini
 
   useEffect(() => {
     if (!map?.getLayer(FOG_LAYER)) return
-    map.setLayoutProperty(FOG_LAYER, 'visibility', enabled && surface ? 'visible' : 'none')
+    showFog(map, enabled && surface)
     // Covering hides what hasn't been explored; shading only marks it.
     map.setPaintProperty(FOG_LAYER, 'raster-opacity', hideMap ? 1 : FOG_SHADE)
   }, [map, enabled, hideMap, surface, hasLayer])
@@ -883,7 +868,7 @@ function useTrackLine(map: MlMap | null) {
         })
       if (path.walkable < end)
         features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords(path.points.slice(path.walkable)) }, properties: { walkable: false } })
-      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: coords([to])[0] }, properties: {} })
+      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: coords([to])[0] }, properties: { pin: tracked?.kind === 'pin' } })
       source?.setData({ type: 'FeatureCollection', features })
     }
     apply()
@@ -904,6 +889,7 @@ function useTrackLine(map: MlMap | null) {
 
 /** The map pack's biomes: tint, borders and names, while the setting is on. */
 function useBiomeLayer(map: MlMap | null) {
+  const revision = useLanguage()
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const shown = useSettings((s) => s.ui.showBiomes)
@@ -925,7 +911,7 @@ function useBiomeLayer(map: MlMap | null) {
     if (!map || !gameMap || !game || !outlines) return
     const colors = new Map((game.biomes ?? []).flatMap((b) => (b.color ? [[b.id, b.color] as const] : [])))
     map.getSource<GeoJSONSource>('biomes')?.setData(biomeFeatures(outlines, gameMap.projection, colors))
-  }, [map, game, gameMap, outlines])
+  }, [map, revision, game, gameMap, outlines])
   useEffect(() => {
     if (!map) return
     const vis = shown && !!outlines ? 'visible' : 'none'
@@ -968,6 +954,8 @@ function useTrailLine(map: MlMap | null) {
 
 function usePlayers(map: MlMap | null, active: boolean, variant: 'full' | 'mini') {
   const gameMap = useStore((s) => s.map)
+  const gameId = useStore((s) => s.game?.id)
+  const matchGame = useGameSetting(gameId, 'gameOrientation')
   const markers = useRef<PlayerMarkers | null>(null)
 
   // Kept while the map is out of sight, so they're there the moment it's back.
@@ -994,10 +982,9 @@ function usePlayers(map: MlMap | null, active: boolean, variant: 'full' | 'mini'
       const local = snapshot?.local
       if (variant === 'mini') {
         const zoom = miniBaseZoom(gameMap.projection) + hud.zoom
-        if (!local) return map.jumpTo({ zoom })
+        if (!local) return map.jumpTo({ zoom, bearing: mapBearing(gameMap, matchGame) })
         const center = toLngLat(gameMap.projection, local.position)
-        const heading = local.forward ? bearingOf(gameMap.projection, local.forward) : null
-        const bearing = hud.rotateWithPlayer && heading !== null ? heading : 0
+        const bearing = miniBearing(gameMap, hud.rotateWithPlayer, local.forward, matchGame)
         // Moves under half a pixel can't be seen, and each one would repaint the whole map.
         const halfPixel = 180 / (512 * 2 ** zoom)
         const next = `${Math.round(center.lng / halfPixel)},${Math.round(center.lat / halfPixel)},${zoom},${bearing.toFixed(1)}`
@@ -1028,7 +1015,7 @@ function usePlayers(map: MlMap | null, active: boolean, variant: 'full' | 'mini'
       unsubscribe()
       unsubscribeHud()
     }
-  }, [map, gameMap, variant, active])
+  }, [map, gameMap, variant, active, matchGame])
 }
 
 /** Zoom keys pressed in the game zoom the mini-map; the zoom is saved with the settings. */
@@ -1055,13 +1042,14 @@ const EXAGGERATION_SLACK = 0.02
 /**
  * 3D surface view: the map draped over the terrain at true scale, and free to turn and
  * tilt (right-drag). Pins, players and routes stay on the ground. Off again, the map
- * goes back to flat and north up.
+ * goes back to flat and the game's default orientation.
  */
 function useTerrain(map: MlMap | null, variant: 'full' | 'mini') {
   const mode = use3DMode()
   const data = useMap3D()
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
+  const matchGame = useGameSetting(game?.id, 'gameOrientation')
   const terrain = variant === 'full' && mode === 'surface' ? data?.terrain : undefined
   useEffect(() => {
     if (!map || !game || !gameMap) return
@@ -1100,6 +1088,7 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini') {
     map.dragRotate.disable()
     map.touchPitch.disable()
     map.touchZoomRotate.disableRotation()
-    if (map.getPitch() || map.getBearing()) map.easeTo({ pitch: 0, bearing: 0, duration: 400 })
-  }, [map, game, gameMap, terrain])
+    const bearing = mapBearing(gameMap, matchGame)
+    if (variant === 'full' && (map.getPitch() || map.getBearing() !== bearing)) map.easeTo({ pitch: 0, bearing, duration: 400 })
+  }, [map, game, gameMap, terrain, variant, matchGame])
 }

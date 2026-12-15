@@ -12,8 +12,8 @@ function localElement(mini: boolean): HTMLElement {
   const size = mini ? 30 : 34
   el.innerHTML = `
     <svg width="${size}" height="${size}" viewBox="0 0 34 34" aria-hidden="true">
-      <circle cx="17" cy="17" r="15" fill="rgba(56,189,248,0.18)" />
-      <path d="M17 4 L26 27 L17 21.5 L8 27 Z" fill="#38bdf8" stroke="#fff" stroke-width="2" stroke-linejoin="round" />
+      <circle cx="17" cy="17" r="15" fill="currentColor" fill-opacity="0.18" />
+      <path d="M17 4 L26 27 L17 21.5 L8 27 Z" fill="currentColor" stroke="#fff" stroke-width="2" stroke-linejoin="round" />
     </svg>`
   return el
 }
@@ -42,7 +42,7 @@ export class PlayerMarkers {
   #map: MlMap
   #projection: Projection
   #mini: boolean
-  #local: { marker: Marker; lng: number; lat: number; heading: number | null } | null = null
+  #local: { marker: Marker; lng: number; lat: number; heading: number | null; tint: number | null } | null = null
   #remote = new Map<string, { marker: Marker; name: string; color: string; lng: number; lat: number; seen: number }>()
   /** Counts updates: markers the last one didn't mention have gone. */
   #update = 0
@@ -64,7 +64,7 @@ export class PlayerMarkers {
       if (!this.#local) {
         const marker = new Marker({ element: localElement(this.#mini), rotationAlignment: 'map' }).setLngLat(ll).addTo(this.#map)
         if (heading !== null) marker.setRotation(heading)
-        this.#local = { marker, lng: ll.lng, lat: ll.lat, heading }
+        this.#local = { marker, lng: ll.lng, lat: ll.lat, heading, tint: null }
       } else {
         if (Math.abs(this.#local.lng - ll.lng) > POS_EPS || Math.abs(this.#local.lat - ll.lat) > POS_EPS) {
           this.#local.marker.setLngLat(ll)
@@ -75,6 +75,14 @@ export class PlayerMarkers {
           this.#local.marker.setRotation(heading)
           this.#local.heading = heading
         }
+      }
+      // The game can change a character's color while they're standing still.
+      // Only format a CSS value and touch the marker when the RGB changes.
+      const rgb = local.color
+      const tint = rgb ? (rgb[0] << 16) | (rgb[1] << 8) | rgb[2] : null
+      if (tint !== this.#local.tint) {
+        this.#local.marker.getElement().style.color = rgb ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : ''
+        this.#local.tint = tint
       }
     } else if (this.#local) {
       this.#local.marker.remove()

@@ -3,7 +3,7 @@ import { formatEnvironment, windRotation } from './environment'
 
 describe('formatEnvironment', () => {
   it('counts days from one', () => {
-    expect(formatEnvironment({ day: 0, hour: 8, minute: 5, season: 'Summer', weather: 'Clear' })).toBe('Day 1 · 08:05 · Summer · Clear')
+    expect(formatEnvironment({ day: 0, hour: 8, minute: 5, season: 'Summer', weather: 'Clear' })).toBe('Day 1 · 08:05 · Summer · Clear skies')
   })
 
   it('leaves out what the game does not report', () => {

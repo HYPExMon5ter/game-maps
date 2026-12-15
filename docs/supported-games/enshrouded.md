@@ -45,6 +45,11 @@ every 100 m) show how steep it is.
 
 ## Live, in single player, hosting or joined
 
+Quest markers the game reports as visible get priority. Completed quests keep
+their regular markers. Select a collectible with a matching game image to see
+the item in detail. You can change marker sizes and previews in **Settings →
+Full map**.
+
 Your position, facing and camera come from the game's own client, so they work the same
 whether you play alone, host, or join a friend's world. The map opens on **M** over the
 game; while it's open the game doesn't move.

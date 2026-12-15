@@ -20,7 +20,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Maps on demand | Built | A game's map downloads only when it's needed: Play, Connect, opening its map, a Download button, or the first run of a game set to connect automatically. |
 | Completion tracker | Built | Progress per collectible category with what's left, per world. |
 | Map on a second monitor | Built | An always-on, interactive map window on a chosen monitor that follows you live while you play on the main screen. |
-| 3D map | Built | A 3D toggle on the full map: tilted terrain on the surface (MapLibre terrain), and 3D models of caves and other underground areas with players, pins and the route at their real heights (three.js, loaded only when used, drawn only when something changes). The mini-map stays 2D. The 3D data is a separate download the player opts into the first time they pick 3D, so the regular map stays small. Sons of the Forest (surface and caves), Enshrouded and Subnautica 2 (terrain) so far; any game that publishes `3d/` gets it (Valheim would need its terrain from the running world). |
+| 3D map | Built | Optional surface terrain for Grounded 2, Sunkenland, Sons of the Forest, Enshrouded and Subnautica 2. Sons of the Forest also includes explorable cave and bunker models. The mini-map stays 2D. |
 | Path history | Built | A trail of where you walked since the app started, on the map and mini-map. |
 | Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim and Enshrouded it marks your grave, in Grounded 2 your backpack, in Subnautica 2 your black box (not seen in play yet). Death detection is per game (every game with live features has it; Sunkenland's is the newest and least tested); the pin is shared code. |
 | Pin menu | Built | Right-click a pin, on the map or in a list, to track, edit or delete it, or mark it found. |
@@ -49,6 +49,8 @@ yet), **Deferred** (wanted, waiting on something).
 
 | Feature | Status | Notes |
 |---|---|---|
+| Languages | Built | English, Simplified Chinese, Russian, Spanish and Brazilian Portuguese. First launch uses the supported Windows language or offers a chooser. Import a partial or full [custom translation](languages.md). |
+| Pin pictures | Built | Use a game photo, an overhead location view or matching inventory art when available. Players can disable previews and adjust pin emphasis. |
 | Usage analytics | Built | Anonymous `app_started`, `game_connected`, `game_session_ended`, `hook_failed` and `app_problem` events to PostHog's free tier, sent from the backend (`src-tauri/src/analytics.rs`) with a random install ID. The launcher asks once, and nothing is sent until the player chooses Share; the README lists everything and Settings → General changes the answer. Downloads come from GitHub's release counts. |
 
 ### While playing
@@ -168,10 +170,12 @@ yet), **Deferred** (wanted, waiting on something).
 
 | Feature | Status | Notes |
 |---|---|---|
-| Map | Built | The game's own paintings of the park and the Abyss, on one map at their real places. |
-| Pins | Built | About 4,200, from the level files and a world export: places, collectibles, raw science, paint, milk nuggets, buried items, loot and every resource node by what it gives (from the same data as the game's resource finder). |
+| Map | Built | Native orientation with a north-up option, park and Abyss shortcuts, landmark photos, extra close-up tiles and optional 3D terrain. |
+| Pins | Built | 10,758 locations from the level data and a world export, including bismuth, pinecones and the Masked Stranger’s gear. |
+| Native resource tracking | Implemented | A free PEEP.R survey slot can follow a tracked resource. A live unlocked survey still needs confirmation. |
+| HUD markers | Built | Live mission markers, discs, chips, waypoints and trail markers with flag and color variants when available. |
 | World detection | Built | The save's playthrough id, which is also the session for playing together. |
-| Teleport | Built | Into ground that hasn't loaded yet too: held in the air until it loads. A client asks the host through the game's teleporter call; not tested with a second player yet. |
+| Teleport | Built | Single-player and host travel can wait for terrain. A guest can use a resolved destination through the game without the host app. Arrival checks have simulated coverage. A second player is still needed for a live guest check. |
 | Creatures and danger alert | Built | Bugs within 150 m, by name. Hostile when the bug is going after a player. |
 | Buggy | Built | Health and orders: call over, follow me, roam and send home. The game has no other behaviors (no passive or stay). |
 | Death and backpack | Built | Where you died, and your dropped backpack until you pick it up. |
@@ -200,7 +204,7 @@ travel otherwise, to unlocked destinations only in someone else's world). Left:
 | The Shroud timer | Idea | `NetworkPlayerAttributes` (read by `player_ui`) has `fogResistance` and `fogResistanceMax` at +0xAC and +0xAE (u16 seconds, seen 300/300) and `oxygen`/`oxygenMax` at +0xB2/+0xB4. The game already shows the timer at the top of the screen whenever the player is in the Shroud, so an app copy would only repeat it; where it would add something is planning (how far into the Shroud a route can go). It needs a protocol field and a place on the map or mini-map. |
 | Other players' and bases' names | Not found | `ui_custom_name` (with `ClientLineOfSightState`, `RenderTransform`) and `ui_base_name` (with `ClientBaseIdComponent`, `NetworkLevel`) read `CustomPlayerString.stringId`, an opaque 8-byte `CustomStringId`; no reflected type holds the strings. With no other player and no base, `ui_custom_name` had no rows to look at. |
 | Telling the player a fast travel never came | Not possible yet | The protocol has no notice from the agent to the player after a teleport's result; the journey's give-up goes to the agent's log. |
-| Bases and quest markers | Not seen | Built from the marker list's types, but MapTest has neither: a Flame Altar needs the early game's materials and recipe. |
+| Bases and quest markers | Implemented | Visible quest markers get priority. Hidden objectives stay hidden. A populated quest list needs a live check. |
 | The grave going away | Not seen | Neither grave seen offered a prompt to collect it (one on a spire's lift pad, one behind a chest). |
 | Exact teleport as a joined client | Idea | Only the server places a player exactly. The host's app could do it on request (a host-assisted teleport over the sync channel), which needs both to run Game Maps. |
 | Exact teleport over water | Idea | The pack has the bed, not the surface. The water chunks have the surface height. |
@@ -222,7 +226,7 @@ region and may move to another engine version: the map data is regenerated after
 | Map | Built | The game has none: a chart of the seabed drawn from its height fields and rock, coral and wreck meshes, coloured by depth, with contours. |
 | Biomes | Built | Outlined and named from the zones the game fills with life. The game shows no biome names, so they're the names players use. |
 | 3D seabed | Built | The 3D view's terrain, from the same heights. |
-| Pins | Built | About 10,400, from the level's files alone: blueprint fragments by what they unlock, data cards, black boxes, story signals, wrecks, bunkers, bases, oxygen sources, supply crates, and every resource deposit, node and loose resource by what it gives. |
+| Pins | Built | About 18,200, from the level's files alone: blueprint fragments by what they unlock, data cards, black boxes, story signals, wrecks, bunkers, bases, oxygen sources, supply crates, and every resource deposit, node and loose resource by what it gives. |
 | Depth | Built | The HUD and the map's top bar show how deep you are, pins how deep they are, and the tracking compass how far up or down. |
 | Live location and signals | Built | The game's signals (the lifepod, bases, beacons, vehicles, friends' pings) come through as markers with their own icons. Other players are not seen with a second player yet. |
 | Teleport | Built | To a pin at its depth; to a spot on the map, the surface over it. Joined to someone else's world it's untested. |

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change. Both sides refuse to talk across versions.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Error of `ReadWorldMap` while the game is still building the map: worth asking again.
 pub const WORLD_MAP_NOT_READY: &str = "the game hasn't built its map yet";
@@ -74,6 +74,9 @@ pub struct Capabilities {
     /// The game has a ping of its own, which reaches players without the app.
     #[serde(default)]
     pub game_pings: bool,
+    /// The game can track a selected resource through its own survey system.
+    #[serde(default)]
+    pub resource_survey: bool,
     /// The game has a waypoint of its own the app can set and clear
     /// (`AppMessage::SetGameWaypoint`).
     #[serde(default)]
@@ -89,6 +92,9 @@ pub struct LocalPlayer {
     /// The game's main camera, for drawing waypoints over the game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<CameraView>,
+    /// sRGB color the game assigns the player, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
 }
 
 /// Where the game's camera is and what it sees.
@@ -125,8 +131,20 @@ pub struct RemotePlayer {
 pub enum MarkerKind {
     /// An AI companion the game tracks (e.g. Kelvin in Sons of the Forest).
     Companion,
+    /// A current objective on the game's own map.
+    Objective,
     /// Any other marker the game's own map/GPS shows (placed locators, vehicles, …).
     Locator,
+}
+
+/// Indices follow the game's actual brush table, including empty slots. The
+/// overlay keeps using the ordinary icon if its installed pack predates it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MarkerAppearance {
+    pub group: String,
+    pub variant: i8,
+    pub color_variant: i8,
+    pub color: Option<[u8; 3]>,
 }
 
 /// A live marker from the game's own map or GPS, so the overlay shows everything the
@@ -138,6 +156,12 @@ pub struct Marker {
     pub kind: MarkerKind,
     /// Display name, when the game provides or implies one.
     pub label: Option<String>,
+    /// The provider supplied a stock label. Player-entered names and text
+    /// already localized by the game must pass through unchanged.
+    #[serde(default)]
+    pub translate_label: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<MarkerAppearance>,
     /// Game icon name (matches `games/<id>/icons/game/<icon>.png`).
     pub icon: Option<String>,
     pub position: Vec3,
@@ -445,6 +469,17 @@ pub enum LogLevel {
     Error,
 }
 
+/// Details for a localized landing notice. A pending landing is not an arrival.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TeleportNote {
+    AwaitingGround,
+    SeaSurface,
+    Via { destination: String, meters: f64 },
+    Nearest { destination: String, meters: f64 },
+    NearestUnlocked { destination: String, meters: f64 },
+}
+
 /// Where to teleport.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -535,7 +570,7 @@ pub enum AgentMessage {
         /// What the game did instead of an exact teleport, for the player to read (e.g. the
         /// nearest fast travel destination it went to).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        note: Option<String>,
+        note: Option<TeleportNote>,
     },
     Log { level: LogLevel, message: String },
     ExportResult { request_id: u32, export: Option<WorldExport>, error: Option<String> },
@@ -544,6 +579,9 @@ pub enum AgentMessage {
     GroundProbeResult { request_id: u32, points: Option<Vec<GroundPoint>>, error: Option<String> },
     CompanionOrdersResult { request_id: u32, orders: Option<Vec<CompanionOrderOption>>, error: Option<String> },
     CompanionOrderResult { request_id: u32, ok: bool, error: Option<String> },
+    /// Whether the game accepted a map action for processing. This does not
+    /// guarantee delivery on other players' machines.
+    MapActionResult { request_id: u32, error: Option<String> },
     PlaceInfoResult { request_id: u32, place: Option<PlaceInfo>, error: Option<String> },
     WorldMapResult { request_id: u32, map: Option<WorldMap>, error: Option<String> },
     /// What's in an area of the world now, replacing what it had.
@@ -675,7 +713,9 @@ pub enum AppMessage {
     /// The player's pins in this world, all of them: the game's map is brought in line.
     SetGamePins { pins: Vec<GamePin> },
     /// Pings `position` the way the game does, for everyone in the world.
-    GamePing { position: Vec3 },
+    GamePing { request_id: u32, position: Vec3 },
+    /// Mirror one tracked resource. Only the app's own choice can be cleared.
+    SurveyResource { request_id: u32, world: String, row: Option<String> },
     /// Sets the game's own waypoint to `position`, or clears it with `None`, the way the
     /// game's map does: players without the app see it as the waypoint.
     SetGameWaypoint { position: Option<Vec3> },
@@ -721,7 +761,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 agent_version: "0.1.0".into(),
                 game: Some("sons-of-the-forest".into()),
-                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, game_waypoint: false },
+                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, resource_survey: false, game_waypoint: false },
                 module: Some("game_maps_agent-0123.dll".into()),
             },
             AgentMessage::Snapshot(Box::new(WorldSnapshot {
@@ -731,6 +771,7 @@ mod tests {
                     forward: Some(Vec3::new(0.0, 0.0, 1.0)),
                     layer: WorldLayer::Caves,
                     camera: None,
+                    color: Some([90, 170, 24]),
                 }),
                 others: vec![RemotePlayer {
                     id: "7".into(),
@@ -743,6 +784,8 @@ mod tests {
                     id: "m1".into(),
                     kind: MarkerKind::Companion,
                     label: Some("Kelvin".into()),
+                    appearance: None,
+                    translate_label: false,
                     icon: Some("RobbyLogo".into()),
                     position: Vec3::new(3.0, 4.0, 5.0),
                 }],
@@ -772,10 +815,11 @@ mod tests {
                 orders: Some(vec![CompanionOrderOption { id: "follow".into(), group: "Basics".into(), label: "Follow me".into() }]),
                 error: None,
             },
+            AgentMessage::MapActionResult { request_id: 12, error: Some("unavailable".into()) },
             AgentMessage::CompanionOrderResult { request_id: 9, ok: false, error: Some("Kelvin isn't around".into()) },
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomOut },
             AgentMessage::TeleportResult { request_id: 3, ok: false, error: Some("not in world".into()), note: None },
-            AgentMessage::TeleportResult { request_id: 4, ok: true, error: None, note: Some("went near".into()) },
+            AgentMessage::TeleportResult { request_id: 4, ok: true, error: None, note: Some(TeleportNote::NearestUnlocked { destination: "Ancient Spire".into(), meters: 123.5 }) },
             AgentMessage::Log { level: LogLevel::Warn, message: "x".into() },
             AgentMessage::RouteCheckResult { request_id: 6, check: Some(RouteCheck { blocked: vec![2, 3], checked: 9 }), error: None },
             AgentMessage::GroundProbeResult {
@@ -814,12 +858,12 @@ mod tests {
         let nan = Vec3::new(f32::NAN, 0.0, 0.0);
         let at = Vec3::new(1.0, 2.0, 3.0);
         let mut snapshot = WorldSnapshot {
-            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None }),
+            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None, color: None }),
             others: vec![
                 RemotePlayer { id: "1".into(), name: "A".into(), color: None, position: nan, forward: None },
                 RemotePlayer { id: "2".into(), name: "B".into(), color: None, position: at, forward: Some(Vec3::new(f32::INFINITY, 0.0, 0.0)) },
             ],
-            markers: vec![Marker { id: "m".into(), kind: MarkerKind::Locator, label: None, icon: None, position: nan }],
+            markers: vec![Marker { id: "m".into(), kind: MarkerKind::Locator, label: None, appearance: None, translate_label: false, icon: None, position: nan }],
             creatures: vec![Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), position: nan }],
             companions: vec![CompanionStatus {
                 id: "k".into(),
@@ -844,7 +888,7 @@ mod tests {
         assert_eq!((back.companions[0].position, back.companions[0].stats.len()), (None, 0));
         assert_eq!((back.dropped_bag, back.visited.as_slice()), (None, [at].as_slice()));
 
-        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None }), ..Default::default() };
+        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None, color: None }), ..Default::default() };
         lost.sanitize();
         assert_eq!(lost.local, None);
     }
@@ -916,6 +960,9 @@ mod tests {
                 request_id: 1,
                 target: TeleportTarget::Position { position: Vec3::new(1.0, 0.0, 2.0), snap_to_ground: true, layer: WorldLayer::Caves },
             },
+            AppMessage::GamePing { request_id: 3, position: Vec3::ZERO },
+            AppMessage::SurveyResource { request_id: 4, world: "park".into(), row: Some("PIneconePiece".into()) },
+            AppMessage::SurveyResource { request_id: 5, world: "park".into(), row: None },
             AppMessage::Teleport { request_id: 2, target: TeleportTarget::Player { id: "7".into() } },
             AppMessage::ExportWorld { request_id: 5 },
             AppMessage::CheckRoute { request_id: 6, points: vec![Vec3::new(1.0, 2.0, 3.0), Vec3::new(2.0, 2.0, 3.0)] },

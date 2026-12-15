@@ -2,8 +2,9 @@
 // `gamemaps://` protocol.
 
 import type { ChecklistEntry } from './checklist'
+import { withKindIcons, worldIcon } from './kindIcons'
 import { glyphUrl } from './glyphs'
-import type { Projection } from './projection'
+import type { Projection, WorldBounds } from './projection'
 import type { Hotkey, Vec3, WorldLayer } from './protocol'
 
 /** Base URL of the app's asset protocol (Windows WebView2 form). */
@@ -20,6 +21,10 @@ export interface TileSource {
 export interface GameMap {
   id: string
   name: string
+  /** Direction at the top of the game's own map, clockwise from world north. */
+  bearing?: number
+  /** Separate play areas on one image. The first is framed until the player saves a view. */
+  areas?: (WorldBounds & { name: string; travelWarning?: string })[]
   layers: WorldLayer[]
   background: string
   tiles: TileSource
@@ -60,7 +65,14 @@ export interface Category {
   mergeNames?: Record<string, string>
 }
 
+/** A pack may supply the game's ordered map symbols and colors for player markers. */
+export interface MarkerArt {
+  flags: Record<string, (string | null)[]>
+  palette: string[]
+}
+
 export interface GameDefinition {
+  markerArt?: MarkerArt
   id: string
   name: string
   process: string
@@ -89,7 +101,9 @@ export interface GameDefinition {
   layerFromGround?: boolean
   /** Worlds are generated: each world's map and pins come from the running game. */
   worldMaps?: boolean
-  /** Pins and pings can go on the game's own map (see `Capabilities.game_map`). */
+  /** The definition is available but a first download is still needed for tiles and pins. */
+  pendingPack?: boolean
+  /** The game supports native map actions such as pins, pings and resource tracking (see `Capabilities.game_map`). */
   gameMap?: boolean
   /** Key items worth a list of their own. */
   checklist?: ChecklistEntry[]
@@ -104,12 +118,18 @@ export interface Pin {
   description?: string
   position: Vec3
   layer?: WorldLayer
+  /** Basename of the optional inspection photo in the pack's previews folder. */
+  photo?: string
+  /** Grounded 2 item table row for the native resource tracker. */
+  resourceRow?: string
   /** Icon reference overriding the category icon (see `iconUrl`). */
   icon?: string
   color?: string
   custom?: boolean
   /** A custom pin its owner shares with others in the multiplayer session. */
   shared?: boolean
+  /** Display metadata from the current peer, separate from their own text. */
+  sharedBy?: string
   /** Height is unknown (placed on the map); teleports resolve the ground height. */
   snapToGround?: boolean
   /** Only shown if the player chooses to, until they've found it the game's way. */
@@ -118,13 +138,47 @@ export interface Pin {
   respawnAt?: number
 }
 
-export async function loadGame(id: string): Promise<{ game: GameDefinition; pins: Pin[] }> {
+/** A generated world's discoveries work independently of this optional art pack. */
+export async function loadWorldIcons(id: string): Promise<Record<string, string>> {
+  const response = await fetch(`${ASSET_BASE}/games/${encodeURIComponent(id)}/icons/kinds.json`)
+  if (!response.ok) return {}
+  const icons: unknown = await response.json()
+  if (!icons || typeof icons !== 'object' || Array.isArray(icons)) return {}
+  return Object.fromEntries(
+    Object.entries(icons).filter((entry): entry is [string, string] => worldIcon(entry[1])),
+  )
+}
+
+export async function loadGame(id: string, installed: boolean): Promise<{ game: GameDefinition; pins: Pin[] }> {
   const base = `${ASSET_BASE}/games/${encodeURIComponent(id)}`
-  const [gameRes, pinsRes] = await Promise.all([fetch(`${base}/game.json`), fetch(`${base}/pins.json`)])
+  const gameRes = await fetch(`${base}/game.json`)
   if (!gameRes.ok) throw new Error(`game definition for "${id}" not found`)
   const game = withFriendsCategory((await gameRes.json()) as GameDefinition)
-  const pins = pinsRes.ok ? (((await pinsRes.json()) as { pins: Pin[] }).pins ?? []) : []
-  return { game, pins: withIconAliases(pins, game.iconAliases) }
+  if (game.worldMaps) return { game, pins: [] }
+  if (!installed) {
+    // The category list is usable during the download. A failed <img> won't
+    // retry an unchanged URL once the file arrives, so defer pack artwork.
+    const categories = game.categories.map((c) => c.icon.startsWith('game:') ? { ...c, icon: 'builtin:map-pin' } : c)
+    return { game: { ...game, categories, pendingPack: true }, pins: [] }
+  }
+  const [pack, tileIndex] = await Promise.all([
+    pinPack(`${base}/pins.json`),
+    // Optional: old packs and worlds made by the game work without this file.
+    fetch(`${base}/tiles/tiles.json`).then((r) => r.ok ? r.json() as Promise<TileIndex> : null).catch(() => null),
+  ])
+  if (tileIndex) {
+    for (const map of game.maps) map.tiles = packTiles(map.tiles, map.projection, tileIndex)
+  }
+  // Keep built-in symbols until the pack that supplies their replacements is installed.
+  if (pack?.categoryIcons) {
+    for (const category of game.categories) {
+      const symbol = pack.categoryIcons[category.id]
+      if (symbol && nativeMapSymbol(symbol)) category.icon = symbol
+    }
+  }
+  if (pack?.markerArt) game.markerArt = pack.markerArt
+  const pins = pack?.pins ?? []
+  return { game, pins: withKindIcons(id, withIconAliases(pins, game.iconAliases)) }
 }
 
 /** Where a generated world's map files are served from. */
@@ -132,9 +186,34 @@ export function worldMapBase(gameId: string, worldId: string): string {
   return `${ASSET_BASE}/worlds/${encodeURIComponent(gameId)}/${encodeURIComponent(worldId)}`
 }
 
-async function pinFile(url: string): Promise<Pin[] | null> {
+type TileIndex = Record<string, Pick<TileSource, 'tileSize' | 'minNativeZoom' | 'maxNativeZoom'> &
+  Required<Pick<Projection, 'tileZoom' | 'tileX' | 'tileY'>>>
+
+/** Packs are updated separately from the app. Use finer imagery only when the
+ * installed layer describes the very same tile grid, keeping the same URL and view. */
+export function packTiles(source: TileSource, projection: Projection, index: TileIndex): TileSource {
+  const layer = /^tiles\/([^/]+)\/\{z\}\/\{x\}\/\{y\}\.webp$/.exec(source.url)?.[1]
+  const meta = layer ? index[layer] : null
+  if (!meta || meta.tileSize !== source.tileSize || meta.minNativeZoom !== source.minNativeZoom ||
+    meta.tileZoom !== projection.tileZoom || meta.tileX !== projection.tileX || meta.tileY !== projection.tileY ||
+    !Number.isInteger(meta.maxNativeZoom) || meta.maxNativeZoom <= source.maxNativeZoom ||
+    meta.maxNativeZoom > source.maxZoom) return source
+  return { ...source, maxNativeZoom: meta.maxNativeZoom }
+}
+
+interface PinPack {
+  pins: Pin[]
+  categoryIcons?: Record<string, string>
+  markerArt?: MarkerArt
+}
+
+async function pinPack(url: string): Promise<PinPack | null> {
   const res = await fetch(url)
-  return res.ok ? (((await res.json()) as { pins: Pin[] }).pins ?? []) : null
+  return res.ok ? (await res.json()) as PinPack : null
+}
+
+async function pinFile(url: string): Promise<Pin[] | null> {
+  return (await pinPack(url))?.pins ?? null
 }
 
 /** Everything the player has seen in a world, out of the game's list of locations. */
@@ -175,20 +254,52 @@ export const FRIENDS_CATEGORY = 'friends'
  */
 export const GAME_MARKERS_CATEGORY = 'game-markers'
 
-/** Categories every game gets: friends' shared pins and the game's own markers. */
-function withFriendsCategory(game: GameDefinition): GameDefinition {
-  if (game.categories.some((c) => c.id === FRIENDS_CATEGORY)) return game
-  const added: Category[] = [
-    { id: GAME_MARKERS_CATEGORY, name: 'In-game markers', color: '#475569', icon: 'builtin:pin', visible: true },
-    { id: FRIENDS_CATEGORY, name: "Friends' pins", color: '#f06292', icon: 'builtin:friends', visible: true },
+/** Include each shared category once, even in older definitions that supply their own. */
+export function withFriendsCategory(game: GameDefinition): GameDefinition {
+  const existing = new Set(game.categories.map((c) => c.id))
+  const shared: Category[] = [
+    { id: 'custom', name: 'My Pins', color: '#ffffff', icon: 'builtin:pin', visible: true },
+    { id: GAME_MARKERS_CATEGORY, name: 'In-game markers', color: '#475569', icon: 'builtin:radar', visible: true },
+    { id: FRIENDS_CATEGORY, name: "Friends' pins", color: '#f472b6', icon: 'builtin:friends', visible: true },
   ]
-  return { ...game, categories: [...game.categories, ...added] }
+  const added = shared.filter((c) => !existing.has(c.id))
+  return added.length ? { ...game, categories: [...game.categories, ...added] } : game
 }
 
 /** `worldId`: the world shown, for games whose maps are per world. */
 export function tileUrl(game: GameDefinition, map: GameMap, tiles: TileSource = map.tiles, worldId?: string): string {
   if (game.worldMaps && worldId) return `${worldMapBase(game.id, worldId)}/${tiles.url}`
   return `${ASSET_BASE}/games/${encodeURIComponent(game.id)}/${tiles.url}`
+}
+
+/** A few games supply a complete symbol, including its own contrast outline. */
+export function nativeMapSymbol(ref: string): boolean {
+  return /^game:T_UI_MapMarker_[A-Za-z0-9_]+$/.test(ref)
+}
+
+/** Trail markers have their own outlined frame and can be tinted. */
+export function flagSymbol(ref: string): boolean {
+  return /^game:T_UI_Flag_[A-Za-z0-9_]+$/.test(ref)
+}
+
+/** Only map-pack assets are eligible. Never fetch a URL from pin metadata. */
+export function pinPreview(gameId: string, pin: Pin): { url: string; photo: boolean } | null {
+  if (pin.custom || pin.shared) return null
+  if (pin.photo && /^[A-Za-z0-9_-]+$/.test(pin.photo)) {
+    return { url: `${ASSET_BASE}/games/${encodeURIComponent(gameId)}/previews/${pin.photo}.webp`, photo: true }
+  }
+  const ref = pin.icon
+  if (!ref || !/^game:[A-Za-z0-9_-]+$/.test(ref)) return null
+  // Sons of the Forest uses white inventory silhouettes. An ordinary category
+  // glyph or a map brush would just repeat the legend at a larger size.
+  if (!inventoryIcon(ref) && !(gameId === 'sons-of-the-forest' && ref.endsWith('Icon'))) return null
+  const url = iconUrl(gameId, ref)
+  return url ? { url, photo: false } : null
+}
+
+/** Inventory textures use real colour. HUD glyphs are monochrome masks. */
+export function inventoryIcon(ref: string): boolean {
+  return ref.startsWith('game:item-')
 }
 
 /**

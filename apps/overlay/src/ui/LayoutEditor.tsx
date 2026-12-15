@@ -2,6 +2,7 @@
 // edges, or with sliders. While dragging, only the elements' styles change; settings are
 // saved when the drag ends, so nothing but the element itself has to keep up.
 
+import { t } from '../i18n'
 import { Maximize2, Minimize2, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { HUD_MARGIN } from '../lib/hudLayout'
@@ -156,15 +157,15 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
   return (
     <div className="pointer-events-none absolute inset-0 z-50">
       <div className="absolute inset-0 bg-black/20" />
-      {!maximized && <EditBox boxRef={panelRef} rect={panel} screen={screen} min={minPanel} max={screen} label="Drag to move the map" onCommit={savePanel} />}
+      {!maximized && <EditBox boxRef={panelRef} rect={panel} screen={screen} min={minPanel} max={screen} label={t('Drag to move the map')} onCommit={savePanel} />}
       <div ref={miniRef}>
-        <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label="Mini-map" onCommit={saveMini} />
+        <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label={t('Mini-map')} onCommit={saveMini} />
       </div>
       {/* Outside the map's own scaled layer, so it takes the interface size itself. */}
       <div className="glass pointer-events-auto absolute bottom-6 left-1/2 flex -translate-x-1/2 items-end gap-5 rounded-2xl px-5 py-3.5" style={{ zoom: uiScale }}>
         {!maximized && (
           <SizeSlider
-            label="Map size"
+            label={t('Map size')}
             value={panel.width / screen.width}
             min={Math.min(minPanel.width / screen.width, 1)}
             max={1}
@@ -178,7 +179,7 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
           />
         )}
         <SizeSlider
-          label="Mini-map size"
+          label={t('Mini-map size')}
           value={size.width / miniMax.width}
           min={MIN_MINIMAP_SIZE / miniMax.width}
           max={1}
@@ -192,13 +193,13 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
           onCommit={() => miniDraft.current && saveMini(miniDraft.current)}
         />
         <Button onClick={() => setUi({ mapMaximized: !maximized })}>
-          {maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />} {maximized ? 'Float the map' : 'Fill the screen'}
+          {maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />} {maximized ? t('Float the map') : t('Fill the screen')}
         </Button>
         <Button onClick={reset}>
-          <RotateCcw className="size-4" /> Reset
+          <RotateCcw className="size-4" /> {t('Reset')}
         </Button>
         <Button tone="primary" onClick={close}>
-          Done
+          {t('Done')}
         </Button>
       </div>
     </div>

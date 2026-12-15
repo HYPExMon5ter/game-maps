@@ -238,10 +238,14 @@ pub fn start_background(app: AppHandle) {
 /// Asks whether to install `version` now (automatic updates are off).
 fn prompt(app: &AppHandle, version: &str) {
     let handle = app.clone();
+    let (message, title, now, later) = match crate::desktop_labels(app) {
+        Some(text) => (text.prompt.replace("{version}", version), text.update, text.now, text.later),
+        None => (format!("Game Maps {version} is available. Install it now? Game Maps restarts when it's done."), "Update available".into(), "Update now".into(), "Later".into()),
+    };
     app.dialog()
-        .message(format!("Game Maps {version} is available. Install it now? Game Maps restarts when it's done."))
-        .title("Update available")
-        .buttons(MessageDialogButtons::OkCancelCustom("Update now".into(), "Later".into()))
+        .message(message)
+        .title(title)
+        .buttons(MessageDialogButtons::OkCancelCustom(now, later))
         .show(move |update_now| {
             if update_now {
                 tauri::async_runtime::spawn(async move {

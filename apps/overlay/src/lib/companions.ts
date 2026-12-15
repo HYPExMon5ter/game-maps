@@ -1,5 +1,6 @@
 // Companion details and the order menu built from what the agent reports.
 
+import { t } from '../i18n'
 import type { CompanionOrderOption, CompanionStatus, WorldSnapshot } from './protocol'
 
 /** Prefix of the groups that fetch something ("Get logs"); their orders say where to. */
@@ -43,9 +44,9 @@ export function companionStatus(snapshot: WorldSnapshot | null, name: string): C
 
 /** One line on how a companion is doing. */
 export function companionState(c: CompanionStatus): string {
-  if (!c.alive) return 'Dead'
-  if (c.injured) return 'Injured, needs helping up'
-  return c.activity ?? 'Idle'
+  if (!c.alive) return t('Dead')
+  if (c.injured) return t('Injured, needs helping up')
+  return t(c.activity ?? 'Idle')
 }
 
 /** Stats that hurt a companion when they run out. */
@@ -69,13 +70,13 @@ export function companionAlerts(companions: CompanionStatus[], warned: Set<strin
     }
   }
   for (const c of companions) {
-    check(`${c.id}:dead`, !c.alive, c.alive, `${c.name} died`)
+    check(`${c.id}:dead`, !c.alive, c.alive, t('{{name}} died', { name: c.name }))
     if (!c.alive) continue
-    check(`${c.id}:injured`, c.injured, !c.injured, `${c.name} needs helping up`)
+    check(`${c.id}:injured`, c.injured, !c.injured, t('{{name}} needs helping up', { name: c.name }))
     for (const stat of c.stats) {
       if (!NEEDS.includes(stat.name) || stat.max <= 0) continue
       const share = stat.value / stat.max
-      check(`${c.id}:${stat.name}`, share < LOW_SHARE, share >= RECOVERED_SHARE, `${c.name}'s ${stat.name.toLowerCase()} is low`)
+      check(`${c.id}:${stat.name}`, share < LOW_SHARE, share >= RECOVERED_SHARE, t("{{name}}'s {{stat}} is low", { name: c.name, stat: t(stat.name).toLocaleLowerCase() }))
     }
   }
   return alerts

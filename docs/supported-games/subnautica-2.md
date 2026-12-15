@@ -28,6 +28,10 @@ the creatures around you live.**
 
 ## Everything worth finding
 
+Select a resource, deposit or fragment to see the matching item image when
+available. The 3D seabed has more detail up close. Select a live beacon or
+signal to track it or travel to its current position.
+
 The pins come from the game itself, so they're all there before you've explored anything:
 
 - **Blueprints & upgrades**: every scannable fragment, listed by what it unlocks (Tadpole,
@@ -68,6 +72,9 @@ it. Steam version only for now.
 
 ## Good to know
 
+- **Joining a friend.** You can request travel without the host running Game Maps.
+  The game can correct a move. If the app can't confirm arrival, check your
+  position before trying again.
 - **A spot on the map has no depth.** Teleporting to one takes you to the surface over
   it, where there's air. Teleport to a pin to arrive at the thing itself.
 - **Biome and cave names are the ones players and the developers use.** The game shows

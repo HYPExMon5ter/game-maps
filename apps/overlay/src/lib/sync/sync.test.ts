@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { selectLanguage } from '../../i18n'
+import { pinDescription, pinName } from '../../i18n/pins'
 import { withGameSettings } from '../../settings/model'
 import { useSettings } from '../../settings/store'
 import { EMPTY_USER_DATA, useStore } from '../../state/store'
 import type { GameDefinition, Pin } from '../game'
 import type { SyncMessage } from './messages'
 import type { SyncRoom } from './room'
-import { acceptLatestRequest, acceptRequest, announce, attachRoom, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, shareTrack, takeHeldProgress, useSyncStore } from './sync'
+import { acceptLatestRequest, acceptRequest, announce, attachRoom, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, sharedTargetName, shareTrack, takeHeldProgress, useSyncStore } from './sync'
 
 const at = { x: 1, y: 2, z: 3 }
 
@@ -65,6 +67,31 @@ describe('sync', () => {
     expect(useStore.getState().friendPins.map((p) => p.id)).toEqual(['friend:p1:c1'])
     handlers.onPeerLeave('p1')
     expect(useStore.getState().friendPins).toEqual([])
+  })
+
+  it('localizes shared map items for the recipient and preserves player text', async () => {
+    const gamePins = useStore.getState().gamePins
+    const target = { name: 'Pinecone Piece', pinId: 'tree', position: at, layer: 'surface' } as const
+    try {
+      await selectLanguage('ru')
+      useStore.setState({ gamePins: [{ id: 'tree', category: 'resource', name: target.name, position: at }] })
+      ready('p1', 'Base')
+      expect(useSyncStore.getState().notices[0].text).toContain('Base тоже')
+      handlers.onMessage('p1', { type: 'pins', pins: [{ id: 'home', category: 'custom', name: 'Base', description: 'Track', position: at, layer: 'surface' }] })
+      const [friend] = useStore.getState().friendPins
+      expect(pinName(friend)).toBe('Base')
+      expect(pinDescription(friend)).toBe('Автор метки — Base\nTrack')
+      expect(sharedTargetName(target)).toBe('Кусочек сосновой шишки')
+      expect(sharedTargetName({ ...target, pinId: 'absent' })).toBe('Pinecone Piece')
+      handlers.onMessage('p1', { type: 'track', target })
+      expect(acceptLatestRequest()).toBe(true)
+      expect(useSyncStore.getState().notices.at(-1)?.text).toContain('Кусочек сосновой шишки')
+      await selectLanguage('en')
+      expect(pinDescription(friend)).toBe('Shared by Base\nTrack')
+    } finally {
+      await selectLanguage('en', null)
+      useStore.setState({ gamePins })
+    }
   })
 
   it('turns an accepted track request into tracking', () => {

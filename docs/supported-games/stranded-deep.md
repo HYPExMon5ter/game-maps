@@ -42,6 +42,11 @@ you've landed on are marked found, including ones you visited before you had Gam
 
 ### What's on an island is remembered
 
+A small icon pack supplies item pictures for supported resources. Select a
+remembered find such as Aloe vera and click its picture for a larger view.
+Your island positions and discoveries still come from your save. If the pack
+is unavailable, the map uses built-in symbols.
+
 What's on an island only exists once you've been near it, so Game Maps remembers it as you
 pass:
 

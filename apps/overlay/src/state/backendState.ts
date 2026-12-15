@@ -1,7 +1,7 @@
 // What the backend knows and announces as it changes: the game connection, map packs, updates.
 
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { backend, events, type PackStatus } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { unlisten } from '../lib/unlisten'
@@ -39,9 +39,41 @@ export function useBackendState<T>(listen: (cb: (value: T) => void) => Promise<U
   return value
 }
 
-const NO_PACKS: PackStatus[] = []
+// All map views in a window share one stream. A download emits many progress
+// events, but a consumer of an installed version only redraws when that changes.
+let packs: PackStatus[] = []
+const readers = new Set<() => void>()
+let stopReading: (() => void) | null = null
+
+function subscribePacks(read: () => void) {
+  readers.add(read)
+  stopReading ??= follow(events.mapPacks, backend.mapPacks, (next) => {
+    packs = next
+    for (const reader of readers) reader()
+  })
+  return () => {
+    readers.delete(read)
+    if (!readers.size) {
+      stopReading?.()
+      stopReading = null
+      packs = []
+    }
+  }
+}
 
 /** Every game's map pack: here, on its way, or ready to download. */
 export function useMapPacks(): PackStatus[] {
-  return useBackendState(events.mapPacks, backend.mapPacks) ?? NO_PACKS
+  return useSyncExternalStore(subscribePacks, () => packs)
+}
+
+export function installedPack(gameId: string | undefined) {
+  return packs.find((p) => p.game_id === gameId)?.installed ?? null
+}
+
+export function useInstalledPack(gameId: string | undefined) {
+  return useSyncExternalStore(subscribePacks, () => installedPack(gameId))
+}
+
+export function useInstalledExtra(gameId: string | undefined, extra: string) {
+  return useSyncExternalStore(subscribePacks, () => packs.find((p) => p.game_id === gameId)?.extras[extra]?.installed ?? null)
 }

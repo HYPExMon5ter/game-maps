@@ -14,6 +14,7 @@
 // Explored areas are a file per world (see `state/persist`); `fog:<game>:<world>` is where
 // older versions kept them, and still what the windows call a world's fog between them.
 
+import { t } from '../i18n'
 import type { FilterSet } from '../lib/filterSets'
 import type { OnlyFilter } from '../lib/filters'
 import type { Pin } from '../lib/game'
@@ -124,15 +125,15 @@ const KIND_LABELS: Record<WorldKind, string> = { single_player: 'Single player',
 
 /** How a world is shown: its name, or what kind of save it is. */
 export function worldLabel(w: WorldInfo): string {
-  if (w.id === DEFAULT_WORLD) return 'Default world'
-  if (isUnsaved(w.id)) return 'New game (not saved yet)'
+  if (w.id === DEFAULT_WORLD) return t('Default world')
+  if (isUnsaved(w.id)) return t('New game (not saved yet)')
   if (w.name) return w.name
   const number = w.id.split(':').pop()
-  return `${w.kind ? KIND_LABELS[w.kind] : 'World'} save ${number}`
+  return t('{{kind}} save {{number}}', { kind: w.kind ? t(KIND_LABELS[w.kind]) : t('World'), number: number ?? w.id })
 }
 
 export function worldKindLabel(kind: WorldKind | null): string | null {
-  return kind ? KIND_LABELS[kind] : null
+  return kind ? t(KIND_LABELS[kind]) : null
 }
 
 /** The index after `world` was loaded in the game at `now`. */

@@ -264,6 +264,22 @@ impl UnrealEngine {
         args.get::<FVector>("ReturnValue").ok()
     }
 
+    /// The controller actor itself often stays at zero yaw. Use the camera the
+    /// player is looking through, falling back to their pawn during a transition.
+    ///
+    /// # Safety
+    /// Game thread only, with the current local controller and pawn.
+    pub unsafe fn heading(&self, controller: Obj, pawn: Obj) -> Option<Vec3> {
+        let m = self.members.as_ref()?;
+        let view = self.ue.get_obj(controller, &m.camera_manager).and_then(|manager| {
+            let pov = manager + m.camera_cache.offset + m.pov.offset;
+            let rotation: FRotator = self.ue.get(pov, &m.pov_rotation);
+            rotation.yaw.is_finite().then_some(rotation)
+        });
+        let rotation = view.or_else(|| self.rotation(pawn))?;
+        Some(dir_to_proto(FRotator { pitch: 0.0, roll: 0.0, ..rotation }.forward()))
+    }
+
     /// An actor's rotation.
     ///
     /// # Safety

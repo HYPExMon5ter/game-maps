@@ -2,6 +2,7 @@
 // tries again on its own (the overlay may be hidden, with nobody to click). When that
 // doesn't help it reloads the page, a limited number of times.
 
+import { t } from '../i18n'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import { logUiError, reloadPage } from '../lib/errors'
@@ -47,7 +48,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     return (
       <div className="grid h-full place-items-center">
         <div className="glass max-w-md rounded-2xl p-5 text-[13px]">
-          <h2 className="font-display mb-2 text-[16px] font-semibold">Something went wrong</h2>
+          <h2 className="font-display mb-2 text-[16px] font-semibold">{t('Something went wrong')}</h2>
           <p className="mb-3 select-text break-words font-mono text-[12px] text-ink-dim">{this.state.error.message}</p>
           <div className="flex gap-2">
             <button
@@ -57,15 +58,15 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
                 this.setState({ error: null })
               }}
             >
-              Try again
+              {t('Try again')}
             </button>
             {!window.location.pathname.includes('launcher') && (
               <button className="rounded-lg bg-panel-raised px-3 py-1.5 font-semibold" onClick={() => void backend.closeOverlay().catch(() => {})}>
-                Close map
+                {t('Close map')}
               </button>
             )}
             <button className="rounded-lg bg-panel-raised px-3 py-1.5 font-semibold" onClick={() => void saveProblemReport().catch((e: unknown) => logUiError(`could not save a report: ${String(e)}`))}>
-              Save a problem report
+              {t('Save a problem report')}
             </button>
           </div>
         </div>

@@ -78,12 +78,27 @@ in the folder is generated and published as a map pack.
 - `engine`: the game's engine, for whoever reads the file. The agent works that out from
   the process itself.
 
-A game whose worlds are generated sets `worldMaps`: no map pack can have them, so each
-world's map comes from the running game. The first time a world loads the agent draws it
+A game with generated worlds sets `worldMaps`. Its pack can provide inventory art
+and `icons/kinds.json` for remembered resources. These icons can arrive after the
+map opens. The app updates symbols without replacing the world's terrain, pins or
+camera, using built-in icons until the pack arrives. Each world's map comes from
+the running game. The first time a world loads the agent draws it
 (`Provider::read_world_map`, on a thread of its own after one read on the main thread) into
 `<data>/worlds/<game>/<world>/`, where `src-tauri/src/worldmaps.rs` cuts it into tiles
 and saves its pins. They're served under `worlds/...`, so the world's map stays available
 with the game closed. Pins and explored areas are read again as the map opens.
+
+### Localization and pin pictures
+
+The UI translates built-in strings and pack labels at display time. Search indexes
+both languages. Stable IDs, filter keys, notes, shared names and saved positions
+stay independent of the display language. A validated custom JSON dictionary
+overrides its selected base language. See [Languages](languages.md).
+
+Pins may reference a location photo in `previews/` or reuse a matching item picture
+from the pack. The detail card loads a location photo on selection. The map's icon
+atlas uses only the small badges. Grounded 2 also provides a flag palette, named
+areas and the survey row for eligible resources. Live player labels stay literal.
 
 ### Map packs or maps from the game
 

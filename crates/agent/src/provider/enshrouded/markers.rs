@@ -47,11 +47,14 @@ const TYPES: [(u32, &str); 6] = [
     (2756168611, "Flame Altar"),
     (2167439548, "Flame Altar"),
     (1784071603, "Visitor's spawn altar"),
-    (3450519378, "base"),
+    (3450519378, "Base"),
 ];
 
 /// The player's grave (`mapmarker_player_corpse`): where their dropped things are.
 pub const GRAVE: u32 = 450427246;
+
+const QUEST: u32 = 3308163813;
+const IMPORTANT_QUEST: u32 = 2815089672;
 
 /// Marker types shown in the app as live markers, with the game icon they're drawn with and
 /// a name: the ones the pin pack doesn't have, because they're made in play.
@@ -60,24 +63,28 @@ const LIVE: [(u32, &str, &str); 17] = [
     (2167439548, "mapmarker_flame_altar", "Flame Altar"),
     (1784071603, "mapmarker_spawn_flame_altar", "Visitor's spawn altar"),
     (3450519378, "marker_home_base", "Base"),
-    (3308163813, "mapmarker_quest", "Quest"),
-    (2815089672, "mapmarker_questImportant", "Quest"),
+    (QUEST, "mapmarker_quest", "Quest"),
+    (IMPORTANT_QUEST, "mapmarker_questImportant", "Quest"),
     (2202030728, "mapmarker_playerPing", "Ping"),
-    (1589260420, "icon_goal", "Marker"),
-    (980816720, "icon_chest", "Marker"),
-    (1896031902, "icon_glider", "Marker"),
-    (2714037481, "icon_loot", "Marker"),
-    (3652295404, "icon_plants", "Marker"),
-    (681966380, "icon_wildlife", "Marker"),
-    (498680621, "icon_water", "Marker"),
-    (4264546349, "icon_fish", "Marker"),
-    (4004551358, "icon_ore", "Marker"),
-    (241522943, "icon_combat", "Marker"),
+    (1589260420, "icon_goal", "Goal"),
+    (980816720, "icon_chest", "Chest"),
+    (1896031902, "icon_glider", "Glider"),
+    (2714037481, "icon_loot", "Loot"),
+    (3652295404, "icon_plants", "Plants"),
+    (681966380, "icon_wildlife", "Wildlife"),
+    (498680621, "icon_water", "Water"),
+    (4264546349, "icon_fish", "Fish"),
+    (4004551358, "icon_ore", "Ore"),
+    (241522943, "icon_combat", "Combat"),
 ];
 
-/// The icon and name of a marker type shown live, if it's one.
-pub fn live(kind: u32) -> Option<(&'static str, &'static str)> {
-    LIVE.iter().find(|(id, _, _)| *id == kind).map(|&(_, icon, name)| (icon, name))
+/// The display data for a live marker. Allocate its strings outside the game's lock.
+pub struct LiveMarker {
+    pub entity: u32,
+    pub position: [i64; 3],
+    pub icon: &'static str,
+    pub name: &'static str,
+    pub objective: bool,
 }
 
 /// One map marker, as the list had it.
@@ -109,6 +116,7 @@ pub struct Layout {
     visibility: Option<(usize, usize)>,
     /// The lowest `MapMarkerVisibilityType` of a discovered place (`Visible`).
     discovered: u8,
+    hint: u8,
 }
 
 impl Layout {
@@ -123,7 +131,8 @@ impl Layout {
         let visibility = query.index(VISIBILITY).map(|column| f("keen::ecs::MapMarkerVisibilityState", "visibility", "keen::ecs::MapMarkerVisibilityType").map(|at| (column, at))).transpose()?;
         let level = |m: &str| keen.enum_value("keen::ecs::MapMarkerVisibilityType", m).map_err(|e| e.to_string()).and_then(|v| u8::try_from(v).map_err(|_| format!("MapMarkerVisibilityType::{m} isn't a byte")));
         let discovered = level("Visible")?;
-        if level("Completed")? < discovered || level("Hint")? >= discovered {
+        let hint = level("Hint")?;
+        if level("Completed")? <= discovered || hint >= discovered {
             return Err("MapMarkerVisibilityType's order changed".into());
         }
         Ok(Self {
@@ -133,6 +142,7 @@ impl Layout {
             position: f("keen::ecs::RenderTransform", "transform", "keen::WorldTransform")? + f("keen::WorldTransform", "position", "keen::WorldPosition")?,
             visibility,
             discovered,
+            hint,
         })
     }
 
@@ -184,6 +194,7 @@ impl Pass {
 struct State {
     /// `Layout::discovered`, once a pass has read with a layout.
     discovered: Option<u8>,
+    hint: Option<u8>,
     pass: Pass,
     found: Vec<MapMarker>,
     /// The entities in `found`, for a repeat to be skipped in constant time (its room is
@@ -214,6 +225,7 @@ impl Default for MapMarkers {
             passes: AtomicU64::new(0),
             state: Mutex::new(State {
                 discovered: None,
+                hint: None,
                 pass: Pass::default(),
                 found: Vec::with_capacity(ROOM),
                 seen: HashSet::with_capacity(ROOM),
@@ -256,6 +268,7 @@ impl MapMarkers {
             s.seen.clear();
         }
         s.discovered = Some(layout.discovered);
+        s.hint = Some(layout.hint);
         for row in 0..view.rows() {
             if s.found.len() == ROOM {
                 break;
@@ -297,13 +310,24 @@ impl MapMarkers {
         }
     }
 
-    /// The markers made in play (see [`live`]) and the grave, from the last pass.
-    pub fn made_in_play(&self) -> (Vec<MapMarker>, Option<[i64; 3]>) {
+    /// The markers made in play (see [`LIVE`]) and the grave, from the last pass.
+    pub fn made_in_play(&self) -> (Vec<LiveMarker>, Option<[i64; 3]>) {
         let Ok(s) = self.state.lock() else { return (Vec::new(), None) };
         // The game keeps a grave for each death that dropped something; the newest has the
         // highest entity id (seen: two graves, the later one's id higher).
         let grave = s.known.iter().filter(|m| m.kind == GRAVE).max_by_key(|m| m.entity).map(|m| m.position);
-        (s.known.iter().filter(|m| live(m.kind).is_some()).copied().collect(), grave)
+        let made = s.known.iter().filter_map(|m| {
+            let &(_, icon, name) = LIVE.iter().find(|(id, _, _)| *id == m.kind)?;
+            let quest = matches!(m.kind, QUEST | IMPORTANT_QUEST);
+            if quest && matches!((m.visibility, s.hint), (Some(v), Some(hint)) if v < hint) {
+                return None;
+            }
+            // A hint, a completed quest or a missing visibility column doesn't confirm
+            // a current objective. Keep its icon without giving it priority.
+            let objective = quest && m.visibility.is_some() && m.visibility == s.discovered;
+            Some(LiveMarker { entity: m.entity, position: m.position, icon, name, objective })
+        }).collect();
+        (made, grave)
     }
 
     /// How many passes have been published: `known` changes only when this does.
@@ -401,6 +425,27 @@ mod tests {
         assert_eq!(p.call(5_000), Some(true), "what was found before goes");
         assert!(!p.done(5_000), "and the pass is timed from here");
         assert!(p.done(5_250));
+    }
+
+    #[test]
+    fn only_visible_quest_markers_get_priority() {
+        let markers = MapMarkers::default();
+        {
+            let mut s = markers.state.lock().unwrap();
+            s.hint = Some(1);
+            s.discovered = Some(2);
+            for (entity, kind, visibility) in [
+                (1, QUEST, Some(0)), (2, QUEST, Some(1)), (3, QUEST, Some(2)),
+                (4, IMPORTANT_QUEST, Some(2)), (5, IMPORTANT_QUEST, Some(3)),
+                (6, QUEST, None), (7, 980816720, Some(2)),
+            ] {
+                s.known.push(MapMarker { entity, kind, position: [0; 3], visibility });
+            }
+        }
+        let (live, _) = markers.made_in_play();
+        assert_eq!(live.iter().map(|m| (m.entity, m.objective)).collect::<Vec<_>>(),
+            [(2, false), (3, true), (4, true), (5, false), (6, false), (7, false)]);
+        assert_eq!(live.last().unwrap().name, "Chest");
     }
 
     #[test]

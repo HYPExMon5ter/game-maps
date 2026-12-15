@@ -10,6 +10,7 @@ import { logUiError } from '../lib/errors'
 import type { LinkStatus } from '../lib/protocol'
 import { unlisten } from '../lib/unlisten'
 import { hookMode, mapHotkey, useSettings } from '../settings/store'
+import { errorText, t, useLanguage } from '../i18n'
 import { startSettings } from '../settings/sync'
 import { useBackendState, useMapPacks } from '../state/backendState'
 import { Button, IconButton, Segmented } from '../ui/controls'
@@ -24,11 +25,17 @@ function useLauncherData() {
   const packs = useMapPacks()
   const update = useBackendState(events.updateState, backend.updateState)
   const [version, setVersion] = useState('')
+  // Until the language is known, or couldn't be loaded.
+  const [starting, setStarting] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     const settings = startSettings()
-    settings.catch((e: unknown) => logUiError(`could not load the settings: ${String(e)}`))
+    void settings
+      .catch((e: unknown) => logUiError(`could not load the settings: ${String(e)}`))
+      .then(() => {
+        if (!cancelled) setStarting(false)
+      })
     const logs = startAgentLogBuffer()
     getVersion().then(
       (v) => {
@@ -42,7 +49,7 @@ function useLauncherData() {
     }
   }, [])
 
-  return { games, status, packs, update, version }
+  return { games, status, packs, update, version, starting }
 }
 
 /** Setup checks for the running game; Windows only reports some of them over time. */
@@ -64,12 +71,13 @@ function useAction() {
   const [error, setError] = useState<string | null>(null)
   const run = (action: () => Promise<unknown>) => {
     setError(null)
-    action().catch((e: unknown) => setError(String(e)))
+    action().catch((e: unknown) => setError(errorText(e)))
   }
   return { error, setError, run }
 }
 
 export function Launcher() {
+  useLanguage()
   const data = useLauncherData()
   const { error, setError, run } = useAction()
   const autoUpdate = useSettings((s) => s.app?.auto_update ?? true)
@@ -78,17 +86,17 @@ export function Launcher() {
   const onSettingsError = useCallback((message: string) => setError(message), [setError])
 
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3">
+    <div className={`mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3 ${data.starting ? 'invisible' : ''}`}>
       <header className="flex items-center gap-2.5">
         <img src="/logo.svg" alt="" className="size-7" />
         <h1 className="font-display text-[16px] font-semibold">Game Maps</h1>
         <span className="text-[11px] text-ink-faint">{data.version && `v${data.version}`}</span>
         {settings ? (
-          <IconButton label="Back to games" className="ml-auto" onClick={() => setSettings(null)}>
+          <IconButton label={t('Back to games')} className="ml-auto" onClick={() => setSettings(null)}>
             <ArrowLeft className="size-4" />
           </IconButton>
         ) : (
-          <IconButton label="Settings" className="ml-auto" onClick={() => setSettings({ gameId: data.status?.game_id ?? null })}>
+          <IconButton label={t('Settings')} className="ml-auto" onClick={() => setSettings({ gameId: data.status?.game_id ?? null })}>
             <Settings className="size-4" />
           </IconButton>
         )}
@@ -98,7 +106,7 @@ export function Launcher() {
       {error && (
         <div className="flex items-start gap-2 rounded-lg bg-danger/15 px-3 py-2 text-[13px] text-danger" role="alert">
           <p className="min-w-0 flex-1 select-text break-words">{error}</p>
-          <button type="button" className="shrink-0 opacity-70 hover:opacity-100" onClick={() => setError(null)} aria-label="Dismiss" title="Dismiss">
+          <button type="button" className="shrink-0 opacity-70 hover:opacity-100" onClick={() => setError(null)} aria-label={t('Dismiss')} title={t('Dismiss')}>
             <X className="size-4" />
           </button>
         </div>
@@ -106,7 +114,7 @@ export function Launcher() {
 
       {settings ? (
         <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-panel-raised">
-          <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-ink-faint">Loading settings…</div>}>
+          <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-ink-faint">{t('Loading settings…')}</div>}>
             <SettingsView window="launcher" initialGameId={settings.gameId} onError={onSettingsError} />
           </Suspense>
         </div>
@@ -142,8 +150,8 @@ function GameList({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search games"
-            aria-label="Search games"
+            placeholder={t('Search games')}
+            aria-label={t('Search games')}
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-faint"
           />
           {query && (
@@ -151,15 +159,15 @@ function GameList({
               type="button"
               className="shrink-0 cursor-pointer text-ink-faint hover:text-ink"
               onClick={() => setQuery('')}
-              aria-label="Clear search"
-              title="Clear search"
+              aria-label={t('Clear search')}
+              title={t('Clear search')}
             >
               <X className="size-3.5" />
             </button>
           )}
         </label>
         <Segmented
-          label="Show games"
+          label={t('Show games')}
           value={filter}
           options={[
             { id: 'all', label: 'All' },
@@ -181,10 +189,10 @@ function GameList({
             onAction={onAction}
           />
         ))}
-        {data.games.length > 0 && games.length === 0 && <p className="py-6 text-center text-[13px] text-ink-faint">No games match.</p>}
+        {data.games.length > 0 && games.length === 0 && <p className="py-6 text-center text-[13px] text-ink-faint">{t('No games match.')}</p>}
       </div>
 
-      <p className="pt-1 text-center text-[11px] text-ink-faint">Closing this window keeps Game Maps running in the tray.</p>
+      <p className="pt-1 text-center text-[11px] text-ink-faint">{t('Closing this window keeps Game Maps running in the tray.')}</p>
     </>
   )
 }
@@ -210,7 +218,7 @@ function UpdateBanner({
       <span className="min-w-0 flex-1">{view.text}</span>
       {view.canInstall && (
         <Button tone="primary" onClick={() => onAction(backend.installUpdate)}>
-          Update now
+          {t('Update now')}
         </Button>
       )}
     </div>
@@ -237,7 +245,7 @@ function GameRow({
   const mapKey = useSettings((s) => mapHotkey(s.app, game))
   const view = gameView(game, status, connectMode, mapKey)
   const checks = useSetupChecks(view.running)
-  const map = pack && packView(pack)
+  const map = pack && packView(pack, game.worldMaps)
   const detailsId = `game-${game.id}-options`
 
   // A click anywhere on the card that isn't on a control opens or closes the options.
@@ -254,13 +262,13 @@ function GameRow({
           <span className={`size-2 shrink-0 rounded-full ${TONES[view.tone]}`} aria-hidden />
           <span className="min-w-0">
             <span className="flex items-center gap-1.5">
-              <span className="truncate font-display text-[14.5px] font-semibold">{game.name}</span>
+              <span className="min-w-0 break-words font-display text-[14.5px] font-semibold leading-tight">{game.name}</span>
               {game.liveFeatures && (
                 <span
-                  title="Live location and teleport"
+                  title={t('Live location and teleport')}
                   className="inline-flex shrink-0 items-center gap-0.5 rounded bg-live/15 px-1 py-px text-[10px] font-semibold text-live"
                 >
-                  <Zap className="size-2.5" /> LIVE
+                  <Zap className="size-2.5" /> {t('LIVE')}
                 </span>
               )}
             </span>
@@ -270,23 +278,23 @@ function GameRow({
         </div>
         {!view.running && game.steamAppId !== null && (
           <Button tone="primary" className="px-2.5 py-1" onClick={() => onAction(() => backend.launchGame(game.id))}>
-            <Play className="size-3.5" /> Play
+            <Play className="size-3.5" /> {t('Play')}
           </Button>
         )}
         {view.canConnect && (
           <Button tone="primary" className="px-2.5 py-1" onClick={() => onAction(backend.connectGame)}>
-            <Plug className="size-3.5" /> Connect
+            <Plug className="size-3.5" /> {t('Connect')}
           </Button>
         )}
         {view.canDisconnect && (
-          <IconButton label="Disconnect" onClick={() => onAction(backend.disconnectGame)}>
+          <IconButton label={t('Disconnect')} onClick={() => onAction(backend.disconnectGame)}>
             <Unplug className="size-4" />
           </IconButton>
         )}
-        <IconButton label="Open the map" onClick={() => onAction(() => backend.openMap(game.id))}>
+        <IconButton label={t('Open the map')} onClick={() => onAction(() => backend.openMap(game.id))}>
           <MapIcon className="size-4" />
         </IconButton>
-        <IconButton label={open ? 'Hide options' : 'Show options'} aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
+        <IconButton label={open ? t('Hide options') : t('Show options')} aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
           <ChevronDown className={`size-4 transition-transform ${open ? 'rotate-180' : ''}`} />
         </IconButton>
       </div>
@@ -296,15 +304,13 @@ function GameRow({
         <div className="px-3.5 pb-2.5">
           {checks.needs_admin && (
             <Warning>
-              {game.name} is running as administrator, so Game Maps can't connect to it. Quit Game Maps from the tray, then
-              right-click it and choose <b>Run as administrator</b>.
+              {t("{{game}} is running as administrator, so Game Maps can't connect to it. Quit Game Maps from the tray, then right-click it and choose Run as administrator.", { game: game.name })}
             </Warning>
           )}
-          {checks.map_outdated && <Warning>{game.name} has updated since its map was made, so some pins may be out of place until the map catches up.</Warning>}
+          {checks.map_outdated && <Warning>{t('{{game}} has updated since its map was made, so some pins may be out of place until the map catches up.', { game: game.name })}</Warning>}
           {checks.exclusive_fullscreen && (
             <Warning>
-              {game.name} is in exclusive fullscreen, which hides the map. In the game's display settings, set the display
-              mode to <b>Fullscreen Window</b> (borderless).
+              {t("{{game}} is in exclusive fullscreen, which hides the map. In the game's display settings, select borderless fullscreen.", { game: game.name })}
             </Warning>
           )}
         </div>
@@ -314,7 +320,7 @@ function GameRow({
         <div id={detailsId} className="grid gap-3 border-t border-line px-3.5 pb-3 pt-2.5">
           {view.hint && <p className="text-[12px] text-ink-dim">{view.hint}</p>}
           <div>
-            <SectionLabel>Map data</SectionLabel>
+            <SectionLabel>{t('Map data')}</SectionLabel>
             {map && (
               <>
                 <p className={`text-[12.5px] ${map.tone === 'error' ? 'text-danger' : 'text-ink-dim'}`}>{map.text}</p>
@@ -333,7 +339,7 @@ function GameRow({
           </div>
           <div>
             <Button onClick={onSettings}>
-              <SlidersHorizontal className="size-3.5" /> Settings for {game.name}
+              <SlidersHorizontal className="size-3.5" /> {t('Settings for {{game}}', { game: game.name })}
             </Button>
           </div>
         </div>

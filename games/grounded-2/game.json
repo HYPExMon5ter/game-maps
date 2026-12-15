@@ -4,6 +4,7 @@
   "process": "Grounded2Steam-Win64-Shipping.exe",
   "steamAppId": 2661300,
   "liveFeatures": true,
+  "gameMap": true,
   "bagName": "Your backpack",
   "engine": "unreal",
   "unitsPerMeter": 1,
@@ -17,6 +18,11 @@
     {
       "id": "park",
       "name": "Brookhollow Park",
+      "bearing": 180,
+      "areas": [
+        { "name": "Brookhollow Park", "minEast": -700, "maxEast": 1660, "minNorth": -2660, "maxNorth": 60 },
+        { "name": "The Abyss", "travelWarning": "Depth pressure in the Abyss can kill you in seconds. Check your gear before you travel.", "minEast": 1375, "maxEast": 2625, "minNorth": 1595, "maxNorth": 2845 }
+      ],
       "layers": [
         "surface"
       ],
@@ -55,24 +61,24 @@
     { "id": "lab", "name": "Labs", "color": "#26c6da", "icon": "builtin:research", "shape": "hexagon", "visible": true },
     { "id": "mixr", "name": "MIX.R", "color": "#e53935", "icon": "builtin:hazard", "shape": "shield", "visible": true },
     { "id": "teleporter", "name": "Teleporters", "color": "#7e57c2", "icon": "builtin:layers", "shape": "hexagon", "visible": true },
-    { "id": "burgl", "name": "BURG.L Stations", "color": "#ff7043", "icon": "builtin:wrench", "visible": true },
-    { "id": "analyzer", "name": "Resource Analyzers", "color": "#8d6e63", "icon": "builtin:research", "visible": false },
-    { "id": "comm-array", "name": "Comm Arrays", "color": "#78909c", "icon": "builtin:radio", "visible": false },
-    { "id": "disk", "name": "Optical Disks", "color": "#ab47bc", "icon": "builtin:gem", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "burgl", "name": "BURG.L Stations", "color": "#ff7043", "icon": "builtin:bot", "visible": true },
+    { "id": "analyzer", "name": "Resource Analyzers", "color": "#58b5a0", "icon": "builtin:microscope", "visible": false },
+    { "id": "comm-array", "name": "Comm Arrays", "color": "#78909c", "icon": "builtin:satellite", "visible": false },
+    { "id": "disk", "name": "Optical Disks", "color": "#ab47bc", "icon": "builtin:disc", "shape": "diamond", "visible": true, "autoFound": true },
     { "id": "note", "name": "Notes & Audio Logs", "color": "#90caf9", "icon": "builtin:book", "visible": true, "autoFound": true },
     { "id": "key", "name": "Keys & Key Items", "color": "#ffd54f", "icon": "builtin:key", "shape": "diamond", "visible": true, "autoFound": true },
     { "id": "recipe", "name": "Recipes & Figurines", "color": "#4db6ac", "icon": "builtin:blueprint", "visible": true, "autoFound": true },
-    { "id": "science", "name": "Raw Science", "color": "#66bb6a", "icon": "builtin:leaf", "visible": true, "autoFound": true },
-    { "id": "paint", "name": "Paint", "color": "#ec407a", "icon": "builtin:mod", "visible": true, "autoFound": true },
-    { "id": "orc", "name": "O.R.C. Receivers", "color": "#ef5350", "icon": "builtin:radio", "visible": true, "autoFound": true },
+    { "id": "science", "name": "Raw Science", "color": "#66bb6a", "icon": "builtin:atom", "visible": true, "autoFound": true },
+    { "id": "paint", "name": "Paint", "color": "#ec407a", "icon": "builtin:palette", "visible": true, "autoFound": true },
+    { "id": "orc", "name": "O.R.C. Receivers", "color": "#ef5350", "icon": "builtin:cpu", "visible": true, "autoFound": true },
     { "id": "upgrade", "name": "Upgrade Shards", "color": "#b0bec5", "icon": "builtin:gem", "visible": true, "autoFound": true, "split": true },
-    { "id": "unique", "name": "Unique Gear", "color": "#ffa726", "icon": "builtin:sword", "shape": "shield", "visible": true, "autoFound": true },
+    { "id": "unique", "name": "Unique Gear", "color": "#ffa726", "icon": "builtin:sword", "shape": "shield", "visible": true, "autoFound": true, "split": true },
     { "id": "cache", "name": "Loot Bags", "color": "#a1887f", "icon": "builtin:backpack", "visible": false },
     { "id": "body", "name": "Scientist Remains", "color": "#8d6e63", "icon": "builtin:skull", "visible": false },
     { "id": "resource", "name": "Resource Nodes", "color": "#9ccc65", "icon": "builtin:pickaxe", "visible": false, "split": true },
-    { "id": "milk", "name": "Milk Nuggets", "color": "#eceff1", "icon": "builtin:gem", "shape": "diamond", "visible": true, "autoFound": true },
-    { "id": "dig", "name": "Buried Items", "color": "#795548", "icon": "builtin:hammer", "visible": false },
-    { "id": "egg", "name": "Buggy Eggs", "color": "#fff176", "icon": "builtin:leaf", "visible": false, "split": true },
-    { "id": "boss", "name": "Bosses & Named Creatures", "color": "#c62828", "icon": "builtin:skull", "shape": "shield", "visible": true }
+    { "id": "milk", "name": "Milk Nuggets", "color": "#eceff1", "icon": "builtin:milk", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "dig", "name": "Buried Items", "color": "#795548", "icon": "builtin:shovel", "visible": false },
+    { "id": "egg", "name": "Buggy Eggs", "color": "#fff176", "icon": "builtin:egg", "visible": false, "split": true },
+    { "id": "boss", "name": "Bosses & Named Creatures", "color": "#c62828", "icon": "builtin:bug", "shape": "shield", "visible": true }
   ]
 }

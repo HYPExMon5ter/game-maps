@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findMover, liveEntities, movers } from './movers'
+import { findMover, liveDestination, liveEntities, movers } from './movers'
 import type { WorldSnapshot } from './protocol'
 
 const snap: WorldSnapshot = {
@@ -11,6 +11,22 @@ const snap: WorldSnapshot = {
     { id: 'gps:2', kind: 'locator', label: null, icon: 'GolfCartIcon', position: { x: 7, y: 8, z: 9 } },
   ],
 }
+
+describe('live travel', () => {
+  it.each(['grounded-2', 'subnautica-2', 'stranded-deep', 'enshrouded'])('keeps players live and uses the current marker position in %s', (game) => {
+    expect(liveDestination(snap, 'p1', game, 'y', 1)).toEqual({ kind: 'player', id: 'p1' })
+    expect(liveDestination(snap, 'gps:1', game, 'y', 1)).toEqual({ kind: 'position', position: { x: 4, y: 5.5, z: 6 }, snap_to_ground: false })
+    expect(liveDestination(snap, 'gps:2', game, 'z', 100)).toEqual({ kind: 'position', position: { x: 7, y: 8, z: 59 }, snap_to_ground: false })
+  })
+  it.each(['valheim', 'sunkenland', 'sons-of-the-forest'])('keeps provider entity tracking in %s', (game) => {
+    expect(liveDestination(snap, 'gps:2', game, 'y', 1)).toEqual({ kind: 'player', id: 'gps:2' })
+  })
+  it('refuses stale or corrupt marker positions', () => {
+    expect(() => liveDestination(null, 'gps:2', 'grounded-2', 'y', 1)).toThrow(/no longer/)
+    const invalid = { ...snap, markers: [{ ...snap.markers![0], position: { x: 1, y: NaN, z: 2 } }] }
+    expect(() => liveDestination(invalid, 'gps:1', 'grounded-2', 'y', 1)).toThrow(/valid position/)
+  })
+})
 
 describe('movers', () => {
   it('lists players and companions, not other markers', () => {

@@ -2,13 +2,15 @@
 // vehicles that were moved, and anything else the in-game map shows that the pin data
 // doesn't already cover.
 
-import type { Pin } from './game'
+import { t } from '../i18n'
+import { searchTerm } from '../i18n/search'
+import { flagSymbol, type MarkerArt, type Pin } from './game'
 import type { Marker, Vec3 } from './protocol'
 
-/** A live marker this close to a static pin with the same icon is that pin. */
 /** Icon of pings that come from the game (see the Valheim provider). */
 export const GAME_PING_ICON = 'builtin:radio'
 
+/** A live marker this close to a static pin with the same icon is that pin. */
 const SAME_PLACE_METERS = 6
 
 export class LiveMarkerFilter {
@@ -27,14 +29,23 @@ export class LiveMarkerFilter {
   }
 
   /** Markers to draw as live map icons (companions are drawn with the players). */
-  visible(markers: Marker[]): Marker[] {
+  visible(markers: Marker[], selected?: string | null, tracked?: string | null): Marker[] {
     const limit = SAME_PLACE_METERS * this.#unitsPerMeter
     return markers.filter((m) => {
-      if (m.kind === 'companion' || !m.icon) return false
-      const same = this.#byIcon.get(m.icon) ?? []
+      if (m.kind === 'companion') return false
+      if (!m.icon || m.kind === 'objective' || m.id === selected || m.id === tracked) return true
+      const same = this.#byIcon.get(m.icon.replace(/^game:/, '')) ?? []
       return !same.some((p) => Math.hypot(p.position.x - m.position.x, p.position.y - m.position.y, p.position.z - m.position.z) < limit)
     })
   }
+}
+
+/** Keep a list stable while players are picking one of several nearby markers. */
+export function matchingMarkers(markers: Marker[] | undefined, query: string): Marker[] {
+  const text = searchTerm(query.trim())
+  return (markers ?? []).filter((m) => m.kind !== 'companion' && (
+    !text || searchTerm(markerName(m)).includes(text) || (m.translate_label && m.label && searchTerm(m.label).includes(text))
+  ))
 }
 
 /** How close a game's ping is to an app ping for them to be the same one. */
@@ -50,13 +61,40 @@ export function withoutAppPings(markers: Marker[], pings: { position: Vec3 }[], 
 }
 
 /** Icon reference for a marker: a game's icon, unless it names another kind (`builtin:bed`). */
-export function markerIcon(m: Marker): string {
-  return m.icon?.includes(':') ? m.icon : `game:${m.icon}`
+export function markerIcon(m: Pick<Marker, 'icon'>): string {
+  if (!m.icon) return 'builtin:pin'
+  return m.icon.includes(':') ? m.icon : `game:${m.icon}`
+}
+
+/** Resolve artwork only when the game supplied a choice and this pack knows it. */
+export function markerLook(m: Pick<Marker, 'icon' | 'appearance'>, art?: MarkerArt) {
+  const a = m.appearance
+  const icon = markerIcon(m)
+  const fallback = { icon, color: '#475569' }
+  if (!a) return fallback
+  const brush = art?.flags[a.group]?.[a.variant]
+  const flag = brush && `game:${brush}`
+  const choice = art?.palette[a.color_variant]
+  const shade = choice && /^#[0-9a-f]{6}$/i.test(choice) ? choice : undefined
+  // Direct FColor is more specific than a palette slot. No guessed variant
+  // offsets or reconstruction from the user-entered label.
+  const color = a.color ? '#' + a.color.map((v) => v.toString(16).padStart(2, '0')).join('') : shade
+  return flag && flagSymbol(flag) ? { icon: flag, color: color ?? '#ffffff' } : { icon, color: color ?? fallback.color }
 }
 
 /** Display name for a GPS icon, e.g. `GolfCartIcon` -> `Golf Cart`. */
 export function markerName(m: Marker): string {
-  if (m.label) return m.label
+  if (m.label) {
+    if (!m.translate_label) return m.label
+    const owner = /^(.+)'s (waypoint|ping|black box)$/.exec(m.label)
+    if (owner) {
+      const name = owner[1]
+      if (owner[2] === 'ping') return t("{{name}}'s ping", { name })
+      if (owner[2] === 'black box') return t("{{name}}'s black box", { name })
+      return t("{{name}}'s waypoint", { name })
+    }
+    return t(m.label)
+  }
   const base = (m.icon ?? 'GPS marker').replace(/(Icon|Logo)$/, '')
-  return base.replace(/([a-z])([A-Z])/g, '$1 $2')
+  return t(base.replace(/^builtin:/, '').replace(/([a-z])([A-Z])/g, '$1 $2'))
 }

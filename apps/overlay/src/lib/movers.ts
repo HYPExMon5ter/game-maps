@@ -2,9 +2,11 @@
 // other players, companions (Kelvin from his GPS tracker, Virginia and other friendly
 // creatures) and the game's live GPS markers (golf carts, gliders, boats, ...).
 
+import { t } from '../i18n'
 import { creatureName } from './creatures'
 import { markerName } from './markers'
-import type { Marker, Vec3, WorldSnapshot } from './protocol'
+import type { Axis } from './projection'
+import type { Marker, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
 
 export interface Mover {
   id: string
@@ -15,6 +17,7 @@ export interface Mover {
   position: Vec3
   /** Game icon of live markers (`icons/game/<icon>.png`). */
   icon?: string
+  appearance?: Marker['appearance']
 }
 
 export const COMPANION_COLOR = '#f2c94c'
@@ -48,6 +51,20 @@ export function eachMover(snapshot: WorldSnapshot | null, visit: (id: string, na
   }
 }
 
+/**
+ * Keep moving players and entities the provider can look up by id live right up
+ * to arrival. Other games only accept player ids, so use the marker's latest
+ * 3D position. Never silently travel to an old point after a marker disappears.
+ */
+export function liveDestination(snapshot: WorldSnapshot | null, id: string, game: string, up: Axis, units: number): TeleportTarget {
+  const mover = findMover(snapshot, id)
+  if (!mover) throw new Error(t('This marker is no longer available'))
+  if (mover.kind === 'player' || game === 'sons-of-the-forest' || game === 'sunkenland' || game === 'valheim') return { kind: 'player', id }
+  const position = { ...mover.position, [up]: mover.position[up] + units * 0.5 }
+  if (!Object.values(position).every(Number.isFinite)) throw new Error(t('The marker has no valid position'))
+  return { kind: 'position', position, snap_to_ground: false }
+}
+
 /** Count of other players and companions. */
 export function moversCount(snapshot: WorldSnapshot | null): number {
   if (!snapshot) return 0
@@ -65,7 +82,7 @@ export function movers(snapshot: WorldSnapshot | null): Mover[] {
   return out
 }
 
-const liveMarker = (m: Marker): Mover => ({ id: m.id, name: markerName(m), kind: 'marker', color: MARKER_COLOR, position: m.position, icon: m.icon ?? undefined })
+const liveMarker = (m: Marker): Mover => ({ id: m.id, name: markerName(m), kind: 'marker', color: MARKER_COLOR, position: m.position, icon: m.icon ?? undefined, appearance: m.appearance })
 
 /** Every live entity: players, companions and the other live markers. */
 export function liveEntities(snapshot: WorldSnapshot | null): Mover[] {

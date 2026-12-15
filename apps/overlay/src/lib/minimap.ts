@@ -1,6 +1,19 @@
 // Mini-map size limits.
 
 import type { HudSettings } from '../settings/model'
+import type { GameMap } from './game'
+import type { Vec3 } from './protocol'
+import { bearingOf } from './projection'
+
+export function mapBearing(map: GameMap, matchGame: boolean): number {
+  return matchGame ? map.bearing ?? 0 : 0
+}
+
+/** A rotating map faces the player. A fixed one matches the game's own artwork. */
+export function miniBearing(map: GameMap, rotate: boolean, forward: Vec3 | null | undefined, matchGame = true): number {
+  const heading = rotate && forward ? bearingOf(map.projection, forward) : null
+  return heading ?? mapBearing(map, matchGame)
+}
 
 export const MIN_MINIMAP_SIZE = 160
 

@@ -1,5 +1,6 @@
+import { t } from '../i18n'
 import { Backpack, Check, MapPin, Navigation, Skull, Timer, Users, X, type LucideIcon } from 'lucide-react'
-import { acceptRequest, dismissRequest, hasSyncNotice, useSyncStore, type NoticeKind } from '../lib/sync/sync'
+import { acceptRequest, dismissRequest, hasSyncNotice, sharedTargetName, useSyncStore, type NoticeKind } from '../lib/sync/sync'
 import { Button } from './controls'
 
 const NOTICE_ICONS: Record<NoticeKind, { Icon: LucideIcon; color: string }> = {
@@ -24,17 +25,17 @@ export function SyncRequests() {
           <div className="flex items-start gap-2.5">
             <Users className="mt-0.5 size-4 shrink-0 text-accent" />
             <p className="min-w-0 flex-1 text-[13px] leading-snug">
-              <span className="font-semibold">{r.from}</span> wants you to track <span className="font-semibold">{r.target.name}</span>
+              {t('{{name}} wants you to track {{target}}', { name: r.from, target: sharedTargetName(r.target) })}
             </p>
-            <button className="text-ink-faint hover:text-ink" onClick={() => dismissRequest(r.id)} aria-label="Dismiss" title="Dismiss">
+            <button className="text-ink-faint hover:text-ink" onClick={() => dismissRequest(r.id)} aria-label={t('Dismiss')} title={t('Dismiss')}>
               <X className="size-4" />
             </button>
           </div>
           <div className="mt-2.5 flex gap-2 pl-6.5">
             <Button tone="primary" onClick={() => acceptRequest(r.id)}>
-              <Navigation className="size-4" /> Track
+              <Navigation className="size-4" /> {t('Track')}
             </Button>
-            <Button onClick={() => dismissRequest(r.id)}>Ignore</Button>
+            <Button onClick={() => dismissRequest(r.id)}>{t('Ignore')}</Button>
           </div>
         </div>
       ))}
@@ -57,8 +58,8 @@ export function SyncNotices() {
         <div key={r.id} className={item}>
           <Navigation className="size-4 shrink-0 text-accent" />
           <p>
-            <span className="font-semibold">{r.from}</span> wants you to track <span className="font-semibold">{r.target.name}</span>
-            <span className="text-ink-faint"> · open the map to accept</span>
+            {t('{{name}} wants you to track {{target}}', { name: r.from, target: sharedTargetName(r.target) })}
+            <span className="text-ink-faint"> {t('· open the map to accept')}</span>
           </p>
         </div>
       ))}

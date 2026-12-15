@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use game_maps_protocol::{
     PlaceInfo,
-    decode_line, encode_line_into, pipe_name, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, TeleportTarget,
+    decode_line, encode_line_into, pipe_name, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, TeleportNote, TeleportTarget,
     GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
 };
 use serde::Serialize;
@@ -224,10 +224,50 @@ pub struct AgentLog {
     pub message: String,
 }
 
+/// Grounded 2 and Subnautica 2 both report meters with Y up. Snapped destinations have no
+/// known altitude on the app side. A fresh sample is required even for a short hop.
+struct Arrival {
+    frame: u64,
+    origin: Vec3,
+    destination: Vec3,
+    snap: bool,
+}
+
+impl Arrival {
+    fn requested(snapshot: &WorldSnapshot, target: &TeleportTarget) -> Result<Self, String> {
+        let (destination, snap) = match target {
+            TeleportTarget::Position { position, snap_to_ground, .. } => (*position, *snap_to_ground),
+            TeleportTarget::Player { id } => (snapshot.others.iter().find(|p| &p.id == id).ok_or("player not found")?.position, false),
+        };
+        let origin = snapshot.local.as_ref().ok_or("not in a world")?.position;
+        if snapshot.dying || !origin.is_finite() || !destination.is_finite() {
+            return Err("Cannot travel right now. Check your character and destination.".into());
+        }
+        Ok(Self { frame: snapshot.frame, origin, destination, snap })
+    }
+
+    fn observed(&self, snapshot: &WorldSnapshot) -> bool {
+        let Some(local) = &snapshot.local else { return false };
+        if snapshot.frame <= self.frame || snapshot.dying || !local.position.is_finite() {
+            return false;
+        }
+        let mut position = local.position;
+        let mut origin = self.origin;
+        if self.snap {
+            position.y = self.destination.y;
+            origin.y = self.destination.y;
+        }
+        // A server can ignore a request even when the target is already close.
+        // Require movement, with room for the landing height and the offset beside a friend.
+        let radius = (origin.distance_sq(self.destination).sqrt() * 0.5).clamp(2.0, 5.0);
+        position.distance_sq(origin) > 0.25 * 0.25 && position.distance_sq(self.destination) <= radius * radius
+    }
+}
+
 struct Inner {
     status: LinkStatus,
     snapshot: Option<Arc<WorldSnapshot>>,
-    sender:Option<mpsc::UnboundedSender<AppMessage>>,
+    sender: Option<mpsc::UnboundedSender<AppMessage>>,
     /// Where the player was before each teleport this session (most recent last).
     teleported_from: Vec<(Vec3, WorldLayer)>,
     /// Counts the times `teleported_from` started over (another world, another session):
@@ -293,12 +333,16 @@ pub struct AgentLink {
     /// When the agent last sent something, in milliseconds after `started`.
     heard_at: AtomicU64,
     /// Each answer is the note on what the game did instead, if anything.
-    teleports: Pending<Option<String>>,
+    teleports: Pending<Option<TeleportNote>>,
+    // Both the hotkey and the map windows use the same history. A second
+    // request must not be mistaken for the first one's arrival.
+    travel: tokio::sync::Mutex<()>,
     exports: Pending<WorldExport>,
     world_maps: Pending<WorldMap>,
     paths: Pending<PathInfo>,
     route_checks: Pending<RouteCheck>,
     ground_probes: Pending<Vec<GroundPoint>>,
+    map_actions: Pending<()>,
     companion_orders: Pending<Vec<CompanionOrderOption>>,
     places: Pending<PlaceInfo>,
     companion_results: Pending<()>,
@@ -337,8 +381,8 @@ pub struct LinkConfig {
 }
 
 impl AgentLink {
-    pub fn start(app: AppHandle, config: LinkConfig) -> Arc<Self> {
-        let link = Arc::new(Self {
+    fn new() -> Self {
+        Self {
             inner: Mutex::new(Inner {
                 status: LinkStatus { state: LinkState::WaitingForGame, game_id: None, pid: None, capabilities: None, message: None },
                 snapshot: None,
@@ -357,16 +401,22 @@ impl AgentLink {
             started: Instant::now(),
             heard_at: AtomicU64::new(0),
             teleports: Pending::default(),
+            travel: tokio::sync::Mutex::new(()),
             exports: Pending::default(),
             world_maps: Pending::default(),
             paths: Pending::default(),
             route_checks: Pending::default(),
             ground_probes: Pending::default(),
+            map_actions: Pending::default(),
             companion_orders: Pending::default(),
             places: Pending::default(),
             companion_results: Pending::default(),
             next_request: AtomicU32::new(1),
-        });
+        }
+    }
+
+    pub fn start(app: AppHandle, config: LinkConfig) -> Arc<Self> {
+        let link = Arc::new(Self::new());
         let l = link.clone();
         let config = Arc::new(config);
         // The link is what everything live depends on: if it ever panics, start it again.
@@ -489,7 +539,8 @@ impl AgentLink {
 
     /// Teleports the player, remembering where they were for [`AgentLink::teleport_back`].
     /// Answers with the game's note on what it did instead of an exact teleport, if any.
-    pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<Option<String>, String> {
+    pub async fn teleport(&self, app: &AppHandle, target: TeleportTarget) -> Result<Option<TeleportNote>, String> {
+        let _travel = self.travel.try_lock().map_err(|_| "Teleport already in progress")?;
         let (from, world) = {
             let inner = lock(&self.inner);
             (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer)), inner.history_of)
@@ -511,7 +562,8 @@ impl AgentLink {
 
     /// Returns the player to where they were before their last teleport. Each call goes
     /// one teleport further back.
-    pub async fn teleport_back(&self) -> Result<Option<String>, String> {
+    pub async fn teleport_back(&self) -> Result<Option<TeleportNote>, String> {
+        let _travel = self.travel.try_lock().map_err(|_| "Teleport already in progress")?;
         let (from, world) = {
             let mut inner = lock(&self.inner);
             (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
@@ -533,11 +585,55 @@ impl AgentLink {
         lock(&self.inner).teleported_from.len()
     }
 
-    async fn send_teleport(&self, target: TeleportTarget) -> Result<Option<String>, String> {
-        if !lock(&self.inner).status.capabilities.is_some_and(|c| c.teleport) {
-            return Err("teleport is not supported for this game".into());
+    async fn send_teleport(&self, target: TeleportTarget) -> Result<Option<TeleportNote>, String> {
+        let (world, arrival) = {
+            let inner = lock(&self.inner);
+            if !inner.status.capabilities.is_some_and(|c| c.teleport) {
+                return Err("teleport is not supported for this game".into());
+            }
+            if inner.status.state != LinkState::Connected || inner.snapshot.as_ref().is_none_or(|s| s.local.is_none() || s.dying) {
+                return Err("Load your character in this world to teleport".into());
+            }
+            let guest = matches!(inner.status.game_id.as_deref(), Some("grounded-2" | "subnautica-2"))
+                && inner.snapshot.as_ref().and_then(|s| s.world.as_ref()).is_some_and(|w| w.kind == WorldKind::Joined);
+            let arrival = if guest {
+                let snapshot = inner.snapshot.as_ref().ok_or("not in a world")?;
+                Some(Arrival::requested(snapshot, &target)?)
+            } else {
+                None
+            };
+            (inner.history_of, arrival)
+        };
+        let note = self.request(&self.teleports, TELEPORT_TIMEOUT, |request_id| AppMessage::Teleport { request_id, target }).await?;
+        // A successful request or local prediction can still be reversed by the
+        // server. Wait for movement before recording the guest's Return location.
+        if let Some(arrival) = arrival {
+            let until = Instant::now() + TELEPORT_TIMEOUT;
+            let mut first_seen = None;
+            loop {
+                {
+                    let inner = lock(&self.inner);
+                    if inner.history_of != world {
+                        return Err("the map changed to another world".into());
+                    }
+                    // Let a transient prediction settle and require a second real frame.
+                    match inner.snapshot.as_deref().filter(|s| arrival.observed(s)) {
+                        Some(s) => {
+                            let (frame, since) = *first_seen.get_or_insert_with(|| (s.frame, Instant::now()));
+                            if s.frame > frame && since.elapsed() >= Duration::from_millis(150) {
+                                break;
+                            }
+                        }
+                        None => first_seen = None,
+                    }
+                }
+                if Instant::now() >= until {
+                    return Err("The game did not confirm arrival. Check your position before trying again.".into());
+                }
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
         }
-        self.request(&self.teleports, TELEPORT_TIMEOUT, |request_id| AppMessage::Teleport { request_id, target }).await
+        Ok(note)
     }
 
     /// Asks the agent to scan the loaded world for items and points of interest.
@@ -572,8 +668,14 @@ impl AgentLink {
     }
 
     /// Pings a spot the way the game does, for everyone in the world.
-    pub fn game_ping(&self, position: Vec3) -> Result<(), String> {
-        self.send(AppMessage::GamePing { position })
+    pub async fn game_ping(&self, position: Vec3) -> Result<(), String> {
+        self.request(&self.map_actions, PROBE_TIMEOUT, |request_id| AppMessage::GamePing { request_id, position }).await
+    }
+
+    pub async fn survey_resource(&self, world: String, row: Option<String>) -> Result<(), String> {
+        let loaded = self.world().filter(|w| w.id == world).ok_or("the map changed to another world")?;
+        // Reserve enough time for an old slot to clear and a new one to replicate.
+        self.request(&self.map_actions, Duration::from_secs(4), |request_id| AppMessage::SurveyResource { request_id, world: loaded.agent_id, row }).await
     }
 
     /// Sets the game's own waypoint, or clears it.
@@ -986,6 +1088,7 @@ impl AgentLink {
         self.paths.fail_all("connection closed");
         self.route_checks.fail_all("connection closed");
         self.ground_probes.fail_all("connection closed");
+        self.map_actions.fail_all("connection closed");
         self.companion_orders.fail_all("connection closed");
         self.places.fail_all("connection closed");
         self.companion_results.fail_all("connection closed");
@@ -1097,6 +1200,7 @@ impl AgentLink {
             AgentMessage::RouteCheckResult { request_id, check, error } => self.route_checks.resolve(request_id, check, error, "route check failed"),
             AgentMessage::GroundProbeResult { request_id, points, error } => self.ground_probes.resolve(request_id, points, error, "ground probe failed"),
             AgentMessage::PlaceInfoResult { request_id, place, error } => self.places.resolve(request_id, place, error, "nothing known about this place"),
+            AgentMessage::MapActionResult { request_id, error } => self.map_actions.resolve(request_id, error.is_none().then_some(()), error, "map action failed"),
             AgentMessage::CompanionOrdersResult { request_id, orders, error } => self.companion_orders.resolve(request_id, orders, error, "no orders"),
             AgentMessage::CompanionOrderResult { request_id, ok, error } => self.companion_results.resolve(request_id, ok.then_some(()), error, "order failed"),
             AgentMessage::ExportResult { request_id, export, error } => self.exports.resolve(request_id, export, error, "export failed"),
@@ -1145,7 +1249,7 @@ async fn write_messages(mut pipe: impl AsyncWrite + Unpin, mut messages: mpsc::U
 #[derive(Debug, Clone, serde::Serialize)]
 struct TeleportBack {
     error: Option<String>,
-    note: Option<String>,
+    note: Option<TeleportNote>,
 }
 
 /// Whether the loaded world went from `before` to another: not when a world the game hadn't
@@ -1162,6 +1266,137 @@ mod tests {
     use game_maps_protocol::MultiplayerSession;
 
     use super::*;
+
+    fn guest_link(game: &str) -> (Arc<AgentLink>, mpsc::UnboundedReceiver<AppMessage>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let link = Arc::new(AgentLink::new());
+        let mut s = snapshot("session:7", WorldKind::Joined, Some("party"));
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None });
+        {
+            let mut inner = lock(&link.inner);
+            inner.status = LinkStatus {
+                state: LinkState::Connected,
+                game_id: Some(game.to_owned()),
+                pid: Some(7),
+                capabilities: Some(game_maps_protocol::Capabilities { teleport: true, resource_survey: game == "grounded-2", ..Default::default() }),
+                message: None,
+            };
+            inner.world = Some(LoadedWorld { id: "park".into(), agent_id: "session:7".into() });
+            inner.snapshot = Some(Arc::new(s));
+            inner.sender = Some(tx);
+            inner.teleported_from.push((Vec3::new(42.0, 2.0, -15.0), WorldLayer::Surface));
+        }
+        (link, rx)
+    }
+
+    async fn next_guest_request(rx: &mut mpsc::UnboundedReceiver<AppMessage>) -> AppMessage {
+        tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.expect("request timed out").expect("connection closed")
+    }
+
+    fn guest_frame(link: &AgentLink, position: Vec3) {
+        let mut inner = lock(&link.inner);
+        let s = Arc::make_mut(inner.snapshot.as_mut().unwrap());
+        s.frame += 1;
+        s.local.as_mut().unwrap().position = position;
+    }
+
+    #[tokio::test]
+    async fn joined_return_waits_for_two_real_frames_and_blocks_overlapping_requests() {
+        for game in ["grounded-2", "subnautica-2"] {
+            let (link, mut rx) = guest_link(game);
+            let caller = link.clone();
+            let trip = tokio::spawn(async move { caller.teleport_back().await });
+            let AppMessage::Teleport { request_id, target: TeleportTarget::Position { position, .. } } = next_guest_request(&mut rx).await else { panic!("missing travel request") };
+            assert_eq!(position, Vec3::new(42.0, 2.0, -15.0));
+            link.teleports.resolve(request_id, Some(None), None, "");
+            guest_frame(&link, position);
+            tokio::time::sleep(Duration::from_millis(240)).await;
+            assert!(!trip.is_finished(), "one position cannot confirm the trip");
+            assert_eq!(link.teleport_back().await.unwrap_err(), "Teleport already in progress");
+            guest_frame(&link, position);
+            assert_eq!(trip.await.unwrap(), Ok(None));
+            assert_eq!(link.teleport_back_steps(), 0);
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn joined_return_keeps_history_after_a_server_correction() {
+        let (link, mut rx) = guest_link("grounded-2");
+        let caller = link.clone();
+        let trip = tokio::spawn(async move { caller.teleport_back().await });
+        let AppMessage::Teleport { request_id, target: TeleportTarget::Position { position, .. } } = next_guest_request(&mut rx).await else { panic!("missing travel request") };
+        link.teleports.resolve(request_id, Some(None), None, "");
+        guest_frame(&link, position);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        guest_frame(&link, Vec3::ZERO);
+        assert!(trip.await.unwrap().unwrap_err().contains("did not confirm arrival"));
+        assert_eq!(link.teleport_back_steps(), 1);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_different_world_never_inherits_a_pending_return() {
+        let (link, mut rx) = guest_link("subnautica-2");
+        let caller = link.clone();
+        let trip = tokio::spawn(async move { caller.teleport_back().await });
+        let AppMessage::Teleport { request_id, .. } = next_guest_request(&mut rx).await else { panic!("missing travel request") };
+        lock(&link.inner).history_of += 1;
+        link.teleports.resolve(request_id, Some(None), None, "");
+        assert_eq!(trip.await.unwrap().unwrap_err(), "the map changed to another world");
+        assert_eq!(link.teleport_back_steps(), 0);
+    }
+
+    #[tokio::test]
+    async fn surveys_use_the_agent_world_id_and_return_native_errors() {
+        let (link, mut rx) = guest_link("grounded-2");
+        assert!(link.survey_resource("old".into(), None).await.is_err());
+        assert!(rx.try_recv().is_err());
+        let caller = link.clone();
+        let request = tokio::spawn(async move { caller.survey_resource("park".into(), Some("Sap".into())).await });
+        let AppMessage::SurveyResource { request_id, world, row } = next_guest_request(&mut rx).await else { panic!("missing survey request") };
+        assert_eq!(world, "session:7");
+        assert_eq!(row.as_deref(), Some("Sap"));
+        link.map_actions.resolve(request_id, None, Some("locked".to_owned()), "");
+        assert_eq!(request.await.unwrap().unwrap_err(), "locked");
+    }
+
+    #[test]
+    fn guest_arrival_requires_a_new_snapshot_near_the_target() {
+        let mut s = snapshot("park", WorldKind::Joined, None);
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None });
+        let target = |snap| TeleportTarget::Position { position: Vec3::new(100.0, 0.0, 50.0), snap_to_ground: snap, layer: WorldLayer::Surface };
+        let exact = Arrival::requested(&s, &target(false)).unwrap();
+        let ground = Arrival::requested(&s, &target(true)).unwrap();
+        assert!(Arrival::requested(&s, &TeleportTarget::Player { id: "gone".into() }).is_err());
+        s.frame += 1;
+        assert!(!ground.observed(&s));
+        s.local.as_mut().unwrap().position = Vec3::new(100.0, -80.0, 50.0);
+        assert!(ground.observed(&s));
+        assert!(!exact.observed(&s));
+        s.local.as_mut().unwrap().position.y = 0.5;
+        assert!(exact.observed(&s));
+        s.frame = exact.frame;
+        assert!(!exact.observed(&s));
+    }
+
+    #[test]
+    fn nearby_target_needs_real_movement_from_a_live_character() {
+        let mut s = snapshot("park", WorldKind::Joined, None);
+        let target = TeleportTarget::Position { position: Vec3::new(3.0, 0.0, 0.0), snap_to_ground: true, layer: WorldLayer::Surface };
+        assert!(Arrival::requested(&s, &target).is_err());
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None });
+        let trip = Arrival::requested(&s, &target).unwrap();
+        s.frame += 1;
+        assert!(!trip.observed(&s));
+        s.local.as_mut().unwrap().position = Vec3::new(0.01, 2.0, 0.0);
+        assert!(!trip.observed(&s));
+        s.local.as_mut().unwrap().position = Vec3::new(3.0, 20.0, 0.0);
+        assert!(trip.observed(&s));
+        s.dying = true;
+        assert!(!trip.observed(&s));
+        assert!(Arrival::requested(&s, &target).is_err());
+    }
 
     #[test]
     fn a_world_turning_into_its_save_is_the_same_world() {

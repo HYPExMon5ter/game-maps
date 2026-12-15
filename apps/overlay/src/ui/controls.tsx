@@ -1,5 +1,6 @@
 // Small shared UI primitives.
 
+import { t } from '../i18n'
 import { X } from 'lucide-react'
 import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
@@ -28,7 +29,7 @@ export function IconButton({
 
 /** Consistent close button for cards, popovers and modals. */
 export function CloseButton({
-  label = 'Close',
+  label = t('Close'),
   className = '',
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label?: string }) {
@@ -212,14 +213,14 @@ export function Segmented<T extends string>({
           key={o.id}
           type="button"
           role="radio"
-          title={o.title}
+          title={o.title && t(o.title)}
           aria-checked={value === o.id}
           className={`cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
             value === o.id ? active : 'text-ink-dim hover:text-ink'
           }`}
           onClick={() => onChange(o.id)}
         >
-          {o.label}
+          {typeof o.label === 'string' ? t(o.label) : o.label}
         </button>
       ))}
     </div>

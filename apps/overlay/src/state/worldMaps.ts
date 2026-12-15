@@ -1,7 +1,10 @@
 // Generated worlds (`GameDefinition.worldMaps`): their maps are made from the running game
 // (`src-tauri/src/worldmaps.rs`), and the game's map can carry the player's pins.
 
-import { useEffect, useRef } from 'react'
+import { errorText } from '../i18n'
+import { useEffect, useRef, useState } from 'react'
+import { resourceSurvey } from '../lib/resourceSurvey'
+import { pinById } from '../lib/lookup'
 import { DEATH_PIN } from '../lib/actions'
 import { backend, events, type WorldMapReady } from '../lib/backend'
 import { logUiError } from '../lib/errors'
@@ -9,7 +12,8 @@ import { gamePinsOf } from '../lib/gamePins'
 import { resolveTracked } from '../lib/tracking'
 import { unlisten } from '../lib/unlisten'
 import { mirrorWaypoint, type MirrorInput, type MirrorState } from '../lib/gameWaypoint'
-import { loadWorldPins, worldMapBase, type Pin } from '../lib/game'
+import { useInstalledPack } from './backendState'
+import { loadWorldIcons, loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
 import { mergeGameExplored, useFogStore } from './fog'
@@ -17,6 +21,21 @@ import { selectInShownWorld, useStore } from './store'
 import { keys } from './worlds'
 import { discoveredPins, enteredDungeon, regrowthTimers } from '../lib/worldExtras'
 import type { Vec3 } from '../lib/protocol'
+
+/** One native survey slot follows the tracked harvest. Only the overlay sends
+ * commands, even with a second map window. Skip menus and other saves. */
+function useResourceSurvey() {
+  const gameId = useStore((s) => s.game?.id)
+  const enabled = useGameSetting(gameId, 'gameMap')
+  const survey = useGameSetting(gameId, 'surveyTracked')
+  const world = useStore((s) => (s.status?.state === 'connected' && s.status.capabilities?.resource_survey && s.snapshot?.local && !s.snapshot.dying && selectInShownWorld(s) && s.snapshot.world?.id === s.world.id ? s.world.id : null))
+  const row = useStore((s) => (s.tracked?.kind === 'pin' && s.status?.capabilities?.resource_survey ? pinById(s.gamePins, s.tracked.id)?.resourceRow : undefined))
+  const [select] = useState(() => resourceSurvey(backend.surveyResource, (e) => useStore.getState().notify(errorText(e), 'error')))
+  useEffect(() => () => { void select(null, null) }, [select])
+  useEffect(() => {
+    void select(world, enabled && survey ? row ?? null : null)
+  }, [select, world, row, enabled, survey])
+}
 
 /** The id prefix of the agent's live markers for the game's waypoints (Enshrouded). */
 const GAME_WAYPOINT_MARKER = 'waypoint:'
@@ -71,6 +90,7 @@ async function showWorldMap({ game_id: gameId, world_id: worldId, tiles, explore
 
 /** Shows a world's map when it's ready. Only the overlay (`record`) saves what's explored. */
 export function useWorldMaps(record: boolean) {
+  useWorldArt()
   useHiddenPins()
   useEffect(() => {
     const ready = events.worldMapReady((map) => {
@@ -78,6 +98,21 @@ export function useWorldMaps(record: boolean) {
     })
     return () => unlisten(ready)
   }, [record])
+}
+
+/** A download can finish before, during or after a world switch. Replace only the
+ * discovery symbols, without restarting the map or disturbing its current selection. */
+function useWorldArt() {
+  const gameId = useStore((s) => s.game?.worldMaps ? s.game.id : undefined)
+  const installed = useInstalledPack(gameId)
+  useEffect(() => {
+    if (!gameId || !installed) return
+    let current = true
+    void loadWorldIcons(gameId).then((icons) => {
+      if (current) useStore.getState().setWorldIcons(gameId, icons)
+    }).catch((e: unknown) => logUiError(`could not read discovery icons: ${String(e)}`))
+    return () => { current = false }
+  }, [gameId, installed])
 }
 
 /** Shows or hides silver not found with a wishbone as the option changes. */
@@ -203,10 +238,11 @@ export function useWorldExtras() {
  * leaves it as it is.
  */
 export function useGameWaypoint() {
+  useResourceSurvey()
   const gameId = useStore((s) => s.game?.id)
   const enabled = useGameSetting(gameId, 'gameMap')
   // The game's world, while it's the one shown and the player is in it.
-  const world = useStore((s) => (s.status?.capabilities?.game_waypoint && s.snapshot?.local && s.snapshot.world?.id === s.world.id ? s.snapshot.world.id : null))
+  const world = useStore((s) => (s.status?.state === 'connected' && s.status.capabilities?.game_waypoint && s.snapshot?.local && !s.snapshot.dying && selectInShownWorld(s) && s.snapshot.world?.id === s.world.id ? s.snapshot.world.id : null))
   const tracked = useStore((s) => s.tracked)
   // Rounded to the metre, so a moving target doesn't re-render every snapshot.
   const target = useStore((s) => {
@@ -266,7 +302,7 @@ export function useGameWaypoint() {
 export function useGamePins() {
   const gameId = useStore((s) => s.game?.id)
   const enabled = useGameSetting(gameId, 'gameMap')
-  const inWorld = useStore((s) => !!s.status?.capabilities?.game_map && !!s.snapshot?.world && s.snapshot.world.id === s.world.id)
+  const inWorld = useStore((s) => s.status?.state === 'connected' && !!s.status.capabilities?.game_map && !!s.snapshot?.world && selectInShownWorld(s) && s.snapshot.world.id === s.world.id)
   const pins = useStore((s) => s.user.customPins)
   useEffect(() => {
     if (!enabled || !inWorld) return

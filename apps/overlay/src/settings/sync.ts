@@ -11,6 +11,7 @@ import { unlisten } from '../lib/unlisten'
 import { getStore, setKey } from '../state/kv'
 import { readSettings, type SavedSettings, type Settings } from './model'
 import { useSettings } from './store'
+import { LANGUAGE_PACK_KEY, readLanguagePack, selectLanguage, t, type LanguagePack } from '../i18n'
 
 /** Window to window: the UI settings someone changed. */
 const EVENT = 'ui-settings'
@@ -39,6 +40,8 @@ async function load() {
   const store = await getStore()
   return Promise.all([
     store.get<SavedSettings>(STORE_KEY),
+    store.get<unknown>(LANGUAGE_PACK_KEY),
+    backend.systemLocale().catch(() => null),
     backend.appSettings(),
     backend.listGames(),
     // One switch, which stays off limits without it: no reason to go without the rest.
@@ -76,11 +79,48 @@ export async function startSettings(): Promise<() => void> {
     unlisten(...listeners)
     throw e
   }
-  const [saved, app, games, autostart] = loaded
-  const { settings, legacyHotkey } = readSettings(saved, games.map((g) => g.id))
-  useSettings.setState({ ui: received ?? settings, app: receivedApp ?? app, games, autostart })
+  const [saved, pack, locale, app, games, autostart] = loaded
+  const { settings, legacyHotkey } = readSettings(saved, games.map((g) => g.id), locale ?? navigator.language)
+  const language = async (ui: Settings, imported?: LanguagePack | null) => {
+    try {
+      await selectLanguage(ui.language, imported)
+    } catch (e) {
+      logUiError(`could not load the language: ${String(e)}`)
+    }
+    if (self !== 'launcher') return
+    void backend.setNativeText({
+      launcher: t('Open Game Maps'), map: t('Open map'), quit: t('Quit Game Maps'),
+      update: t('Update available'), now: t('Update now'), later: t('Later'),
+      prompt: t("Game Maps {{version}} is available. Install it now? Game Maps restarts when it's done.", { version: '{version}' }),
+      recovery: t('Game Maps keeps crashing and stopped restarting itself. Close it from the tray and start it again. If this keeps happening, please report it with the log files.'),
+    }).catch((e: unknown) => logUiError(`could not update desktop language: ${String(e)}`))
+  }
+  const checked = async (value: unknown) => {
+    if (value == null) return null
+    try {
+      return await readLanguagePack(value)
+    } catch (e) {
+      logUiError(`invalid saved language file: ${String(e)}`)
+      return null
+    }
+  }
+  // Imported messages live in their own key. A map resize or hotkey change
+  // should never broadcast an entire translation dictionary.
+  const store = await getStore()
+  const watchLanguage = store.onKeyChange<unknown>(LANGUAGE_PACK_KEY, (value) => void checked(value).then((imported) => language(useSettings.getState().ui, imported)))
+  listeners.push(watchLanguage)
+  // Before the settings, so nothing that waits for them is shown in English first. Again if
+  // the other window chose one meanwhile.
+  const imported = await checked(pack)
+  let shown: Settings
+  do {
+    shown = received ?? settings
+    await language(shown, imported)
+  } while (shown !== (received ?? settings))
+  useSettings.setState({ ui: shown, app: receivedApp ?? app, games, autostart })
 
   const stop = useSettings.subscribe((s, prev) => {
+    if (s.ui.language !== prev.ui.language) void language(s.ui)
     if (s.ui === prev.ui || applyingRemote) return
     save(s.ui)
     void emit(EVENT, { from: self, settings: s.ui } satisfies Changed)

@@ -37,6 +37,9 @@ import {
   type Object3D,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { NO_PADDING, type Insets } from '../lib/layout'
+import { CaveBadgeLayout, caveBadgeSize } from './caveBadges'
+import { caveViewport, frameDistance } from './caveFraming'
 import type { MeshData, MeshInfo } from '../lib/map3d'
 import type { Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
@@ -48,8 +51,10 @@ export interface PinMarker {
   position: Vec3
   /** Badge image (see `renderBadge`), shared by pins that look the same. */
   badge: string
+  color: string
+  rank: number
   found: boolean
-  selected: boolean
+  focused: boolean
 }
 
 export interface PlayerMarker {
@@ -80,20 +85,19 @@ export interface Pick {
 }
 
 /** Heights the mesh colors run between (scene y), and the floor/wall look. */
-const FLOOR_HIGH = new Color('#e8d2a8')
-const FLOOR_MID = new Color('#c4a076')
-const FLOOR_LOW = new Color('#74aebb')
-const WALL = new Color('#7a6f66')
+const FLOOR_HIGH = new Color('#f3d298')
+const FLOOR_MID = new Color('#ce9866')
+const FLOOR_LOW = new Color('#629da8')
+const WALL = new Color('#506274')
 /** Meters between the floors' contour lines (as on the 2D map). */
 const CONTOUR_STEP = 2.5
 const BACKGROUND = '#0d1116'
 
 /** Badge size on screen (CSS pixels), as on the 2D map at mid zoom. */
 const PIN_PX = 26
-const SELECTED_PX = 36
 const PLAYER_PX = 34
 const FRIEND_PX = 16
-const TARGET_PX = 40
+const TARGET_PADDING = 6
 /** How steeply a cave picked from the list is shown (radians from straight down). */
 const FRAME_TILT = 0.75
 /** Camera distance factor per zoom key step. */
@@ -158,23 +162,27 @@ const fragmentShader = /* glsl */ `
     // Where the two differ a lot (a box's corner, a step) the edge stays sharp.
     vec3 smoothed = normalize(vNormal);
     if (dot(smoothed, face) < 0.0) smoothed = -smoothed;
-    vec3 n = dot(smoothed, face) > 0.7 ? smoothed : face;
+    vec3 n = normalize(mix(face, smoothed, smoothstep(0.62, 0.92, dot(smoothed, face))));
     // Height colors everything, walls included, so levels read from any angle.
     float t = clamp((vWorld.y - uLow) / max(uHigh - uLow, 1.0), 0.0, 1.0);
     vec3 heightColor = t > 0.5 ? mix(uFloorMid, uFloorHigh, t * 2.0 - 1.0) : mix(uFloorLow, uFloorMid, t * 2.0);
     float floorness = smoothstep(0.45, 0.8, n.y);
     // Walls a shade darker than the floors they rise from.
-    vec3 base = mix(mix(uWall, heightColor, 0.7), heightColor, floorness);
+    vec3 base = mix(mix(uWall, heightColor, 0.42), heightColor, floorness);
     // Contour lines on the floors, every few meters, as on the 2D map.
     float d = abs(fract(vWorld.y / CONTOUR + 0.5) - 0.5) * CONTOUR;
     float w = max(fwidth(vWorld.y), 0.02);
-    base *= 1.0 - 0.22 * floorness * (1.0 - smoothstep(w * 0.6, w * 1.6, d));
-    float key = max(dot(n, normalize(vec3(0.35, 0.85, 0.4))), 0.0);
-    float fill = max(dot(n, normalize(vec3(-0.5, 0.3, -0.6))), 0.0);
-    float light = 0.5 + 0.45 * key + 0.15 * fill;
-    // Faces just under the cut are lit a little, so the cut edge reads.
-    float edge = 1.0 - smoothstep(0.0, 0.6, uClip - vWorld.y);
-    gl_FragColor = vec4(base * light + edge * 0.18, 1.0);
+    // Fade subpixel contours before they merge into dark bands in the overview.
+    float contour = (1.0 - smoothstep(w * 0.25, w * 1.1, d)) * (1.0 - smoothstep(0.18, 0.5, w / CONTOUR));
+    base *= 1.0 - 0.33 * floorness * contour;
+    // Separate the floor, rock faces and cut edge in the same pass. The
+    // uniforms are linear Three.js colors, converted to display space once.
+    float key = max(dot(n, normalize(vec3(0.65, 0.8, 0.4))), 0.0);
+    float fill = max(dot(n, normalize(vec3(-0.45, 0.16, -0.7))), 0.0);
+    vec3 light = vec3(0.28, 0.31, 0.36) + 0.13 * n.y + vec3(0.78, 0.73, 0.65) * key + vec3(0.14, 0.19, 0.25) * fill;
+    float edge = 1.0 - smoothstep(0.0, max(0.3, w), uClip - vWorld.y);
+    gl_FragColor = vec4(base * light + edge * vec3(0.28, 0.31, 0.33), 1.0);
+    #include <colorspace_fragment>
   }
 `
 
@@ -215,6 +223,13 @@ function axesMatrix(p: Projection): Matrix4 {
   return m
 }
 
+interface CavePin {
+  sprite: Sprite
+  badge: SpriteMaterial
+  dot: SpriteMaterial
+  focused: boolean
+}
+
 interface LoadedMesh {
   info: MeshInfo
   mesh: Mesh<BufferGeometry, ShaderMaterial>
@@ -228,6 +243,8 @@ export class Cave3D {
   #renderer: WebGLRenderer
   #scene = new Scene()
   #camera = new PerspectiveCamera(45, 1, 0.5, 12000)
+  #insets = NO_PADDING
+  #view = { x: 1, y: 1 }
   #controls: OrbitControls
   #projection: Projection
   #axes: Matrix4
@@ -238,10 +255,16 @@ export class Cave3D {
   #textures = new Map<string, Texture>()
   /** Pin materials, shared by the pins that look the same. */
   #pinMaterials = new Map<string, SpriteMaterial>()
-  #pins = new Map<string, { sprite: Sprite; key: string; px: number }>()
+  #pins = new Map<string, CavePin>()
+  #layout = new CaveBadgeLayout()
+  #layoutDirty = true
+  #pinSize = 1
+  #focusSize = 1
+  #declutter = true
   #players = new Map<string, { dot: Sprite; label: Sprite; key: string }>()
   #local: { arrow: Sprite; heading: number | null; drawn: boolean } | null = null
   #target: Sprite | null = null
+  #targetPx = PIN_PX + TARGET_PADDING
   /** The route's tubes, by what they show. */
   #route = new Map<string, Mesh<TubeGeometry, MeshBasicMaterial>>()
   #ground: Mesh | null = null
@@ -275,7 +298,10 @@ export class Cave3D {
     c.minDistance = 4
     c.maxDistance = 3000
     c.keys = { LEFT: '', UP: '', RIGHT: '', BOTTOM: '' }
-    c.addEventListener('change', () => this.requestRender())
+    c.addEventListener('change', () => {
+      this.#layoutDirty = true
+      this.requestRender()
+    })
     c.addEventListener('start', () => this.#handlers.interact?.())
     c.addEventListener('end', () => this.#handlers.moveEnd?.())
     this.#controls = c
@@ -303,13 +329,17 @@ export class Cave3D {
     return out
   }
 
+  setInsets(insets: Insets) {
+    this.#insets = insets
+    this.resize(this.canvas.clientWidth, this.canvas.clientHeight)
+  }
+
   resize(width: number, height: number) {
     if (width <= 0 || height <= 0) return
     this.#renderer.setSize(width, height, false)
     this.canvas.style.width = `${width}px`
     this.canvas.style.height = `${height}px`
-    this.#camera.aspect = width / height
-    this.#camera.updateProjectionMatrix()
+    this.#view = caveViewport(this.#camera, width, height, this.#insets)
     this.#rescaleMarkers()
     this.requestRender()
   }
@@ -422,7 +452,7 @@ export class Cave3D {
     this.#clip = clip
     for (const m of this.#meshes.values()) m.mesh.material.uniforms.uClip.value = clip
     for (const w of this.#water.values()) w.material.uniforms.uClip.value = clip
-    for (const p of this.#pins.values()) p.sprite.visible = p.sprite.position.y <= clip + 1
+    this.#layoutDirty = true
     this.requestRender()
   }
 
@@ -434,8 +464,8 @@ export class Cave3D {
     const a = this.toScene({ x: info.min[0], y: info.min[1], z: info.min[2] })
     const b = this.toScene({ x: info.max[0], y: info.max[1], z: info.max[2] })
     const center = a.clone().add(b).multiplyScalar(0.5)
-    const radius = a.distanceTo(b) / 2
-    this.lookAt(center, Math.max(radius * 1.4, 40), FRAME_TILT)
+    const d = frameDistance(a, b, FRAME_TILT, this.#controls.getAzimuthalAngle(), this.#view)
+    this.lookAt(center, d, FRAME_TILT)
   }
 
   /**
@@ -502,7 +532,7 @@ export class Cave3D {
 
   /** Sets the badge images pins refer to (by badge key). */
   setBadge(key: string, image: ImageData) {
-    if (this.#textures.has(key)) return
+    if (this.#disposed || this.#textures.has(key)) return
     const canvas = document.createElement('canvas')
     canvas.width = image.width
     canvas.height = image.height
@@ -512,53 +542,52 @@ export class Cave3D {
     this.#textures.set(key, t)
   }
 
-  setPins(pins: PinMarker[]) {
-    const seen = new Set<string>()
-    let changed = false
-    for (const p of pins) {
+  setPins(pins: PinMarker[], size: number, focusSize: number, declutter: boolean) {
+    this.#pinSize = size
+    this.#focusSize = focusSize
+    this.#declutter = declutter
+    const next = new Map<string, CavePin>()
+    for (const p of [...pins].sort((a, b) => Number(b.focused) - Number(a.focused) || Number(a.found) - Number(b.found) || a.rank - b.rank)) {
       const texture = this.#textures.get(p.badge)
       if (!texture) continue
-      seen.add(p.id)
-      const key = `${p.badge}|${p.found}|${p.selected}`
-      let entry = this.#pins.get(p.id)
-      if (!entry) {
-        const sprite = new Sprite(this.#pinMaterial(key, texture, p))
-        sprite.userData = { kind: 'pin', id: p.id, name: p.name }
-        sprite.center.set(0.5, 0.5)
-        this.#scene.add(sprite)
-        entry = { sprite, key: '', px: PIN_PX }
-        this.#pins.set(p.id, entry)
-        changed = true
-      }
-      const s = entry.sprite
-      const at = this.toScene(p.position)
-      at.y += 0.8
-      if (s.position.distanceToSquared(at) > 1e-6) {
-        s.position.copy(at)
-        changed = true
-      }
-      s.userData.name = p.name
-      if (entry.key !== key) {
-        s.material = this.#pinMaterial(key, texture, p)
-        s.renderOrder = p.selected ? 10 : 2
-        entry.px = p.selected ? SELECTED_PX : PIN_PX
-        entry.key = key
-        this.#scaleSprite(s, entry.px)
-        changed = true
-      }
-      const visible = s.position.y <= this.#clip + 1
-      if (s.visible !== visible) {
-        s.visible = visible
-        changed = true
-      }
+      const badge = this.#pinMaterial(`${p.badge}|${p.found}|${p.focused}`, texture, p)
+      const dotKey = `dot:${p.color}`
+      const dot = this.#pinMaterial(`${dotKey}|${p.found}`, this.#texture(dotKey, () => dotCanvas(p.color)), p)
+      const sprite = this.#pins.get(p.id)?.sprite ?? new Sprite(badge)
+      sprite.userData = { kind: 'pin', id: p.id, name: p.name }
+      sprite.position.copy(this.toScene(p.position))
+      if (!sprite.parent) this.#scene.add(sprite)
+      next.set(p.id, { sprite, badge, dot, focused: p.focused })
     }
-    for (const [id, e] of this.#pins) {
-      if (seen.has(id)) continue
-      this.#scene.remove(e.sprite)
-      this.#pins.delete(id)
-      changed = true
+    for (const [id, entry] of this.#pins) if (!next.has(id)) this.#scene.remove(entry.sprite)
+    this.#pins = next
+    this.#layoutDirty = true
+    this.requestRender()
+  }
+
+  #layoutPins() {
+    this.#layoutDirty = false
+    const camera = this.#camera
+    camera.updateMatrixWorld()
+    const halfW = this.canvas.clientWidth / 2
+    const halfH = this.canvas.clientHeight / 2
+    const px = caveBadgeSize(halfH * camera.projectionMatrix.elements[5] / this.distance, this.#pinSize, this.#focusSize)
+    this.#targetPx = px.focused + TARGET_PADDING
+    if (this.#target) this.#scaleSprite(this.#target, this.#targetPx)
+    const screen = new Vector3()
+    this.#layout.clear()
+    for (const { sprite, badge, dot, focused } of this.#pins.values()) {
+      const size = focused ? px.focused : px.badge
+      screen.copy(sprite.position).project(camera)
+      const x = screen.x * halfW
+      const y = screen.y * halfH
+      sprite.visible = sprite.position.y <= this.#clip && Math.abs(screen.z) <= 1 && Math.abs(x) <= halfW + size && Math.abs(y) <= halfH + size
+      if (!sprite.visible) continue
+      const full = !this.#declutter || this.#layout.place(x, y, size, focused)
+      sprite.material = full ? badge : dot
+      sprite.renderOrder = focused ? 10 : full ? 3 : 2
+      this.#scaleSprite(sprite, full ? size : px.dot)
     }
-    if (changed) this.requestRender()
   }
 
   #pinMaterial(key: string, map: Texture, look: PinMarker): SpriteMaterial {
@@ -569,9 +598,9 @@ export class Cave3D {
         sizeAttenuation: false,
         transparent: true,
         depthWrite: false,
-        opacity: look.found ? 0.45 : 1,
-        // Pins hidden by rock still show, faintly; the selected one always shows.
-        depthTest: !look.selected,
+        opacity: look.found && !look.focused ? 0.45 : 1,
+        // Cut away whole pins in the layout pass. Rock faces must not slice a clickable badge in half.
+        depthTest: false,
       })
       this.#pinMaterials.set(key, m)
     }
@@ -612,7 +641,7 @@ export class Cave3D {
   /** Rings what's tracked, through rock too (a spot picked on the map has no pin). */
   setTarget(position: Vec3 | null) {
     if (!position) {
-      if (this.#target) {
+      if (this.#target?.visible) {
         this.#target.visible = false
         this.requestRender()
       }
@@ -621,7 +650,7 @@ export class Cave3D {
     if (!this.#target) {
       const ring = new Sprite(new SpriteMaterial({ map: this.#texture('target', ringCanvas), sizeAttenuation: false, depthTest: false, transparent: true }))
       ring.renderOrder = 12
-      this.#scaleSprite(ring, TARGET_PX)
+      this.#scaleSprite(ring, this.#targetPx)
       this.#scene.add(ring)
       this.#target = ring
     }
@@ -774,13 +803,13 @@ export class Cave3D {
   }
 
   #rescaleMarkers() {
-    for (const e of this.#pins.values()) this.#scaleSprite(e.sprite, e.px)
+    this.#layoutDirty = true
     for (const e of this.#players.values()) {
       this.#scaleSprite(e.dot, FRIEND_PX)
       this.#scaleLabel(e.label)
     }
     if (this.#local) this.#scaleSprite(this.#local.arrow, PLAYER_PX)
-    if (this.#target) this.#scaleSprite(this.#target, TARGET_PX)
+    if (this.#target) this.#scaleSprite(this.#target, this.#targetPx)
   }
 
   // --- picking -----------------------------------------------------------------------
@@ -794,7 +823,10 @@ export class Cave3D {
       if (this.#local) sprites.push(this.#local.arrow)
       for (const e of this.#players.values()) sprites.push(e.dot)
       for (const e of this.#pins.values()) if (e.sprite.visible) sprites.push(e.sprite)
-      const hit = this.#raycaster.intersectObjects(sprites, false)[0]
+      // The top badge wins. Raycaster already puts nearer objects first within a layer.
+      const hits = this.#raycaster.intersectObjects(sprites, false)
+      let hit = hits[0]
+      for (const h of hits) if (h.object.renderOrder > hit.object.renderOrder) hit = h
       if (hit) {
         const d = hit.object.userData as { kind: Pick['kind']; id?: string }
         return { kind: d.kind, id: d.id, position: this.toWorld(hit.object.position) }
@@ -825,6 +857,7 @@ export class Cave3D {
   }
 
   #draw() {
+    if (this.#layoutDirty) this.#layoutPins()
     if (this.#local) {
       // The arrow points the player's way on screen: their heading less the camera's.
       const toCamera = this.#camera.position.clone().sub(this.#controls.target)

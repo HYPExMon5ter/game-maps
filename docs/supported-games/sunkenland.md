@@ -17,7 +17,7 @@ marks everyone in the world can see.**
 
 | | |
 |---|---|
-| **Map** | The whole sea and every island, built from the game's own files |
+| **Map** | The sea and islands, with optional 3D terrain and 49 location previews |
 | **Pins** | About 1,400: locations, traders, ores, research, crates, fish and more |
 | **Live location** | You, other players, your crew, nearby enemies and enemy ships |
 | **Teleport** | Anywhere on the map |
@@ -36,6 +36,10 @@ Places you discover in the game are marked found by themselves.
 <img src="../images/sunkenland/island.png" alt="A Sunkenland location's details" width="220" align="right">
 
 ## What's on an island
+
+Click a location to see an overhead view of the site, even with the game closed.
+Click the picture to enlarge it. Resource and supply pins can also show the
+matching item image. Choose **3D** to see the terrain and seabed in relief.
 
 Click a location's pin while connected for its level, how much of it you've scavenged, and
 the loot, plants and minerals the game lists there. Key finds are crossed off as they're

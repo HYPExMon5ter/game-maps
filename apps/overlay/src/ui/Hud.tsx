@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { HUD_MARGIN, hudSize } from '../lib/hudLayout'
 import { anchoredRect } from '../lib/layout'
 import { useWindowSize } from '../lib/uiScale'
@@ -10,7 +11,7 @@ import { Waypoint } from './Waypoint'
 import { ArrowUp } from 'lucide-react'
 import { windRotation } from '../lib/environment'
 import { useStatusLine } from './useStatusLine'
-import { bearingOf } from '../lib/projection'
+import { miniBearing } from '../lib/minimap'
 import { DangerAlert, FriendMarkers, PingMarkers } from './OverGame'
 import { useObscured, useOverGame } from '../lib/overGame'
 import { useGameHud, useSettings } from '../settings/store'
@@ -68,13 +69,13 @@ function WindArrow({ active }: { active: boolean }) {
     const wind = s.snapshot?.environment?.wind
     if (!wind) return null
     const forward = s.snapshot?.local?.forward
-    const heading = rotate && map && forward ? (bearingOf(map.projection, forward) ?? 0) : 0
+    const heading = map ? miniBearing(map, rotate, forward) : 0
     return Math.round(windRotation(wind.degrees, heading) / 3) * 3
   })
   const strength = useStoreWhile(active, (s) => s.snapshot?.environment?.wind?.strength ?? 0)
   if (rotation === null) return null
   return (
-    <div className="absolute left-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-black/55" title={`Wind ${strength}%`}>
+    <div className="absolute left-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-black/55" title={t('Wind {{strength}}%', { strength })}>
       <ArrowUp className="size-4 text-white" style={{ transform: `rotate(${rotation}deg)`, opacity: 0.45 + strength / 180 }} strokeWidth={2.5} />
     </div>
   )
@@ -92,7 +93,7 @@ function HudPanel({ tracking, active }: { tracking: boolean; active: boolean }) 
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-[22px] shadow-xl ring-2 ring-white/20">
           <MapView variant="mini" />
           {!hasLocation && (
-            <div className="absolute inset-0 grid place-items-center bg-black/45 text-[12px] text-ink-dim">Waiting for location…</div>
+            <div className="absolute inset-0 grid place-items-center bg-black/45 text-[12px] text-ink-dim">{t('Waiting for location…')}</div>
           )}
           <WindArrow active={active} />
           {hud.clock && environment && (

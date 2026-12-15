@@ -1,0 +1,169 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { filterGroups } from './filters'
+import { loadGame, withFriendsCategory, withIconAliases, type GameDefinition, type Pin } from './game'
+import { glyphUrl } from './glyphs'
+import { KIND_ICONS, withKindIcons, worldIcon } from './kindIcons'
+import { toLngLat, toWorld } from './projection'
+import { languageTemplate } from '../i18n'
+import { EMPTY_SESSION, EMPTY_USER_DATA, useStore } from '../state/store'
+import { DEFAULT_WORLD_INFO, EMPTY_INDEX } from '../state/worlds'
+
+// Only checked-in definitions and pins. CI and contributors do not need Steam,
+// local game assets, or any generated worlds to run these checks.
+const definitions = import.meta.glob<GameDefinition>('../../../../games/*/game.json', { import: 'default', eager: true })
+const files = import.meta.glob<string>('../../../../games/*/pins.json', { query: '?raw', import: 'default', eager: true })
+const { messages } = await languageTemplate('en')
+
+describe('map pack loading', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('defers category artwork until the pack is installed, even for older maps', async () => {
+    const definition = Object.values(definitions).find((g) => g.id === 'sunkenland')!
+    const island = definition.categories.find((category) => category.icon === 'game:Island')!
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.endsWith('/game.json') ? definition : { pins: [] }))
+    const waiting = await loadGame(definition.id, false)
+    const installed = await loadGame(definition.id, true)
+    expect(waiting.game.categories.some((category) => category.icon.startsWith('game:'))).toBe(false)
+    expect(installed.game.categories.find((category) => category.id === island.id)?.icon).toBe('game:Island')
+  })
+
+  it('waits for an install before requesting optional files, then loads the pack without restarting', async () => {
+    const definition = Object.values(definitions).find((g) => g.id === 'grounded-2')!
+    const { projection, tiles } = definition.maps[0]
+    const category = definition.categories.find((c) => c.id === 'lab')!
+    const higher = tiles.maxNativeZoom + 1
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('/game.json')) return Response.json(definition)
+      if (url.endsWith('/pins.json')) return Response.json({
+        categoryIcons: { [category.id]: 'game:T_UI_MapMarker_Lab' },
+        pins: [{ id: 'example', name: 'Marker', category: category.id }],
+      })
+      if (url.endsWith('/tiles/tiles.json')) return Response.json({
+        surface: { ...tiles, ...projection, maxNativeZoom: higher },
+      })
+      throw new Error(url)
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const waiting = await loadGame(definition.id, false)
+    expect(waiting.game.pendingPack).toBe(true)
+    expect(waiting.pins).toEqual([])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const loaded = await loadGame(definition.id, true)
+    expect(loaded.game.pendingPack).toBeFalsy()
+    expect(loaded.game.maps[0].tiles.maxNativeZoom).toBe(higher)
+    expect(loaded.game.categories.find((c) => c.id === category.id)?.icon).toBe('game:T_UI_MapMarker_Lab')
+    expect(loaded.pins.map((p) => p.id)).toEqual(['example'])
+    expect(waiting.game.categories.find((c) => c.id === category.id)?.icon).toBe(category.icon)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('generated world art', () => {
+  const discovery = (name: string, icon?: string): Pin => ({
+    id: name, name, category: 'berries', icon, position: { x: 1, y: 2, z: 3 }, layer: 'surface',
+  })
+
+  it('updates open discoveries without changing worlds or resetting the view', () => {
+    const game = Object.values(definitions).find((g) => g.id === 'valheim')!
+    const { setGame, setWorld, setWorldIcons, setWorldMap, selectPin } = useStore.getState()
+    setGame(game, [discovery('Raspberries')], EMPTY_USER_DATA, DEFAULT_WORLD_INFO, EMPTY_INDEX, EMPTY_SESSION, true)
+    selectPin('Raspberries')
+    const before = useStore.getState()
+    const art = { Raspberries: 'game:item-raspberry', Blueberries: 'game:item-blueberries' }
+    setWorldIcons(game.id, art)
+    const after = useStore.getState()
+    expect(after.game).toBe(before.game)
+    expect(after.map).toBe(before.map)
+    expect(after.worldMapVersion).toBe(before.worldMapVersion)
+    expect(after.selectedPinId).toBe('Raspberries')
+    expect(before.gamePins[0].icon).toBe('builtin:grape')
+    expect(after.gamePins[0].icon).toBe(art.Raspberries)
+    setWorld({ ...DEFAULT_WORLD_INFO, id: 'other' }, EMPTY_INDEX, EMPTY_USER_DATA, EMPTY_SESSION, [discovery('Blueberries')])
+    expect(useStore.getState().gamePins[0].icon).toBe(art.Blueberries)
+    setWorldMap([discovery('Raspberries')], false)
+    const refreshed = useStore.getState()
+    expect(refreshed.gamePins[0].icon).toBe(art.Raspberries)
+    setWorldIcons('stranded-deep', {})
+    expect(useStore.getState()).toBe(refreshed)
+    setWorldIcons(game.id, {})
+    expect(useStore.getState().gamePins[0].icon).toBe('builtin:grape')
+  })
+
+  it('rejects paths and values that would coerce to a valid inventory icon', () => {
+    for (const icon of [null, ['game:item-berry'], {}, 'game:item-../path', 'user:file.png', 'builtin:map']) {
+      expect(worldIcon(icon)).toBe(false)
+    }
+  })
+
+  it('uses item pictures only for exact native names and falls back without a pack', () => {
+    const native = { Raspberries: 'game:item-raspberry', Blueberries: 'game:item-../other' }
+    const pins = withKindIcons('valheim', [discovery('Raspberries'), discovery('Blueberries'), discovery('Raspberries', 'user:mine.png')], native)
+    expect(pins.map((p) => p.icon)).toEqual(['game:item-raspberry', 'builtin:blueberry', 'user:mine.png'])
+    expect(withKindIcons('valheim', [discovery('Raspberries')])[0].icon).toBe('builtin:grape')
+  })
+})
+
+describe.each(Object.entries(definitions).map(([path, game]) => [game.id, game, path] as const))('%s map data', (id, definition, path) => {
+  const game = withFriendsCategory(definition)
+  const raw = files[path.replace(/game\.json$/, 'pins.json')]
+  const shipped: Pin[] = raw ? JSON.parse(raw).pins : []
+  const pins = withKindIcons(id, withIconAliases(shipped, game.iconAliases))
+
+  it('has a translation key for every legend and named location', () => {
+    const labels = new Set<string>()
+    const add = (label?: string) => {
+      if (label && /[A-Za-z]/.test(label)) labels.add(label)
+    }
+    add(game.bagName)
+    add(game.checklistName)
+    for (const item of [...game.categories, ...game.maps, ...(game.biomes ?? []), ...(game.groups ?? [])]) add(item.name)
+    for (const entry of game.checklist ?? []) {
+      add(entry.name)
+      add(entry.note)
+    }
+    for (const map of game.maps) for (const area of map.areas ?? []) {
+      add(area.name)
+      add(area.travelWarning)
+    }
+    for (const pin of pins) {
+      add(pin.name)
+      for (const line of pin.description?.split('\n') ?? []) {
+        if (/^(?:Underwater, \d+ m deep|Scan \d+ to unlock|Level \d+)$/.test(line)) continue
+        const items = /^(?:Drops |Teaches: |Contains: )(.+)$/.exec(line)
+        if (items) items[1].split(', ').forEach(add)
+        else add(line)
+      }
+    }
+    expect([...labels].filter((key) => !Object.hasOwn(messages, key))).toEqual([])
+  })
+
+  it('keeps saved ids unique and gives every resource filter its own usable symbol', () => {
+    expect(Boolean(raw)).toBe(!game.worldMaps)
+    expect(new Set(shipped.map((p) => p.id)).size).toBe(shipped.length)
+    expect(new Set(game.categories.map((c) => c.icon)).size).toBe(game.categories.length)
+    const symbols = new Set([...game.categories.map((c) => c.icon), ...Object.values(KIND_ICONS[id] ?? {}), ...pins.flatMap((p) => p.icon ?? [])])
+    for (const ref of symbols) if (ref.startsWith('builtin:')) expect(glyphUrl(ref.slice(8)), ref).toBeTruthy()
+    const groups = filterGroups(game, pins, new Set())
+    for (const category of game.categories.filter((c) => c.split)) {
+      const items = groups.flatMap((g) => g.items).filter((item) => item.category === category && item.total)
+      const icons = items.map((item) => item.icon ?? category.icon)
+      expect(new Set(icons).size, category.name).toBe(items.length)
+    }
+  })
+
+  it('keeps every location in a named area when a map offers separate views', () => {
+    for (const map of game.maps) {
+      if (!map.areas) continue
+      const { east, north, up } = map.projection
+      const missing = pins.filter(({ position: p }) => !map.areas?.some((a) => p[east] >= a.minEast && p[east] <= a.maxEast && p[north] >= a.minNorth && p[north] <= a.maxNorth))
+      expect(missing.map((p) => p.id)).toEqual([])
+      for (const area of map.areas) {
+        const p = pins.find(({ position: p }) => p[east] >= area.minEast && p[east] <= area.maxEast && p[north] >= area.minNorth && p[north] <= area.maxNorth)!.position
+        const result = toWorld(map.projection, toLngLat(map.projection, p), p[up])
+        expect(result[east]).toBeCloseTo(p[east], 6)
+        expect(result[north]).toBeCloseTo(p[north], 6)
+        expect(result[up]).toBe(p[up])
+      }
+    }
+  })
+})

@@ -65,7 +65,7 @@
   ],
   "categories": [
     { "id": "spire", "name": "Ancient Spires", "color": "#4dd0e1", "icon": "builtin:flag", "shape": "hexagon", "visible": true, "visitInside": true },
-    { "id": "fast-travel", "name": "Fast Travel Points", "color": "#26c6da", "icon": "builtin:pin", "shape": "hexagon", "visible": true, "visitInside": true },
+    { "id": "fast-travel", "name": "Fast Travel Points", "color": "#26c6da", "icon": "builtin:move-up-right", "shape": "hexagon", "visible": true, "visitInside": true },
     { "id": "flame-shrine", "name": "Flame Sanctums & Shrines", "color": "#ff8a65", "icon": "game:mapmarker_flame_essence", "visible": true, "split": true },
     { "id": "obelisk", "name": "Ancient Obelisks", "color": "#b39ddb", "icon": "builtin:book", "visible": true },
     { "id": "gem-forge", "name": "Gem Forges", "color": "#f06292", "icon": "builtin:gem", "visible": true },

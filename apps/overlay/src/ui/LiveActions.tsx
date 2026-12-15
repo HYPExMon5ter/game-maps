@@ -1,8 +1,9 @@
 // Actions on a live entity (player, companion, live marker), the same everywhere they
 // appear: Track, Follow, Teleport — the order pins use too (Track, Teleport, ...).
 
+import { t } from '../i18n'
 import { Crosshair, Navigation, Zap } from 'lucide-react'
-import { teleportToPlayer } from '../lib/actions'
+import { teleportToLive } from '../lib/actions'
 import type { Mover } from '../lib/movers'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { useStore } from '../state/store'
@@ -17,15 +18,15 @@ export function LiveActions({ entity, compact = false }: { entity: Pick<Mover, '
   const { setTracked, setFollow } = useStore.getState()
   const size = compact ? 'size-3.5' : 'size-4'
   const button = compact ? '!px-2' : ''
-  const label = (text: string) => (compact ? null : ` ${text}`)
+  const label = (text: string) => (compact ? null : ` ${t(text)}`)
 
   return (
     <>
       <Button
         tone={isTracked ? 'primary' : 'default'}
         className={button}
-        title={isTracked ? 'Stop tracking' : 'Track: point the compass and waypoint at them while you play'}
-        aria-label={isTracked ? 'Stop tracking' : 'Track'}
+        title={isTracked ? t('Stop tracking') : t('Track: point the compass and waypoint at them while you play')}
+        aria-label={isTracked ? t('Stop tracking') : t('Track')}
         onClick={() => setTracked(isTracked ? null : { kind: 'live', id: entity.id })}
       >
         <Navigation className={size} />
@@ -34,8 +35,8 @@ export function LiveActions({ entity, compact = false }: { entity: Pick<Mover, '
       <Button
         tone={isFollowed ? 'primary' : 'default'}
         className={button}
-        title={isFollowed ? 'Stop following' : 'Follow: keep the map centered on them'}
-        aria-label={isFollowed ? 'Stop following' : 'Follow'}
+        title={isFollowed ? t('Stop following') : t('Follow: keep the map centered on them')}
+        aria-label={isFollowed ? t('Stop following') : t('Follow')}
         onClick={() => setFollow(isFollowed ? null : entity.id)}
       >
         <Crosshair className={size} />
@@ -45,9 +46,9 @@ export function LiveActions({ entity, compact = false }: { entity: Pick<Mover, '
         <Button
           className={button}
           disabled={!canTeleport}
-          title={canTeleport ? `Teleport to ${entity.name}` : 'Teleport needs the game running'}
-          aria-label={`Teleport to ${entity.name}`}
-          onClick={() => teleportToPlayer(entity.id, entity.name)}
+          title={canTeleport ? t('Teleport to {{name}}', { name: entity.name }) : t('Load your character in this world to teleport')}
+          aria-label={t('Teleport to {{name}}', { name: entity.name })}
+          onClick={() => teleportToLive(entity.id, entity.name)}
         >
           <Zap className={size} />
           {label('Teleport')}

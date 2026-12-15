@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -21,14 +22,14 @@ const STEP_NOW_METERS = 3
 function stepText(step: RouteStep, units: Units, unitsPerMeter: number): string {
   const what =
     step.move === 'rope'
-      ? `Climb ${step.rise >= 0 ? 'up' : 'down'} the rope`
+      ? step.rise >= 0 ? t('Climb up the rope') : t('Climb down the rope')
       : step.move === 'zipline'
-        ? 'Ride the zipline'
+        ? t('Ride the zipline')
         : step.move === 'dive'
-          ? `Dive ${formatDistance(step.length / unitsPerMeter, units)} underwater`
-          : 'Swim'
+          ? t('Dive {{distance}} underwater', { distance: formatDistance(step.length / unitsPerMeter, units) })
+          : t('Swim')
   const at = step.at / unitsPerMeter
-  return `${what} ${at < STEP_NOW_METERS ? 'now' : `in ${formatDistance(at, units)}`}`
+  return at < STEP_NOW_METERS ? t('{{action}} now', { action: what }) : t('{{action}} in {{distance}}', { action: what, distance: formatDistance(at, units) })
 }
 
 type State = ReturnType<typeof useStore.getState>
@@ -122,23 +123,23 @@ export function Compass({ compact = false, interactive = true, active = true }: 
         ) : (
           <span className="text-[10px] text-ink-faint">…</span>
         )}
-        {north && <span className="absolute -top-0.5 text-[9px] font-bold text-ink-faint">N</span>}
+        {north && <span className="absolute -top-0.5 text-[9px] font-bold text-ink-faint">{t('N')}</span>}
       </div>
       <div className="min-w-0">
         <div className={`truncate font-semibold ${compact ? 'max-w-[150px] text-[13px]' : 'max-w-[200px] text-[15px]'}`}>{name}</div>
         <div className="flex items-center gap-2 text-[12px] text-ink-dim">
           {state === 'waiting' ? (
-            'Waiting for location…'
+            t('Waiting for location…')
           ) : state === 'lost' ? (
-            'Target unavailable'
+            t('Target unavailable')
           ) : nearby ? (
-            'You are here'
+            t('You are here')
           ) : (
             <>
               <span className="tabular-nums">{distance}</span>
               {walk && (
-                <span className="tabular-nums text-ink-faint" title="Along the route">
-                  {walk} by route
+                <span className="tabular-nums text-ink-faint" title={t('Along the route')}>
+                  {walk} {t('by route')}
                 </span>
               )}
               {climb && (
@@ -159,13 +160,13 @@ export function Compass({ compact = false, interactive = true, active = true }: 
         {short && (
           <div
             className="text-[11px] text-ink-faint"
-            title={viaEntrance ? 'The route leads to the way in; inside, it carries on from there' : "There's no walking route the rest of the way: it may take a climb, a rope or a jump"}
+            title={viaEntrance ? t('The route leads to the way in; inside, it carries on from there') : t('There\'s no walking route the rest of the way: it may take a climb, a rope or a jump')}
           >
-            {viaEntrance ? 'Via the cave entrance' : 'Route ends short of it'}
+            {viaEntrance ? t('Via the cave entrance') : t('Route ends short of it')}
           </div>
         )}
       </div>
-      {interactive && <CloseButton className="-mr-1 -mt-1 ml-1 self-start" label="Stop tracking" onClick={() => setTracked(null)} />}
+      {interactive && <CloseButton className="-mr-1 -mt-1 ml-1 self-start" label={t('Stop tracking')} onClick={() => setTracked(null)} />}
     </div>
   )
 }

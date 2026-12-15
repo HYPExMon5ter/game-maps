@@ -90,7 +90,7 @@
       "id": "camp",
       "name": "Enemy camps",
       "color": "#fb8c00",
-      "icon": "builtin:hazard",
+      "icon": "builtin:tent",
       "shape": "hexagon",
       "visible": true
     },
@@ -98,7 +98,7 @@
       "id": "tar",
       "name": "Tar Pits",
       "color": "#6d4c41",
-      "icon": "builtin:hazard",
+      "icon": "builtin:droplet",
       "shape": "diamond",
       "visible": true
     },
@@ -106,7 +106,7 @@
       "id": "dragon-egg",
       "name": "Dragon Eggs",
       "color": "#ec407a",
-      "icon": "builtin:gem",
+      "icon": "builtin:egg",
       "shape": "diamond",
       "visible": true
     },
@@ -114,7 +114,7 @@
       "id": "giant",
       "name": "Giant Remains",
       "color": "#90a4ae",
-      "icon": "builtin:skull",
+      "icon": "builtin:footprints",
       "shape": "diamond",
       "visible": true
     },
@@ -130,7 +130,7 @@
       "id": "ashlands-site",
       "name": "Ashlands Sites",
       "color": "#ff7043",
-      "icon": "builtin:hazard",
+      "icon": "builtin:flame-kindling",
       "shape": "diamond",
       "visible": true
     },
@@ -138,7 +138,7 @@
       "id": "copper",
       "name": "Copper",
       "color": "#d9804a",
-      "icon": "builtin:pickaxe",
+      "icon": "builtin:nut",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -147,7 +147,7 @@
       "id": "tin",
       "name": "Tin",
       "color": "#b0bec5",
-      "icon": "builtin:pickaxe",
+      "icon": "builtin:cylinder",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -165,7 +165,7 @@
       "id": "obsidian",
       "name": "Obsidian",
       "color": "#5e35b1",
-      "icon": "builtin:gem",
+      "icon": "builtin:diamond",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -174,7 +174,7 @@
       "id": "flametal",
       "name": "Flametal",
       "color": "#ff5722",
-      "icon": "builtin:gem",
+      "icon": "builtin:flame",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -194,7 +194,7 @@
       "split": true,
       "name": "Cores",
       "color": "#ffca28",
-      "icon": "builtin:gem",
+      "icon": "builtin:hexagon",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -204,7 +204,7 @@
       "split": true,
       "name": "Berries",
       "color": "#d81b60",
-      "icon": "builtin:food",
+      "icon": "builtin:grape",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -214,7 +214,7 @@
       "split": true,
       "name": "Mushrooms",
       "color": "#ffb300",
-      "icon": "builtin:food",
+      "icon": "builtin:mushroom",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -234,7 +234,7 @@
       "split": true,
       "name": "Wild Flax and Barley",
       "color": "#c0a062",
-      "icon": "builtin:leaf",
+      "icon": "builtin:wheat",
       "shape": "circle",
       "visible": true,
       "remembered": true
@@ -253,8 +253,8 @@
       "id": "ship",
       "split": true,
       "name": "Ships",
-      "color": "#1e88e5",
-      "icon": "builtin:map",
+      "color": "#29b6f6",
+      "icon": "builtin:sailboat",
       "shape": "hexagon",
       "visible": true,
       "remembered": true

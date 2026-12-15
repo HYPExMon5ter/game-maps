@@ -1,3 +1,6 @@
+import { languageRevision, t } from '../i18n'
+import { pinDescription, pinName } from '../i18n/pins'
+import { searchTerm } from '../i18n/search'
 import MiniSearch from 'minisearch'
 import type { Category, Pin } from './game'
 
@@ -10,6 +13,16 @@ interface Doc {
 
 const NONE: Pin[] = []
 
+function bilingual(original: string, localized: string): string {
+  return original === localized ? original : original + ' ' + localized
+}
+
+// MiniSearch's word boundaries don't split Chinese names. Index Han characters
+// separately so a short query can match part of a compound word.
+function tokenize(text: string) {
+  return text.replace(/['’]s\b/gi, '').split(/[\p{Z}\p{P}\s]+|(?=\p{Script=Han})|(?<=\p{Script=Han})/u).filter(Boolean)
+}
+
 /** Fuzzy, prefix-aware search over pin names, categories and descriptions. */
 export class PinSearch {
   #index: MiniSearch<Doc>
@@ -18,8 +31,10 @@ export class PinSearch {
   #own = { pins: NONE, docs: [] as Doc[] }
 
   constructor(pins: Pin[], categories: Category[]) {
-    this.#names = new Map(categories.map((c) => [c.id, c.name]))
+    this.#names = new Map(categories.map((c) => [c.id, bilingual(c.name, t(c.name))]))
     this.#index = new MiniSearch<Doc>({
+      tokenize,
+      processTerm: searchTerm,
       fields: ['name', 'category', 'description'],
       storeFields: ['id'],
       searchOptions: { prefix: true, fuzzy: 0.2, boost: { name: 3, category: 1.5 }, combineWith: 'AND' },
@@ -28,7 +43,12 @@ export class PinSearch {
   }
 
   #doc(p: Pin): Doc {
-    return { id: p.id, name: p.name, category: this.#names.get(p.category) ?? p.category, description: p.description ?? '' }
+    return {
+      id: p.id,
+      name: bilingual(p.name, pinName(p)),
+      category: this.#names.get(p.category) ?? p.category,
+      description: bilingual(p.description ?? '', pinDescription(p)),
+    }
   }
 
   /**
@@ -53,18 +73,21 @@ export class PinSearch {
   search(query: string): string[] {
     const q = query.trim()
     if (!q) return []
-    return this.#index.search(q).map((r) => r.id as string)
+    // Corrections like “Stranger” → “Ranger” can otherwise outrank real
+    // matches in descriptions and drown out relevant items.
+    const exact = this.#index.search(q, { fuzzy: false })
+    return (exact.length ? exact : this.#index.search(q)).map((r) => r.id as string)
   }
 }
 
 /** Each map's index, for as long as its pins are the same ones: thousands of them take a while. */
-const indexes = new WeakMap<Pin[], { categories: Category[]; index: PinSearch }>()
+const indexes = new WeakMap<Pin[], { categories: Category[]; index: PinSearch; revision: number }>()
 
 /** Ids of the pins matching `query`, best first: the game's and the player's `own`. */
-export function searchPins(gamePins: Pin[], own: Pin[], categories: Category[], query: string): string[] {
+export function searchPins(gamePins: Pin[], own: Pin[], categories: Category[], query: string, revision = languageRevision()): string[] {
   let cached = indexes.get(gamePins)
-  if (cached?.categories !== categories) {
-    cached = { categories, index: new PinSearch(gamePins, categories) }
+  if (cached?.categories !== categories || cached.revision !== revision) {
+    cached = { revision, categories, index: new PinSearch(gamePins, categories) }
     indexes.set(gamePins, cached)
   }
   cached.index.setOwn(own)

@@ -247,6 +247,8 @@ impl MapPacks {
         for name in EXTRAS {
             leftovers.extend(find_leftovers(&Part::Extra(name).dir(&dir)));
         }
+        // An explicit dev feed must exercise first install even when local exports exist.
+        let bundled_data = !cfg!(debug_assertions) || local_data_first();
         let mut builds = HashMap::new();
         let statuses = game_ids
             .iter()
@@ -257,13 +259,17 @@ impl MapPacks {
                 }
                 let installed = pack
                     .map(|p| p.version)
-                    .or_else(|| bundled.join(id).join("tiles").is_dir().then(|| "development".to_owned()));
+                    .or_else(|| {
+                        let game = bundled.join(id);
+                        (bundled_data && (game.join("tiles").is_dir() || game.join("icons/kinds.json").is_file()))
+                            .then(|| "development".to_owned())
+                    });
                 let extras = EXTRAS
                     .iter()
                     .map(|name| {
                         let installed = read_installed(&Part::Extra(name).dir(&dir), id)
                             .map(|p| p.version)
-                            .or_else(|| bundled.join(id).join(name).is_dir().then(|| "development".to_owned()));
+                            .or_else(|| (bundled_data && bundled.join(id).join(name).is_dir()).then(|| "development".to_owned()));
                         (name.to_string(), ExtraStatus { installed, ..Default::default() })
                     })
                     .collect();

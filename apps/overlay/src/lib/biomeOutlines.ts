@@ -2,6 +2,7 @@
 // smoothed outline in world units and a spot for its name, as GeoJSON for the map's biome
 // layer (a light tint, the borders and the names).
 
+import { t } from '../i18n'
 import type { FeatureCollection, Geometry } from 'geojson'
 import { gameAssetUrl } from './map3d'
 import { toLngLat, type Projection } from './projection'
@@ -51,7 +52,7 @@ export function biomeFeatures(outlines: BiomeOutlines, p: Projection, colors: Ma
   const features: FeatureCollection<Geometry, { name: string; color: string; kind: 'area' | 'label' }>['features'] = []
   for (const [id, biome] of Object.entries(outlines.biomes)) {
     const color = colors.get(Number(id)) ?? FALLBACK_COLOR
-    const properties = { name: biome.name, color }
+    const properties = { name: t(biome.name), color }
     features.push({
       type: 'Feature',
       geometry: { type: 'MultiPolygon', coordinates: biome.polygons.map((rings) => rings.map((ring) => ring.map(([e, n]) => lngLat(p, e, n)))) },

@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Creature, CreatureKind, Environment, GameWorld, LocalPlayer, MultiplayerSession, PathInfo, RemotePlayer, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD};
+use game_maps_protocol::{Capabilities, Creature, CreatureKind, Environment, GameWorld, LocalPlayer, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD};
 use unity_runtime::{read_object_array, read_string, read_value_array, Class, Field, ListLayout, ManagedObject, Method, Runtime, Vector3, WeakRef};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -970,7 +970,7 @@ impl Provider for StrandedDeep {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, game_pings: false }
+        Capabilities { game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, resource_survey: false, game_pings: false }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
@@ -1029,7 +1029,7 @@ impl Provider for StrandedDeep {
                 return None;
             }
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-            Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None })
+            Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None })
         })();
 
         if self.last_world_refresh.is_none_or(|t| now - t >= WORLD_REFRESH) {
@@ -1108,7 +1108,7 @@ impl Provider for StrandedDeep {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let player = self.local_player(cx);
         if player.is_null() {
             return Err("not in a world".into());

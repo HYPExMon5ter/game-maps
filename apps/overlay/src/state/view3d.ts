@@ -7,7 +7,7 @@ import { create } from 'zustand'
 import type { PackStatus } from '../lib/backend'
 import { load3d, type Map3D } from '../lib/map3d'
 import { useSettings } from '../settings/store'
-import { useMapPacks } from './backendState'
+import { useInstalledExtra, useMapPacks } from './backendState'
 import { selectViewLayer, useStore } from './store'
 
 /** How much of the underground is cut away from above. */
@@ -29,8 +29,8 @@ interface View3DState {
   tilt: { view: 'top' | 'angled'; seq: number } | null
   /** The cave or bunker in the middle of the view. */
   current: string | null
-  /** Offering to download the 3D map (the player picked 3D before having it). */
-  offer: boolean
+  /** The game the player explicitly asked to download 3D for. */
+  offer: string | null
   /** Bumped when new 3D data was installed, to load it again. */
   dataVersion: number
   setCurrent(id: string | null): void
@@ -38,7 +38,7 @@ interface View3DState {
   setGround(ground: boolean): void
   focusMesh(id: string): void
   tiltTo(view: 'top' | 'angled'): void
-  setOffer(offer: boolean): void
+  setOffer(offer: string | null): void
   reloadData(): void
 }
 
@@ -48,7 +48,7 @@ export const useView3D = create<View3DState>((set, get) => ({
   focus: null,
   tilt: null,
   current: null,
-  offer: false,
+  offer: null,
   dataVersion: 0,
   setOffer: (offer) => set({ offer }),
   reloadData: () => set({ dataVersion: get().dataVersion + 1 }),
@@ -77,10 +77,11 @@ export function useMap3D(): Map3D | null {
   const gameId = useStore((s) => s.game?.id)
   const mapId = useStore((s) => s.map?.id)
   const version = useView3D((s) => s.dataVersion)
+  const installed = useInstalledExtra(gameId, EXTRA_3D)
   const [data, setData] = useState<{ key: string; map: Map3D | null } | null>(null)
-  const key = `${gameId}/${mapId}/${version}`
+  const key = `${gameId}/${mapId}/${version}/${installed}`
   useEffect(() => {
-    if (!gameId || !mapId) return
+    if (!gameId || !mapId || !installed) return
     let cancelled = false
     void load3d(gameId, mapId).then((map) => {
       if (!cancelled) setData({ key, map })
@@ -88,7 +89,7 @@ export function useMap3D(): Map3D | null {
     return () => {
       cancelled = true
     }
-  }, [gameId, mapId, key])
+  }, [gameId, mapId, key, installed])
   return data?.key === key ? data.map : null
 }
 

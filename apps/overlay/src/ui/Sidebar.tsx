@@ -1,16 +1,19 @@
+import { activeLocale, t, useLanguage } from '../i18n'
+import { pinName } from '../i18n/pins'
 import { BiomeTools } from './BiomeTools'
 import { MapPinPlus, Search, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { customPinAtPlayer, flyToPin } from '../lib/actions'
+import { customPinAtPlayer, flyToPin, openGameMarker } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
-import { iconUrl, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
+import { flagSymbol, iconUrl, inventoryIcon, nativeMapSymbol, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
 import { glyphColor } from '../map/badges'
 import { groundDistance } from '../lib/projection'
 import { logUiError } from '../lib/errors'
 import type { searchPins } from '../lib/search'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
-import { CategoryMatches, CategoryTree, OnlyBanner } from './CategoryTree'
+import { CategoryMatches, CategoryTree, GameMarkerRows, OnlyBanner } from './CategoryTree'
+import { matchingMarkers } from '../lib/markers'
 import { Button, Switch } from './controls'
 import { FilterSets } from './FilterSets'
 import { Progress, UnexploredNote } from './Progress'
@@ -69,21 +72,30 @@ const BADGE_CLIPS: Partial<Record<BadgeShape, string>> = {
 export function CategoryIcon({ gameId, category, icon, color, size = 22 }: { gameId: string; category?: Category; icon?: string; color?: string; size?: number }) {
   const ref = icon ?? category?.icon ?? 'builtin:pin'
   const url = iconUrl(gameId, ref)
+  if (url && nativeMapSymbol(ref)) return <img src={url} width={size} height={size} alt="" className="shrink-0 object-contain" draggable={false} />
   const user = ref.startsWith('user:')
   const background = color ?? category?.color ?? '#ffffff'
+  if (url && flagSymbol(ref)) {
+    return (
+      <span className="shrink-0" style={{ width: size, height: size, background, maskImage: `url("${url}")`, maskSize: 'contain' }}>
+        <img src={url} alt="" className="size-full object-contain mix-blend-multiply" draggable={false} />
+      </span>
+    )
+  }
+  const inventory = inventoryIcon(ref)
   const darkGlyph = glyphColor(background) !== '#ffffff'
   const shape = category?.shape ?? 'circle'
   const outline = shape === 'circle' ? 'rounded-full ring-1 ring-white/70' : shape === 'square' ? 'rounded-[22%] ring-1 ring-white/70' : ''
   return (
     <span
       className={`inline-grid shrink-0 place-items-center overflow-hidden ${outline}`}
-      style={{ width: size, height: size, background, clipPath: BADGE_CLIPS[shape] }}
+      style={{ width: size, height: size, background: inventory ? '#16202d' : background, boxShadow: inventory ? `inset 0 0 0 1.5px ${background}` : undefined, clipPath: BADGE_CLIPS[shape] }}
     >
       {url ? (
         <img
           src={url}
           alt=""
-          className={user ? 'size-full object-cover' : `size-[58%] object-contain ${darkGlyph ? 'brightness-0 opacity-85' : ''}`}
+          className={user ? 'size-full object-cover' : inventory ? 'size-[85%] object-contain' : `size-[61%] object-contain ${darkGlyph ? 'brightness-0 opacity-85' : ''}`}
           draggable={false}
         />
       ) : (
@@ -128,10 +140,11 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
     return n
   })
   const gameCategories = game?.categories
+  const revision = useLanguage()
   const search = useMemo(() => {
     if (!searchPins || !gameCategories || !searched.trim()) return null
     const matches: Pin[] = []
-    for (const id of searchPins(gamePins, ownPins, gameCategories, searched)) {
+    for (const id of searchPins(gamePins, ownPins, gameCategories, searched, revision)) {
       const p = pinById(pins, id)
       if (p) matches.push(p)
     }
@@ -141,7 +154,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
       total: shown.length,
       unexplored: matches.length - shown.length,
     }
-  }, [searchPins, searched, gamePins, ownPins, gameCategories, pins, hiddenByFog])
+  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins, hiddenByFog])
   const results = search?.results ?? null
   const rawActive = activeState.query === query ? activeState.index : 0
   const clampedActive = results && results.length > 0 ? Math.min(rawActive, results.length - 1) : 0
@@ -172,7 +185,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
             spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Search ${pins.length.toLocaleString()} locations…  ( / )`}
+            placeholder={t('Search {{count}} locations…  ( / )', { count: pins.length.toLocaleString(activeLocale()) })}
             className="w-full rounded-xl border border-line bg-black/30 py-2 pl-9 pr-8 text-[13px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
             onKeyDown={(e) => {
               e.stopPropagation()
@@ -185,6 +198,12 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
               } else if (e.key === 'Enter' && results?.[clampedActive]) {
                 e.preventDefault()
                 open(results[clampedActive])
+              } else if (e.key === 'Enter' && results && !results.length) {
+                const first = matchingMarkers(useStore.getState().snapshot?.markers, query)[0]
+                if (first) {
+                  e.preventDefault()
+                  openGameMarker(first.id)
+                }
               } else if (e.key === 'Escape') {
                 setQuery('')
                 e.currentTarget.blur()
@@ -196,8 +215,8 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
               type="button"
               className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-ink-faint hover:text-ink"
               onClick={() => setQuery('')}
-              aria-label="Clear search"
-              title="Clear search"
+              aria-label={t('Clear search')}
+              title={t('Clear search')}
             >
               <X className="size-4" />
             </button>
@@ -208,7 +227,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         <OnlyBanner />
         {results ? null : (
-          <div className="mb-1 flex rounded-lg bg-black/30 p-0.5 text-[12px] font-semibold" role="tablist" aria-label="Sidebar view">
+          <div className="mb-1 flex rounded-lg bg-black/30 p-0.5 text-[12px] font-semibold" role="tablist" aria-label={t('Sidebar view')}>
             {(['categories', 'progress'] as const).map((v) => (
               <button
                 key={v}
@@ -218,7 +237,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                 className={`flex-1 cursor-pointer rounded-md py-1 transition-colors ${view === v ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
                 onClick={() => setView(v)}
               >
-                {v === 'categories' ? 'Categories' : 'Progress'}
+                {v === 'categories' ? t('Categories') : t('Progress')}
               </button>
             ))}
           </div>
@@ -230,14 +249,14 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
               <div className="flex items-center justify-between px-2 py-1 text-[11px] tabular-nums text-ink-faint">
                 <span>
                   {search.total > MAX_SEARCH_RESULTS
-                    ? `Showing ${MAX_SEARCH_RESULTS} of ${search.total.toLocaleString()} matches`
-                    : `${search.total.toLocaleString()} ${search.total === 1 ? 'match' : 'matches'}`}
+                    ? t('Showing {{shown}} of {{total}} matches', { shown: MAX_SEARCH_RESULTS, total: search.total.toLocaleString(activeLocale()) })
+                    : search.total === 1 ? t('1 match') : t('{{count}} matches', { count: search.total.toLocaleString(activeLocale()) })}
                 </span>
-                <span className="text-[10.5px]">↑↓ · Enter</span>
+                <span className="text-[10.5px]">{t('↑↓ · Enter')}</span>
               </div>
             )}
             <ul>
-              {results.length === 0 && !search?.unexplored && <li className="px-2 py-6 text-center text-[13px] text-ink-faint">No matches</li>}
+              <GameMarkerRows query={searched} empty={results.length === 0 && !search?.unexplored} />
               {results.map((pin, idx) => {
                 const cat = categories.get(pin.category)
                 const dist = local && map ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
@@ -257,11 +276,11 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                       <CategoryIcon gameId={game.id} category={cat} icon={pin.icon} color={pin.color} />
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-[13px] ${found.has(pin.id) ? 'text-ink-faint line-through' : ''}`}>
-                          <Highlight text={pin.name} query={query} />
+                          <Highlight text={pinName(pin)} query={query} />
                         </span>
                         <span className="block truncate text-[11px] text-ink-faint">
-                          {cat?.name ?? pin.category}
-                          {pin.layer && pin.layer !== 'surface' ? ` · ${LAYER_LABELS[pin.layer]}` : ''}
+                          {t(cat?.name ?? pin.category)}
+                          {pin.layer && pin.layer !== 'surface' ? ` · ${t(LAYER_LABELS[pin.layer])}` : ''}
                         </span>
                       </span>
                       {dist !== null && <span className="text-[11px] tabular-nums text-ink-faint">{formatDistance(dist, units)}</span>}
@@ -277,13 +296,13 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
         ) : (
           <>
             <div className="flex items-center justify-between px-2 pb-1 pt-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Categories</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">{t('Categories')}</span>
               <span className="flex gap-2 text-[11px]">
                 <button type="button" className="cursor-pointer text-ink-dim hover:text-ink" onClick={() => setAllCategories(true)}>
-                  All
+                  {t('All')}
                 </button>
                 <button type="button" className="cursor-pointer text-ink-dim hover:text-ink" onClick={() => setAllCategories(false)}>
-                  None
+                  {t('None')}
                 </button>
               </span>
             </div>
@@ -293,7 +312,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
             {customPins.length > 0 && (
               <>
                 <div className="flex items-center justify-between px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                  <span>My pins</span>
+                  <span>{t('My pins')}</span>
                   <span className="tabular-nums">{customPins.length}</span>
                 </div>
                 <ul>
@@ -324,17 +343,17 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
       <div className="flex items-center justify-between gap-2 border-t border-line p-3">
         <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-dim">
           <Switch checked={showFound} onChange={setShowFound} />
-          Show found
+          {t('Show found')}
         </label>
         <Button
           disabled={!hasLocation}
-          title={hasLocation ? 'Drop a pin where you are standing' : 'Join a game to pin your location'}
+          title={hasLocation ? t('Drop a pin where you are standing') : t('Join a game to pin your location')}
           onClick={() => {
             const pin = customPinAtPlayer()
             if (pin) onEditPin(pin)
           }}
         >
-          <MapPinPlus className="size-4" /> Pin here
+          <MapPinPlus className="size-4" /> {t('Pin here')}
         </Button>
       </div>
     </aside>

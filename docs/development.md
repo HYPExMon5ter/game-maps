@@ -82,8 +82,11 @@ The [architecture notes](architecture.md) explain the main design decisions, and
 ## Map data
 
 Tiles, icons and pins are generated from your own game install, and published as map
-packs (see [Releasing](releasing.md)). `pins.json` is committed; tiles, icons,
-navigation grids and 3D data are too big for git and stay out of it.
+packs (see [Releasing](releasing.md)). Commit `pins.json` for fixed worlds. The generated tiles, icons,
+previews, navigation grids and 3D data stay out of git. For a separate staging
+directory, copy each game's current `game.json` into its own subdirectory and use
+that subdirectory as the output path for every step. See [publishing from a
+staged folder](releasing.md#map-updates).
 
 For Sunkenland, Enshrouded and Subnautica 2 nobody needs to run these after a game update:
 a scheduled job does it and publishes the map (see
@@ -122,12 +125,14 @@ Everything comes from the game files; no in-game step. The map is drawn on the G
 (moderngl, any OpenGL 4.3 GPU) and takes a few minutes.
 
 ```sh
-.venv/Scripts/python -I tools/mapgen/sunkenland.py --game "D:/SteamLibrary/steamapps/common/Sunkenland" --out games/sunkenland
 .venv/Scripts/python -I tools/mapgen/sunkenland.py --game "D:/SteamLibrary/steamapps/common/Sunkenland" --export-world world.json
+.venv/Scripts/python -I tools/mapgen/sunkenland.py --game "D:/SteamLibrary/steamapps/common/Sunkenland" --out games/sunkenland --locations world.json
 python -I tools/pins/sunkenland.py --out games/sunkenland world.json
 ```
 
-Add `--preview-only` for a quick 2048 px `preview.png`.
+Use the same world export for `--locations` and the pins step so each overhead view
+matches the pin ID. The full render writes the surface, location pictures, item icons
+and optional terrain. Add `--preview-only` for a quick 2048 px `preview.png`.
 
 ### Grounded 2
 
@@ -155,6 +160,12 @@ build of the agent), and:
 ```sh
 python -I tools/pins/grounded2.py --out games/grounded-2 --data <data dir>/data.json "%LOCALAPPDATA%/com.gamemaps.overlay/exports/<export>.json"
 ```
+
+Keep the extract's `icons/` and `previews/` next to `data.json` through the pins step.
+The level files supply the fixed harvest placements and stash rewards as well as
+the park and Abyss terrain. Run the pins step against the same build's fresh world
+export. When checking an update, compare stable pin IDs, positions and counts with
+the last published pack before publishing. See [Grounded 2](games/grounded-2.md#pins).
 
 ### Enshrouded
 
@@ -190,13 +201,22 @@ and biomes the map step prints into `game.json` if they changed.
 
 ### Valheim
 
-Nothing to generate or publish: worlds come from a seed, so each map and its pins are read
-from the running game. See [Valheim](games/valheim.md#world).
+[Valheim](games/valheim.md#world) supplies the terrain and pins from the running game.
+Only the resource pictures and their lookup table ship in the pack.
+
+```sh
+.venv/Scripts/python -I tools/mapgen/world_icons.py valheim --game "D:/SteamLibrary/steamapps/common/Valheim" --out games/valheim
+```
 
 ### Stranded Deep
 
-Nothing to generate or publish either: each world's islands are placed from its seed, and
-the map and pins come from the running game. See [Stranded Deep](games/stranded-deep.md#world).
+[Stranded Deep](games/stranded-deep.md#world) places islands from the world's seed.
+Generate just the shared item pictures. Keep player maps, world exports and saves
+out of both games' icon packs.
+
+```sh
+.venv/Scripts/python -I tools/mapgen/world_icons.py stranded-deep --game "D:/SteamLibrary/steamapps/common/Stranded Deep" --out games/stranded-deep
+```
 
 ## Adding a game
 

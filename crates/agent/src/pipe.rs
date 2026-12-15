@@ -155,7 +155,8 @@ fn command(message: AppMessage) -> Option<Command> {
         AppMessage::CompanionOrder { request_id, companion, order } => Command::CompanionOrder { request_id, companion, order },
         AppMessage::ReadWorldMap { request_id, dir, world, terrain } => Command::ReadWorldMap { request_id, dir, world, terrain },
         AppMessage::SetGamePins { pins } => Command::SetGamePins(pins),
-        AppMessage::GamePing { position } => Command::GamePing(position),
+        AppMessage::GamePing { request_id, position } => Command::GamePing { request_id, position },
+        AppMessage::SurveyResource { request_id, world, row } => Command::SurveyResource { request_id, world, row },
         AppMessage::SetGameWaypoint { position } => Command::SetGameWaypoint(position),
         AppMessage::SetGameOptions { options } => Command::SetGameOptions(options),
     })

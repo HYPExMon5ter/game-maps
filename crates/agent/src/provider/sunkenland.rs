@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, CompanionOrderOption, PlaceInfo, CompanionStatus, Creature, Environment, GamePin, GameWorld, Wind, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, CompanionOrderOption, PlaceInfo, CompanionStatus, Creature, Environment, GamePin, GameWorld, Wind, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldSnapshot};
 use unity_runtime::{read_string, Class, Field, ListLayout, ManagedObject, Method, Runtime, Vector3};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -662,7 +662,7 @@ impl Sunkenland {
         }
         // The player transform yaws with the camera (the game's own map uses it).
         let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None })
+        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None })
     }
 
     /// Display name of an object, cached for [`NAME_REFRESH`].
@@ -727,7 +727,7 @@ impl Sunkenland {
                         continue;
                     }
                     let label = Self::cached_name(&mut self.names, a, || self.entities.companion_name(cx.rt, a));
-                    markers.push(Marker { id: companion_id(a), kind: MarkerKind::Companion, label, icon: None, position });
+                    markers.push(Marker { id: companion_id(a), kind: MarkerKind::Companion, label, appearance: None, translate_label: false, icon: None, position });
                 }
             }
 
@@ -741,8 +741,8 @@ impl Sunkenland {
                         continue;
                     }
                     let name_m = self.entities.boat_display_name.as_ref();
-                    let label = Self::cached_name(&mut self.names, b, || name_m.and_then(|m| read_string(cx.rt.invoke(m, b, &mut []).ok()?))).or_else(|| Some("Boat".into()));
-                    markers.push(Marker { id: format!("boat:{:x}", b as usize), kind: MarkerKind::Locator, label, icon: Some(BOAT_ICON.into()), position });
+                    let label = Self::cached_name(&mut self.names, b, || name_m.and_then(|m| read_string(cx.rt.invoke(m, b, &mut []).ok()?)));
+                    markers.push(Marker { id: format!("boat:{:x}", b as usize), kind: MarkerKind::Locator, appearance: None, translate_label: label.is_none(), label: label.or_else(|| Some("Boat".into())), icon: Some(BOAT_ICON.into()), position });
                 }
             }
         }
@@ -758,6 +758,8 @@ impl Sunkenland {
                         id: format!("helicopter:{:x}", h as usize),
                         kind: MarkerKind::Locator,
                         label: Some("Helicopter".into()),
+                        appearance: None,
+                        translate_label: true,
                         icon: Some(HELICOPTER_ICON.into()),
                         position: to_proto(pos),
                     });
@@ -878,7 +880,7 @@ impl Provider for Sunkenland {
             other_players: self.dummy.is_some() && self.world.as_ref().is_some_and(|w| w.players.is_some()),
             hotkeys: true,
             game_map: self.mark_members.as_ref().is_some_and(|m| m.can_write()),
-            game_pings: false,
+            resource_survey: false, game_pings: false,
         }
     }
 
@@ -1023,7 +1025,7 @@ impl Provider for Sunkenland {
         }
     }
 
-    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let transform = self.local_transform(cx);
         if !cx.unity.is_alive(transform) {
             return Err("not in a world".into());

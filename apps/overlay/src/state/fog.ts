@@ -2,6 +2,7 @@
 // around the player on the surface as they move, saved every few seconds to the world's
 // own file (see `loadFogFile`).
 
+import { t } from '../i18n'
 import { emit, listen } from '@tauri-apps/api/event'
 import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
@@ -99,7 +100,7 @@ async function write({ gameId, worldId, key, file }: FogFile): Promise<boolean> 
     return true
   } catch (e) {
     logUiError(`could not save explored areas: ${String(e)}`)
-    if (!failing) useStore.getState().notify('Could not save the areas you explored. They stay here while the app is open', 'error')
+    if (!failing) useStore.getState().notify(t('Could not save the areas you explored. They stay here while the app is open'), 'error')
     failing = true
     return false
   }
@@ -299,7 +300,7 @@ export function useFog(record: boolean) {
         // Not another world's fog in its place, and nothing recorded onto a blank one,
         // which would be saved over what's on disk.
         logUiError(`could not load explored areas: ${String(e)}`)
-        if (hideFog()) useStore.getState().notify('Could not load the areas you explored. Trying again', 'error')
+        if (hideFog()) useStore.getState().notify(t('Could not load the areas you explored. Trying again'), 'error')
         retry = setTimeout(() => void reload(), LOAD_RETRY_MS)
       }
     }

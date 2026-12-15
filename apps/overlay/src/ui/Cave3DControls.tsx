@@ -1,6 +1,7 @@
 // Controls of the underground 3D view: which cave to look at, how much to cut away from
 // above (to see the levels under the one you're on), and the ground surface.
 
+import { t, useNameOrder } from '../i18n'
 import { Box, Info, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Map3D } from '../lib/map3d'
@@ -22,7 +23,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const axis = { x: 0, y: 1, z: 2 }[up]
   const low = mesh ? Math.floor(mesh.min[axis]) : 0
   const high = mesh ? Math.ceil(mesh.max[axis]) : 0
-  const sorted = useMemo(() => [...data.meshes].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), [data.meshes])
+  const compare = useNameOrder()
+  const sorted = useMemo(() => [...data.meshes].sort((a, b) => compare(t(a.name), t(b.name))), [data.meshes, compare])
   const [helpOpen, setHelpOpen] = useState(false)
   const helpRef = useRef<HTMLDivElement>(null)
   const closeHelp = useCallback(() => setHelpOpen(false), [])
@@ -44,21 +46,21 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       <select
         value={current ?? ''}
         onChange={(e) => e.target.value && focusMesh(e.target.value)}
-        aria-label="Cave or bunker to look at"
+        aria-label={t('Cave or bunker to look at')}
         className="max-w-[180px] cursor-pointer rounded-md bg-black/30 px-1.5 py-1 text-[12.5px] text-ink outline-none"
       >
-        {!current && <option value="">Pick a cave…</option>}
+        {!current && <option value="">{t('Pick a cave…')}</option>}
         {sorted.map((m) => (
           <option key={m.id} value={m.id} className="bg-panel-solid">
-            {m.name}
+            {t(m.name)}
           </option>
         ))}
       </select>
 
       <div className="flex items-center gap-2">
-        <span className="text-ink-dim">Cut away</span>
+        <span className="text-ink-dim">{t('Cut away')}</span>
         <Segmented
-          label="Cut away from above"
+          label={t('Cut away from above')}
           value={clip.mode}
           onChange={setMode}
           options={[
@@ -71,8 +73,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
           <div className="flex items-center gap-1.5">
             <input
               type="range"
-              aria-label="Cut height"
-              title={`Cut at height ${Math.round(clip.height)}`}
+              aria-label={t('Cut height')}
+              title={t('Cut at height {{height}}', { height: Math.round(clip.height) })}
               className="w-28"
               min={low}
               max={high}
@@ -86,28 +88,28 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       </div>
 
       <label className="flex cursor-pointer items-center gap-2">
-        <span className="text-ink-dim">Ground</span>
-        <Switch checked={ground} onChange={setGround} label="Show the ground surface" />
+        <span className="text-ink-dim">{t('Ground')}</span>
+        <Switch checked={ground} onChange={setGround} label={t('Show the ground surface')} />
       </label>
 
       <div className="flex items-center gap-1 rounded-lg bg-black/30 p-0.5">
         <button
           type="button"
           className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors ${activeTilt === 'top' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
-          title="Look straight down, north up"
+          title={t('Look straight down, north up')}
           aria-pressed={activeTilt === 'top'}
           onClick={() => tiltTo('top')}
         >
-          <Square className="size-3.5" /> Top
+          <Square className="size-3.5" /> {t('Top')}
         </button>
         <button
           type="button"
           className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors ${activeTilt === 'angled' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
-          title="Look at an angle, to see the levels"
+          title={t('Look at an angle, to see the levels')}
           aria-pressed={activeTilt === 'angled'}
           onClick={() => tiltTo('angled')}
         >
-          <Box className="size-3.5" /> Angled
+          <Box className="size-3.5" /> {t('Angled')}
         </button>
       </div>
 
@@ -115,18 +117,18 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         type="button"
         className={`${VIEW_BUTTON} disabled:cursor-not-allowed disabled:opacity-40`}
         disabled={!current}
-        title="Back to the whole cave"
+        title={t('Back to the whole cave')}
         onClick={() => current && focusMesh(current)}
       >
-        <RotateCcw className="size-3.5" /> Reset
+        <RotateCcw className="size-3.5" /> {t('Reset')}
       </button>
 
       <div ref={helpRef} className="relative">
         <button
           type="button"
           className={`grid size-7 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}
-          title={HELP}
-          aria-label="3D controls help"
+          title={t(HELP)}
+          aria-label={t('3D controls help')}
           aria-expanded={helpOpen}
           onClick={() => setHelpOpen((o) => !o)}
         >
@@ -134,7 +136,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         </button>
         {helpOpen && (
           <div className="glass surface-in absolute bottom-9 right-0 z-20 w-[260px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
-            {HELP}
+            {t(HELP)}
           </div>
         )}
       </div>

@@ -33,6 +33,25 @@ describe('PinSearch', () => {
     expect(s.search('zipline')).toEqual(['2'])
   })
 
+  it('prefers an exact description over a similar name, while retaining typo recovery', () => {
+    const index = new PinSearch([pin('a', 'Ranger Outpost', 'tool'), pin('b', 'Coat', 'tool', 'Masked Stranger gear')], categories)
+    expect(index.search("Stranger's")).toEqual(['b'])
+    expect(index.search('stranjer')).toContain('b')
+  })
+
+  it('matches diacritics and short Chinese words in either direction', () => {
+    const index = new PinSearch([pin('a', 'Estación', 'tool'), pin('b', '松果碎片', 'tool')], categories)
+    expect(index.search('estacion')).toEqual(['a'])
+    expect(index.search('松果')).toEqual(['b'])
+  })
+
+  it('folds ё for Russian keyboards but keeps й and и distinct', () => {
+    const index = new PinSearch([pin('1', 'Ёлка', 'tool'), pin('2', 'Май', 'tool'), pin('3', 'Маи', 'tool')], categories)
+    expect(index.search('елка')).toEqual(['1'])
+    expect(index.search('май')).toEqual(['2'])
+    expect(index.search('маи')).toEqual(['3'])
+  })
+
   it('requires every term to match', () => {
     expect(s.search('modern axe')).toEqual(['3'])
   })

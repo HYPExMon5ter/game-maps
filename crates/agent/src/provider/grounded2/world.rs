@@ -98,9 +98,9 @@ fn world_kind(server: bool, standalone: bool, players: usize) -> WorldKind {
     }
 }
 
-/// The day the clock is on, counting from day 1.
+/// Elapsed days, as on the wire. The overlay adds one for the first day.
 fn day_number(total_hours: f32, hours_per_day: i32) -> Option<u32> {
-    (total_hours.is_finite() && total_hours > 0.0 && hours_per_day > 0).then(|| ((total_hours / hours_per_day as f32) as u32).saturating_add(1))
+    (total_hours.is_finite() && total_hours >= 0.0 && hours_per_day > 0).then(|| (total_hours / hours_per_day as f32) as u32)
 }
 
 #[cfg(test)]
@@ -116,10 +116,12 @@ mod tests {
     }
 
     #[test]
-    fn counts_days_from_one() {
-        assert_eq!(day_number(0.0, 24), None);
-        assert_eq!(day_number(5.0, 24), Some(1));
-        assert_eq!(day_number(49.5, 24), Some(3));
+    fn counts_elapsed_days_from_zero() {
+        assert_eq!(day_number(0.0, 24), Some(0));
+        assert_eq!(day_number(-1.0, 24), None);
+        assert_eq!(day_number(24.0, 0), None);
+        assert_eq!(day_number(5.0, 24), Some(0));
+        assert_eq!(day_number(49.5, 24), Some(2));
         assert_eq!(day_number(f32::NAN, 24), None);
         assert_eq!(day_number(f32::INFINITY, 24), None);
         assert_eq!(day_number(f32::MAX, 1), Some(u32::MAX));

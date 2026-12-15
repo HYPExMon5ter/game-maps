@@ -7,8 +7,10 @@
 // The registry is data with its controls alongside; edits reload the page in development.
 // oxlint-disable react/only-export-components
 
+import { errorText, t } from '../i18n'
 import { Download, ExternalLink, FileText, FolderOpen, Gamepad2, Star, Keyboard, Map as MapIcon, MapPinned, Move, Navigation, PictureInPicture2, RefreshCw, SlidersHorizontal, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { LanguageControl } from './LanguageControl'
 import { agentLogs } from '../lib/agentLogs'
 import { backend, events, type ActionKeys, type AppSettings, type GameEntry, type HookMode, type MonitorInfo, type ZoomKeys } from '../lib/backend'
 import { packView } from '../launcher/view'
@@ -128,7 +130,7 @@ function DangerDistance({ label, ctx }: ControlProps) {
 }
 
 function uiSlider(
-  key: 'opacity' | 'pinSize',
+  key: 'opacity' | 'pinSize' | 'focusSize',
   range: { min: number; max: number; step: number },
 ): ComponentType<ControlProps> {
   return function UiSlider({ label }) {
@@ -144,7 +146,7 @@ function EditLayout({ label, hint, ctx }: ControlProps) {
   return (
     <Row label={label} hint={hint}>
       <Button onClick={() => useStore.getState().setEditingLayout(true)}>
-        <Move className="size-4" /> Edit layout
+        <Move className="size-4" /> {t('Edit layout')}
       </Button>
     </Row>
   )
@@ -169,7 +171,7 @@ function useSaveApp(ctx: SettingsContext) {
     (save: () => Promise<AppSettings>) =>
       save()
         .then(setApp)
-        .catch((e: unknown) => ctx.onError(String(e))),
+        .catch((e: unknown) => ctx.onError(errorText(e))),
     [setApp, ctx],
   )
 }
@@ -188,7 +190,7 @@ function InterfaceSize({ label, hint }: ControlProps) {
     <>
       <Toggle label={label} hint={hint} checked={manual === null} onChange={(auto) => setUi({ uiScale: auto ? null : current })} />
       {manual !== null && (
-        <Slider label="Interface size" value={manual} min={MIN_UI_SCALE} max={MAX_UI_SCALE} step={0.05} format={pct} onChange={(uiScale) => setUi({ uiScale })} />
+        <Slider label={t('Interface size')} value={manual} min={MIN_UI_SCALE} max={MAX_UI_SCALE} step={0.05} format={pct} onChange={(uiScale) => setUi({ uiScale })} />
       )}
     </>
   )
@@ -201,7 +203,7 @@ function Autostart({ label, hint, ctx }: ControlProps) {
     backend
       .setAutostart(on)
       .then(setAutostart)
-      .catch((e: unknown) => ctx.onError(String(e)))
+      .catch((e: unknown) => ctx.onError(errorText(e)))
   return <Toggle label={label} hint={hint} checked={enabled ?? false} disabled={enabled === null} onChange={(on) => void set(on)} />
 }
 
@@ -221,13 +223,13 @@ function AutoUpdate({ label, hint, ctx }: ControlProps) {
       <div className="flex flex-wrap gap-2 pb-1">
         <Button
           disabled={update?.state === 'disabled' || update?.state === 'checking'}
-          onClick={() => void backend.checkForUpdates().catch((e: unknown) => ctx.onError(String(e)))}
+          onClick={() => void backend.checkForUpdates().catch((e: unknown) => ctx.onError(errorText(e)))}
         >
-          <RefreshCw className="size-3.5" /> Check for updates
+          <RefreshCw className="size-3.5" /> {t('Check for updates')}
         </Button>
         {update?.state === 'available' && (
-          <Button tone="primary" onClick={() => void backend.installUpdate().catch((e: unknown) => ctx.onError(String(e)))}>
-            <Download className="size-3.5" /> Update to {update.version}
+          <Button tone="primary" onClick={() => void backend.installUpdate().catch((e: unknown) => ctx.onError(errorText(e)))}>
+            <Download className="size-3.5" /> {t('Update to')} {update.version}
           </Button>
         )}
       </div>
@@ -246,11 +248,11 @@ function MapData({ label, ctx }: ControlProps) {
   const id = ctx.game?.id
   const pack = useMapPacks().find((p) => p.game_id === id)
   if (!id || !pack) return null
-  const view = packView(pack)
+  const view = packView(pack, ctx.game?.worldMaps)
   return (
-    <Row label={label} hint={view.text}>
+    <Row label={ctx.game?.worldMaps ? t('Game icons') : label} hint={view.text}>
       {view.action && (
-        <Button onClick={() => void backend.installMapPack(id).catch((e: unknown) => ctx.onError(String(e)))}>
+        <Button onClick={() => void backend.installMapPack(id).catch((e: unknown) => ctx.onError(errorText(e)))}>
           <Download className="size-3.5" /> {view.action}
         </Button>
       )}
@@ -261,8 +263,8 @@ function MapData({ label, ctx }: ControlProps) {
 function StarProject({ label, hint, ctx }: ControlProps) {
   return (
     <Row label={label} hint={hint}>
-      <Button onClick={() => void backend.openProjectPage().catch((e: unknown) => ctx.onError(String(e)))}>
-        <Star className="size-3.5" /> Star on GitHub
+      <Button onClick={() => void backend.openProjectPage().catch((e: unknown) => ctx.onError(errorText(e)))}>
+        <Star className="size-3.5" /> {t('Star on GitHub')}
       </Button>
     </Row>
   )
@@ -276,7 +278,7 @@ function ConnectMode({ label, hint, ctx }: ControlProps) {
   return (
     <Row label={label} hint={hint}>
       <Segmented<HookMode>
-        label="Connect to game"
+        label={t('Connect to game')}
         value={mode}
         options={[
           { id: 'auto', label: 'Automatically', title: 'Connects as soon as the game starts' },
@@ -310,13 +312,13 @@ function actionKey(action: HotkeyAction & keyof ActionKeys): ComponentType<Contr
     const set = (key: Hotkey | null) => void save(() => backend.setActionKey(action, key))
     return (
       <Row label={label} hint={hint}>
-        <HotkeyInput value={current} action={action} label={`${label} key`} onChange={set} onClear={() => set(null)} />
+        <HotkeyInput value={current} action={action} label={t('{{action}} key', { action: String(label) })} onChange={set} onClear={() => set(null)} />
       </Row>
     )
   }
 }
 
-const pinCount = (n: number) => (n === 1 ? '1 pin' : `${n} pins`)
+const pinCount = (n: number) => (n === 1 ? t('1 pin') : t('{{count}} pins', { count: n }))
 
 /** Saves this world's custom pins to a file, and adds pins from one. */
 function PinFiles({ label, hint, ctx }: ControlProps) {
@@ -327,9 +329,9 @@ function PinFiles({ label, hint, ctx }: ControlProps) {
     const { game, user } = useStore.getState()
     if (!game) return
     try {
-      if (await backend.saveTextFile(`${game.id}-pins.json`, exportPins(game.id, user.customPins))) notify(`Saved ${pinCount(user.customPins.length)}`)
+      if (await backend.saveTextFile(`${game.id}-pins.json`, exportPins(game.id, user.customPins))) notify(t('Saved {{pins}}', { pins: pinCount(user.customPins.length) }))
     } catch (e) {
-      notify(`Could not save the pins: ${String(e)}`, 'error')
+      notify(t('Could not save the pins: {{error}}', { error: String(e) }), 'error')
     }
   }
   const load = async (file: File) => {
@@ -338,16 +340,16 @@ function PinFiles({ label, hint, ctx }: ControlProps) {
     try {
       const added = newPinsFrom(importPins(await file.text(), game.id), user.customPins, () => `custom-${crypto.randomUUID()}`)
       added.forEach(upsertCustomPin)
-      notify(added.length ? `Added ${pinCount(added.length)}` : 'You already have those pins')
+      notify(added.length ? t('Added {{pins}}', { pins: pinCount(added.length) }) : t('You already have those pins'))
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorText(e), 'error')
     }
   }
   return (
     <Row label={label} hint={hint}>
       <div className="flex gap-1.5">
-        <Button onClick={() => void save()}>Export</Button>
-        <Button onClick={() => fileRef.current?.click()}>Import</Button>
+        <Button onClick={() => void save()}>{t('Export')}</Button>
+        <Button onClick={() => fileRef.current?.click()}>{t('Import')}</Button>
       </div>
       <input
         ref={fileRef}
@@ -382,7 +384,7 @@ function ClearTrail({ label, hint }: ControlProps) {
           setCleared(true)
         }}
       >
-        {cleared ? 'Cleared' : 'Clear'}
+        {cleared ? t('Cleared') : t('Clear')}
       </Button>
     </Row>
   )
@@ -394,7 +396,7 @@ function BackKey({ label, hint, ctx }: ControlProps) {
   const set = (key: Hotkey | null) => void save(() => backend.setBackKey(key))
   return (
     <Row label={label} hint={hint}>
-      <HotkeyInput value={current} action="teleport_back" label="Teleport back key" onChange={set} onClear={() => set(null)} />
+      <HotkeyInput value={current} action="teleport_back" label={t('Teleport back key')} onChange={set} onClear={() => set(null)} />
     </Row>
   )
 }
@@ -417,7 +419,7 @@ function zoomKey(action: HotkeyAction & keyof ZoomKeys): ComponentType<ControlPr
             key={slot}
             action={action}
             value={hotkey}
-            label={`${typeof label === 'string' ? label : action} key ${slot + 1}`}
+            label={t('{{action}} key {{slot}}', { action: typeof label === 'string' ? label : action, slot: slot + 1 })}
             onChange={(h) => setSlot(slot, h)}
             onClear={() => setSlot(slot, null)}
           />
@@ -431,7 +433,7 @@ function ResetZoomKeys({ label, hint, ctx }: ControlProps) {
   const save = useSaveApp(ctx)
   return (
     <Row label={label} hint={hint}>
-      <Button onClick={() => void save(() => backend.setZoomKeys(null))}>Reset</Button>
+      <Button onClick={() => void save(() => backend.setZoomKeys(null))}>{t('Reset')}</Button>
     </Row>
   )
 }
@@ -444,7 +446,7 @@ const CORNERS: { id: Corner; label: string }[] = [
 ]
 
 function monitorLabel(m: MonitorInfo, i: number): string {
-  return `Monitor ${i + 1} (${m.width}×${m.height}${m.primary ? ', main' : ''})`
+  return t('Monitor {{index}} ({{size}}{{primary}})', { index: i + 1, size: `${m.width}×${m.height}`, primary: m.primary ? t(', main') : '' })
 }
 
 function MapWindow({ label, hint, ctx }: ControlProps) {
@@ -461,11 +463,11 @@ function MapWindow({ label, hint, ctx }: ControlProps) {
     <>
       <Toggle label={label} hint={hint} checked={current !== null} disabled={!preferred} onChange={(on) => set(on ? (preferred?.name ?? null) : null)} />
       {current !== null && monitors.length > 1 && (
-        <Row label="Monitor">
+        <Row label={t('Monitor')}>
           <select
             value={current}
             onChange={(e) => set(e.target.value)}
-            aria-label="Monitor for the map window"
+            aria-label={t('Monitor for the map window')}
             className="rounded-md bg-black/30 px-1.5 py-1 text-[12px] text-ink outline-none"
           >
             {monitors.map((m, i) => (
@@ -473,7 +475,7 @@ function MapWindow({ label, hint, ctx }: ControlProps) {
                 {monitorLabel(m, i)}
               </option>
             ))}
-            {!monitors.some((m) => m.name === current) && <option value={current}>Disconnected monitor</option>}
+            {!monitors.some((m) => m.name === current) && <option value={current}>{t('Disconnected monitor')}</option>}
           </select>
         </Row>
       )}
@@ -494,15 +496,15 @@ function FogOfWar({ label, hint, ctx }: ControlProps) {
       <Toggle label={label} hint={hint} checked={enabled} onChange={(fogOfWar) => setUi({ fogOfWar })} />
       <div className="ml-3 border-l border-line pl-3">
         <Toggle
-          label="Hide unexplored map"
-          hint="Cover what you haven't explored instead of shading it"
+          label={t('Hide unexplored map')}
+          hint={t('Cover what you haven\'t explored instead of shading it')}
           checked={hideMap}
           disabled={!enabled}
           onChange={(fogHideMap) => setUi({ fogHideMap })}
         />
         <Toggle
-          label="Hide pins in unexplored areas"
-          hint="On the map, in search and in progress lists; your own, found and tracked pins always show"
+          label={t('Hide pins in unexplored areas')}
+          hint={t('On the map, in search and in progress lists; your own, found and tracked pins always show')}
           checked={hidePins}
           disabled={!enabled}
           onChange={(fogHidePins) => setUi({ fogHidePins })}
@@ -510,7 +512,7 @@ function FogOfWar({ label, hint, ctx }: ControlProps) {
         {enabled && (
           <div className="py-1">
             <Slider
-              label="Reveal distance"
+              label={t('Reveal distance')}
               value={radius}
               min={25}
               max={300}
@@ -518,13 +520,13 @@ function FogOfWar({ label, hint, ctx }: ControlProps) {
               format={(m) => formatDistance(m, units)}
               onChange={(fogRadius) => setUi({ fogRadius })}
             />
-            <span className="block text-[11px] text-ink-faint">How far around you the map is revealed as you explore</span>
+            <span className="block text-[11px] text-ink-faint">{t('How far around you the map is revealed as you explore')}</span>
           </div>
         )}
       </div>
       {ctx.window === 'map' && (
         <div className="flex items-center justify-end gap-2 pb-1">
-          {confirming && <span className="text-[11px] text-ink-faint">Forget explored areas in this world?</span>}
+          {confirming && <span className="text-[11px] text-ink-faint">{t('Forget explored areas in this world?')}</span>}
           <Button
             tone={confirming ? 'danger' : 'default'}
             onClick={() => {
@@ -533,9 +535,9 @@ function FogOfWar({ label, hint, ctx }: ControlProps) {
               void resetFog()
             }}
           >
-            {confirming ? 'Reset' : 'Reset explored areas'}
+            {confirming ? t('Reset') : t('Reset explored areas')}
           </Button>
-          {confirming && <Button onClick={() => setConfirming(false)}>Cancel</Button>}
+          {confirming && <Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button>}
         </div>
       )}
     </>
@@ -557,7 +559,7 @@ function MinimapCorner({ label, hint, ctx }: ControlProps) {
       <div className="grid grid-cols-2 gap-1.5 pt-1.5">
         {CORNERS.map((c) => (
           <Button key={c.id} tone={at(c.id) ? 'primary' : 'default'} onClick={() => setMinimapLayout(gameId, { anchor: cornerAnchor(c.id), width, height })}>
-            {c.label}
+            {t(c.label)}
           </Button>
         ))}
       </div>
@@ -577,10 +579,10 @@ function TogetherStatus({ ctx }: { ctx: SettingsContext }) {
   const peers = readyPeers({ peers: useSyncStore((s) => s.peers) })
   if (ctx.window !== 'map') return null
   const text = !session
-    ? 'Waiting for a multiplayer game'
+    ? t('Waiting for a multiplayer game')
     : peers.length === 0
-      ? 'Nobody else on this server is using Game Maps yet'
-      : `Connected with ${peers.map((p) => p.name ?? 'a player').join(', ')}`
+      ? t('Nobody else on this server is using Game Maps yet')
+      : t('Connected with {{name}}', { name: peers.map((p) => p.name ?? t('a player')).join(', ') })
   return <p className="px-1 text-[12px] text-ink-faint">{text}</p>
 }
 
@@ -615,12 +617,12 @@ function Diagnostics({ label }: ControlProps) {
     <div className="space-y-1.5 py-1">
       <span className="block text-[13px]">{label}</span>
       <p className="text-[12px] text-ink-dim">
-        {status?.state ?? 'starting'}
+        {t(status?.state ?? 'starting')}
         {status?.pid ? ` · pid ${status.pid}` : ''}
         {capabilities && ` · ${capabilities}`}
       </p>
       <pre className="scroll-thin max-h-40 select-text overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-2 font-mono text-[10.5px] leading-relaxed text-ink-dim">
-        {logs.length ? logs.map((l) => `[${l.level}] ${l.message}`).join('\n') : 'No agent messages yet.'}
+        {logs.length ? logs.map((l) => `[${l.level}] ${l.message}`).join('\n') : t('No agent messages yet.')}
       </pre>
     </div>
   )
@@ -629,8 +631,8 @@ function Diagnostics({ label }: ControlProps) {
 function LogsFolder({ label, hint, ctx }: ControlProps) {
   return (
     <Row label={label} hint={hint}>
-      <Button onClick={() => void backend.openLogsFolder().catch((e: unknown) => ctx.onError(String(e)))}>
-        <FolderOpen className="size-3.5" /> Open
+      <Button onClick={() => void backend.openLogsFolder().catch((e: unknown) => ctx.onError(errorText(e)))}>
+        <FolderOpen className="size-3.5" /> {t('Open')}
       </Button>
     </Row>
   )
@@ -642,7 +644,7 @@ function ProblemReport({ label, hint, ctx }: ControlProps) {
     setSaved(false)
     saveProblemReport()
       .then(setSaved)
-      .catch((e: unknown) => ctx.onError(String(e)))
+      .catch((e: unknown) => ctx.onError(errorText(e)))
   }
   return (
     <div className="py-1">
@@ -650,13 +652,13 @@ function ProblemReport({ label, hint, ctx }: ControlProps) {
       {hint && <span className="block pb-1.5 text-[11px] text-ink-faint">{hint}</span>}
       <div className="flex gap-1.5">
         <Button onClick={save}>
-          <FileText className="size-3.5" /> Save report
+          <FileText className="size-3.5" /> {t('Save report')}
         </Button>
-        <Button onClick={() => void backend.openIssuePage().catch((e: unknown) => ctx.onError(String(e)))}>
-          <ExternalLink className="size-3.5" /> Open issues page
+        <Button onClick={() => void backend.openIssuePage().catch((e: unknown) => ctx.onError(errorText(e)))}>
+          <ExternalLink className="size-3.5" /> {t('Open issues page')}
         </Button>
       </div>
-      {saved && <p className="pt-1.5 text-[12px] text-ink-dim">Saved. Attach the file to a new issue, or send it to whoever is helping you.</p>}
+      {saved && <p className="pt-1.5 text-[12px] text-ink-dim">{t('Saved. Attach the file to a new issue, or send it to whoever is helping you.')}</p>}
     </div>
   )
 }
@@ -668,16 +670,16 @@ function ExportWorld({ label, hint }: ControlProps) {
   const run = async () => {
     setState({ busy: true })
     try {
-      setState({ busy: false, result: `Saved to ${await backend.exportWorld()}` })
+      setState({ busy: false, result: t('Saved to {{file}}', { file: await backend.exportWorld() }) })
     } catch (e) {
-      setState({ busy: false, result: `Export failed: ${String(e)}` })
+      setState({ busy: false, result: t('Export failed: {{error}}', { error: String(e) }) })
     }
   }
   return (
     <div className="py-1">
       <Row label={label} hint={hint}>
         <Button disabled={!connected || state.busy} onClick={() => void run()}>
-          {state.busy ? 'Exporting…' : 'Export'}
+          {state.busy ? t('Exporting…') : t('Export')}
         </Button>
       </Row>
       {state.result && <p className="select-text break-all text-[11px] text-ink-dim">{state.result}</p>}
@@ -689,6 +691,7 @@ function ExportWorld({ label, hint }: ControlProps) {
 
 export const SETTINGS: SettingDef[] = [
   // General
+  { id: 'language', category: 'general', scope: 'all', label: 'Language', hint: 'Save a JSON template, edit its name and messages, then import it. Missing messages use the base language.', keywords: 'language translation locale 中文 русский español português custom', Control: LanguageControl },
   { id: 'units', category: 'general', scope: 'all', label: 'Metric units', hint: 'Meters and kilometers instead of feet and miles', keywords: 'distance imperial feet', Control: Units },
   { id: 'ui-scale', category: 'general', scope: 'all', label: 'Auto interface size', hint: 'Scales panels and text to your screen', keywords: 'ui scale zoom text font bigger smaller', Control: InterfaceSize },
   { id: 'connect-all', category: 'general', scope: 'all', label: 'Connect to games automatically', hint: "For every game: connects when it starts and downloads its map the first time. When off, nothing happens until you click Play or Connect", keywords: 'hook attach auto manual inject download map all games', Control: ConnectAll },
@@ -719,6 +722,10 @@ export const SETTINGS: SettingDef[] = [
   { id: 'trail', category: 'map', scope: 'all', label: 'Path history', hint: "Draws where you've walked since the app started", keywords: 'trail breadcrumbs route walked history', Control: uiToggle('showTrail') },
   { id: 'trail-clear', category: 'map', scope: 'all', label: 'Clear path history', keywords: 'trail breadcrumbs reset', Control: ClearTrail },
   { id: 'pin-files', category: 'map', scope: 'all', label: 'Pins in a file', hint: "Save this world's pins, or add pins someone sent you", keywords: 'import export share backup json', applies: onMap, Control: PinFiles },
+  { id: 'map-orientation', category: 'map', scope: 'game', label: 'Match in-game orientation', hint: 'Turn off for north up. Rotate with view takes priority on the mini-map.', keywords: 'north up direction compass rotation', applies: (ctx) => ctx.game?.id === 'grounded-2', Control: gameToggle('gameOrientation') },
+  { id: 'pin-previews', category: 'map', scope: 'all', label: 'Pin previews', hint: 'Show location photos and item images when available.', keywords: 'picture photos preview image landmark item', Control: uiToggle('pinPreviews') },
+  { id: 'focus-size', category: 'map', scope: 'all', label: 'Tracked and objective size', keywords: 'focus quest task selected pin target bigger smaller', Control: uiSlider('focusSize', { min: 1, max: 1.8, step: 0.05 }) },
+  { id: 'pin-labels', category: 'map', scope: 'all', label: 'Pin names', hint: 'Show names as you zoom in. Tracked and selected pins always keep their names.', keywords: 'labels text clutter', Control: uiToggle('pinLabels') },
   { id: 'declutter', category: 'map', scope: 'all', label: 'Declutter pins', hint: 'Where pins overlap, the most important stay; the rest show as dots until you zoom in', keywords: 'overlap clutter icons', Control: uiToggle('declutter') },
 
   // Mini-map
@@ -753,7 +760,8 @@ export const SETTINGS: SettingDef[] = [
   { id: 'share-progress', category: 'multiplayer', scope: 'game', label: 'Share progress', hint: 'Found items and explored areas are shared with friends who also turned this on', keywords: 'found fog explored merge friends', applies: live, Control: gameToggle('shareProgress', 'playTogether') },
   { id: 'friend-markers', category: 'multiplayer', scope: 'game', label: 'Friends over the game', hint: 'Shows where other players are, with their name and distance', keywords: 'players teammates marker hud', applies: live, Control: gameToggle('friendMarkers') },
   { id: 'share-locations', category: 'multiplayer', scope: 'game', label: 'Share this world with friends', hint: "When you host, friends who join get the world's locations, which the game doesn't give them", keywords: 'host pins locations join', applies: valheim, Control: gameToggle('shareLocations') },
-  { id: 'game-map', category: 'multiplayer', scope: 'game', label: "Use the game's own map too", hint: "Your pins go on the map in the game, your pings reach players without Game Maps, and what you track becomes the game's waypoint (each where the game allows it)", keywords: 'pin ping marker in-game shared cartography table', applies: (ctx) => !!ctx.game?.gameMap, Control: gameToggle('gameMap') },
+  { id: 'game-map', category: 'multiplayer', scope: 'game', label: "Use the game's own map too", hint: "Sync supported pins, pings and tracked targets. In Grounded 2, a ping moves your shared waypoint.", keywords: 'pin ping marker in-game shared cartography table', applies: (ctx) => !!ctx.game?.gameMap, Control: gameToggle('gameMap') },
+  { id: 'survey-tracked', category: 'multiplayer', scope: 'game', label: 'Track resources in PEEP.R', hint: 'Uses one free survey slot while you track a resource. Your own selections stay in place.', keywords: 'survey scanner track resources PEEP.R', applies: (ctx) => ctx.game?.id === 'grounded-2', Control: gameToggle('surveyTracked', 'gameMap') },
   { id: 'pings-in-game', category: 'multiplayer', scope: 'game', label: 'Pings in the game', hint: 'Map pings from you and your friends show over the game for 30 seconds', keywords: 'ping marker friends hud', applies: live, Control: gameToggle('pingsInGame') },
 
   // Advanced

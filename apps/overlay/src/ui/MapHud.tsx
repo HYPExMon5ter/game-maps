@@ -1,8 +1,9 @@
 // Compact on-map HUD controls: floating zoom/fit pill and zero-rerender scale bar + cursor coordinates.
 
-import { Maximize2, Minus, Plus } from 'lucide-react'
+import { t, useLanguage } from '../i18n'
+import { MapPinned, Maximize2, Minus, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import type { Units } from '../lib/compass'
+import { formatUnit, type Units } from '../lib/compass'
 import { toWorld } from '../lib/projection'
 import { steppedZoom } from '../lib/zoom'
 import { fitMapHandle, mapHandle, subscribeMapHandle, view3dHandle } from '../map/handle'
@@ -25,7 +26,7 @@ function pickScale(metersPerPx: number, units: Units): { widthPx: number; label:
       else break
     }
     const widthPx = chosen / metersPerPx
-    const label = chosen >= 1000 ? `${chosen / 1000} km` : `${chosen} m`
+    const label = chosen >= 1000 ? formatUnit(chosen / 1000, 'kilometer') : formatUnit(chosen, 'meter')
     return { widthPx: Math.max(24, Math.min(MAX_BAR_PX, widthPx)), label }
   }
   const maxMeters = MAX_BAR_PX * metersPerPx
@@ -36,7 +37,7 @@ function pickScale(metersPerPx: number, units: Units): { widthPx: number; label:
       else break
     }
     const widthPx = (chosen * METERS_PER_MILE) / metersPerPx
-    return { widthPx: Math.max(24, Math.min(MAX_BAR_PX, widthPx)), label: `${chosen} mi` }
+    return { widthPx: Math.max(24, Math.min(MAX_BAR_PX, widthPx)), label: formatUnit(chosen, 'mile', chosen === 0.25 ? 2 : chosen === 0.5 ? 1 : 0) }
   }
   const feetPerPx = metersPerPx * FEET_PER_METER
   let chosen = FEET_STEPS[0]
@@ -45,7 +46,29 @@ function pickScale(metersPerPx: number, units: Units): { widthPx: number; label:
     else break
   }
   const widthPx = chosen / feetPerPx
-  return { widthPx: Math.max(24, Math.min(MAX_BAR_PX, widthPx)), label: `${chosen} ft` }
+  return { widthPx: Math.max(24, Math.min(MAX_BAR_PX, widthPx)), label: formatUnit(chosen, 'foot') }
+}
+
+/** Jump directly between landmasses that are far apart on the same map. */
+export function MapAreas() {
+  const areas = useStore((s) => s.map?.areas)
+  if (!areas?.length) return null
+  return (
+    <div className="glass pointer-events-auto flex w-fit max-w-full items-center overflow-hidden rounded-xl" role="group" aria-label={t('Map areas')}>
+      <MapPinned className="ml-2 size-3.5 shrink-0 text-ink-dim" aria-hidden />
+      {areas.map((area) => (
+        <button
+          type="button"
+          key={area.name}
+          className="cursor-pointer truncate px-2.5 py-2 text-xs font-medium text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
+          onClick={() => fitMapHandle.current?.(area)}
+          title={t(area.name)}
+        >
+          {t(area.name)}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 /** Floating zoom in / out / fit whole map buttons. Works in both 2D and 3D views. */
@@ -62,18 +85,18 @@ export function MapZoomControls({ inCaves3d }: { inCaves3d: boolean }) {
   const btn =
     'grid size-8 cursor-pointer place-items-center text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink active:scale-[0.95]'
   return (
-    <div className="glass pointer-events-auto flex flex-col overflow-hidden rounded-xl" role="group" aria-label="Map zoom">
-      <button type="button" className={btn} title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoom(1)}>
+    <div className="glass pointer-events-auto flex flex-col overflow-hidden rounded-xl" role="group" aria-label={t('Map zoom')}>
+      <button type="button" className={btn} title={t('Zoom in (+)')} aria-label={t('Zoom in')} onClick={() => zoom(1)}>
         <Plus className="size-4" />
       </button>
       <div className="h-px bg-line" />
-      <button type="button" className={btn} title="Zoom out (-)" aria-label="Zoom out" onClick={() => zoom(-1)}>
+      <button type="button" className={btn} title={t('Zoom out (-)')} aria-label={t('Zoom out')} onClick={() => zoom(-1)}>
         <Minus className="size-4" />
       </button>
       {!inCaves3d && (
         <>
           <div className="h-px bg-line" />
-          <button type="button" className={btn} title="Fit whole map (0)" aria-label="Fit whole map" onClick={() => fitMapHandle.current?.()}>
+          <button type="button" className={btn} title={t('Fit whole map (0)')} aria-label={t('Fit whole map')} onClick={() => fitMapHandle.current?.()}>
             <Maximize2 className="size-3.5" />
           </button>
         </>
@@ -88,6 +111,7 @@ export function MapZoomControls({ inCaves3d }: { inCaves3d: boolean }) {
  */
 export function MapScaleAndCoords({ uiScale }: { uiScale: number }) {
   const map = useStore((s) => s.map)
+  const revision = useLanguage()
   const unitsPerMeter = useStore((s) => s.game?.unitsPerMeter ?? 1)
   const units = useSettings((s) => s.ui.units)
   const coordsRef = useRef<HTMLSpanElement>(null)
@@ -158,7 +182,7 @@ export function MapScaleAndCoords({ uiScale }: { uiScale: number }) {
       bind(null)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [map, unitsPerMeter, units, uiScale])
+  }, [map, unitsPerMeter, units, uiScale, revision])
 
   if (!map) return null
   return (

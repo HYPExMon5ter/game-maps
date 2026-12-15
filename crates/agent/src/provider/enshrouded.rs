@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
 use keen_runtime::{mem, Keen};
 
 use super::Provider;
@@ -479,6 +479,8 @@ impl Enshrouded {
             .map(|(player, p)| Marker {
                 id: format!("waypoint:{player}"),
                 kind: MarkerKind::Locator,
+                appearance: None,
+                translate_label: true,
                 label: Some(if Some(player) == local { "Your waypoint".into() } else { "A player's waypoint".into() }),
                 icon: Some(WAYPOINT_ICON.into()),
                 position: to_proto(p),
@@ -487,6 +489,8 @@ impl Enshrouded {
         markers.extend(pings.into_iter().map(|p| Marker {
             id: format!("ping:{}", p.number),
             kind: MarkerKind::Locator,
+            appearance: None,
+            translate_label: true,
             label: Some(if Some(p.player) == local { "Your ping".into() } else { "Ping".into() }),
             icon: Some(PING_ICON.into()),
             position: to_proto(p.position),
@@ -630,7 +634,7 @@ impl Provider<KeenEngine> for Enshrouded {
 
     fn capabilities(&self) -> Capabilities {
         let teleport = self.requests.is_some() && self.markers.is_some();
-        Capabilities { live_location: self.live, teleport, other_players: self.live, hotkeys: true, game_map: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
+        Capabilities { live_location: self.live, teleport, other_players: self.live, hotkeys: true, game_map: false, resource_survey: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -657,7 +661,7 @@ impl Provider<KeenEngine> for Enshrouded {
         }
         self.follow_journey(pose.position);
         snap.dying = players.dying;
-        snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None });
+        snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None });
         snap.markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
             m.refresh();
@@ -667,9 +671,14 @@ impl Provider<KeenEngine> for Enshrouded {
                 let (made, grave) = m.made_in_play();
                 let markers = made
                     .iter()
-                    .filter_map(|x| {
-                        let (icon, name) = markers::live(x.kind)?;
-                        Some(Marker { id: format!("marker:{}", x.entity), kind: MarkerKind::Locator, label: Some(name.to_owned()), icon: Some(icon.to_owned()), position: to_proto(x.position) })
+                    .map(|x| Marker {
+                        id: format!("marker:{}", x.entity),
+                        kind: if x.objective { MarkerKind::Objective } else { MarkerKind::Locator },
+                        label: Some(x.name.to_owned()),
+                        appearance: None,
+                        translate_label: true,
+                        icon: Some(x.icon.to_owned()),
+                        position: to_proto(x.position),
                     })
                     .collect();
                 self.made = (markers, grave.map(to_proto));
@@ -720,7 +729,7 @@ impl Provider<KeenEngine> for Enshrouded {
     /// spot has a height (not one to snap to the ground), on to the spot itself: on the
     /// surface and underground (eleven cave, mine, dungeon, vault and tomb targets in a row
     /// all landed on the floor at the spot).
-    unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, _cx: &KeenCx<'_>, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let has_height = !matches!(target, TeleportTarget::Position { snap_to_ground: true, .. });
         let to = match target {
             TeleportTarget::Position { position, .. } => Self::fixed(*position),
@@ -742,13 +751,14 @@ impl Provider<KeenEngine> for Enshrouded {
         let journey = Journey { destination: d, to: exact.then_some(to), started: now, asked: now };
         self.travel(&journey)?;
         self.journey = Some(journey);
-        if exact {
-            return Ok(Some(format!("Teleporting by way of the {} {away:.0} m away; with no room at the spot, you stay there", d.name)));
-        }
-        if unlocked_only {
-            return Ok(Some(format!("Fast travelling to the nearest {} you've unlocked, {away:.0} m from there: in someone else's world, only those", d.name)));
-        }
-        Ok(Some(format!("Fast travelling to the nearest {}, {away:.0} m from there", d.name)))
+        let destination = d.name.to_owned();
+        Ok(Some(if exact {
+            TeleportNote::Via { destination, meters: away }
+        } else if unlocked_only {
+            TeleportNote::NearestUnlocked { destination, meters: away }
+        } else {
+            TeleportNote::Nearest { destination, meters: away }
+        }))
     }
 }
 

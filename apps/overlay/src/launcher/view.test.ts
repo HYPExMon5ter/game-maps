@@ -36,6 +36,13 @@ describe('gameView', () => {
 })
 
 describe('packView', () => {
+  it('keeps generated worlds usable independently of their optional icons', () => {
+    expect(packView(pack({}), true).text).toContain('built-in icons')
+    expect(packView(pack({ available: remote }), true).action).toBe('Download icons')
+    expect(packView(pack({ installed: '1', available: remote }), true).action).toBe('Update icons')
+    expect(packView(pack({ installed: '2', available: remote }), true).text).toContain('Game icons installed')
+  })
+
   const remote = { version: '2', url: '', sha256: '', size: 13 * 1024 * 1024 }
   const pack = (p: Partial<PackStatus>): PackStatus => ({ game_id: 'sotf', installed: null, available: null, downloading: null, error: null, extras: {}, ...p })
 

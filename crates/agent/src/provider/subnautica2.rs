@@ -6,7 +6,7 @@ mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MultiplayerSession, RemotePlayer, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, FString, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -275,7 +275,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
             other_players: true,
             hotkeys: true,
             game_map: false,
-            game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
+            resource_survey: false, game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
             game_waypoint: false,
         }
     }
@@ -310,7 +310,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
             self.forget_world(None);
             return WorldSnapshot { frame, ..Default::default() };
         }
-        let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
+        let forward = cx.heading(local.controller, pawn);
         let here = to_proto(position);
         if self.players_at.is_none_or(|t| t.elapsed() >= PLAYERS_REFRESH) {
             self.players_at = Some(Instant::now());
@@ -341,7 +341,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 self.slow.environment = self.m.world.as_ref().and_then(|w| World::environment(cx, w, state));
             }
         }
-        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None });
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None });
         let snapshot = self.as_read(frame, self.dying);
         self.measure(started.elapsed());
         snapshot
@@ -353,7 +353,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
         self.signal_reader.ping(cx, m, controller, position)
     }
 
-    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let local = cx.local().ok_or("not in a world")?;
         let pawn = local.pawn.ok_or("not in a world")?;
         match target {
@@ -364,7 +364,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 let top = Vec3::new(position.x, (LAND_SEARCH_TOP + SEA_LEVEL) / 2.0, position.z);
                 let land = cx.ground_below(top, (LAND_SEARCH_TOP - SEA_LEVEL) / 2.0);
                 self.move_pawn(cx, pawn, Vec3::new(position.x, land.unwrap_or(SEA_LEVEL), position.z))?;
-                Ok(land.is_none().then(|| "At the surface over that spot: a place on the map has no depth of its own".to_owned()))
+                Ok(land.is_none().then_some(TeleportNote::SeaSurface))
             }
             TeleportTarget::Position { position, .. } => self.move_pawn(cx, pawn, *position).map(|()| None),
             TeleportTarget::Player { id } => {

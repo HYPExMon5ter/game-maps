@@ -1,3 +1,4 @@
+import { activeLocale } from '../i18n'
 import type { LocalPlayer, Vec3 } from './protocol'
 import { bearingOf, groundDistance, type Projection } from './projection'
 
@@ -35,18 +36,34 @@ export type Units = 'imperial' | 'metric'
 const FEET_PER_METER = 3.28084
 const METERS_PER_MILE = 1609.344
 
+const formatters = new Map<string, Intl.NumberFormat>()
+
+/** Reused on every position update. Keep decimal precision consistent with the map. */
+export function formatUnit(value: number, unit: 'meter' | 'kilometer' | 'foot' | 'mile', digits = 0) {
+  const locale = activeLocale()
+  const key = `${locale}/${unit}/${digits}`
+  let format = formatters.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat(locale, {
+      style: 'unit', unit, useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits,
+    })
+    formatters.set(key, format)
+  }
+  return format.format(value)
+}
+
 /** A distance for display: feet up to a tenth of a mile, then miles (or m / km). */
 export function formatDistance(meters: number, units: Units): string {
   if (units === 'metric') {
-    if (meters < 1000) return `${Math.round(meters)} m`
-    return `${(meters / 1000).toFixed(meters < 10_000 ? 2 : 1)} km`
+    if (meters < 1000) return formatUnit(Math.round(meters), 'meter')
+    return formatUnit(meters / 1000, 'kilometer', meters < 10_000 ? 2 : 1)
   }
   const miles = meters / METERS_PER_MILE
-  if (miles < 0.1) return `${Math.round(meters * FEET_PER_METER)} ft`
-  return `${miles.toFixed(miles < 10 ? 2 : 1)} mi`
+  if (miles < 0.1) return formatUnit(Math.round(meters * FEET_PER_METER), 'foot')
+  return formatUnit(miles, 'mile', miles < 10 ? 2 : 1)
 }
 
 /** A height difference for display: whole feet or meters. */
 export function formatHeight(meters: number, units: Units): string {
-  return units === 'metric' ? `${Math.round(meters)} m` : `${Math.round(meters * FEET_PER_METER)} ft`
+  return units === 'metric' ? formatUnit(Math.round(meters), 'meter') : formatUnit(Math.round(meters * FEET_PER_METER), 'foot')
 }

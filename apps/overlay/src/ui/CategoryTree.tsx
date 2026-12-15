@@ -1,8 +1,15 @@
 // The sidebar's filters: groups that open into what's in them, each item with its own eye
 // and an "Only" to see nothing else.
 
+import { t } from '../i18n'
+import { searchTerm } from '../i18n/search'
 import { ChevronRight, Eye, EyeOff } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { openGameMarker } from '../lib/actions'
+import { formatDistance } from '../lib/compass'
+import { markerLook, markerName, matchingMarkers } from '../lib/markers'
+import { groundDistance } from '../lib/projection'
+import { useSettings } from '../settings/store'
 import { filterGroups, isItemVisible, type FilterGroup, type FilterItem } from '../lib/filters'
 import { GAME_MARKERS_CATEGORY, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
@@ -16,7 +23,7 @@ function useGroups(pins: Pin[], gameMarkers: number): FilterGroup[] {
   const found = useStore((s) => s.user.found)
   const base = useMemo(() => (game ? filterGroups(game, pins, foundSet(found)) : []), [game, pins, found])
   return useMemo(() => {
-    if (gameMarkers === 0) return base
+    if (gameMarkers === 0) return base.filter((group) => group.id !== GAME_MARKERS_CATEGORY)
     let hasMarkersItem = false
     for (const group of base) {
       if (group.items.some((i) => i.key === GAME_MARKERS_CATEGORY)) {
@@ -47,7 +54,7 @@ function Item({ item, gameId }: { item: FilterItem; gameId: string }) {
     <li className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${visible ? '' : 'opacity-45'}`}>
       <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-[30px] text-left" onClick={() => toggleItem(item)} aria-pressed={visible}>
         <CategoryIcon gameId={gameId} category={item.category} icon={item.icon} color={item.color} size={16} />
-        <span className="truncate text-[12.5px]">{item.label}</span>
+        <span className="truncate text-[12.5px]">{t(item.label)}</span>
       </button>
       <button
         type="button"
@@ -55,16 +62,57 @@ function Item({ item, gameId }: { item: FilterItem; gameId: string }) {
           solo ? 'inline-flex font-semibold text-accent' : 'hidden text-ink-dim hover:text-ink'
         }`}
         onClick={() => (solo ? showAllAgain() : showOnly(item))}
-        aria-label={solo ? 'Show everything again' : `Only show ${item.label}`}
-        title={solo ? 'Show everything again' : `Only show ${item.label}`}
+        aria-label={solo ? t('Show everything again') : t('Only show {{name}}', { name: t(item.label) })}
+        title={solo ? t('Show everything again') : t('Only show {{name}}', { name: t(item.label) })}
       >
-        Only
+        {t('Only')}
       </button>
       <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">{counted(item)}</span>
-      <button type="button" className="ml-2 cursor-pointer text-ink-faint hover:text-ink" onClick={() => toggleItem(item)} aria-label={`${visible ? 'Hide' : 'Show'} ${item.label}`} title={`${visible ? 'Hide' : 'Show'} ${item.label}`}>
+      <button type="button" className="ml-2 cursor-pointer text-ink-faint hover:text-ink" onClick={() => toggleItem(item)} aria-label={t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name: t(item.label) })} title={t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name: t(item.label) })}>
         {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
       </button>
     </li>
+  )
+}
+
+/** React to changed flags immediately. Sample only the moving player's distances. */
+export function GameMarkerRows({ query = '', empty = false }: { query?: string; empty?: boolean }) {
+  const game = useStore((s) => s.game)
+  const map = useStore((s) => s.map)
+  const units = useSettings((s) => s.ui.units)
+  const live = useStore((s) => s.snapshot?.markers)
+  const hasMarkers = !!live?.length
+  const [local, setLocal] = useState(() => useStore.getState().snapshot?.local)
+  useEffect(() => {
+    if (!hasMarkers) return
+    const timer = setInterval(() => setLocal(useStore.getState().snapshot?.local), 500)
+    return () => clearInterval(timer)
+  }, [hasMarkers])
+  if (!game || !map) return null
+  const markers = matchingMarkers(live, query)
+  if (!markers.length) return empty ? <li className="px-2 py-6 text-center text-[13px] text-ink-faint">{t('No matches')}</li> : null
+  return (
+    <>
+      {markers.map((marker) => {
+        const distance = local ? groundDistance(map.projection, local.position, marker.position) / game.unitsPerMeter : null
+        const name = markerName(marker)
+        const look = markerLook(marker, game.markerArt)
+        return (
+          <li key={marker.id}>
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 pl-[30px] pr-2 text-left hover:bg-panel-raised"
+              onClick={() => openGameMarker(marker.id)}
+              title={name}
+            >
+              <CategoryIcon gameId={game.id} color={marker.kind === 'objective' ? '#78f2e1' : look.color} icon={look.icon} size={18} />
+              <span className="min-w-0 flex-1 truncate text-[12.5px]">{name}</span>
+              {distance !== null && <span className="text-[11px] tabular-nums text-ink-dim">{formatDistance(distance, units)}</span>}
+            </button>
+          </li>
+        )
+      })}
+    </>
   )
 }
 
@@ -83,7 +131,7 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
         <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-1.5 text-left" onClick={() => toggleGroupOpen(group.id)} aria-expanded={open}>
           <ChevronRight className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-90' : ''}`} />
           <CategoryIcon gameId={gameId} category={group.categories[0]} />
-          <span className="truncate text-[13px]">{group.name}</span>
+          <span className="truncate text-[13px]">{t(group.name)}</span>
         </button>
         <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
           {partly && <span className="text-accent">{shown}/{group.items.length}</span>}
@@ -94,15 +142,15 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
           type="button"
           className="ml-2 cursor-pointer text-ink-faint hover:text-ink"
           onClick={() => setCategoriesVisible(group.categories.map((c) => c.id), shown === 0)}
-          aria-label={`${shown > 0 ? 'Hide' : 'Show'} ${group.name}`}
-          title={`${shown > 0 ? 'Hide' : 'Show'} ${group.name}`}
+          aria-label={t(shown > 0 ? 'Hide {{name}}' : 'Show {{name}}', { name: t(group.name) })}
+          title={t(shown > 0 ? 'Hide {{name}}' : 'Show {{name}}', { name: t(group.name) })}
         >
           {shown > 0 ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
         </button>
       </div>
       {open && (
         <ul>
-          {group.items.map((item) => (
+          {group.id === GAME_MARKERS_CATEGORY && group.total > 0 ? <GameMarkerRows /> : group.items.map((item) => (
             <Item key={item.key} item={item} gameId={gameId} />
           ))}
         </ul>
@@ -132,10 +180,10 @@ export function OnlyBanner() {
   return (
     <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-accent/20 px-2.5 py-1.5 text-[12px]">
       <span className="min-w-0 truncate">
-        Only showing <b className="font-semibold">{only.label}</b>
+        {t('Only showing')} <b className="font-semibold">{t(only.label)}</b>
       </span>
       <button className="shrink-0 font-semibold text-ink hover:underline" onClick={showAllAgain}>
-        Show all
+        {t('Show all')}
       </button>
     </div>
   )
@@ -147,8 +195,12 @@ export function CategoryMatches({ pins, gameMarkers, query }: { pins: Pin[]; gam
   const showOnly = useStore((s) => s.showOnly)
   const setQuery = useStore((s) => s.setQuery)
   const groups = useGroups(pins, gameMarkers)
-  const text = query.trim().toLowerCase()
-  const matches = groups.flatMap((group) => group.items.filter((i) => i.label.toLowerCase().includes(text) || group.name.toLowerCase().includes(text)).map((item) => ({ group, item }))).slice(0, MAX_MATCHES)
+  const text = searchTerm(query.trim())
+  const matches = groups.flatMap((group) => {
+    const includes = (label: string) => searchTerm(label).includes(text) || searchTerm(t(label)).includes(text)
+    const items = includes(group.name) ? group.items : group.items.filter((item) => includes(item.label))
+    return items.map((item) => ({ group, item }))
+  }).slice(0, MAX_MATCHES)
   if (!gameId || matches.length === 0) return null
   return (
     <ul className="mb-1 border-b border-line pb-1">
@@ -164,10 +216,10 @@ export function CategoryMatches({ pins, gameMarkers, query }: { pins: Pin[]; gam
           >
             <CategoryIcon gameId={gameId} category={item.category} icon={item.icon} color={item.color} size={18} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px]">{item.label}</span>
-              <span className="block truncate text-[11px] text-ink-faint">{group.name}</span>
+              <span className="block truncate text-[12.5px]">{t(item.label)}</span>
+              <span className="block truncate text-[11px] text-ink-faint">{t(group.name)}</span>
             </span>
-            <span className="text-[11px] text-ink-dim">Only</span>
+            <span className="text-[11px] text-ink-dim">{t('Only')}</span>
           </button>
         </li>
       ))}

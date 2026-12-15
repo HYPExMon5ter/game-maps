@@ -1,4 +1,5 @@
 import type { Map as MlMap } from 'maplibre-gl'
+import type { WorldBounds } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
 
 type MapListener = (map: MlMap | null) => void
@@ -7,8 +8,8 @@ const mapListeners = new Set<MapListener>()
 /** The active full-size map, for imperative actions (fly to a pin, etc.). */
 export const mapHandle: { current: MlMap | null } = { current: null }
 
-/** Fits the active full map to the whole island using current panel padding. */
-export const fitMapHandle: { current: (() => void) | null } = { current: null }
+/** Frames one play area or the whole map within the current panels. */
+export const fitMapHandle: { current: ((area?: WorldBounds) => void) | null } = { current: null }
 
 export function setMapHandle(map: MlMap | null) {
   if (mapHandle.current === map) return

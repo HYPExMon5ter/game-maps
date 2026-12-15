@@ -26,10 +26,10 @@ pub struct GameEntry {
     /// Has an agent provider (live location, teleport); otherwise a static map.
     #[serde(default)]
     pub live_features: bool,
-    /// Worlds are generated, so the map comes from the running game, not a map pack.
+    /// The running game supplies the world. A separate pack can supply inventory icons.
     #[serde(default)]
     pub world_maps: bool,
-    /// Pins and pings can go on the game's own map.
+    /// The game supports native map actions such as pins, pings or resource tracking.
     #[serde(default)]
     pub game_map: bool,
 }
@@ -299,7 +299,7 @@ mod tests {
         let game = games.iter().find(|g| g.id == "grounded-2").expect("grounded-2 registered");
         assert_eq!(game.process, "Grounded2Steam-Win64-Shipping.exe");
         assert_eq!(game.steam_app_id, Some(2661300));
-        assert!(game.live_features && !game.world_maps && !game.game_map);
+        assert!(game.live_features && !game.world_maps && game.game_map);
     }
 
     #[test]
@@ -320,8 +320,8 @@ mod tests {
         let game = games.iter().find(|g| g.id == "subnautica-2").expect("subnautica-2 registered");
         assert_eq!(game.process, "Subnautica2-Win64-Shipping.exe");
         assert_eq!(game.steam_app_id, Some(1962700));
-        // A fixed world with no map of its own to put pins on.
-        assert!(game.live_features && !game.world_maps && !game.game_map);
+        // A fixed world with native pings.
+        assert!(game.live_features && !game.world_maps && game.game_map);
     }
 
     #[test]

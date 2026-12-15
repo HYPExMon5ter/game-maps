@@ -1,6 +1,8 @@
 // Completion for the current world: found collectibles per category with what's left,
 // and how much of the map has been explored (see `state/fog`).
 
+import { pinName } from '../i18n/pins'
+import { activeLocale, t, useNameOrder } from '../i18n'
 import { CheckCircle2, ChevronDown, Circle } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { checklistRows, type ChecklistEntry } from '../lib/checklist'
@@ -40,7 +42,7 @@ export function Progress({ onOpen }: { onOpen: (pin: Pin) => void }) {
     <div className="px-2 pb-2">
       <div className="space-y-2 rounded-xl bg-panel-raised px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-[12px] text-ink-dim" title="Progress is kept per world">
+          <span className="truncate text-[12px] text-ink-dim" title={t('Progress is kept per world')}>
             {worldLabel(world)}
           </span>
           <span className="font-display text-[18px] font-semibold tabular-nums">{percent(progress.found, progress.total)}%</span>
@@ -48,19 +50,19 @@ export function Progress({ onOpen }: { onOpen: (pin: Pin) => void }) {
         <Bar value={progress.total ? progress.found / progress.total : 0} />
         <div className="flex justify-between text-[11px] text-ink-faint">
           <span>
-            {progress.found.toLocaleString()} of {progress.total.toLocaleString()} found
+            {t('{{found}} of {{total}} found', { found: progress.found.toLocaleString(activeLocale()), total: progress.total.toLocaleString(activeLocale()) })}
           </span>
-          {fogEnabled && explored !== null && <span>{(explored * 100).toFixed(explored < 0.1 ? 1 : 0)}% of the map explored</span>}
+          {fogEnabled && explored !== null && <span>{t('{{percent}}% of the map explored', { percent: (explored * 100).toLocaleString(activeLocale(), { maximumFractionDigits: explored < 0.1 ? 1 : 0 }) })}</span>}
         </div>
       </div>
 
-      {game.checklist && <Checklist title={game.checklistName ?? 'Key items'} entries={game.checklist} pins={gamePins} found={found} onOpen={onOpen} />}
+      {game.checklist && <Checklist title={game.checklistName ? t(game.checklistName) : t('Key items')} entries={game.checklist} pins={gamePins} found={found} onOpen={onOpen} />}
 
       <ul className="mt-2">
         {progress.categories.map((c) => (
           <CategoryRow key={c.category.id} gameId={game.id} progress={c} open={open === c.category.id} onToggle={() => setOpen(open === c.category.id ? null : c.category.id)} onOpen={onOpen} />
         ))}
-        {progress.categories.length === 0 && <li className="px-2 py-6 text-center text-[13px] text-ink-faint">Nothing to collect on this map.</li>}
+        {progress.categories.length === 0 && <li className="px-2 py-6 text-center text-[13px] text-ink-faint">{t('Nothing to collect on this map.')}</li>}
       </ul>
     </div>
   )
@@ -88,13 +90,13 @@ function Checklist({ title, entries, pins, found, onOpen }: { title: string; ent
               <button
                 className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-[12.5px] hover:bg-black/20 disabled:hover:bg-transparent"
                 disabled={row.pins.length === 0}
-                title={row.pins.length ? 'Show on the map' : "This map doesn't have it"}
+                title={row.pins.length ? t('Show on the map') : t('This map doesn\'t have it')}
                 onClick={() => onOpen(row.pins.find((p) => !foundSet(found).has(p.id)) ?? row.pins[0])}
               >
                 {row.done ? <CheckCircle2 className="size-3.5 shrink-0 text-live" /> : <Circle className="size-3.5 shrink-0 text-ink-faint" />}
-                <span className={`min-w-0 flex-1 truncate ${row.done ? 'text-ink-faint' : ''}`} title={row.note}>
-                  {row.name}
-                  {row.note && <span className="block truncate text-[11px] text-ink-faint">{row.note}</span>}
+                <span className={`min-w-0 flex-1 truncate ${row.done ? 'text-ink-faint' : ''}`} title={row.note && t(row.note)}>
+                  {t(row.name)}
+                  {row.note && <span className="block truncate text-[11px] text-ink-faint">{t(row.note)}</span>}
                 </span>
               </button>
             </li>
@@ -113,7 +115,7 @@ function CategoryRow({ gameId, progress: c, open, onToggle, onOpen }: { gameId: 
         <CategoryIcon gameId={gameId} category={c.category} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-[13px]">{c.category.name}</span>
+            <span className="truncate text-[13px]">{t(c.category.name)}</span>
             <span className="text-[11px] tabular-nums text-ink-faint">
               {c.found}/{c.total}
             </span>
@@ -123,7 +125,7 @@ function CategoryRow({ gameId, progress: c, open, onToggle, onOpen }: { gameId: 
           </span>
         </span>
         {done ? (
-          <CheckCircle2 className="size-3.5 shrink-0 text-live" aria-label="Complete" />
+          <CheckCircle2 className="size-3.5 shrink-0 text-live" aria-label={t('Complete')} />
         ) : (
           <ChevronDown className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-180' : ''}`} />
         )}
@@ -136,8 +138,8 @@ function CategoryRow({ gameId, progress: c, open, onToggle, onOpen }: { gameId: 
 /** How many pins fog of war keeps out of a list. */
 export function UnexploredNote({ count }: { count: number }) {
   return (
-    <li className="px-2 py-1.5 text-[11.5px] text-ink-faint" title="Explore the map (or turn off hiding pins in the fog of war settings) to see them">
-      {count === 1 ? '1 more in unexplored areas' : `${count.toLocaleString()} more in unexplored areas`}
+    <li className="px-2 py-1.5 text-[11.5px] text-ink-faint" title={t('Explore the map (or turn off hiding pins in the fog of war settings) to see them')}>
+      {count === 1 ? t('1 more in unexplored areas') : t('{{count}} more in unexplored areas', { count: count.toLocaleString(activeLocale()) })}
     </li>
   )
 }
@@ -151,18 +153,19 @@ function LeftList({ pins: all, onOpen }: { pins: Pin[]; onOpen: (pin: Pin) => vo
   const units = useSettings((s) => s.ui.units)
   // Sorted from where the player was when the list opened: re-sorting as they move would make it jump.
   const [origin] = useState(() => useStore.getState().snapshot?.local?.position ?? null)
+  const compare = useNameOrder()
   const rows = useMemo(() => {
-    const withDistance = pins.map((pin) => ({ pin, dist: origin && map ? groundDistance(map.projection, origin, pin.position) / unitsPerMeter : null }))
-    return withDistance.sort((a, b) => (a.dist ?? 0) - (b.dist ?? 0) || a.pin.name.localeCompare(b.pin.name))
-  }, [pins, map, unitsPerMeter, origin])
+    const withDistance = pins.map((pin) => ({ pin, name: pinName(pin), dist: origin && map ? groundDistance(map.projection, origin, pin.position) / unitsPerMeter : null }))
+    return withDistance.sort((a, b) => (a.dist ?? 0) - (b.dist ?? 0) || compare(a.name, b.name))
+  }, [pins, map, unitsPerMeter, origin, compare])
   return (
     <ul className="mb-1 ml-8 border-l border-line pl-1">
-      {rows.map(({ pin, dist }) => (
+      {rows.map(({ pin, name, dist }) => (
         <li key={pin.id}>
           <button className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-panel-raised" onClick={() => onOpen(pin)}>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px]">{pin.name}</span>
-              {pin.layer && pin.layer !== 'surface' && <span className="block text-[11px] text-ink-faint">{LAYER_LABELS[pin.layer]}</span>}
+              <span className="block truncate text-[12.5px]">{name}</span>
+              {pin.layer && pin.layer !== 'surface' && <span className="block text-[11px] text-ink-faint">{t(LAYER_LABELS[pin.layer])}</span>}
             </span>
             {dist !== null && <span className="text-[11px] tabular-nums text-ink-faint">{formatDistance(dist, units)}</span>}
           </button>

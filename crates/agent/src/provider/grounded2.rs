@@ -3,11 +3,12 @@
 mod creatures;
 mod export;
 mod markers;
+mod survey;
 mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -15,6 +16,7 @@ use crate::engine::Engine;
 use crate::unreal::{dir_to_proto, from_proto, to_proto, UeCx, UnrealEngine};
 use creatures::{CreatureMembers, Creatures, BUGGY};
 use markers::{MarkerMembers, Markers};
+use survey::{Survey, SurveyMembers};
 use world::WorldMembers;
 
 /// Snapping to the ground looks down from this high (meters), to this far below.
@@ -38,42 +40,55 @@ const BACKPACK_REFRESH: Duration = Duration::from_secs(5);
 /// someone else's world it can take a while to get here.
 const BACKPACK_SEARCH: Duration = Duration::from_secs(30);
 
+fn elevation_meters(cm: f32) -> Option<f32> {
+    (-40_000.0..=40_000.0).contains(&cm).then_some(cm / 100.0)
+}
+
 /// Members the provider uses, resolved once.
 struct Members {
     game_state: Property,
     player_array: Property,
     pawn_of_state: Property,
     player_name: Property,
+    player_color: Option<(Obj, Property)>,
     teleport: std::sync::Arc<Function>,
     character_movement: Property,
     set_movement_mode: std::sync::Arc<Function>,
     player_state: Property,
     /// `SurvivalPlayerCharacter.ServerRequestTeleport`: how a client asks the host.
     request_teleport: Option<std::sync::Arc<Function>>,
+    world_settings: Option<std::sync::Arc<Function>>,
+    surface_elevation: Option<std::sync::Arc<Function>>,
     is_dead: Option<std::sync::Arc<Function>>,
     world: Option<WorldMembers>,
     creatures: Option<CreatureMembers>,
     markers: Option<MarkerMembers>,
+    survey: Option<SurveyMembers>,
 }
 
 impl Members {
     fn resolve(ue: &Unreal) -> unreal_runtime::Result<Self> {
         let world = ue.find_struct("/Script/Engine.World")?;
         let state = ue.find_struct("/Script/Engine.PlayerState")?;
+        let character = ue.find_struct("/Script/Maine.SurvivalPlayerCharacter").ok();
         Ok(Self {
             game_state: ue.property_of(world, "GameState", "Object<GameStateBase>")?,
             player_array: ue.property_of(ue.find_struct("/Script/Engine.GameStateBase")?, "PlayerArray", "Array<Object<PlayerState>>")?,
             pawn_of_state: ue.property_of(state, "PawnPrivate", "Object<Pawn>")?,
             player_name: ue.property_of(state, "PlayerNamePrivate", "Str")?,
+            player_color: character.and_then(|c| ue.property_of(c, "PlayerColor", "Struct<Color>").ok().map(|p| (c, p))),
             teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
             character_movement: ue.property_of(ue.find_struct("/Script/Engine.Character")?, "CharacterMovement", "Object<CharacterMovementComponent>")?,
             set_movement_mode: ue.function(ue.find_struct("/Script/Engine.CharacterMovementComponent")?, "SetMovementMode")?,
             player_state: ue.property_of(ue.find_struct("/Script/Engine.Controller")?, "PlayerState", "Object<PlayerState>")?,
-            request_teleport: ue.find_struct("/Script/Maine.SurvivalPlayerCharacter").ok().and_then(|c| ue.function(c, "ServerRequestTeleport").ok()),
+            request_teleport: character.and_then(|c| ue.function(c, "ServerRequestTeleport").ok()),
+            world_settings: ue.find_struct("/Script/Maine.SurvivalGameplayStatics").ok().and_then(|c| ue.function(c, "GetSurvivalWorldSettingsFrom").ok()),
+            surface_elevation: ue.find_struct("/Script/Maine.SurvivalWorldSettings").ok().and_then(|c| ue.function(c, "GetSurfaceElevation").ok()),
             is_dead: ue.find_struct("/Script/Maine.SurvivalCharacter").ok().and_then(|c| ue.function(c, "IsDead").ok()),
             world: None,
             creatures: None,
             markers: None,
+            survey: None,
         })
     }
 
@@ -88,6 +103,7 @@ impl Members {
         feature("world detection", WorldMembers::resolve(ue).map(|w| self.world = Some(w)));
         feature("creatures", CreatureMembers::resolve(ue).map(|c| self.creatures = Some(c)));
         feature("markers", MarkerMembers::resolve(ue).map(|m| self.markers = Some(m)));
+        feature("resource survey", SurveyMembers::resolve(ue).map(|s| self.survey = Some(s)));
     }
 }
 
@@ -95,6 +111,7 @@ impl Members {
 #[derive(Default)]
 struct Slow {
     at: Option<Instant>,
+    player_color: Option<[u8; 3]>,
     creatures: Vec<Creature>,
     markers: Vec<Marker>,
     backpack: Option<Vec3>,
@@ -151,6 +168,7 @@ pub struct Grounded2 {
     slow: Slow,
     creature_reader: Creatures,
     marker_reader: Markers,
+    survey: Survey,
 }
 
 /// The player held in the air over a teleport destination until the ground is there.
@@ -191,6 +209,7 @@ impl Grounded2 {
                     slow: Slow::default(),
                     creature_reader: Creatures::default(),
                     marker_reader: Markers::default(),
+                    survey: Survey::default(),
                 })
             }
             Err(e) => {
@@ -207,6 +226,22 @@ impl Grounded2 {
         cx.ground_below(top, (SNAP_TOP - SNAP_BOTTOM) / 2.0)
     }
 
+    /// The game's baked height grid also covers unloaded cells. It uses centimeters,
+    /// including the bounds of its vertical range. Empty samples can be -FLT_MAX.
+    unsafe fn survey_elevation(&self, cx: &UeCx, pawn: Obj, at: Vec3) -> Option<f32> {
+        let mut query = Args::new(self.m.world_settings.as_ref()?);
+        query.set("WorldContextObject", pawn).ok()?;
+        cx.ue.call(0, &mut query).ok()?;
+        let settings = query.get::<Obj>("ReturnValue").ok()?;
+        if settings == 0 || !cx.ue.alive(settings) {
+            return None;
+        }
+        let mut height = Args::new(self.m.surface_elevation.as_ref()?);
+        height.set("Location", from_proto(at)).ok()?;
+        cx.ue.call(settings, &mut height).ok()?;
+        elevation_meters(height.get::<f32>("ReturnValue").ok()?)
+    }
+
     unsafe fn set_movement_mode(&self, cx: &UeCx, pawn: Obj, mode: u8) -> Result<(), String> {
         let movement = cx.ue.get_obj(pawn, &self.m.character_movement).ok_or("the player has no movement component")?;
         let mut args = Args::new(&self.m.set_movement_mode);
@@ -221,7 +256,7 @@ impl Grounded2 {
         let rotation = cx.rotation(pawn).unwrap_or_default();
         // A client can't move itself: the host would put it back. It asks the host the
         // way the game's own teleporters do.
-        if cx.is_server(pawn) == Some(false) {
+        if !cx.is_server(pawn).ok_or("the game could not determine the session role")? {
             let f = self.m.request_teleport.as_ref().ok_or("teleporting in someone else's world isn't possible in this game version")?;
             let mut args = Args::new(f);
             args.set("DestLocation", from_proto(position)).map_err(|e| e.to_string())?;
@@ -276,6 +311,7 @@ impl Grounded2 {
         self.other_pawns.clear();
         self.creature_reader.forget();
         self.marker_reader.forget();
+        self.survey = Survey::default();
     }
 
     /// The world as it was last read.
@@ -337,6 +373,15 @@ impl Grounded2 {
         states.as_slice().iter().copied().filter(|&s| s != 0 && ue.alive(s)).collect()
     }
 
+    /// A player state's pawn may be a spectator or a mount during transitions.
+    unsafe fn player_color(&self, cx: &UeCx, pawn: Obj) -> Option<[u8; 3]> {
+        let (class, prop) = self.m.player_color.as_ref()?;
+        if !cx.ue.is_a(pawn, *class) {
+            return None;
+        }
+        markers::marker_rgb(cx.ue.get(pawn, prop))
+    }
+
     /// Other players, with their characters.
     unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
         let ue = &cx.ue;
@@ -347,7 +392,7 @@ impl Grounded2 {
                 let position = cx.location(pawn)?;
                 let forward = cx.rotation(pawn).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
                 let name = ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy();
-                Some((RemotePlayer { id: format!("{s:x}"), name, color: None, position: to_proto(position), forward }, pawn))
+                Some((RemotePlayer { id: format!("{s:x}"), name, color: self.player_color(cx, pawn), position: to_proto(position), forward }, pawn))
             })
             .collect()
     }
@@ -359,7 +404,7 @@ impl Provider<UnrealEngine> for Grounded2 {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.is_some() }
+        Capabilities { game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.as_ref().is_some_and(MarkerMembers::can_ping), resource_survey: self.m.survey.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -389,7 +434,7 @@ impl Provider<UnrealEngine> for Grounded2 {
             self.set_dying(true);
             return self.as_read(frame, true);
         };
-        let forward = cx.rotation(local.controller).or_else(|| cx.rotation(pawn)).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
+        let forward = cx.heading(local.controller, pawn);
         let here = to_proto(position);
         if self.players_at.is_none_or(|t| t.elapsed() >= PLAYERS_REFRESH) {
             self.players_at = Some(Instant::now());
@@ -400,7 +445,11 @@ impl Provider<UnrealEngine> for Grounded2 {
             let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
             if let Some(state) = game_state.filter(|_| self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH)) {
                 self.slow.at = Some(Instant::now());
+                self.slow.player_color = self.player_color(cx, pawn);
                 let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
+                if let (Some(player), Some(m)) = (player_state, &self.m.survey) {
+                    self.survey.observe(cx, m, player);
+                }
                 let player_name = player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy());
                 self.slow.standalone = cx.is_standalone(pawn).unwrap_or(false);
                 if let Some(w) = &self.m.world {
@@ -439,12 +488,12 @@ impl Provider<UnrealEngine> for Grounded2 {
                 }
                 // The app selects companions by their marker, and finds their card by its name.
                 self.slow.markers.extend(self.slow.buggy.as_ref().and_then(|b| {
-                    Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), icon: None, position: b.position? })
+                    Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), appearance: None, translate_label: false, icon: None, position: b.position? })
                 }));
                 self.slow.environment = self.m.world.as_ref().and_then(|w| w.environment(cx, state));
             }
         }
-        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None });
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: self.slow.player_color });
         self.as_read(frame, self.dying)
     }
 
@@ -486,6 +535,27 @@ impl Provider<UnrealEngine> for Grounded2 {
         Creatures::order(cx, m, pawn, order)
     }
 
+    unsafe fn survey_resource(&mut self, cx: &UeCx, world: &str, row: Option<&str>) -> Result<std::task::Poll<()>, String> {
+        let m = self.m.survey.as_ref().ok_or("resource tracking is unavailable")?;
+        let local = cx.local().ok_or("not in a world")?;
+        if self.world != Some(local.world) || self.slow.world.as_ref().is_none_or(|w| w.id != world) {
+            return Err("the map changed to another world".into());
+        }
+        let player = cx.ue.get_obj(local.controller, &self.m.player_state).ok_or("not in a world")?;
+        let pawn = local.pawn.ok_or("not in a world")?;
+        self.survey.follow(cx, m, player, pawn, row)
+    }
+
+    unsafe fn app_left(&mut self, cx: &UeCx) {
+        let (Some(m), Some(local)) = (&self.m.survey, cx.local()) else { return };
+        if self.world != Some(local.world) {
+            return;
+        }
+        if let Some(player) = cx.ue.get_obj(local.controller, &self.m.player_state) {
+            self.survey.leave(cx, m, player);
+        }
+    }
+
     unsafe fn game_ping(&mut self, cx: &UeCx, position: Vec3) -> Result<(), String> {
         let m = self.m.markers.as_ref().ok_or("this game version has no waypoints")?;
         let controller = cx.local().map(|l| l.controller).ok_or("not in a world")?;
@@ -509,14 +579,26 @@ impl Provider<UnrealEngine> for Grounded2 {
         self.export.take()
     }
 
-    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<String>, String> {
+    unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let local = cx.local().ok_or("not in a world")?;
         let pawn = local.pawn.ok_or("not in a world")?;
         match target {
             TeleportTarget::Position { position, snap_to_ground: true, .. } => {
-                if let Some(y) = Self::ground(cx, *position) {
+                if !position.is_finite() {
+                    return Err("invalid destination".into());
+                }
+                let server = cx.is_server(pawn).ok_or("the game could not determine the session role")?;
+                let height = Self::ground(cx, *position).or_else(|| {
+                    if server { None } else { self.survey_elevation(cx, pawn, *position) }
+                });
+                if let Some(y) = height {
                     self.let_go(cx);
                     return self.move_pawn(cx, pawn, Vec3::new(position.x, y + GROUND_CLEARANCE, position.z)).map(|()| None);
+                }
+                // A client must make one request with a resolved height. It cannot
+                // hold the character in flight or move it again to finish a landing.
+                if !server {
+                    return Err("No ground height here. Choose a nearby pin with a known height.".into());
                 }
                 // That part of the world isn't loaded: wait there, held in the air, until it is.
                 let here = cx.location(pawn).map(to_proto).ok_or("the player has no position")?;
@@ -530,7 +612,7 @@ impl Provider<UnrealEngine> for Grounded2 {
                     return Err(e);
                 }
                 self.landing = Some(Landing { pawn, world: local.world, at: *position, from, until: Instant::now() + LANDING_WAIT });
-                Ok(None)
+                Ok(Some(TeleportNote::AwaitingGround))
             }
             TeleportTarget::Position { position, .. } => {
                 self.let_go(cx);
@@ -548,6 +630,15 @@ impl Provider<UnrealEngine> for Grounded2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elevation_ignores_missing_or_out_of_bounds_samples() {
+        assert_eq!(elevation_meters(-1575.0), Some(-15.75));
+        assert_eq!(elevation_meters(1250.0), Some(12.5));
+        for empty in [f32::MIN, f32::NAN, f32::INFINITY, 40_001.0] {
+            assert_eq!(elevation_meters(empty), None);
+        }
+    }
 
     #[test]
     fn a_backpack_is_looked_for_only_for_a_while() {

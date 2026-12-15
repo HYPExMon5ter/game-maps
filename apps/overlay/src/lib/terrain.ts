@@ -17,27 +17,45 @@ export function decodeTerrainRgb(px: Uint8ClampedArray | Uint8Array, count: numb
   return heights
 }
 
-const tiles = new Map<string, Promise<HeightTile | null>>()
+// About 8 MiB at 256² samples. Traveling across a world shouldn't retain every
+// full-resolution terrain tile, or reuse heights after an index is replaced.
+const TILE_LIMIT = 32
+const tiles = new Map<string, { terrain: TerrainInfo; pending: Promise<HeightTile | null> }>()
 
 /** One elevation tile, decoded once (row 0 north). Null when the pack has none. */
 export function heightTile(gameId: string, terrain: TerrainInfo, z: number, x: number, y: number): Promise<HeightTile | null> {
   const url = gameAssetUrl(gameId, terrain.url).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
-  let tile = tiles.get(url)
-  if (!tile) {
-    tile = (async () => {
-      const r = await fetch(url)
-      if (!r.ok) return null
-      // Exact values: no color management or premultiplying on the way.
-      const bitmap = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
-      const size = bitmap.width
-      const ctx = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true })!
-      ctx.drawImage(bitmap, 0, 0)
-      bitmap.close()
-      return { heights: decodeTerrainRgb(ctx.getImageData(0, 0, size, size).data, size * size), size }
-    })().catch(() => null)
-    tiles.set(url, tile)
+  const entry = tiles.get(url)
+  if (entry) {
+    tiles.delete(url)
+    if (entry.terrain === terrain) {
+      tiles.set(url, entry)
+      return entry.pending
+    }
   }
-  return tile
+  const pending = readTile(url, terrain.tileSize).catch(() => null).then((tile) => {
+    if (!tile && tiles.get(url)?.pending === pending) tiles.delete(url)
+    return tile
+  })
+  tiles.set(url, { terrain, pending })
+  if (tiles.size > TILE_LIMIT) tiles.delete(tiles.keys().next().value!)
+  return pending
+}
+
+async function readTile(url: string, size: number): Promise<HeightTile | null> {
+  const r = await fetch(url)
+  if (!r.ok) return null
+  // Exact values: no color management or premultiplying on the way.
+  const bitmap = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+  try {
+    if (bitmap.width !== size || bitmap.height !== size) return null
+    const ctx = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(bitmap, 0, 0)
+    return { heights: decodeTerrainRgb(ctx.getImageData(0, 0, size, size).data, size * size), size }
+  } finally {
+    bitmap.close()
+  }
 }
 
 /** The coarsest tile, which covers the whole map. */
