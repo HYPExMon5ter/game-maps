@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
@@ -113,6 +114,38 @@ class Weld(unittest.TestCase):
 
 
 class Elevation(unittest.TestCase):
+    def test_terrain_uses_separate_overview_and_keeps_correct_zoom_bounds(self):
+        h = np.zeros((512, 512), np.float32)
+        h[0:2, 0:2] = -1.25
+        h[-2:, -2:] = 16.25
+        overview = np.full((256, 256), 2.5, np.float32)
+        with tempfile.TemporaryDirectory() as folder:
+            meta = mesh3d.write_terrain(h, folder, 3, 3, 3, 4, overview=overview)
+            self.assertEqual((meta["minNativeZoom"], meta["maxNativeZoom"]), (3, 4))
+            self.assertEqual((meta["minHeight"], meta["maxHeight"]), (-1.25, 16.25))
+            self.assertEqual(meta["tileSize"], 256)
+            for z, xy, level in ((3, 3, overview), (4, 6, h[:256, :256]), (4, 7, h[256:, 256:])):
+                with Image.open(os.path.join(folder, meta["url"].format(z=z, x=xy, y=xy))) as image:
+                    np.testing.assert_array_equal(image, mesh3d.encode_dem(level))
+
+    def test_bad_grids_are_rejected_before_replacing_existing_tiles(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for shape in (np.empty((0, 0)), np.zeros((3, 2)), np.array([[np.nan]]), np.array([0])):
+                with self.assertRaises(ValueError):
+                    mesh3d.write_terrain(shape, folder, 3, 3, 3, 4)
+                with self.assertRaises(ValueError):
+                    mesh3d.write_terrain(np.zeros((4, 4)), folder, 3, 3, 3, 4, overview=shape)
+            with self.assertRaises(ValueError):
+                mesh3d.write_terrain(np.zeros((4, 4)), folder, 3, 3, 3, 2)
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_only_empty_margins_taper_to_the_base_level(self):
+        grid = np.array([[100, 50, np.nan, np.nan, np.nan]], dtype=np.float32)
+        mesh3d.fill_margins(grid, 100, -50)
+        np.testing.assert_array_equal(grid, [[100, 50, 0, -50, -50]])
+        with self.assertRaises(ValueError):
+            mesh3d.fill_margins(np.full((2, 2), np.nan), 1, 0)
+
     def test_terrain_rgb_encoding(self):
         rgb = mesh3d.encode_dem(np.array([[0.0, 123.4, -19.0]]))
         decoded = -10000 + (rgb[..., 0].astype(int) * 65536 + rgb[..., 1].astype(int) * 256 + rgb[..., 2]) / 10

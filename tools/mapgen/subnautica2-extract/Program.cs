@@ -109,6 +109,37 @@ foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(PingFolder, St
 }
 Console.Error.WriteLine($"{icons} signal icons");
 
+// Inventory silhouettes and colours distinguish even similarly named ore,
+// regrowing resources and scannable equipment. Keep this index separate from
+// signal art: the pin builder picks only the thumbnails the pack actually uses.
+const string ItemFolder = "Subnautica2/Content/Data/ItemType/";
+var inventory = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+var inventoryDir = Path.Combine(outDir, "inventory");
+Directory.CreateDirectory(inventoryDir);
+foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(ItemFolder, StringComparison.OrdinalIgnoreCase) && kv.Key.EndsWith(".uasset"))
+    .OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Value))
+{
+    var item = provider.LoadPackage(file).GetExports().FirstOrDefault(e => e.Class?.Name.ToString() == "UWEItemType");
+    if (item is null) continue;
+    var props = Json(item)["Properties"];
+    var label = props?["Name"]?["LocalizedString"]?.ToString();
+    var path = props?["Thumbnail"]?["AssetPathName"]?.ToString();
+    if (string.IsNullOrWhiteSpace(label) || inventory.ContainsKey(label) || path is null || !path.StartsWith("/Game/")) continue;
+    var asset = path.Split('.')[0];
+    var id = asset.Split('/').Last();
+    if (!provider.TryLoadPackageObject<UTexture2D>("Subnautica2/Content/" + asset["/Game/".Length..], out var texture)
+        || TextureDecoder.Decode(texture) is not { } decoded) continue;
+    using var bitmap = decoded.ToSkBitmap();
+    var scale = Math.Min(1.0, 128.0 / Math.Max(bitmap.Width, bitmap.Height));
+    using var icon = bitmap.Resize(new SkiaSharp.SKImageInfo((int)Math.Round(bitmap.Width * scale), (int)Math.Round(bitmap.Height * scale)), SkiaSharp.SKFilterQuality.High);
+    using var png = icon.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+    File.WriteAllBytes(Path.Combine(inventoryDir, id + ".png"), png.ToArray());
+    inventory[label] = id;
+}
+WriteJson("inventory.json", inventory);
+Console.Error.WriteLine($"{inventory.Count} inventory icons");
+if (opts.ContainsKey("icons-only")) return 0;
+
 var levels = provider.Files
     .Where(kv => kv.Key.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) && (kv.Key.StartsWith(CellFolder, StringComparison.OrdinalIgnoreCase) || kv.Key.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase)))
     .Select(kv => kv.Value)

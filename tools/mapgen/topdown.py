@@ -7,28 +7,43 @@ which map scripts composite with water, hillshade and so on.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 TEX_SIZE = 128
 
-VERTEX = """
-#version 430
+PROJECT = """
+uniform vec4 u_view;  // min east, min north, 1/width, 1/height
+uniform vec2 u_height;
+uniform vec3 u_tilt;  // cosine, sine, height at the centre of an oblique view
+vec4 project(vec3 world) {
+    vec2 ndc = (world.xz - u_view.xy) * u_view.zw * 2.0 - 1.0;
+    float elevation = world.y;
+    if (u_tilt.y != 0.0) {
+        vec2 offset = world.zy - vec2(u_view.y + 0.5 / u_view.w, u_tilt.z);
+        ndc.y = dot(offset, u_tilt.xy) * u_view.w * 2.0;
+        elevation = dot(offset, vec2(-u_tilt.y, u_tilt.x)) + u_tilt.z;
+    }
+    float d = 1.0 - (elevation - u_height.x) / (u_height.y - u_height.x) * 2.0;
+    return vec4(ndc, clamp(d, -1.0, 1.0), 1.0);
+}
+"""
+
+VERTEX = """#version 430
+""" + PROJECT + """
 in vec3 in_pos;
 in vec2 in_uv;
 in float in_layer;
 in vec4 in_tint;
 in float in_clip;
-uniform vec4 u_view;  // min east, min north, 1/width, 1/height
-uniform vec2 u_height; // min, max y
 out vec3 v_pos;
 out vec2 v_uv;
 flat out float v_layer;
 flat out vec4 v_tint;
 flat out float v_clip;
 void main() {
-    vec2 ndc = (in_pos.xz - u_view.xy) * u_view.zw * 2.0 - 1.0;
-    float d = 1.0 - (in_pos.y - u_height.x) / (u_height.y - u_height.x) * 2.0;  // higher = nearer
-    gl_Position = vec4(ndc.x, ndc.y, clamp(d, -1.0, 1.0), 1.0);
+    gl_Position = project(in_pos);
     v_pos = in_pos; v_uv = in_uv; v_layer = in_layer; v_tint = in_tint; v_clip = in_clip;
 }
 """
@@ -67,15 +82,13 @@ void main() {
 
 # A mesh drawn many times: its vertices stay in the mesh's own space, and each copy brings
 # the rows of its 3x4 world matrix and a tint. No texture.
-INSTANCED_VERTEX = """
-#version 430
+INSTANCED_VERTEX = """#version 430
+""" + PROJECT + """
 in vec3 in_pos;
 in vec4 in_row0;
 in vec4 in_row1;
 in vec4 in_row2;
 in vec4 in_tint;
-uniform vec4 u_view;
-uniform vec2 u_height;
 out vec3 v_pos;
 out vec2 v_uv;
 flat out float v_layer;
@@ -84,9 +97,7 @@ flat out float v_clip;
 void main() {
     vec4 p = vec4(in_pos, 1.0);
     vec3 world = vec3(dot(in_row0, p), dot(in_row1, p), dot(in_row2, p));
-    vec2 ndc = (world.xz - u_view.xy) * u_view.zw * 2.0 - 1.0;
-    float d = 1.0 - (world.y - u_height.x) / (u_height.y - u_height.x) * 2.0;
-    gl_Position = vec4(ndc.x, ndc.y, clamp(d, -1.0, 1.0), 1.0);
+    gl_Position = project(world);
     v_pos = world; v_uv = vec2(0.0); v_layer = -1.0; v_tint = in_tint; v_clip = 0.0;
 }
 """
@@ -228,9 +239,11 @@ class TopDownRenderer:
             self.ctx.release()
             self.ctx = None
 
-    def render(self, min_east: float, min_north: float, width: float, height: float, px: int, py: int):
+    def render(self, min_east: float, min_north: float, width: float, height: float, px: int, py: int,
+               *, tilt: float = 0.0, center_y: float = 0.0):
         """Renders the world rectangle into (color RGB uint8 [py, px, 3] with row 0 at
-        max north, height float32 [py, px] with NaN where nothing was drawn)."""
+        max north, height float32 [py, px] with NaN where nothing was drawn).
+        Tilt rotates a preview about the east axis in degrees. Heights stay in world space."""
         ctx = self.ctx
         fbo, color, heights, _ = self._fbo(px, py)
         fbo.use()
@@ -238,6 +251,9 @@ class TopDownRenderer:
         ctx.enable(ctx.DEPTH_TEST)
         ctx.disable(ctx.CULL_FACE)
         view = (min_east, min_north, 1.0 / width, 1.0 / height)
+        angle = math.radians(tilt)
+        for prog in (self.prog, self.single_prog, self.instanced_prog):
+            prog["u_tilt"].value = (math.cos(angle), math.sin(angle), center_y)
         self.single_prog["u_view"].value = view
         self.single_prog["u_tex"].value = 0
         for vao, tex in self.textured:

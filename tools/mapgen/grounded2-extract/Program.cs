@@ -2,7 +2,10 @@
 //
 //   map.png    the in-game map's painting (4096 x 4096)
 //   data.json  the map's world bounds, points of interest with their names, the
-//              positions of landmark actors, and item and creature names
+//              landmarks, resource nodes, chest contents, item and creature names
+//   icons/     inventory and map symbols for the pin builder
+//   previews/  the inspection photos of the places in the level
+//   terrain/   raw landscape height grids for the optional 3D map
 //
 // Usage:
 //   dotnet run -c Release -- --game <Grounded2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir>
@@ -54,13 +57,22 @@ var tableIds = new Dictionary<int, string>
 {
     [1] = "game/gui", [2] = "game/items", [9] = "game/characters", [56] = "game/pointsofinterest", [79] = "game/areas",
 };
-var strings = LoadStrings();
+var strings = LoadStrings("enus");
+var localized = new Dictionary<string, Dictionary<string, Dictionary<int, string>>>
+{
+    ["es"] = LoadStrings("eses"), ["pt-BR"] = LoadStrings("ptbr"), ["zh-CN"] = LoadStrings("zhch"),
+};
+var names = localized.Keys.ToDictionary(lang => lang, _ => new SortedDictionary<string, string>());
 string? Text(JsonElement loc)
 {
     if (loc.ValueKind != JsonValueKind.Object) return null;
     if (loc.TryGetProperty("DefaultText", out var inner)) loc = inner;
     if (!loc.TryGetProperty("StringTableID", out var t) || !loc.TryGetProperty("StringID", out var s)) return null;
-    return tableIds.TryGetValue(t.GetInt32(), out var table) && strings.TryGetValue(table, out var entries) && entries.TryGetValue(s.GetInt32(), out var text) ? text : null;
+    if (!tableIds.TryGetValue(t.GetInt32(), out var table) || !strings.TryGetValue(table, out var entries) || !entries.TryGetValue(s.GetInt32(), out var text)) return null;
+    foreach (var (lang, tables) in localized)
+        if (tables.TryGetValue(table, out var other) && other.TryGetValue(s.GetInt32(), out var translated) && !string.IsNullOrWhiteSpace(translated))
+            names[lang][text] = translated;
+    return text;
 }
 
 // --- map ------------------------------------------------------------------------------
@@ -69,8 +81,16 @@ void SaveTexture(string path, string file)
 {
     var texture = provider.LoadPackageObject<UTexture2D>(path);
     using var bitmap = TextureDecoder.Decode(texture)!.ToSkBitmap();
-    using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-    File.WriteAllBytes(Path.Combine(outDir, file), png.ToArray());
+    // Inventory art fills at most an 88 px badge. Keep the map paintings full size.
+    var scale = Math.Min(1.0, 128.0 / Math.Max(bitmap.Width, bitmap.Height));
+    using var icon = file.StartsWith("icons") && scale < 1
+        ? bitmap.Resize(new SkiaSharp.SKImageInfo((int)Math.Round(bitmap.Width * scale), (int)Math.Round(bitmap.Height * scale)), SkiaSharp.SKFilterQuality.High)
+        : null;
+    // The inspection photos are opaque. Keep their native dimensions for the
+    // expanded card, outside both the icon atlas and the application binary.
+    var photo = file.EndsWith(".webp", StringComparison.Ordinal);
+    using var image = (icon ?? bitmap).Encode(photo ? SkiaSharp.SKEncodedImageFormat.Webp : SkiaSharp.SKEncodedImageFormat.Png, photo ? 87 : 100);
+    File.WriteAllBytes(Path.Combine(outDir, file), image.ToArray());
 }
 SaveTexture(MapTexture, "map.png");
 SaveTexture(AbyssTexture, "abyss.png");
@@ -98,26 +118,156 @@ var abyssEntry = Json(provider.LoadPackage(GameInstance).GetExports()).Enumerate
     .First();
 var abyssBounds = Bounds(Descendants(abyssEntry).First(HasBounds));
 
+// Each park or Abyss landscape consists of adjacent, upright height grids.
+// A cell may contain several proxies, and underground pieces can overlap the
+// surface. Keep the landscape identity and the full component transform.
+var terrain = new List<object>();
+var terrainDir = Path.Combine(outDir, "terrain");
+Directory.CreateDirectory(terrainDir);
+void ReadLandscape(UObject component, string landscape)
+{
+    if (!component.TryGetValue(out FPackageIndex attachment, "AttachParent") || attachment.Load<UObject>() is not { } root
+        || !component.TryGetValue(out FPackageIndex source, "HeightmapTexture") || source.Load<UTexture2D>() is not { } texture)
+        throw new InvalidDataException($"missing landscape data for {component.Name}");
+    var origin = root.GetOrDefault<FVector>("RelativeLocation");
+    var offset = component.GetOrDefault<FVector>("RelativeLocation");
+    var scale = root.GetOrDefault<FVector>("RelativeScale3D");
+    var side = component.GetOrDefault<int>("ComponentSizeQuads") + 1;
+    if (scale.X != 100 || scale.Y != 100 || scale.Z != 100
+        || root.TryGetValue(out FPackageIndex _, "AttachParent")
+        || root.TryGetValue(out FRotator _, "RelativeRotation")
+        || component.TryGetValue(out FRotator _, "RelativeRotation")
+        || component.TryGetValue(out FVector _, "RelativeScale3D")
+        || component.GetOrDefault<int>("NumSubsections") != 1)
+        throw new InvalidDataException($"unexpected landscape transform for {component.Name}");
+    using var bitmap = TextureDecoder.Decode(texture)!.ToSkBitmap();
+    if (bitmap.Width != side || bitmap.Height != side)
+        throw new InvalidDataException($"expected one {side}x{side} height grid per component");
+    var bounds = Json(component).GetProperty("Properties").GetProperty("CachedLocalBox");
+    // Local heightmap vertices are a metre apart. Unreal X points north and Y east.
+    terrain.Add(new {
+        landscape, side, north = origin.X / 100.0 + offset.X, east = origin.Y / 100.0 + offset.Y,
+        up = origin.Z / 100.0 + offset.Z, low = bounds.GetProperty("Min").GetProperty("Z").GetDouble(),
+        high = bounds.GetProperty("Max").GetProperty("Z").GetDouble(),
+    });
+    using var image = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+    File.WriteAllBytes(Path.Combine(terrainDir, $"{terrain.Count - 1}.png"), image.ToArray());
+}
+
 // --- points of interest and landmarks ---------------------------------------------------
 
+// Mineral deposits and pinecones are instanced foliage, absent from the LOD actor
+// export. Match the meshes used by the game's FT_RES assets, not decorative rocks.
+var harvestMeshes = new Dictionary<string, string>
+{
+    ["SM_Rock_Bismuth_A"] = "UpgradeTier1", ["SM_Rock_Bismuth_B"] = "UpgradeTier2", ["SM_Rock_Bismuth_C"] = "UpgradeTier3",
+    ["SM_ArmorStone_A_Large"] = "UpgradeArmor1", ["SM_Rock_Marble_B"] = "UpgradeArmor2", ["SM_Rock_Marble_C"] = "UpgradeArmor3",
+    ["SM_Weapon_Stone_A_Large"] = "UpgradeWeapon1", ["SM_Rock_Quartzite_B"] = "UpgradeWeapon2", ["SM_Rock_Quartzite_C"] = "UpgradeWeapon3",
+    ["SM_Pinecone_Combined_B"] = "PIneconePiece",
+};
+var resources = new SortedDictionary<string, List<double[]>>();
+void AddResource(string row, JsonElement at, FVector origin = default)
+{
+    if (!resources.TryGetValue(row, out var positions)) resources[row] = positions = new();
+    positions.Add([origin.X + at.GetProperty("X").GetDouble(), origin.Y + at.GetProperty("Y").GetDouble(), origin.Z + at.GetProperty("Z").GetDouble()]);
+}
+
+void ReadFoliage(UObject component)
+{
+    if (!component.TryGetValue(out FPackageIndex mesh, "StaticMesh") || mesh.IsNull || !harvestMeshes.TryGetValue(mesh.Name.ToString(), out var row)) return;
+    var json = Json(component);
+    if (!json.TryGetProperty("PerInstanceSMData", out var instances)) return; // empty streaming cell
+    if (!component.TryGetValue(out FPackageIndex parent, "AttachParent") || parent.Load<UObject>() is not { } root)
+        throw new InvalidDataException($"missing foliage origin for {row}");
+    // These components are attached to a translated cell root with no rotation or
+    // scaling. A changed layout needs a new transform, not plausible but shifted pins.
+    if (new[] { "RelativeLocation", "RelativeRotation", "RelativeScale3D" }.Any(k => json.GetProperty("Properties").TryGetProperty(k, out _))
+        || root.TryGetValue(out FPackageIndex _, "AttachParent")
+        || root.TryGetValue(out FRotator rotation, "RelativeRotation") && !rotation.Equals(default(FRotator))
+        || root.TryGetValue(out FVector scale, "RelativeScale3D") && (scale.X != 1 || scale.Y != 1 || scale.Z != 1))
+        throw new InvalidDataException($"unexpected foliage transform for {row}");
+    var origin = root.GetOrDefault<FVector>("RelativeLocation");
+    foreach (var instance in instances.EnumerateArray())
+        AddResource(row, instance.GetProperty("TransformData").GetProperty("Translation"), origin);
+}
+
+// The resource survey stores world-space positions by item row. Keep useful
+// harvests here, excluding ubiquitous grass, fibre and large overlapping patches.
+void ReadSurvey(UObject settings)
+{
+    var props = Json(settings).GetProperty("Properties");
+    var foliage = props.GetProperty("BakedOfflineFoliages");
+    string[] wanted = [
+        "Pollen", "Clay", "DandelionPuff", "HedgeBerry", "BerryRed", "KoiFishScale", "Bone", "LilypadWax",
+        "CharcoalChunk", "PupaHide", "Lint", "Burr", "WoodSplinter", "Rust", "PondMoss", "WaspPaper", "PineNeedle",
+        "MilkweedTuft", "MilkweedFiber", "HideChrysalis", "PumpkinSeed", "PotatoBits", "PotatoEye", "CarrotBits",
+        "FertilizerPebble", "GloomChunk", "SnakeScale", "CarrotFrond", "Horsetail", "PurpleJellyChunk",
+    ];
+    foreach (var entry in props.GetProperty("ResourcesToBakedOfflineFoliageIndices").EnumerateArray())
+    {
+        var row = entry.GetProperty("ResourceHandle").GetProperty("RowName").GetString()!;
+        if (!wanted.Contains(row)) continue;
+        foreach (var i in entry.GetProperty("AssociateBakedOfflineFoliagesIndices").EnumerateArray())
+            foreach (var point in foliage[i.GetInt32()].GetProperty("WorldLocations").EnumerateArray())
+                AddResource(row, point);
+    }
+}
+
+// A few Stranger items only exist inside a chest. Follow each fixed chest's
+// single spawn template to its guaranteed inventory. Never turn chance loot
+// or a pool with several possible chests into a guaranteed item.
+var chests = new List<object>();
+JsonElement Package(string path) => Json(provider.LoadPackage("Augusta/Content/" + path["/Game/".Length..].Split('.')[0]).GetExports());
+void ReadChests(UObject spawner)
+{
+    foreach (var group in Json(spawner).GetProperty("Properties").GetProperty("ItemSpawnGroups").EnumerateArray())
+    foreach (var point in group.GetProperty("Value").GetProperty("SpawnPointDatas").EnumerateArray())
+    {
+        if (!point.TryGetProperty("ItemSpawnData", out var data) || data.ValueKind != JsonValueKind.Object) continue;
+        var path = data.GetProperty("ObjectPath").GetString()!;
+        if (!path.Contains("/SD_Augusta_Ominent_Chest_V_")) continue;
+        var pool = Package(path).EnumerateArray().Single(e => e.GetProperty("Name").GetString()!.StartsWith("Default__"))
+            .GetProperty("Properties").GetProperty("BlueprintPool");
+        if (pool.GetArrayLength() != 1) continue;
+        var blueprint = Package(pool[0].GetProperty("AssetPathName").GetString()!);
+        var loot = blueprint.EnumerateArray().Where(e => e.GetProperty("Type").GetString() == "LootComponent")
+            .SelectMany(e => e.GetProperty("Properties").GetProperty("Items").EnumerateArray())
+            .Where(o => o.GetProperty("DropChance").GetDouble() == 1 && o.GetProperty("Count").GetInt32() > 0
+                && o.GetProperty("RequiredNewGamePlusTier").GetInt32() == 0 && !o.GetProperty("bCheckConditionals").GetBoolean())
+            .Select(o => o.GetProperty("ItemData").GetProperty("RowName").GetString()).ToArray();
+        var at = point.GetProperty("SpawnTransform").GetProperty("Translation");
+        chests.Add(new { loot, x = at.GetProperty("X"), y = at.GetProperty("Y"), z = at.GetProperty("Z") });
+    }
+}
+
 var pois = new List<object>();
+var placeRows = new HashSet<string>();
 var landmarks = new List<object>();
 var levels = provider.Files.Where(kv => kv.Key.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) && (kv.Key.StartsWith(CellFolder, StringComparison.OrdinalIgnoreCase) || kv.Key.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase))).Select(kv => kv.Value).ToList();
 Console.Error.WriteLine($"reading {levels.Count} levels");
 foreach (var level in levels)
 {
-    foreach (var actor in provider.LoadPackage(level).GetExports())
+    var exports = provider.LoadPackage(level).GetExports().ToArray();
+    var landscapes = exports.Where(a => a.Class?.Name.ToString() is "LandscapeStreamingProxy" or "Landscape")
+        .ToDictionary(a => a.Name, a => Json(a).GetProperty("Properties").GetProperty("LandscapeGuid").GetString()!);
+    foreach (var actor in exports)
     {
         string cls = actor.Class?.Name.ToString() ?? "";
+        if (cls == "LandscapeComponent") ReadLandscape(actor, landscapes[actor.Outer!.Name.ToString()]);
+        if (cls == "FoliageInstancedStaticMeshComponent") ReadFoliage(actor);
+        if (cls == "SurvivalWorldSettings" && level.Path.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase)) ReadSurvey(actor);
+        if (cls == "BP_ItemSpawnManager_C") ReadChests(actor);
         if (cls != "BP_POI_Actor_C" && !landmarkClasses.Contains(cls)) continue;
         if (Location(actor) is not { } at) continue;
         if (cls == "BP_POI_Actor_C")
         {
             if (!actor.TryGetValue(out FPackageIndex dataRef, "Point Of Interest Data") || dataRef.Load<UObject>() is not { } data) continue;
             var props = Json(data).GetProperty("Properties");
+            var reward = props.TryGetProperty("ItemReward", out var itemReward) && itemReward.TryGetProperty("RowName", out var row) ? row.GetString() : null;
+            if (!string.IsNullOrEmpty(reward)) placeRows.Add(reward);
             pois.Add(new
             {
-                id = data.Name,
+                id = data.Name, reward,
                 name = props.TryGetProperty("DisplayName", out var dn) ? Text(dn) : null,
                 category = props.TryGetProperty("CategoryTag", out var tag) ? tag.GetProperty("TagName").GetString() : null,
                 x = at.X, y = at.Y, z = at.Z,
@@ -133,6 +283,43 @@ foreach (var level in levels)
 // --- names ------------------------------------------------------------------------------
 
 var items = new SortedDictionary<string, object>();
+var icons = new Dictionary<string, string>();
+var savedTextures = new HashSet<string>();
+var places = new SortedDictionary<string, object>();
+Directory.CreateDirectory(Path.Combine(outDir, "previews"));
+
+// The location points at a key item. Its inspection photo and map brush
+// are authoritative even when the type of brush differs from the POI tag.
+static string? TexturePath(JsonElement value, string property)
+{
+    if (!value.TryGetProperty(property, out var field) || field.ValueKind != JsonValueKind.Object
+        || !field.TryGetProperty("AssetPathName", out var asset) || asset.GetString() is not { } path
+        || !path.StartsWith("/Game/", StringComparison.Ordinal)) return null;
+    return "Augusta/Content/" + path["/Game/".Length..].Split('.')[0];
+}
+
+void PlaceArt(string row, JsonElement item)
+{
+    if (!item.TryGetProperty("InspectData", out var inspect) || inspect.ValueKind != JsonValueKind.Object
+        || TexturePath(inspect, "InspectModel2DTextureOverrideSoft") is not { } photo
+        || TexturePath(item, "Icon") is not { } icon) return;
+    var name = Path.GetFileName(photo);
+    var brush = Path.GetFileName(icon);
+    if (!name.StartsWith("POI", StringComparison.Ordinal) || !brush.StartsWith("T_UI_MapMarker_", StringComparison.Ordinal)) return;
+    if (savedTextures.Add(name)) SaveTexture(photo, Path.Combine("previews", name + ".webp"));
+    if (savedTextures.Add(brush)) SaveTexture(icon, Path.Combine("icons", brush + ".png"));
+    places[row] = new { photo = name, icon = brush };
+}
+var iconDir = Path.Combine(outDir, "icons");
+Directory.CreateDirectory(iconDir);
+void InventoryIcon(string row, string texture)
+{
+    var name = texture.Split('/').Last();
+    if (!name.StartsWith("ICO_")) return;
+    if (savedTextures.Add(name))
+        SaveTexture(texture, Path.Combine("icons", name + ".png"));
+    icons[row] = name;
+}
 foreach (var table in provider.Files.Where(kv => kv.Key.Contains("/Table_Items", StringComparison.OrdinalIgnoreCase) && kv.Key.EndsWith(".uasset")).Select(kv => kv.Value))
 {
     foreach (var export in Json(provider.LoadPackage(table).GetExports()).EnumerateArray())
@@ -140,17 +327,54 @@ foreach (var table in provider.Files.Where(kv => kv.Key.Contains("/Table_Items",
         if (!export.TryGetProperty("Rows", out var rows)) continue;
         foreach (var row in rows.EnumerateObject())
         {
+            if (placeRows.Contains(row.Name)) PlaceArt(row.Name, row.Value);
             var name = row.Value.TryGetProperty("LocalizedDisplayName", out var dn) ? Text(dn) : null;
             if (name is null) continue;
             string? Tag(string prop) => row.Value.TryGetProperty(prop, out var t) && t.ValueKind == JsonValueKind.Object && t.TryGetProperty("TagName", out var n) ? n.GetString() : null;
+            if (!row.Name.StartsWith("Bestiary") && TexturePath(row.Value, "Icon") is { } texture)
+                InventoryIcon(row.Name, texture);
             items[row.Name] = new { name, type = row.Value.TryGetProperty("ItemType", out var it) ? it.GetString() : null, keyItem = Tag("KeyItemCategory"), rarity = Tag("RarityTag") };
         }
     }
 }
+// The hatchable items in these rows have no localized display-name field.
+foreach (var (row, icon) in new Dictionary<string, string> {
+    ["Taming_EggAnt"] = "Hatchable_Ant_Red", ["Taming_EggBlackAnt"] = "Hatchable_Ant_Black",
+    ["Taming_EggLadybug"] = "Hatchable_Laddybug", ["Taming_EggOrb"] = "Hatchable_Spider_OrbWeaver",
+    // These trinkets reference materials. Use the Icon texture parameter of each.
+    ["AccessoryQuartzShard"] = "Quartz_Phantom", ["AccessorySnake"] = "Snake_Scale",
+})
+    InventoryIcon(row, "Augusta/Content/Blueprints/Items/Icons/ICO_" + icon);
+foreach (var row in harvestMeshes.Values)
+    if (!resources.ContainsKey(row) || !icons.ContainsKey(row))
+        throw new InvalidDataException($"missing foliage or icon for {row}, check the game build and mappings");
+// These are the actual map brush arrays indexed by MarkerTypeVariant on
+// HUDMarkerData. Preserve empty elements (including the default at zero).
+var globals = Json(provider.LoadPackage("Augusta/Content/_Augusta/Global/Data/GlobalUIData_Augusta").GetExports())
+    .EnumerateArray().First(e => e.GetProperty("Type").GetString() == "GlobalUIData").GetProperty("Properties");
+string? MarkerIcon(JsonElement brush)
+{
+    if (!brush.TryGetProperty("ResourceObject", out var resource) || resource.ValueKind != JsonValueKind.Object
+        || !resource.TryGetProperty("ObjectPath", out var obj) || obj.GetString() is not { } path
+        || !path.StartsWith("/Game/", StringComparison.Ordinal)) return null;
+    var texture = "Augusta/Content/" + path["/Game/".Length..].Split('.')[0];
+    var name = Path.GetFileName(texture);
+    if (!name.StartsWith("T_UI_Flag_", StringComparison.Ordinal)) return null;
+    if (savedTextures.Add(name)) SaveTexture(texture, Path.Combine("icons", name + ".png"));
+    return name;
+}
+var flags = globals.GetProperty("HUDMarkerBrushes").EnumerateArray()
+    .Where(e => e.GetProperty("Key").GetString() is "EHUDMarkerType::MarkerBuilding" or "EHUDMarkerType::UGCMarker")
+    .ToDictionary(e => e.GetProperty("Key").GetString()!.Split("::")[1],
+                  e => e.GetProperty("Value").GetProperty("MapBrushList").EnumerateArray().Select(MarkerIcon).ToArray());
+var palette = globals.GetProperty("HUDMarkerColorOptions").EnumerateArray()
+    .Select(color => $"#{color.GetProperty("R").GetInt32():x2}{color.GetProperty("G").GetInt32():x2}{color.GetProperty("B").GetInt32():x2}").ToArray();
+var markerArt = new { flags, palette };
+
 var characters = strings.TryGetValue("game/characters", out var chars) ? chars : new();
 
-File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, pois, landmarks, items, characters }, new JsonSerializerOptions { WriteIndented = true }));
-Console.Error.WriteLine($"{pois.Count} points of interest, {landmarks.Count} landmarks, {items.Count} items");
+File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, pois, places, markerArt, landmarks, items, characters, resources, chests, icons, names }, new JsonSerializerOptions { WriteIndented = true }));
+Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {chests.Count} stashes");
 return 0;
 
 // --- helpers ----------------------------------------------------------------------------
@@ -185,11 +409,11 @@ static FVector? Location(UObject actor)
     return component.GetOrDefault<FVector>("RelativeLocation");
 }
 
-// Every English string, by table name and id, newest release last so it wins.
-Dictionary<string, Dictionary<int, string>> LoadStrings()
+// Every localized string, by table name and id, newest release last so it wins.
+Dictionary<string, Dictionary<int, string>> LoadStrings(string locale)
 {
     var tables = new Dictionary<string, Dictionary<int, string>>();
-    var bundles = provider.Files.Keys.Where(k => k.Contains("/Localized/enus/Text/Text_enus.uasset", StringComparison.OrdinalIgnoreCase)).OrderBy(k => k);
+    var bundles = provider.Files.Keys.Where(k => k.Contains($"/Localized/{locale}/Text/Text_{locale}.uasset", StringComparison.OrdinalIgnoreCase)).OrderBy(k => k);
     foreach (var bundle in bundles)
     {
         foreach (var export in Json(provider.LoadPackage(bundle).GetExports()).EnumerateArray())

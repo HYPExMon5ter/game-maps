@@ -128,7 +128,7 @@ def describe(kind: str, props: dict, depth: float) -> str | None:
     return "\n".join(parts) if parts else None
 
 
-def build_pins(export: dict) -> list[dict]:
+def build_pins(export: dict, previews: frozenset[str] = frozenset()) -> list[dict]:
     sea = float(export.get("sea_level", 0.0))
     pins: dict[str, dict] = {}
     for e in export["entries"]:
@@ -151,6 +151,9 @@ def build_pins(export: dict) -> list[dict]:
             pin["description"] = description
         if kind == "location" and props.get("icon"):
             pin["icon"] = f"game:{props['icon']}"
+        preview = props.get("preview")
+        if kind == "location" and isinstance(preview, str) and re.fullmatch(r"location--?[0-9]+", preview) and preview in previews:
+            pin["photo"] = preview
         pins[pin["id"]] = pin
     return sorted(pins.values(), key=lambda p: (p["category"], p["name"], p["id"]))
 
@@ -166,12 +169,22 @@ def main() -> int:
     if export.get("game") != "sunkenland":
         print(f"{args.export}: not a Sunkenland export", file=sys.stderr)
         return 1
-    result = build_pins(export)
+    folder = os.path.join(args.out, "previews")
+    pictures = frozenset(
+        f.removesuffix(".webp") for f in os.listdir(folder)
+        if f.endswith(".webp") and os.path.isfile(os.path.join(folder, f))
+    ) if os.path.isdir(folder) else frozenset()
+    result = build_pins(export, pictures)
 
     icons_index = os.path.join(args.out, "icons", "game", "index.json")
     if os.path.exists(icons_index):
         with open(icons_index, encoding="utf-8") as f:
             known = set(json.load(f))
+        for pin in result:
+            # The ore and its vein share a filter and inventory picture.
+            icon = "item-" + slug(pin["name"].removesuffix(" vein"))
+            if icon in known and not pin.get("icon"):
+                pin["icon"] = f"game:{icon}"
         missing = sorted({p["icon"][5:] for p in result if p.get("icon", "").startswith("game:")} - known)
         if missing:
             print(f"warning: icons not extracted (run tools/mapgen/sunkenland.py --icons-only): {', '.join(missing)}", file=sys.stderr)

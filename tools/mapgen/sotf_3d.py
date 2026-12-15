@@ -45,9 +45,9 @@ WATER_LAYER = 4
 LOWER_LOD = re.compile(r"LOD[1-9]")
 # Triangles facing up at least this much are the surface (not a lake's sides).
 SURFACE_NORMAL_Y = 0.7
-# Terrain elevation: 4 m per pixel is plenty for tilting the map, and keeps the tiles
-# small (about 1 MB in all).
-DEM_MAX_ZOOM = MAP_TILE_ZOOM + 2
+# Keep the 4097 native elevation samples across the island for close views.
+# The smaller levels are identical at the overview and intermediate zooms.
+DEM_MAX_ZOOM = MAP_TILE_ZOOM + 4
 # The water volumes: where the player swims (trigger colliders on the Water layer). Lava
 # pools are on that layer too.
 WATER_VOLUME = re.compile(r"^(_Lake\w*Zone_|WaterZone|SwimVolume)")
@@ -337,15 +337,7 @@ def ground_height(t: dict, x: np.ndarray, z: np.ndarray) -> np.ndarray:
 
 def write_terrain(t: dict, out: str) -> dict:
     heights = t["heights"][::-1]  # row 0 north
-    lo, hi = mesh3d.write_dem_tiles(heights, os.path.join(out, "3d", "dem"), MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, DEM_MAX_ZOOM)
-    return {
-        "url": "3d/dem/{z}/{x}/{y}.webp",
-        "tileSize": mesh3d.DEM_TILE,
-        "minNativeZoom": lo,
-        "maxNativeZoom": hi,
-        "minHeight": round(float(heights.min()), 2),
-        "maxHeight": round(float(heights.max()), 2),
-    }
+    return mesh3d.write_terrain(heights, out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, DEM_MAX_ZOOM)
 
 
 def main():

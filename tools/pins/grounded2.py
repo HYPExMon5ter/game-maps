@@ -3,7 +3,7 @@
 Two sources, both from the user's own game:
 
 - `data.json` from `tools/mapgen/grounded2-extract`: points of interest and landmark
-  actors placed in the level, item names and creature names.
+  actors placed in the level, harvestable foliage, loot tables, inventory icons and names.
 - A world export from the overlay app (Settings -> Advanced -> Export world data) taken in
   a new game: Grounded 2 keeps every item, science pickup, cache and creature of the whole
   world as light "LOD actors" from the start, so one export lists them all.
@@ -16,11 +16,16 @@ Standard library only. Re-run both steps after a game update; nothing is hand-pl
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
 import re
+import shutil
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from inventory import copy_item_icons  # noqa: E402
 
 CM = 100.0
 # Exports of the same object from different sessions differ by float noise only.
@@ -134,11 +139,53 @@ class Pins:
         self.pins.append({"id": unique, "category": category, "name": name, "position": pos, **extra})
 
 
+def item_icon(data: dict, row: str) -> dict:
+    icon = data.get("icons", {}).get(row)
+    return {"icon": f"game:item-{icon}"} if icon else {}
+
+
+def add_node(pins: Pins, data: dict, rows: list[str], pos: dict) -> None:
+    items = data["items"]
+    drops = drop_names(rows, items)
+    if not drops:
+        return
+    row = next(row for row in rows if items.get(row, {}).get("name") == drops[0])
+    pins.add("resource", drops[0], pos, description="Drops " + ", ".join(drops),
+             resourceRow=row, **item_icon(data, row))
+
+
+def add_gear(pins: Pins, data: dict, row: str, pos: dict, *, chest: bool = False) -> None:
+    name = data["items"][row]["name"]
+    # The Taz.T arm and trinkets are unique items of their own, not Stranger gear.
+    extra = item_icon(data, row)
+    if chest:
+        extra["description"] = "Masked Stranger gear inside a stash"
+    elif row.endswith("Unique"):
+        extra["description"] = "Masked Stranger gear"
+    pins.add("unique", name, pos, **extra)
+
+
+def add_placements(pins: Pins, data: dict) -> None:
+    """Supplement the live export. A rock and the shard it drops are different pins."""
+    for row, positions in data.get("resources", {}).items():
+        if row not in data["items"]:
+            raise ValueError(f"resource {row} has no item name")
+        for xyz in positions:
+            add_node(pins, data, [row], to_agent(*xyz))
+    for chest in data.get("chests", []):
+        pos = to_agent(chest["x"], chest["y"], chest["z"])
+        for row in chest["loot"]:
+            if item_category(row, data["items"].get(row)) == "unique":
+                add_gear(pins, data, row, pos, chest=True)
+
+
 def add_level(pins: Pins, data: dict) -> None:
     for poi in data["pois"]:
         category = POI_CATEGORIES.get(poi.get("category"))
         if category and poi.get("name"):
-            pins.add(category, poi["name"], to_agent(poi["x"], poi["y"], poi["z"]))
+            art = data.get("places", {}).get(poi.get("reward"))
+            extra = {"photo": art["photo"], "icon": "game:" + art["icon"]} if art else {}
+            pins.add(category, poi["name"], to_agent(poi["x"], poi["y"], poi["z"]), **extra)
     for actor in data["landmarks"]:
         if actor["cls"] in LANDMARKS:
             category, name = LANDMARKS[actor["cls"]]
@@ -160,15 +207,15 @@ def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
             category, name = LITE_KINDS[props["lite"]]
             pins.add(category, name, pos)
         elif lod == "HarvestNodeLODActor" and props.get("drops"):
-            drops = drop_names(props["drops"].split(","), items)
-            if drops:
-                pins.add("resource", drops[0], pos, description="Drops " + ", ".join(drops))
+            add_node(pins, data, props["drops"].split(","), pos)
         elif "item" in props:
             row = props["item"]
             category = item_category(row, items.get(row))
-            if category:
+            if category == "unique" and row in items:
+                add_gear(pins, data, row, pos)
+            elif category:
                 name = (items.get(row) or {}).get("name") or (egg_name(row) if category == "egg" else row)
-                pins.add(category, name, pos)
+                pins.add(category, name, pos, **item_icon(data, row))
         elif lod == "CreatureLODActor" and props.get("name_id"):
             name = characters.get(props["name_id"])
             if name:
@@ -178,6 +225,37 @@ def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
     for name, places in creatures.items():
         if len(places) == 1 and not name.startswith("O.R.C."):
             pins.add("boss", name, places[0])
+
+
+def pin_pack(pins: list[dict], data: dict) -> dict:
+    """Old packs without artwork still use the built-in category symbols."""
+    pack = {"version": 1, "pins": pins}
+    if art := data.get("markerArt"):
+        pack["markerArt"] = art
+    symbols: dict[str, Counter] = {}
+    for pin in pins:
+        if pin.get("photo") and pin.get("icon"):
+            symbols.setdefault(pin["category"], Counter())[pin["icon"]] += 1
+    if symbols:
+        pack["categoryIcons"] = {key: options.most_common(1)[0][0] for key, options in sorted(symbols.items())}
+    return pack
+
+
+def copy_art(pins: list[dict], source: str, output: str, art: dict | None = None) -> None:
+    """Keep the location photos out of the custom marker picker and icon atlas."""
+    photos = {p["photo"] for p in pins if p.get("photo")}
+    brushes = {p["icon"][5:] for p in pins if p.get("icon", "").startswith("game:T_UI_MapMarker_")}
+    if art:
+        brushes.update(brush for variants in art["flags"].values() for brush in variants if brush)
+    for name in photos | brushes:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+            raise ValueError(f"invalid place artwork: {name}")
+    if photos:
+        folder = os.path.join(output, "previews")
+        os.makedirs(folder, exist_ok=True)
+        for photo in sorted(photos):
+            shutil.copyfile(os.path.join(source, "previews", photo + ".webp"), os.path.join(folder, photo + ".webp"))
+    copy_item_icons(pins, os.path.join(source, "icons"), output, brushes)
 
 
 def main() -> int:
@@ -201,9 +279,11 @@ def main() -> int:
     pins = Pins()
     add_level(pins, data)
     add_export(pins, data, entries)
+    add_placements(pins, data)
+    copy_art(pins.pins, os.path.dirname(args.data), args.out, data.get("markerArt"))
     result = sorted(pins.pins, key=lambda p: (p["category"], p["name"], p["id"]))
     with open(os.path.join(args.out, "pins.json"), "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "pins": result}, f, indent=1, ensure_ascii=False)
+        json.dump(pin_pack(result, data), f, indent=1, ensure_ascii=False)
         f.write("\n")
     counts: dict[str, int] = {}
     for p in result:

@@ -26,13 +26,17 @@ Fusion multiplayer, no anti-cheat. Steam app 2080690.
 - `tools/mapgen/sunkenland.py` draws the world top-down on the GPU (moderngl): every
   enabled MeshRenderer under `Locations`, `Shelter Island Location` and
   `Scene/AirDropPos` (LOD 0 only), the streamed location prefabs, the terrains and their
-  trees and kelp, each with its own base color texture. About 70M triangles and 650
-  textures. It then composites the sea: the seabed shows through shallow water and fades
-  to deep blue with depth.
+  trees and kelp, each with its own base color texture. A renderer in a static batch
+  contributes only its own submeshes, transformed by the batch root. This keeps the
+  same geometry from appearing on multiple islands. Shallow water shows the seabed
+  and fades to deep blue with depth.
 - The map square is x -4200..1800, z -4300..1700 (6 km), on tile (3, 3) at z3; the base
   image is 16384 px (0.37 m per pixel, native zoom z3–z9).
-- Icons: each location's map icon (`Location.locationIcon`, white glyphs) and the
-  game's `icon …` UI glyphs.
+- Location markers use `Location.locationIcon`. The location export supplies the
+  centers for 800 × 500 overhead views. Item pictures come from the inventory.
+- The optional terrain uses the depth of the visible geometry, including underwater
+  features. At zoom 7 the grid samples roughly every 1.46 m. Buildings or overhangs
+  can cover the ground, so this surface is only for display.
 
 ## Pins
 

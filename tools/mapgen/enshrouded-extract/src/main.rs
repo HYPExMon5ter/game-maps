@@ -132,17 +132,17 @@ impl Game {
         Ok(image::DynamicImage::ImageRgba8(img))
     }
 
-    /// English text by tag id (the FNV-1a hash of the tag's GUID).
-    fn texts(&mut self) -> Result<HashMap<u32, String>> {
+    /// One language's text by tag id (the FNV-1a hash of the tag's GUID).
+    fn texts(&mut self, language: &str) -> Result<HashMap<u32, String>> {
         let collection = self.resources("keen::LocaTagCollectionResource", true)?;
         let collection = collection.first().context("no text collection")?;
-        let english = get(&collection.value, &["languages"])
+        let translation = get(&collection.value, &["languages"])
             .and_then(Value::as_array)
-            .and_then(|langs| langs.iter().find(|l| get_str(l, &["language"]) == Some("En_Us")))
-            .context("no English texts")?;
-        let n = |name: &str| get_u64(english, &["data", "hash", name]).map(|v| v as u32).with_context(|| format!("no data.hash.{name}"));
+            .and_then(|langs| langs.iter().find(|l| get_str(l, &["language"]) == Some(language)))
+            .with_context(|| format!("no texts for {language}"))?;
+        let n = |name: &str| get_u64(translation, &["data", "hash", name]).map(|v| v as u32).with_context(|| format!("no data.hash.{name}"));
         let content = ContentHash::new(n("size")?, n("hash0")?, n("hash1")?, n("hash2")?);
-        let data = self.archive.read_content(&content)?.context("English texts missing from the archive")?;
+        let data = self.archive.read_content(&content)?.with_context(|| format!("{language} texts missing from the archive"))?;
         let ty = self.types.get_by_name(LookupKey::Qualified("keen::LocaTagCollectionResourceData")).context("no text table type")?.clone();
         let table = Value::from_bytes(&self.types, &ty, &data)?;
         let mut out = HashMap::new();
@@ -170,7 +170,7 @@ fn export(game: &mut Game, out: &Path) -> Result<()> {
     let icon_dir = out.join("icons");
     std::fs::create_dir_all(&map_dir)?;
     std::fs::create_dir_all(&icon_dir)?;
-    let texts = game.texts()?;
+    let texts = game.texts("En_Us")?;
     let text = |guid: Option<&str>| guid.and_then(guid_hash).and_then(|h| texts.get(&h)).cloned();
 
     // The map: the UI map resource says how many tiles; its textures share its GUID.
@@ -290,11 +290,34 @@ fn export(game: &mut Game, out: &Path) -> Result<()> {
         marker_types.push(entry);
     }
 
-    // Item names, by the item's id.
+    // Native quest reward illustrations are more specific than the shared loot marker.
+    for (name, asset) in [
+        ("gold-chest", "quest_reward_icon_chest_gold_icon"),
+        ("silver-chest", "quest_reward_icon_chest_silver_icon"),
+        ("shroud-root", "quest_reward_icon_shroud_root_icon"),
+    ] {
+        if let Some(tex) = textures.iter().find(|t| get_str(&t.value, &["debugName"]) == Some(asset)) {
+            save_png(&game.texture(&tex.value)?, &icon_dir.join(format!("item-{name}.png")))?;
+        }
+    }
+
+    // Icons baked from a model have no explicit image GUID. Their texture names
+    // use the exact ItemInfo key, including the number of each collection piece.
+    let by_name: HashMap<_, _> = textures.iter().filter_map(|t| get_str(&t.value, &["debugName"]).map(|s| (s, t))).collect();
+    let mut item_images = HashMap::new();
     let mut item_names: HashMap<u64, String> = HashMap::new();
     for item in game.resources("keen::ItemInfo", true)? {
         if let (Some(id), Some(name)) = (get_u64(&item.value, &["itemId", "value"]), text(get_str(&item.value, &["name"]))) {
             item_names.insert(id, name);
+            let texture = get_str(&item.value, &["iconImage"])
+                .and_then(|guid| by_image.get(guid)?.first().copied())
+                .or_else(|| {
+                    let key = get_str(&item.value, &["debugName"])?;
+                    by_name.get(format!("{key}_icon").as_str()).copied()
+                });
+            if let Some(tex) = texture {
+                item_images.insert(id, tex);
+            }
         }
     }
 
@@ -304,13 +327,28 @@ fn export(game: &mut Game, out: &Path) -> Result<()> {
     let mut template_names = JsonMap::new();
     let mut marked = JsonMap::new();
     let mut pickups = JsonMap::new();
+    let mut pickup_icons = JsonMap::new();
     for t in &templates {
         let name = get_str(&t.value, &["name"]).unwrap_or_default();
         template_names.insert(t.guid.clone(), json!(name));
         let components = get(&t.value, &["components"]).and_then(Value::as_array).unwrap_or_default();
         let component = |ty: &str| components.iter().find(|c| get_str(c, &["$type"]) == Some(ty)).and_then(|c| get(c, &["$value"]));
-        if let Some(item) = component("keen::ecs::RuntimePickupItem").and_then(|p| get_u64(p, &["data", "itemId", "value"])).and_then(|id| item_names.get(&id)) {
-            pickups.insert(t.guid.clone(), json!(item));
+        if let Some(id) = component("keen::ecs::RuntimePickupItem").and_then(|p| get_u64(p, &["data", "itemId", "value"])) {
+            if let Some(item) = item_names.get(&id) {
+                pickups.insert(t.guid.clone(), json!(item));
+            }
+            if name.starts_with("LootPickup_Collections_") {
+                if let Some(tex) = item_images.get(&id) {
+                    let label = get_str(&tex.value, &["debugName"])
+                        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                        .unwrap_or(&tex.guid);
+                    let icon = format!("item-{label}");
+                    if icon_names.insert(icon.clone()) {
+                        save_png(&game.texture(&tex.value)?, &icon_dir.join(format!("{icon}.png")))?;
+                    }
+                    pickup_icons.insert(t.guid.clone(), Json::String(icon));
+                }
+            }
         }
         if let Some(marker) = component("keen::ecs::MapMarker") {
             let label = get_str(marker, &["markerId"]);
@@ -355,6 +393,7 @@ fn export(game: &mut Game, out: &Path) -> Result<()> {
         "markerTemplates": marked,
         "templateNames": template_names,
         "pickups": pickups,
+        "pickupIcons": pickup_icons,
         "placements": placed,
     });
     std::fs::write(out.join("world.json"), serde_json::to_string(&world)?)?;
@@ -379,7 +418,7 @@ fn positional(args: &[String]) -> Vec<&str> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
-    let Some(dir) = flag("--game") else { bail!("usage: enshrouded-extract --game <game folder> (export --out <dir> | types | texts | dump <type> [limit])") };
+    let Some(dir) = flag("--game") else { bail!("usage: enshrouded-extract --game <game folder> (export --out <dir> | types | texts [language] | dump <type> [limit])") };
     let mut game = Game::open(&dir)?;
     match positional(&args).as_slice() {
         ["export"] => export(&mut game, &flag("--out").context("export needs --out <dir>")?)?,
@@ -392,8 +431,9 @@ fn main() -> Result<()> {
                 println!("{n:8} {name}");
             }
         }
-        ["texts"] => {
-            let mut texts: Vec<(u32, String)> = game.texts()?.into_iter().collect();
+        ["texts", rest @ ..] if rest.len() <= 1 => {
+            let language = rest.first().copied().unwrap_or("En_Us");
+            let mut texts: Vec<(u32, String)> = game.texts(language)?.into_iter().collect();
             texts.sort();
             for (id, text) in texts {
                 println!("{id:08x}\t{}", text.replace('\n', "\\n"));
@@ -404,7 +444,7 @@ fn main() -> Result<()> {
             let shown: BTreeMap<String, Json> = game.resources(name, true)?.into_iter().take(limit).map(|r| (format!("{}:{}", r.guid, r.part), to_json(&r.value))).collect();
             println!("{}", serde_json::to_string_pretty(&shown)?);
         }
-        _ => bail!("commands: export --out <dir>, types, texts, dump <type> [limit]"),
+        _ => bail!("commands: export --out <dir>, types, texts [language], dump <type> [limit]"),
     }
     Ok(())
 }

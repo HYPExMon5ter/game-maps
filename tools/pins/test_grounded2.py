@@ -1,4 +1,7 @@
 """Tests for the Grounded 2 pin builder: python -I -m unittest discover -s tools/pins"""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import grounded2
@@ -20,6 +23,31 @@ ITEMS = {
 
 def lod(lod_class, x=0.0, y=0.0, z=0.0, **props):
     return {"kind": "lod", "name": lod_class, "position": {"x": x, "y": y, "z": z}, "active": True, "props": {"lod": lod_class, **props}}
+
+
+class PlacePictures(unittest.TestCase):
+    def test_shared_reward_uses_the_game_photo_and_brush_without_reclassifying_pins(self):
+        data = {
+            "pois": [{"name": "Point", "category": "PointOfInterest.Wonder", "reward": row, "x": x, "y": 0, "z": 0}
+                     for x, row in [(100, "Lab"), (200, "Lab"), (300, "Unknown")]],
+            "places": {"Lab": {"photo": "POI_Lab", "icon": "T_UI_MapMarker_Lab"}},
+            "landmarks": [],
+        }
+        out = grounded2.Pins()
+        grounded2.add_level(out, data)
+        self.assertEqual([p.get("photo") for p in out.pins], ["POI_Lab", "POI_Lab", None])
+        self.assertEqual(out.pins[0]["category"], "landmark")
+        self.assertEqual(out.pins[0]["icon"], "game:T_UI_MapMarker_Lab")
+        with TemporaryDirectory() as root:
+            source, pack = Path(root), Path(root) / "pack"
+            for asset in ("icons/T_UI_MapMarker_Lab.png", "previews/POI_Lab.webp"):
+                (source / asset).parent.mkdir()
+                (source / asset).write_bytes(b"test")
+            grounded2.copy_art(out.pins, str(source), str(pack))
+            self.assertEqual([p.name for p in (pack / "previews").iterdir()], ["POI_Lab.webp"])
+            self.assertEqual(json.loads((pack / "icons/game/index.json").read_text()), ["T_UI_MapMarker_Lab"])
+            with self.assertRaises(ValueError):
+                grounded2.copy_art([{"photo": "../escape"}], str(source), str(pack))
 
 
 class Coordinates(unittest.TestCase):
@@ -93,6 +121,39 @@ class Export(unittest.TestCase):
         first = grounded2.pin_id("upgrade", "Brittle Marble Shard", {"x": 1.0, "y": 0.0, "z": 0.0})
         # The first keeps the id it always had, so what players marked on it stands.
         self.assertEqual([p["id"] for p in pins.pins], [first, f"{first}#2", f"{first}#3"])
+
+
+class Placements(unittest.TestCase):
+    def test_foliage_and_ground_loot_keep_separate_ids_and_game_item_rows(self):
+        data = {"items": ITEMS, "resources": {"UpgradeWeapon1": [[200, 100, 300]]},
+                "icons": {"UpgradeWeapon1": "ICO_Quartzite"}, "characters": {}}
+        pins = grounded2.Pins()
+        grounded2.add_export(pins, data, [lod("ItemLODActor", x=1, y=3, z=2, item="UpgradeWeapon1")])
+        original = pins.pins[0]["id"]
+        grounded2.add_placements(pins, data)
+        self.assertEqual([p["category"] for p in pins.pins], ["upgrade", "resource"])
+        self.assertEqual(pins.pins[0]["id"], original)
+        node = pins.pins[1]
+        self.assertEqual(node["position"], {"x": 1, "y": 3, "z": 2})
+        self.assertEqual(node["resourceRow"], "UpgradeWeapon1")
+        self.assertEqual(node["icon"], "game:item-ICO_Quartzite")
+
+    def test_survey_node_also_reported_by_the_live_export_is_not_duplicated(self):
+        data = {"items": ITEMS, "resources": {"Web": [[0, 0, 0]]}, "characters": {}}
+        pins = grounded2.Pins()
+        grounded2.add_export(pins, data, [lod("HarvestNodeLODActor", drops="Unknown,Web,SlimeMold")])
+        grounded2.add_placements(pins, data)
+        self.assertEqual(len(pins.pins), 1)
+        self.assertEqual(pins.pins[0]["resourceRow"], "Web")
+        self.assertEqual(pins.pins[0]["description"], "Drops Spider Web, Slime Mold Stalk")
+
+    def test_only_guaranteed_unique_gear_is_promoted_from_a_stash(self):
+        data = {"items": ITEMS, "chests": [{"x": 0, "y": 100, "z": 0,
+                "loot": ["WarhammerSpicyUnique", "ORCChip", "UpgradeWeapon1", "Web"]}]}
+        pins = grounded2.Pins()
+        grounded2.add_placements(pins, data)
+        self.assertEqual([p["name"] for p in pins.pins], ["Boom Stick"])
+        self.assertIn("stash", pins.pins[0]["description"])
 
 
 class Level(unittest.TestCase):

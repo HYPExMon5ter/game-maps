@@ -44,6 +44,17 @@ onto them: u from Unreal X, v from Unreal Y. (`MapComponent.WorldMapXMin` and fr
 left over from Grounded 1 and don't match.) The two don't overlap, so
 `tools/mapgen/grounded2.py` puts both on one canvas at their real places, turned north-up.
 
+The view defaults to the game's 180° orientation. The projection and saved
+coordinates stay north-up. Named bounds let a player fit the park or the
+Abyss without changing layers. The last zoom level samples the source paintings
+again at higher resolution. In particular, the smaller Abyss has more real
+image detail than a scaled copy of the overview.
+
+The optional 3D surface comes from Unreal landscape height maps. Match each
+section's sampled heights to its own bounding box. The largest connected park
+and Abyss grids form the surface. Leave overlapping underground grids out.
+Keep this visual terrain separate from collision, travel and resource surveying.
+
 Places under the park (the facility under the cooler, the labs under the outposts) share
 the park's painting: there's no separate underground layer yet.
 
@@ -57,10 +68,10 @@ teleporters, BURG.L stations, resource analyzers and comm arrays. Names are Obsi
 need were read from the running game (`OEITextLibrary.GetLocStringText`) and are written
 in `Program.cs`.
 
-Everything else comes from a world export (Settings → Advanced → Export world data, in a
-new game). Grounded 2 keeps whatever can be picked up, harvested or fought as LOD actors
-(`BaseLODActor`): light objects for the whole world, from the start of a game, that become
-real actors only near a player. About 17,000 in a new world:
+A fresh world export supplies loose items, collectibles, harvested node
+descriptions, creatures and bags. The agent reads the lightweight actors that
+exist before approaching them. For a harvest it checks the actor's lite data
+and the loot marked for the game's resource finder.
 
 | LOD class | What | How it's told apart |
 |---|---|---|
@@ -77,15 +88,17 @@ the assets made for the actor's LOD class (`ActorLiteData.LODActorClass`). The a
 `LootComponentLiteData.LootData` lists what a node drops, the same data the game's
 resource finder uses (`bShowLootInResourceFinder`).
 
-The export takes about 2 seconds with a release build of the agent (12 minutes with a
-debug build: use release).
+An export alone misses many harvest placements. The level extract supplies
+placed foliage, its resource rows and the unique loot in stashes. Merge in that
+order after the original pins. The first ID for a name and position stays stable
+so earlier found marks and notes still apply. The pack includes bismuth,
+pinecones and the Masked Stranger's gear.
 
-None of this is in the level files (checked 2026-12-04 on build 26399478): the 3,911
-World Partition cells place no item, resource node, science or creature actors. They hold
-4,435 encounters (`BP_Encounter_C`), 33,000 foliage instances, PCG components and one
-`BP_ItemSpawnManager_C`, so the game makes its LOD actors when a world starts, most likely
-from those. Reading pins from the files would mean redoing that spawning, so the export
-stays in the game.
+Follow each point of interest's reward into the matching inspection picture and
+marker brush. Pack photos in `previews/` and small game icons in `icons/game/`.
+Multiple locations can share a picture. Where the game supplies no picture,
+leave it absent. See the [contributor's reference
+materials](https://github.com/HYPExMon5ter/game-maps/issues/28#issuecomment-7729916150).
 
 ## Teleport
 
@@ -94,9 +107,13 @@ ground isn't loaded yet (World Partition streams around the player) can't be tra
 player is moved there in flying movement mode, held until a line trace finds the ground
 (10 s at most), then set on it, or sent back if it never loads.
 
-A client can't move itself: the host would put it back. It calls
-`SurvivalPlayerCharacter.ServerRequestTeleport(DestLocation, DestRotation)`, the server call
-the game's own teleporters use. Not tested with a second player yet.
+A guest sends one native `ServerRequestTeleport` for a resolved destination.
+For a map point the client first needs a ground trace or the game's survey
+elevation. The map reports when neither is available. It never puts a guest
+into the host's temporary flying state. The desktop waits for movement and
+two fresh nearby snapshots before recording the guest's Return location.
+The same confirmation applies to Subnautica 2 guests. This is evidence of
+observed movement. A later server correction can still move the character.
 
 ## Live
 
@@ -115,8 +132,15 @@ the game's own teleporters use. Not tested with a second player yet.
 - **Death and backpack**: dead players have no character until they respawn, so the last
   snapshot is kept with `dying`. The backpack is the `DroppedBackpack` HUD marker for the
   player, or a `LootBagLODActor` of type `PlayerBackpack` with their `PlayerGuid`.
-- **Markers**: `HUDMarkerManagerComponent` holds every marker the game's map shows. Other
-  players' waypoints and marker buildings come through as markers.
+- `HUDMarkerManagerComponent` supplies replicated and local markers. Deduplicate
+  entries by object. The map handles objectives, storage, trail flags, waypoints,
+  discs and chips. Player labels stay literal. Flag and color variants resolve
+  against the pack's game brushes and palette.
+- A tracked resource can use one free native survey slot. Resolve its row
+  from the game's surveyable items. Keep a claim only after observing the
+  requested row and give it up when the player removes it. A manual selection
+  of the same resource belongs to the player. A locked, disabled or full
+  survey leaves tracking active on the overlay.
 - **Pings**: `SurvivalPlayerController.ServerAddWaypoint`: the player's own waypoint, which
   everyone in the world sees. The game has one waypoint per player, so the player's pins
   can't all go on its map (`game_map` is off).
@@ -138,6 +162,13 @@ Measured walking in the park with a release agent: a tick takes 0.04 ms at the m
 reads every half second).
 
 ## Testing
+
+On Steam build 26399478, a fresh solo world verified optical discs, aquatic
+discs and chip markers, moving the native waypoint, travel to a pinecone and
+a bismuth deposit, the pressure hazard in the Abyss, death and respawn. The
+locked survey produced the unlock notice. An unlocked slot, a second player's
+view and guest travel need live multiplayer or a progressed world. Tests
+simulate survey acknowledgements, manual removal, timeouts and guest corrections.
 
 A throwaway save, `testworld` (Mild, then Medium), made through the menus; synthetic clicks
 reach them. Tested in the game: live location, camera, teleport (including into unloaded

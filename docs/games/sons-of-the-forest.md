@@ -244,6 +244,10 @@ Cave GA reported the player indoors and marked the cave found.
 
 ## 3D view
 
+- The closest surface tiles add path and grass detail from the terrain's detail
+  layers. Contours follow heights in metres. The optional terrain reaches zoom 7
+  (about 0.98 m per pixel). Coarser terrain tiles are reused at the overview.
+
 - The cave and bunker models are drawn from the routing grids (`tools/mapgen/cave_model.py`,
   run by `sotf_caves.py`), not from the rock: the floors you can stand on as one smooth
   surface, a 1.4 m wall where the cave ends, the face of each step between floors, and no
@@ -259,7 +263,7 @@ Cave GA reported the player indoors and marked the cave found.
 - Walls face into the cave only. The viewer draws front faces only, so the walls between
   the camera and a passage aren't drawn and never hide it.
 - Sizes: about 22 MB for all 14 (Cave D 7.3 MB, 359k triangles). With the terrain tiles
-  they're the map's 3D pack, 13.7 MB zipped, which the app downloads only when the
+  they're the map's 3D pack, about 18.8 MB zipped, which the app downloads only when the
   player first picks 3D (`tools/mappack/publish.py`, `EXTRAS` in `mappacks.rs`).
   They're not simplified: quadric simplification moved the outlines away from the walls.
 - Some caves are still several pieces routes can't join (see "Filling the cave scans

@@ -290,6 +290,15 @@ class Renderer:
     matrix: np.ndarray
     path: str = ""
     layer: int = 0
+    parts: slice = field(default_factory=lambda: slice(None))
+
+    def geometry(self, mesh: MeshData) -> tuple[np.ndarray, list[np.ndarray]]:
+        """World vertices and the submeshes owned by this renderer."""
+        if self.parts.start is not None and np.array_equal(self.matrix, np.eye(4)):
+            pos = mesh.positions
+        else:
+            pos = (mesh.positions.astype(np.float64) @ self.matrix[:3, :3].T + self.matrix[:3, 3]).astype(np.float32)
+        return pos, mesh.submeshes[self.parts]
 
 
 def lod_excluded_renderers(h: Hierarchy, tid: int) -> set[tuple[str, int]]:
@@ -327,7 +336,19 @@ def collect_renderers(h: Hierarchy, tid: int, root: np.ndarray | None = None, in
         if not mesh:
             continue
         mats = [h.assets.resolve(h.key, m) for m in mr.get("m_Materials", [])]
-        out.append(Renderer(mesh, mats, h.world(t, root), h.path(t), n.layer))
+        # A static batch already contains positions relative to the batch root
+        # (world space for scene batches). Each renderer owns only its range.
+        batch = mr.get("m_StaticBatchInfo") or {}
+        count = batch.get("subMeshCount", 0)
+        if count:
+            first = batch["firstSubMesh"]
+            parts = slice(first, first + count)
+            ref = h.assets.resolve(h.key, mr["m_StaticBatchRoot"])
+            matrix = h.world(ref[1], root) if ref else (root if root is not None else np.eye(4))
+        else:
+            parts = slice(None)
+            matrix = h.world(t, root)
+        out.append(Renderer(mesh, mats, matrix, h.path(t), n.layer, parts))
     return out
 
 

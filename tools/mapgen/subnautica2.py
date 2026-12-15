@@ -65,8 +65,8 @@ HEIGHT_RANGE = (-2000.0, 700.0)
 RENDER_TILE = 4096
 # Depth contours, metres.
 CONTOUR, INDEX_CONTOUR = 25.0, 100.0
-# The seabed as the 3D view's terrain: 2 m pixels.
-DEM_MAX_ZOOM = TILE_ZOOM + 3
+# Close-up seabed tiles have 1 m pixels. Preserve high points at 2 m as well.
+DEM_MAX_ZOOM = TILE_ZOOM + 4
 # Biome cells, metres.
 BIOME_CELL = 8.0
 BIOME_SMOOTHING = 2.0
@@ -539,18 +539,13 @@ def write_terrain(height: np.ndarray, playable: np.ndarray, out: str) -> dict:
     floor = float(np.nanmin(np.where(known, height, np.nan)))
     heights = np.where(known, height, floor).astype(np.float32)
     side = mesh3d.DEM_TILE * 2 ** (DEM_MAX_ZOOM - TILE_ZOOM)
+    if heights.shape[0] < side or heights.shape[0] % side or heights.shape[0] != heights.shape[1]:
+        raise ValueError("seabed must be a square multiple of the terrain tile grid")
     step = heights.shape[0] // side
     # The highest point of each terrain pixel: spires and arches stay as tall as they are.
     heights = heights[: side * step, : side * step].reshape(side, step, side, step).max(axis=(1, 3))
-    lo, hi = mesh3d.write_dem_tiles(heights, os.path.join(out, "3d", "dem"), TILE_ZOOM, TILE_X, TILE_Y, DEM_MAX_ZOOM)
-    return {
-        "url": "3d/dem/{z}/{x}/{y}.webp",
-        "tileSize": mesh3d.DEM_TILE,
-        "minNativeZoom": lo,
-        "maxNativeZoom": hi,
-        "minHeight": round(float(heights.min()), 2),
-        "maxHeight": round(float(heights.max()), 2),
-    }
+    overview = heights.reshape(side // 2, 2, side // 2, 2).max(axis=(1, 3))
+    return mesh3d.write_terrain(heights, out, TILE_ZOOM, TILE_X, TILE_Y, DEM_MAX_ZOOM, overview=overview)
 
 
 def main() -> None:
@@ -574,7 +569,7 @@ def main() -> None:
     color, height = render_scene(renderer, CANVAS)
     playable = playable_mask(world, CANVAS)
     img = compose(color, height, playable)
-    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y)
+    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y, relief=True)
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     img.resize((2048, 2048), Image.LANCZOS).save(os.path.join(args.out, "preview.png"))
     biomes = write_biomes(world, playable, args.out)

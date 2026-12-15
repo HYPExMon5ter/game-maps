@@ -45,6 +45,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 MAGIC = b"GM3D"
 VERSION = 2
@@ -455,7 +456,8 @@ def encode_dem(heights: np.ndarray) -> np.ndarray:
     return rgb
 
 
-def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int) -> tuple[int, int]:
+def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int,
+                    *, overview: np.ndarray | None = None) -> tuple[int, int]:
     """Writes Terrain-RGB tiles (lossless WebP) for a square heightmap covering one Web
     Mercator tile, `heights[row, col]` with row 0 at the north edge. Writes to
     `out_dir` (replaced). Returns (min_zoom, max_zoom) in absolute zooms."""
@@ -463,7 +465,10 @@ def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: i
     if os.path.isdir(staging):
         shutil.rmtree(staging)
     os.makedirs(staging, exist_ok=True)
-    src = Image.fromarray(heights.astype(np.float32), mode="F")
+    src = Image.fromarray(heights.astype(np.float32, copy=False))
+    # A separately filtered overview can retain thin features that bilinear
+    # sampling would erase (such as Subnautica's rock spires).
+    coarse = Image.fromarray(overview.astype(np.float32, copy=False)) if overview is not None else None
     workers = min(os.cpu_count() or 4, 16)
 
     def save_dem(tile: np.ndarray, path: str) -> None:
@@ -475,7 +480,9 @@ def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: i
                 n = 2**z
                 # Pixel centers line up with tile edges at the map's corners; bilinear is right
                 # for elevation (no ringing, unlike Lanczos).
-                level = np.asarray(src.resize((n * DEM_TILE, n * DEM_TILE), Image.BILINEAR), dtype=np.float32)
+                size = n * DEM_TILE
+                source = coarse if coarse is not None and size <= coarse.width else src
+                level = np.asarray(source.resize((size, size), Image.BILINEAR), dtype=np.float32)
                 rgb = encode_dem(level)
                 abs_z = z + tile_zoom
                 futures = []
@@ -495,6 +502,40 @@ def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: i
             shutil.rmtree(staging, ignore_errors=True)
         raise
     return tile_zoom, max_zoom
+
+
+def fill_margins(grid: np.ndarray, cell: float, level: float) -> None:
+    """Extend the sampled terrain into blank margins, easing to the map's base
+    level over 200 metres instead of leaving a cliff along a rectangular seam."""
+    missing = np.isnan(grid)
+    if not missing.any():
+        return
+    if missing.all() or not np.isfinite(level):
+        raise ValueError("no terrain samples inside the map")
+    distance, nearest = ndimage.distance_transform_edt(missing, return_indices=True)
+    taper = np.clip(1 - distance[missing] * cell / 200, 0, 1)
+    edge = grid[nearest[0][missing], nearest[1][missing]]
+    grid[missing] = level + (edge - level) * taper * taper * (3 - 2 * taper)
+
+
+def write_terrain(heights: np.ndarray, game_dir: str, tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int,
+                  *, overview: np.ndarray | None = None) -> dict:
+    """Save a north-up height grid and describe exactly the tiles the app can request."""
+    for grid in (heights, overview):
+        if grid is not None and (grid.ndim != 2 or not grid.size or grid.shape[0] != grid.shape[1] or not np.isfinite(grid).all()):
+            raise ValueError("terrain requires a square grid of finite heights")
+    if max_zoom < tile_zoom:
+        raise ValueError("terrain max zoom must include the base tile")
+    lo, hi = write_dem_tiles(heights, os.path.join(game_dir, "3d", "dem"), tile_zoom, tile_x, tile_y, max_zoom,
+                             overview=overview)
+    return {
+        "url": "3d/dem/{z}/{x}/{y}.webp",
+        "tileSize": DEM_TILE,
+        "minNativeZoom": lo,
+        "maxNativeZoom": hi,
+        "minHeight": round(float(heights.min()), 2),
+        "maxHeight": round(float(heights.max()), 2),
+    }
 
 
 def update_index(game_dir: str, map_id: str, **fields) -> None:

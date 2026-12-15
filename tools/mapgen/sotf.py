@@ -122,6 +122,7 @@ def load_terrain(data_dir: str):
         layer_names.append(diffuse.peek_name() if diffuse is not None else "")
 
     return {
+        "grass": grass_cover(td["m_DetailDatabase"]),
         "heights": world_h,  # [z_row, x_col], row 0 = min z
         "cell": hm["m_Scale"]["x"],
         "weights": weights[: len(layer_names)],
@@ -143,8 +144,8 @@ def load_inland_water(data_dir: str, n: int, cell: float) -> np.ndarray:
             if not rd.materials or rd.materials[0] is None or NOT_WATER_MATERIAL in read_material(assets, rd.materials[0]).name:
                 continue
             mesh = read_mesh(assets, rd.mesh)
-            pos = (mesh.positions.astype(np.float64) @ rd.matrix[:3, :3].T + rd.matrix[:3, 3]).astype(np.float32)
-            for triangles in mesh.submeshes:
+            pos, parts = rd.geometry(mesh)
+            for triangles in parts:
                 gpu.add(pos, None, triangles, -1, (1.0, 1.0, 1.0, 1.0), None)
             meshes += 1
     if not meshes:
@@ -191,27 +192,103 @@ def contour_lines(h: np.ndarray, interval: float) -> np.ndarray:
     return edge
 
 
-def render(t, size: int) -> Image.Image:
+def grass_cover(database: dict) -> np.ndarray:
+    """Unity stores vegetation density per layer in small patches, X first.
+    Keep the density at its actual location, including clearings between trails."""
+    count, size = database["m_PatchCount"], database["m_PatchSamples"]
+    cover = np.zeros((count * count, size, size), np.float32)
+    for i, patch in enumerate(database["m_Patches"]):
+        layers = len(patch["layerIndices"])
+        if layers:
+            values = np.asarray(patch["coverage"], dtype=np.float32)
+            cover[i] = values.reshape(layers, size, size).sum(axis=0)
+    return cover.reshape(count, count, size, size).transpose(0, 2, 1, 3).reshape(count * size, count * size)
+
+
+def close_contours(h: np.ndarray, scale: float) -> np.ndarray:
+    """Distance to the nearest 25 m line, in output pixels. Cover partial pixels
+    on both sides of the line, regardless of the local slope."""
+    dy, dx = np.gradient(h)
+    gradient = np.hypot(dx, dy)
+    level = np.rint(h / 25)
+    major = level % 4 == 0
+    distance = np.abs(h - 25 * level) / np.maximum(gradient, 1e-6)
+    width = 0.5 + scale * (0.24 + 0.1 * major)
+    return (np.clip(width - distance, 0, 1) * (0.16 + 0.11 * major) * (gradient * scale > 0.01)).astype(np.float32)
+
+
+def draw_detail(rgb: np.ndarray, heights: np.ndarray, land: np.ndarray, trails: np.ndarray, size: int) -> Image.Image:
+    """Rasterize paths and contours at print resolution. Overlap adjacent strips
+    by a pixel for the slope, keeping memory bounded on the full island."""
+    n = len(heights)
+    scale = size / n
+    image = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)[::-1])
+    topo = Image.fromarray(ndimage.gaussian_filter(heights, 0.65)[::-1])
+    dry = Image.fromarray(land[::-1])
+    path = Image.fromarray(trails[::-1])
+    result = Image.new("RGB", (size, size))
+    for row in range(0, size, 256):
+        top, end = max(0, row - 1), min(size, row + 257)
+        box = (0, top / scale, n, end / scale)
+        dims = (size, end - top)
+        strip = image.resize(dims, Image.LANCZOS, box=box)
+        out = np.asarray(strip, dtype=np.float32)
+        h = np.asarray(topo.resize(dims, Image.BICUBIC, box=box))
+        visible = np.clip(np.asarray(dry.resize(dims, Image.BILINEAR, box=box)), 0, 1)
+        mask = np.asarray(path.resize(dims, Image.BICUBIC, box=box))
+        # Light centre and a darker shoulder only along the painted footpaths.
+        trail = np.clip((mask - 0.27) * 5, 0, 1)
+        edge = np.clip(1 - np.abs(mask - 0.28) * 6, 0, 1)
+        out *= 1 + (visible * (0.15 * trail - 0.1 * edge - close_contours(h, scale)))[..., None]
+        rows = out[row - top:row - top + 256]
+        result.paste(Image.fromarray(np.clip(rows, 0, 255).astype(np.uint8)), (0, row))
+    return result
+
+
+def render(t, size: int, *, detailed: bool = False) -> Image.Image:
     h = t["heights"]
     n = h.shape[0]
     base = np.zeros((n, n, 3), dtype=np.float32)
     total = np.zeros((n, n), dtype=np.float32)
+    trails = np.zeros_like(h)
     for w, name in zip(t["weights"], t["layers"]):
-        w = np.asarray(Image.fromarray(w).resize((n, n), Image.BILINEAR))
-        base += w[..., None] * np.array(layer_color(name), dtype=np.float32)
+        color = layer_color(name)
+        if detailed:
+            soft = ndimage.gaussian_filter(w, 0.55)
+            w = np.asarray(Image.fromarray(soft).resize((n, n), Image.BICUBIC)).clip(0, 1)
+            if "MuddyPath" in name:
+                trails, color = w, (178, 136, 88)
+            w = w ** 1.65
+        else:
+            w = np.asarray(Image.fromarray(w).resize((n, n), Image.BILINEAR))
+        base += w[..., None] * np.array(color, dtype=np.float32)
         total += w
     base /= np.maximum(total, 1e-3)[..., None]
+    if detailed:
+        cover = np.asarray(Image.fromarray(t["grass"]).resize((n, n), Image.BICUBIC))
+        density = np.clip(cover / 12, 0, 1)[..., None] * 0.3
+        base += (np.array([42, 100, 62], np.float32) - base) * density
 
     # Snow on the high peaks, faded in over 60 m.
     snow = np.clip((h - 430.0) / 60.0, 0, 1)[..., None]
     base = base * (1 - snow) + SNOW_COLOR * snow
 
     shade = hillshade(h, t["cell"])
-    lit = base * (0.45 + 0.75 * shade[..., None])
+    if detailed:
+        relief = 0.1 * np.tanh((h - ndimage.gaussian_filter(h, 4)) * 0.7)
+        lit = base * (0.4 + 0.8 * shade + relief)[..., None]
+    else:
+        lit = base * (0.45 + 0.75 * shade[..., None])
 
     # Rivers and lakes wherever their surface is above the ground.
-    inland = np.clip((np.nan_to_num(t["water"], nan=-1e3) - h + 0.3) / 0.6, 0, 1)[..., None]
-    lit = lit * (1 - inland) + INLAND_WATER * inland
+    lake_depth = np.nan_to_num(t["water"], nan=-1e3) - h
+    inland = np.clip((lake_depth + 0.3) / 0.6, 0, 1)[..., None]
+    lake = INLAND_WATER
+    if detailed:
+        shallow = np.exp(-np.maximum(lake_depth, 0) / 2)[..., None]
+        lake = INLAND_WATER + (SHALLOW_WATER - INLAND_WATER) * shallow
+        inland = np.clip((ndimage.gaussian_filter(inland, (0.75, 0.75, 0)) - 0.15) / 0.7, 0, 1)
+    lit = lit * (1 - inland) + lake * inland
 
     # Ocean with a depth gradient and a soft shoreline.
     depth = np.clip((SEA_LEVEL - h) / 30.0, 0, 1)[..., None]
@@ -226,6 +303,9 @@ def render(t, size: int) -> Image.Image:
     water = water * fade + DEEP_WATER * (1 - fade)
     rgb = lit * (1 - wet) + water * wet
 
+    if detailed:
+        return draw_detail(rgb, h, np.clip(1 - wet - inland, 0, 1)[..., 0], trails, size)
+
     # Thin contours every 25 m, emphasized every 100 m, on land.
     fine = contour_lines(h, 25.0)
     major = contour_lines(h, 100.0)
@@ -238,9 +318,9 @@ def render(t, size: int) -> Image.Image:
     return img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=40, threshold=2))
 
 
-def write_tiles(img: Image.Image, out_dir: str, layer: str = "surface") -> tuple[int, int]:
+def write_tiles(img: Image.Image, out_dir: str, layer: str = "surface", *, detail: Image.Image | None = None) -> tuple[int, int]:
     """Writes the pyramid for `tiles/<layer>` in this map's tile placement."""
-    return tiles.write_tiles(img, out_dir, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, layer)
+    return tiles.write_tiles(img, out_dir, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, layer, detail=detail)
 
 
 # Icon sources, all white glyphs on transparent backgrounds:
@@ -304,7 +384,7 @@ def main():
     if args.preview_only:
         print("wrote preview.png")
         return
-    min_zoom, max_zoom = write_tiles(img, args.out)
+    min_zoom, max_zoom = write_tiles(img, args.out, detail=render(t, args.size, detailed=True))
     tiles.write_tiles_meta(args.out, {"surface": (min_zoom, max_zoom)}, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y)
     print(f"wrote tiles z{min_zoom}..{max_zoom}")
 

@@ -75,6 +75,17 @@ class Placed(unittest.TestCase):
         [p] = enshrouded.build(w)
         self.assertEqual((p["category"], p["name"]), ("collectible", "Big Ammonite"))
 
+    def test_pickup_art_matches_only_collectible_templates_without_changing_ids(self):
+        w = world(placements={"g": [[1, 2, 3]], "c": [[3, 4, 5]]}, pickups={"g": "Big Ammonite"},
+                  names={"g": "LootPickup_Collections_Fossils_01_Ammonite_01", "c": "LootChest_Random_gold"})
+        before = enshrouded.build(w)
+        w["pickupIcons"] = {"g": "item-Big_Ammonite", "c": "item-other"}
+        pins = enshrouded.build(w)
+        self.assertEqual([p["icon"] for p in pins if "icon" in p], ["game:item-Big_Ammonite"])
+        self.assertEqual([p["id"] for p in before], [p["id"] for p in pins])
+        w["pickupIcons"]["g"] = "item-../bogus"
+        self.assertEqual(enshrouded.build(w), before)
+
     def test_chests_by_kind(self):
         w = world(placements={"g": [[1, 2, 3]], "s": [[4, 5, 6]], "w": [[7, 8, 9]]}, names={"g": "LootChest_Random_gold_fog", "s": "LootChest_Random_silver", "w": "LootChest_Random_wood"})
         self.assertEqual(sorted(p["category"] for p in enshrouded.build(w)), ["gold-chest", "silver-chest"])

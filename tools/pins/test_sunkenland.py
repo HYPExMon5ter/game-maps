@@ -40,6 +40,24 @@ class Names(unittest.TestCase):
 
 
 class Build(unittest.TestCase):
+    def test_only_active_locations_with_a_rendered_picture_get_previews(self):
+        export = {"entries": [
+            entry("location", "Airport", preview="location-42"),
+            entry("location", "The Bridge", preview="location--13"),
+            entry("location", "No file", preview="location-0"),
+            entry("location", "Old export"),
+            entry("location", "Obsolete metadata", preview=["location-42"]),
+            entry("location", "Unsafe", preview="../other"),
+            entry("location", "Inactive", active=False, preview="location-42"),
+            entry("fish", "Sharks", preview="location-42"),
+        ]}
+        pins = sunkenland.build_pins(export, frozenset({"location-42", "location--13", "../other"}))
+        self.assertEqual({p["name"]: p["photo"] for p in pins if "photo" in p},
+                         {"Airport": "location-42", "The Bridge": "location--13"})
+        self.assertNotIn("Inactive", [p["name"] for p in pins])
+        self.assertEqual([{k: v for k, v in p.items() if k != "photo"} for p in pins],
+                         sunkenland.build_pins(export))
+
     def test_build(self):
         export = {
             "game": "sunkenland",

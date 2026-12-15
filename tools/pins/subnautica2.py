@@ -23,6 +23,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from inventory import copy_item_icons  # noqa: E402
+
 CM = 100.0
 DUPLICATE_RADIUS = 0.5
 
@@ -279,6 +282,34 @@ def place_name(name: str) -> str:
     return words(PLACE_PREFIX.sub("", name))
 
 
+# The map uses node names, the inventory uses the name of the drop. The badge's
+# outline and colour still show whether it's loose, a deposit or a node.
+ITEM_NAMES = {
+    "Large Sulfur Crystal": "Sulfur",
+    "Enamel Husks": "Creature Enamel",
+    "Acidic Raion Pouch, Medical Gel Sac": "Acidic Raion Pouch",
+    "Methane Clathrate": "Methane Clathrate Cluster",
+    "Scout Ray Chassis Fragment": "Tadpole Scout Ray Chassis",
+    "Seafrog Chassis Fragment": "Tadpole Seafrog Chassis",
+    'Unknown "Wall Lamp"': "Axum Wall Lamp",
+}
+
+
+def apply_inventory(pins: list[dict], thumbnails: dict[str, str]) -> None:
+    """Use the game's own pictures except for placeholders and shared art."""
+    art = {name.casefold(): icon for name, icon in thumbnails.items() if icon != "T_DefaultImage"}
+    for pin in pins:
+        if pin["category"] not in ("deposit", "node", "loose", "regrowing", "fragment", "scan", "data-card"):
+            continue
+        name = pin["name"]
+        if name == "Lab Chair":  # shares an image with Dining Chair
+            continue
+        item = ITEM_NAMES.get(name, re.sub(r" (Deposit|Node|Fragment)$", "", name))
+        icon = art.get(item.casefold())
+        if icon:
+            pin["icon"] = f"game:item-{icon}"
+
+
 def build(world: World) -> list[dict]:
     pins = Pins()
     edge = world.edge()
@@ -306,6 +337,12 @@ def main() -> int:
     with open(args.world, encoding="utf-8") as f:
         world = World(json.load(f))
     result = build(world)
+    data = os.path.dirname(args.world)
+    catalog = os.path.join(data, "inventory.json")
+    if os.path.isfile(catalog):
+        with open(catalog, encoding="utf-8") as f:
+            apply_inventory(result, json.load(f))
+        copy_item_icons(result, os.path.join(data, "inventory"), args.out)
     with open(os.path.join(args.out, "pins.json"), "w", encoding="utf-8") as f:
         json.dump({"version": 1, "pins": result}, f, indent=1, ensure_ascii=False)
         f.write("\n")

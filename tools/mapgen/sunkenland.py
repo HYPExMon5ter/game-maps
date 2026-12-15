@@ -9,7 +9,7 @@ composited with the sea: seabed seen through water that darkens with depth.
 
 Usage:
     python -I tools/mapgen/sunkenland.py --game "D:/SteamLibrary/steamapps/common/Sunkenland" \
-        --out games/sunkenland [--size 16384] [--preview-only | --icons-only]
+        --out games/sunkenland [--locations world.json] [--size 16384] [--preview-only | --icons-only]
     python -I tools/mapgen/sunkenland.py --game ... --export-world world.json
 
 `--export-world` writes every point of interest in the world scene (locations, traders,
@@ -22,6 +22,7 @@ Coordinate contract (must match `projection` in game.json): the image covers
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import functools
 import json
 import math
@@ -35,6 +36,7 @@ from PIL import Image
 
 # Shared helpers (`python -I` leaves the script's directory off the import path).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mesh3d  # noqa: E402
 import tiles  # noqa: E402
 from icons import trim_icon, write_icon_index  # noqa: E402
 from topdown import TEX_SIZE, TopDownRenderer  # noqa: E402
@@ -87,6 +89,17 @@ EXPORT_KINDS = {
 # location's own map icon and the game's `icon ...` UI glyphs.
 EXTRA_ICONS = ("Island", "ICON RESEARCH", "Cage", "Box-Outline-Icon", "Fragment 1")
 MAX_ICON_SIZE = 512
+# Raw inventory textures, as opposed to sprites used by the map itself.
+# Names on the right are the canonical pin slugs from tools/pins/sunkenland.py.
+ITEM_TEXTURES = {
+    "Iron Ore": "iron-ore", "Copper Ore": "copper-ore", "Anatase": "anatase-titanium", "Sulfur": "sulfur",
+    "scallop": "scallop-rock", "red algae": "red-algae", "red flower": "flower", "seeds cotton": "cotton",
+    "MUSHROOM1": "mushroom", "Wood Log": "branches", "Fridge": "fridge", "ToolBox": "toolbox",
+    "Military Container": "military-container", "Safe": "safe", "Large Container": "large-container",
+    "Metal Chest": "stash", "Locker": "locker", "Stove2": "stove", "ammo box": "ammo-box",
+    "Solid Wood Shelf": "engineering-shelf", "Wooden Chair": "furniture-containers",
+    "Food Container": "food-garbage", "Wooden Chest": "supply-crate-wood",
+}
 
 TERRAIN_STEP = 1  # heightmap samples per terrain mesh vertex
 CHUNK = 2048  # output pixels per GPU render
@@ -152,8 +165,8 @@ class Collector:
             md = self.meshes[rd.mesh]
             if md is None:
                 continue
-            pos = (md.positions.astype(np.float64) @ rd.matrix[:3, :3].T + rd.matrix[:3, 3]).astype(np.float32)
-            for i, tri in enumerate(md.submeshes):
+            pos, parts = rd.geometry(md)
+            for i, tri in enumerate(parts):
                 mat = self.material(rd.materials[min(i, len(rd.materials) - 1)] if rd.materials else None)
                 if mat is None or not len(tri):
                     continue
@@ -263,7 +276,7 @@ def add_trees(assets: Assets, owner: str, td: dict, origin, size, collector: Col
         q = (0.0, math.sin(rot / 2), 0.0, math.cos(rot / 2))
         m = trs_matrix(world, q, (t["widthScale"], t["heightScale"], t["widthScale"]))
         for rd in proto:
-            collector.add([type(rd)(rd.mesh, rd.materials, m @ rd.matrix, rd.path, rd.layer)])
+            collector.add([replace(rd, matrix=m @ rd.matrix)])
 
 
 def sea_level(assets: Assets, scene: Hierarchy) -> float:
@@ -332,21 +345,110 @@ def composite(rgb: np.ndarray, h: np.ndarray, sea: float) -> np.ndarray:
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def render_map(renderer: TopDownRenderer, sea: float, size: int, supersample: int) -> Image.Image:
+def elevation_samples(h: np.ndarray, side: int) -> np.ndarray:
+    """Average the visible surface inside each DEM pixel, ignoring gaps in the ocean.
+    The source already includes all island terrain, structures and the seabed."""
+    if h.ndim != 2 or h.shape[0] != h.shape[1] or not h.size or side < 1 or h.shape[0] % side:
+        raise ValueError("surface must divide evenly into terrain samples")
+    step = h.shape[0] // side
+    samples = h.reshape(side, step, side, step)
+    valid = np.isfinite(samples)
+    count = valid.sum(axis=(1, 3))
+    total = samples.sum(axis=(1, 3), where=valid)
+    return np.divide(total, count, out=np.full_like(total, np.nan), where=count > 0)
+
+
+def render_map(renderer: TopDownRenderer, sea: float, size: int, supersample: int, *,
+               elevation: np.ndarray | None = None) -> Image.Image:
     image = np.empty((size, size, 3), np.uint8)
     mpp = SPAN / size
     chunk = min(CHUNK, size)
     max_north = MIN_NORTH + SPAN
+    block = elevation.shape[0] * chunk // size if elevation is not None else 0
     for cy in range(size // chunk):
         for cx in range(size // chunk):
             px = chunk * supersample
             rgb, h = renderer.render(MIN_EAST + cx * chunk * mpp, max_north - (cy + 1) * chunk * mpp, chunk * mpp, chunk * mpp, px, px)
+            if elevation is not None:
+                elevation[cy * block:(cy + 1) * block, cx * block:(cx + 1) * block] = elevation_samples(h, block)
             tile = composite(rgb, h, sea)
             if supersample > 1:
                 tile = np.asarray(Image.fromarray(tile).resize((chunk, chunk), Image.LANCZOS))
             image[cy * chunk : (cy + 1) * chunk, cx * chunk : (cx + 1) * chunk] = tile
         print(f"  rendered row {cy + 1}/{size // chunk}")
     return Image.fromarray(image)
+
+
+# The map locator is always the camera target. Match the field of view to the
+# landmark rather than showing a raft at the scale of a fortified island.
+VIEW_WIDTH = {
+    "Stormborn Outpost": 65, "Trading Outpost": 70, "Three Barrel Island": 86,
+    "Cape Lookout": 94, "Pirate Transport Ship": 94, "Two-Rock Beach": 96,
+    "Kraken's Cove": 118, "Nameless Beach": 100, "Skeleton Camp": 134,
+    "Mutant Settlement": 114, "Pirate Hideout": 116, "Floating Refuge": 172,
+    "Small Rock Island": 134, "The Castaway Island": 150, "Bridge Trading Post": 164,
+    "Big Bucket Fortress": 200, "Green Isle": 184, "The Eden Isle": 192,
+    "The Cliffton Outpost": 190, "Zion Atoll": 224, "Machine Factory": 188,
+    "Amuzement Park": 224, "The Mansion": 128, "ShipGraveyard": 246,
+    "Neptune": 214, "Apartments": 210, "Airport": 236,
+    "Radio Island": 276, "Loner Base": 282, "Metal Mine": 282,
+    "Halloween Island": 284, "Dreadville": 292, "Warehouse": 310, "Military Port": 322,
+    "Prison Island": 326, "Power Plant": 330, "The Ruins Island": 360,
+    "Rolling Stone Fortress": 394, "Abandoned Town": 396,
+    "Underground Fortress": 675, "Winding Mountain Fortress": 636,
+}
+
+
+def location_view(renderer: TopDownRenderer, sea: float, entry: dict) -> Image.Image:
+    """Render a selected landmark from its scene geometry with north at the top."""
+    from scipy.ndimage import uniform_filter
+
+    pos = entry["position"]
+    x, y, z = pos["x"], pos["y"], pos["z"]
+    name = entry["name"].removesuffix(".")
+    submerged = y < sea - 10 or name == "Eastmost Ranch"
+    width = VIEW_WIDTH.get(name, 180 if submerged else 228)
+    height = width * 5 / 8
+    level = y + 7 if submerged else max(y, sea + 6)
+    rgb, h = renderer.render(x - width / 2, z - height / 2, width, height, 1600, 1000,
+                             tilt=43 if submerged else 49, center_y=level)
+
+    # Contact shading separates the walls from the ground. This is all done once
+    # while making the pack, never while the player has the map open.
+    surface = np.where(np.isnan(h), level, h)
+    shade = 1.0 - 0.24 * np.clip((uniform_filter(surface, size=31) - surface) / 2.5, 0, 1)
+    if submerged:
+        # At the normal map's depth falloff most wrecks would be solid blue.
+        # Move the waterline to the camera, retaining some depth and distance haze.
+        distance = np.linspace(0.34, 0.04, h.shape[0], dtype=np.float32)[:, None]
+        haze = distance + np.clip((level - h + 6) * 0.012, 0, 0.46)
+        haze = np.where(np.isnan(haze), 1.0, haze)[..., None]
+        lit = _GAMMA_LUT[rgb] * np.array([0.82, 1.03, 1.09], np.float32)
+        color = lit * (1 - haze) + haze * np.array([12, 77, 100], np.float32)
+    else:
+        color = composite(rgb, h, sea)
+        # The water surface hides the seabed, including its contact shadows.
+        shade = np.where(h >= sea, shade, 1.0)
+    pixels = np.clip(color * shade[..., None], 0, 255).astype(np.uint8)
+    return Image.fromarray(pixels).resize((800, 500), Image.Resampling.LANCZOS)
+
+
+def render_locations(renderer: TopDownRenderer, sea: float, entries: list[dict], out_dir: str) -> int:
+    folder = os.path.join(out_dir, "previews")
+    os.makedirs(folder, exist_ok=True)
+    count = 0
+    for entry in entries:
+        if entry["kind"] != "location" or not entry.get("active", True):
+            continue
+        filename = entry.get("props", {}).get("preview")
+        if filename is None:  # Exports from before location photos.
+            continue
+        if not isinstance(filename, str) or not re.fullmatch(r"location--?[0-9]+", filename):
+            raise ValueError(f"invalid location preview: {filename}")
+        image = location_view(renderer, sea, entry)
+        image.save(os.path.join(folder, filename + ".webp"), quality=88)
+        count += 1
+    return count
 
 
 def load_strings(assets: Assets, game: str) -> dict[int, str]:
@@ -445,6 +547,7 @@ def export_world(game: str) -> dict:
             if kind == "location":
                 name = location_names[tid]
                 props["internal_name"] = f["locationName"]
+                props["preview"] = f"location-{tid}"
                 props["level"] = str(f.get("level", 0))
                 props["blueprints"] = str(len(f.get("blueprints") or []))
                 desc = localized(strings, f.get("localizedDescription"))
@@ -514,6 +617,17 @@ def export_icons(game: str, out_dir: str) -> int:
             continue
         trim_icon(sprite.image).save(os.path.join(icons_dir, f"{sprite.m_Name}.png"))
         count += 1
+    for objects in assets.objects.values():
+        for obj in objects.values():
+            if obj.type.name != "Texture2D" or not (slug := ITEM_TEXTURES.get(obj.peek_name())):
+                continue
+            texture = obj.read()
+            if texture.m_Width != 256 or texture.m_Height != 256:
+                continue
+            icon = trim_icon(texture.image)
+            icon.thumbnail((128, 128), Image.LANCZOS)
+            icon.save(os.path.join(icons_dir, f"item-{slug}.png"))
+            count += 1
     write_icon_index(icons_dir)
     return count
 
@@ -526,6 +640,7 @@ def main():
     ap.add_argument("--supersample", type=int, default=2)
     ap.add_argument("--preview-only", action="store_true")
     ap.add_argument("--icons-only", action="store_true", help="only export icons")
+    ap.add_argument("--locations", help="also render location previews using the world export")
     ap.add_argument("--export-world", metavar="PATH", help="only write the world export (input of tools/pins/sunkenland.py)")
     args = ap.parse_args()
     if not args.export_world and not args.out:
@@ -545,7 +660,13 @@ def main():
     renderer, sea = build_scene(args.game)
     size = 2048 if args.preview_only else args.size
     try:
-        img = render_map(renderer, sea, size, args.supersample)
+        if args.locations and not args.preview_only:
+            with open(args.locations, encoding="utf-8") as f:
+                entries = json.load(f)["entries"]
+            print(f"rendered {render_locations(renderer, sea, entries, args.out)} location previews")
+        dem_size = min(size, 4096)
+        elevation = None if args.preview_only else np.full((dem_size, dem_size), np.nan, dtype=np.float32)
+        img = render_map(renderer, sea, size, args.supersample, elevation=elevation)
     finally:
         renderer.release()
     os.makedirs(args.out, exist_ok=True)
@@ -553,7 +674,12 @@ def main():
     if args.preview_only:
         print("wrote preview.png")
         return
-    lo, hi = tiles.write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y)
+    # Open ocean beyond the rendered world slopes down to the deepest seabed.
+    mesh3d.fill_margins(elevation, SPAN / dem_size, float(np.nanmin(elevation)))
+    max_zoom = MAP_TILE_ZOOM + (dem_size // mesh3d.DEM_TILE).bit_length() - 1
+    terrain = mesh3d.write_terrain(elevation, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, max_zoom)
+    mesh3d.update_index(args.out, "world", terrain=terrain)
+    lo, hi = tiles.write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, relief=True)
     tiles.write_tiles_meta(args.out, {"surface": (lo, hi)}, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y)
     print(f"wrote tiles z{lo}..{hi}")
 

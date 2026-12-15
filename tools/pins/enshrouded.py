@@ -240,7 +240,11 @@ def placed_pins(world: dict, areas) -> list[dict]:
             continue
         for p in positions:
             if not inside(areas, p):
-                pins.append(pin(found[0], found[1], guid, p))
+                entry = pin(found[0], found[1], guid, p)
+                icon = world.get("pickupIcons", {}).get(guid)
+                if found[0] == "collectible" and isinstance(icon, str) and re.fullmatch(r"item-[A-Za-z0-9_-]+", icon):
+                    entry["icon"] = "game:" + icon
+                pins.append(entry)
     return pins
 
 
@@ -286,6 +290,12 @@ def main() -> None:
     with open(os.path.join(os.path.dirname(args.world), "map", "base_height.bin"), "rb") as f:
         ground = Ground(f.read())
     pins = build(world, ground)
+    for p in pins:
+        category = p["category"]
+        if category in {"gold-chest", "silver-chest"} or (category == "shroud-root" and p["name"] == "Shroud Root"):
+            icon = "item-" + category
+            if os.path.isfile(os.path.join(args.out, "icons", "game", icon + ".png")):
+                p["icon"] = "game:" + icon
     with open(os.path.join(args.out, "pins.json"), "w", encoding="utf8") as f:
         json.dump({"version": 1, "gameBuild": world.get("gameVersion", "").split("|")[0], "pins": pins}, f, indent=1, ensure_ascii=False)
     counts: dict[str, int] = {}

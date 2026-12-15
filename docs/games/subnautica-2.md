@@ -86,7 +86,7 @@ that's a new region after an update, and it needs a name, a colour and a biome i
 the data: the areas players tell apart in it (Great Jaw Farms, Tar Flats, Tar Trenches, …)
 aren't zones of their own, so the map can't outline them.
 
-**3D.** The same heights are the 3D view's terrain (`3d/dem`, 2 m pixels).
+**3D.** The same heights are the 3D view's terrain (`3d/dem`, up to zoom 7 at about 0.83 m per pixel).
 
 ## Pins
 

@@ -13,7 +13,9 @@ games/*/nav/
 games/*/3d/
 games/*/build/
 games/*/icons/game/
+games/*/icons/kinds.json
 games/*/preview*.png
+games/*/previews/
 games/*/biomes.bin
 games/*/ground.bin
 games/*/shroud.bin

@@ -1,7 +1,11 @@
 """Tests for the Grounded 2 map: python -I -m unittest discover -s tools/mapgen"""
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+
+import numpy as np
 
 from PIL import Image
 
@@ -32,6 +36,49 @@ class Projection(unittest.TestCase):
         left, top, _, _ = grounded2.placement(square, ABYSS, 1000)
         self.assertGreater(left, 700)
         self.assertGreater(top, 450)
+
+
+class Terrain(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        (self.folder / "terrain").mkdir()
+        # North runs across the texture, east down. The 3rd byte is unrelated.
+        east, north = np.indices((5, 5))
+        raw = (north + 2 * east - 4) * 128 + 32768
+        img = Image.fromarray(np.stack([raw >> 8, raw & 255, east * 5], axis=2).astype(np.uint8))
+        img.save(self.folder / "terrain/0.png")
+        img.save(self.folder / "terrain/1.png")
+        park = dict(north=0, east=0, up=10, landscape="park", side=5, low=-4, high=8)
+        abyss = dict(park, north=4, east=4, up=-10, landscape="abyss")
+        room = dict(park, side=3, landscape="room")
+        self.data = dict(
+            mapBounds=dict(minX=0, minY=0, maxX=400, maxY=400),
+            abyssBounds=dict(minX=400, minY=400, maxX=800, maxY=800),
+            terrain=[park, abyss, room],
+        )
+
+    def test_pixel_centres_face_north_and_ignore_underground_grids(self):
+        grid = grounded2.terrain_grid(self.folder, self.data, 8)
+        self.assertTrue(np.isfinite(grid).all())
+        self.assertEqual(float(grid[7, 0]), 7.5)
+        self.assertEqual(float(grid[6, 0]), 8.5)
+        self.assertEqual(float(grid[7, 1]), 9.5)
+        self.assertEqual(float(grid[3, 4]), -12.5)
+        self.assertEqual(float(grid[0, 7]), -3.5)
+
+    def test_bad_landscape_texture_or_missing_surface_is_rejected(self):
+        path = self.folder / "terrain/0.png"
+        park = self.data["terrain"][0]
+        for invalid in (dict(park, low=0), dict(park, high=7), dict(park, side=4)):
+            with self.assertRaises(ValueError):
+                grounded2.landscape_height(path, invalid)
+        with self.assertRaises(ValueError):
+            grounded2.surface_landscape([park], self.data["abyssBounds"])
+        self.data["terrain"][1]["landscape"] = "park"
+        with self.assertRaises(ValueError):
+            grounded2.terrain_grid(self.folder, self.data, 8)
 
 
 class Compose(unittest.TestCase):

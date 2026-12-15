@@ -58,8 +58,9 @@ HEIGHT_STEP = 1 / 16
 OUTSIDE = 16
 # Contour lines, metres.
 CONTOUR, INDEX_CONTOUR = 20.0, 100.0
-# Terrain elevation for the 3D view: the heights are 8 m cells; 10 m pixels keep them.
-DEM_MAX_ZOOM = TILE_ZOOM + 2
+# The 1280 source samples span 10240 m. Use the next tile level to
+# preserve the 8 m ridgelines that a 1024-pixel grid smooths over.
+DEM_MAX_ZOOM = TILE_ZOOM + 3
 
 # Hypsometric tint, height (m) to colour: valley greens, highland tans, rock, snow.
 TINT = [
@@ -372,15 +373,7 @@ def write_icons(data: str, out: str) -> None:
 
 def write_terrain(d: dict, out: str) -> dict:
     heights = d["height"]  # row 0 north
-    lo, hi = mesh3d.write_dem_tiles(heights, os.path.join(out, "3d", "dem"), TILE_ZOOM, TILE_X, TILE_Y, DEM_MAX_ZOOM)
-    return {
-        "url": "3d/dem/{z}/{x}/{y}.webp",
-        "tileSize": mesh3d.DEM_TILE,
-        "minNativeZoom": lo,
-        "maxNativeZoom": hi,
-        "minHeight": round(float(heights.min()), 2),
-        "maxHeight": round(float(heights.max()), 2),
-    }
+    return mesh3d.write_terrain(heights, out, TILE_ZOOM, TILE_X, TILE_Y, DEM_MAX_ZOOM)
 
 
 def main() -> None:
@@ -395,7 +388,7 @@ def main() -> None:
         render(d, 2048).save(os.path.join(args.out, "preview.png"))
         return
     img = render(d)
-    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y)
+    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y, relief=True)
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     biomes = write_biomes(d, args.out)
     ground = write_ground(d, args.out)

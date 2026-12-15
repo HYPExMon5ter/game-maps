@@ -137,7 +137,7 @@ one-colour badges, so those categories use the app's own symbols; the others use
 
 ### 3D view
 
-`3d/dem` holds Terrain-RGB tiles of the height map (10 m pixels, zoom 3 to 5, about 1 MB),
+`3d/dem` holds Terrain-RGB tiles of the height map (up to 5 m resolution, zoom 3 to 6),
 in the format `tools/mapgen/mesh3d.py` describes, so the existing 3D toggle and its separate
 download work for Enshrouded. Structures and dungeons in 3D aren't made (see
 [planned features](../planned-features.md#enshrouded)).

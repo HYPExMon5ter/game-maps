@@ -7,7 +7,9 @@ get cut into tiles; `game.json`'s projection is checked against the bounds.
 
 The paintings are drawn with Unreal's +X to the right and +Y down; turned a quarter to
 the left they're north-up with east = +Y, which is how the agent reports positions
-(east = x, north = z, in meters; see `crates/agent/src/unreal.rs`).
+(east = x, north = z, in meters; see `crates/agent/src/unreal.rs`). UI_MapPanel instead
+turns ImageCanvas and MarkerCanvas 90 degrees clockwise. The viewer reproduces that with
+a 180 degree bearing. Coordinates and saved pins stay in the same north-up projection.
 
 Usage:
     .venv/Scripts/python -I tools/mapgen/grounded2.py --data <extract out dir> --out games/grounded-2
@@ -19,15 +21,18 @@ import json
 import os
 import sys
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageFilter
+from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mesh3d  # noqa: E402
 from tiles import write_tiles, write_tiles_meta  # noqa: E402
 
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
 CM = 100.0
-# Pixels per side of the combined map. The park painting covers about 60% of it, a little
-# above its own resolution; the Abyss's comes out at about half of its own.
+# The overview fits the park. At twice the resolution the smaller Abyss gets 3,798
+# pixels across, close to the original painting's 4,096.
 CANVAS = 8192
 
 
@@ -78,6 +83,75 @@ def compose(paintings: list[tuple[Image.Image, dict]], size: int) -> Image.Image
     return canvas.rotate(90, expand=True)
 
 
+def landscape_height(file: str, section: dict) -> np.ndarray:
+    """Unreal's signed height in the red and green channels, in metres at scale 100."""
+    with Image.open(file) as image:
+        if image.size != (section["side"], section["side"]):
+            raise ValueError(f"wrong landscape section size in {file}")
+        pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
+    local = (pixels[..., 0] * 256 + pixels[..., 1] - 32768) / 128
+    # The local box is independently stored by the engine. Catch wrong texture
+    # formats, channels or scales before they turn into cliffs on the map.
+    if not np.allclose([local.min(), local.max()], [section["low"], section["high"]], atol=0.001, rtol=0):
+        raise ValueError(f"landscape heights disagree with the section bounds in {file}")
+    return local + section["up"]
+
+
+def surface_landscape(sections: list[dict], bounds: dict) -> str:
+    """The broad surface in each painting. Small overlapping grids represent
+    underground rooms at other heights and must not cut holes in the surface."""
+    areas: dict[str, float] = {}
+    for s in sections:
+        span = s["side"] - 1
+        north = min(s["north"] + span, bounds["maxX"] / CM) - max(s["north"], bounds["minX"] / CM)
+        east = min(s["east"] + span, bounds["maxY"] / CM) - max(s["east"], bounds["minY"] / CM)
+        if north > 0 and east > 0:
+            key = s["landscape"]
+            areas[key] = areas.get(key, 0) + north * east
+    if not areas:
+        raise ValueError("no landscape under this map painting")
+    return max(areas, key=areas.get)
+
+
+def terrain_grid(folder: str, data: dict, size: int) -> np.ndarray:
+    """Sample the park and the Abyss directly on the map's north-up DEM pixel
+    centres. This is the terrain, not collision or the tops of foliage and props."""
+    bounds = [data["mapBounds"], data["abyssBounds"]]
+    surface = {surface_landscape(data["terrain"], b) for b in bounds}
+    if len(surface) != len(bounds):
+        raise ValueError("park and Abyss must have separate surface landscapes")
+    world = union(bounds)
+    cell = (world["maxX"] - world["minX"]) / CM / size
+    centers = (np.arange(size) + 0.5) * cell
+    north = world["maxX"] / CM - centers
+    east = world["minY"] / CM + centers
+    grid = np.full((size, size), np.nan, dtype=np.float32)
+    for i, section in enumerate(data["terrain"]):
+        if section["landscape"] not in surface:
+            continue
+        # In a landscape texture X (north) runs across columns, Y (east) down rows.
+        x, y = north - section["north"], east - section["east"]
+        rows = np.flatnonzero((x >= 0) & (x <= section["side"] - 1))
+        cols = np.flatnonzero((y >= 0) & (y <= section["side"] - 1))
+        if not len(rows) or not len(cols):
+            continue
+        heights = landscape_height(os.path.join(folder, "terrain", f"{i}.png"), section)
+        samples = ndimage.map_coordinates(heights, np.broadcast_arrays(y[cols][None, :], x[rows, None]), order=1)
+        ix = np.ix_(rows, cols)
+        grid[ix] = np.fmax(grid[ix], samples)  # one shared vertex at a section edge
+
+    mesh3d.fill_margins(grid, cell, 0.0)
+    return grid
+
+
+def close_up(image: Image.Image) -> Image.Image:
+    """Recover fine edges lost to enlargement and GPU filtering. Sharpen before
+    tiling, so kernels see across tile boundaries and the coastline stays seamless."""
+    sharp = image.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.9, percent=65, threshold=3))
+    sharp.putalpha(image.getchannel("A"))
+    return sharp
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="output folder of grounded2-extract (map.png, abyss.png, data.json)")
@@ -97,8 +171,15 @@ def main() -> None:
     if any(actual.get(k) != v for k, v in expected.items()):
         sys.exit(f"game.json projection doesn't match the game's map bounds; expected:\n{json.dumps(expected, indent=2)}")
 
+    # Earlier exports contain just the two 2D paintings.
+    if data.get("terrain"):
+        heights = terrain_grid(args.data, data, 4096)
+        terrain = mesh3d.write_terrain(heights, args.out, TILE_ZOOM, TILE_X, TILE_Y, TILE_ZOOM + 4)
+        mesh3d.update_index(args.out, game["maps"][0]["id"], terrain=terrain)
     image = compose(paintings, CANVAS)
-    zooms = write_tiles(image, args.out, TILE_ZOOM, TILE_X, TILE_Y, layer="surface")
+    detail = compose([(close_up(im), bounds) for im, bounds in paintings], 2 * CANVAS)
+    zooms = write_tiles(image, args.out, TILE_ZOOM, TILE_X, TILE_Y, detail=detail)
+    detail.close()
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     preview = Image.new("RGB", image.size, game["maps"][0]["background"])
     preview.paste(image, mask=image.split()[3])
