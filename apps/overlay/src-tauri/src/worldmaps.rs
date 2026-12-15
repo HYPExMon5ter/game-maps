@@ -428,7 +428,7 @@ fn write_level(tiles: &Path, zoom: u32, across: u32, draw: impl Fn(u32, u32, &mu
 fn copy_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
     let stride = image.width() as usize * 3;
     let start = row as usize * TILE_SIZE as usize * stride + column as usize * TILE_ROW;
-    for (y, out) in tile.chunks_exact_mut(TILE_ROW).enumerate() {
+    for (y, out) in tile.as_chunks_mut::<TILE_ROW>().0.iter_mut().enumerate() {
         out.copy_from_slice(&image.as_raw()[start + y * stride..][..TILE_ROW]);
     }
 }
@@ -451,7 +451,7 @@ fn double_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
 
     // Along the rows first, in 128ths.
     let mut wide = vec![[0i32; 3]; ROWS * TILE_SIZE as usize];
-    for (y, out) in wide.chunks_exact_mut(TILE_SIZE as usize).enumerate() {
+    for (y, out) in wide.as_chunks_mut::<{ TILE_SIZE as usize }>().0.iter_mut().enumerate() {
         let line = &raw[(top + y).saturating_sub(2).min(height - 1) * width * 3..][..width * 3];
         // With two more on each side too, so the edges of the image need no care below.
         let mut pixels = [[0i32; 3]; ROWS];
@@ -468,11 +468,11 @@ fn double_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
         }
     }
     // Then down the columns.
-    for (y, out) in tile.chunks_exact_mut(TILE_ROW).enumerate() {
+    for (y, out) in tile.as_chunks_mut::<TILE_ROW>().0.iter_mut().enumerate() {
         let (from, w) = weights(y);
         let line = |i: usize| &wide[(from + i) * TILE_SIZE as usize..][..TILE_SIZE as usize];
         let (a, b, c, d) = (line(0), line(1), line(2), line(3));
-        for (x, out) in out.chunks_exact_mut(3).enumerate() {
+        for (x, out) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             for i in 0..3 {
                 let sum = a[x][i] * w[0] + b[x][i] * w[1] + c[x][i] * w[2] + d[x][i] * w[3];
                 out[i] = ((sum + (1 << 13)) >> 14).clamp(0, 255) as u8;
@@ -489,7 +489,7 @@ fn halve(image: &RgbImage) -> RgbImage {
     out.par_chunks_exact_mut(width as usize * 3).enumerate().for_each(|(y, out)| {
         let rows = &image.as_raw()[y * 2 * stride..][..stride * 2];
         let (upper, lower) = rows.split_at(stride);
-        for ((out, a), b) in out.chunks_exact_mut(3).zip(upper.chunks_exact(6)).zip(lower.chunks_exact(6)) {
+        for ((out, a), b) in out.as_chunks_mut::<3>().0.iter_mut().zip(upper.as_chunks::<6>().0).zip(lower.as_chunks::<6>().0) {
             for c in 0..3 {
                 let sum = u16::from(a[c]) + u16::from(a[c + 3]) + u16::from(b[c]) + u16::from(b[c + 3]);
                 out[c] = ((sum + 2) >> 2) as u8;
@@ -576,7 +576,7 @@ mod tests {
         for (column, row) in [(0, 0), (1, 2), (2, 1), (3, 3)] {
             double_tile(&terrain, column, row, &mut tile);
             let (left, top) = (column * TILE_SIZE, row * TILE_SIZE);
-            for (i, got) in tile.chunks_exact(3).enumerate() {
+            for (i, got) in tile.as_chunks::<3>().0.iter().enumerate() {
                 let (x, y) = (left + i as u32 % TILE_SIZE, top + i as u32 / TILE_SIZE);
                 // The image's own edges, where there's nothing to look past, are handled differently.
                 if [x, y].iter().any(|&at| !(4..1020).contains(&at)) {
@@ -593,7 +593,7 @@ mod tests {
         let terrain = RgbImage::from_pixel(256, 256, image::Rgb([7, 130, 255]));
         let mut tile = vec![0u8; TILE_BYTES];
         double_tile(&terrain, 0, 1, &mut tile);
-        assert!(tile.chunks_exact(3).all(|p| p == [7, 130, 255]));
+        assert!(tile.as_chunks::<3>().0.iter().all(|p| *p == [7, 130, 255]));
         assert!(halve(&terrain).pixels().all(|p| p.0 == [7, 130, 255]));
     }
 

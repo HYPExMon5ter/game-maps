@@ -260,7 +260,7 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
         let row = IMAGE_SIDE - 1 - row_from_north;
         let (sea_row, down) = sea_cell(row);
         let (top, bottom) = (&seas[sea_row * SEA_SIDE..][..SEA_SIDE], &seas[(sea_row + 1) * SEA_SIDE..][..SEA_SIDE]);
-        for (c, pixel) in pixels.chunks_exact_mut(3).enumerate() {
+        for (c, pixel) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let h = height(c, row);
             let color = if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
                 let (col, across) = sea_columns[c];

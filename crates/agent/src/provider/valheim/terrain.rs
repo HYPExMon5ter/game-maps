@@ -278,7 +278,7 @@ pub fn draw(size: usize, pixel_meters: f32, biome: &[Color32], mask: &[Color32],
         let (near_y, far_y) = nearest_two(y, size);
         let (near_row, far_row) = (&ground[near_y * size..][..size], &ground[far_y * size..][..size]);
         let dy = y as f32 + 0.5 - middle;
-        for (x, pixel) in pixels.chunks_exact_mut(3).enumerate() {
+        for (x, pixel) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let dx = x as f32 + 0.5 - middle;
             let distance_sq = dx * dx + dy * dy;
             if distance_sq >= outer_sq {
