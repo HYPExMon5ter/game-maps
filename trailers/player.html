@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game Maps · Trailer collection</title>
+<style>
+  * {box-sizing:border-box}
+  :root {color-scheme:dark;font-family:"Segoe UI",sans-serif;background:#0f1016;color:#fcfbfa;--lavender:#d7b2ff;--dim:#aaa9b9}
+  body {max-width:1640px;margin:auto;padding:clamp(16px,3.5vw,56px)}
+  header,.caption,.files,nav,.cut {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header,.caption {justify-content:space-between}
+  header {margin-bottom:24px}
+  header b {font-size:22px;letter-spacing:-.7px}
+  header b::before {content:"";display:inline-block;width:12px;height:12px;background:var(--lavender);margin-right:12px;transform:rotate(45deg)}
+  header span, small, label, time {color:var(--dim);font-size:14px}
+  main {display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,24%);gap:clamp(20px,2.5vw,40px)}
+  video {display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;background:#06070a}
+  video.vertical {width:auto;height:min(68vh,760px);max-width:100%;aspect-ratio:9/16;margin:auto}
+  .caption {margin:18px 0}
+  h1 {font-size:clamp(19px,2vw,33px);letter-spacing:-.6px;margin:0}
+  .files {gap:20px;padding:15px 0;border-block:1px solid #30313c}
+  time {font-variant-numeric:tabular-nums;margin-right:auto}
+  a {font-size:14px;color:var(--lavender);text-underline-offset:4px}
+  nav {margin-top:18px;gap:8px}
+  nav[hidden] {display:none}
+  button,select {font:inherit;color:inherit;border:1px solid #343541;background:#1b1c24;border-radius:8px;padding:8px 11px;cursor:pointer;font-size:14px}
+  button:hover,select:hover {background:#292a36}
+  :focus-visible {outline:2px solid var(--lavender);outline-offset:2px}
+  aside {display:grid;gap:7px;align-content:start}
+  .cut {text-align:left;flex-wrap:nowrap;border-color:transparent;background:transparent;padding:7px;gap:12px;font-weight:600}
+  .cut img {width:39%;max-width:132px;border-radius:5px;aspect-ratio:16/9}
+  .cut img.tall {object-fit:contain;background:#12141c}
+  .cut[aria-pressed=true] {background:#241e32;border-color:#9476b8}
+  .cut small {display:block;margin-top:5px;font-weight:400;font-variant-numeric:tabular-nums}
+  nav button {font-size:13px}
+  nav button small {font-size:12px;margin-right:7px}
+  @media(max-width:950px){main{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}}
+  @media(max-width:570px){aside{grid-template-columns:1fr}header{gap:6px}time{width:100%}.files{gap:12px}.caption{gap:10px}}
+</style>
+</head>
+<body>
+<header><b>Game Maps</b><span>Trailer collection &nbsp; / &nbsp; New soundtracks</span></header>
+<main>
+  <section>
+    <video controls playsinline preload="metadata" aria-label="Trailer"></video>
+    <div class="caption"><h1></h1>
+      <label id="compare" hidden>Cut &nbsp; <select id="version"></select></label>
+      <label>Playback &nbsp; <select id="quality"><option value="">1080p</option><option value="compact/">720p</option></select></label>
+    </div>
+    <div class="files"><time></time><button id="mute" aria-pressed="false">Mute</button><a id="master" download>1080p MP4</a><a id="compact" download>720p MP4</a><a id="still" download>Thumbnail</a></div>
+    <nav aria-label="Showcase chapters"></nav>
+  </section>
+  <aside aria-label="Video selection"></aside>
+</main>
+<script>
+  const films = __FILMS__
+  const chapters = __CHAPTERS__
+  const find = selector => document.querySelector(selector)
+  const player = find('video')
+  const size = find('#quality')
+  const cut = find('#version')
+  const labels = __CUTS__
+  for (const [folder, label] of Object.entries(labels)) cut.add(new Option(label, folder))
+  const mute = find('#mute')
+  mute.onclick = () => { player.muted = !player.muted }
+  player.onvolumechange = () => {
+    mute.textContent = player.muted ? 'Unmute' : 'Mute'
+    mute.setAttribute('aria-pressed', String(player.muted))
+  }
+  const list = find('aside')
+  let selected = 0
+  const clock = secs => Math.floor(secs/60) + ':' + String(Math.floor(secs%60)).padStart(2,'0')
+  let currentCut = ''
+  const versionFor = film => cut.value in film.duration ? cut.value : ''
+  const folderFor = film => versionFor(film) + (film.ad ? 'ads/' : '')
+  const secondsFor = film => film.duration[versionFor(film)]
+  const featureCut = version => version === '' || version === '../v3/'
+  function refreshList() {
+    Array.from(list.children).forEach((button,i) => {
+      button.querySelector('img').src = folderFor(films[i]) + 'posters/' + films[i].file + '.jpg'
+      button.querySelector('small').textContent = clock(Math.round(secondsFor(films[i])))
+    })
+  }
+  function updateTime() {
+    const length = Number.isFinite(player.duration) ? player.duration : secondsFor(films[selected])
+    find('time').textContent = clock(player.currentTime) + ' / ' + clock(Math.round(length))
+  }
+  function loadFilm(index, position = 0, play = false) {
+    selected = index
+    const film = films[index]
+    const {title, file, ad, portrait} = film
+    const folder = folderFor(film)
+    currentCut = versionFor(film)
+    for (const option of cut.options) option.hidden = !(option.value in film.duration)
+    if (currentCut !== cut.value) {
+      cut.value = currentCut
+      refreshList()
+    }
+    find('#compare').hidden = Object.keys(film.duration).length < 2
+    player.classList.toggle('vertical', portrait)
+    find('#master').textContent = portrait ? '1080 × 1920 MP4' : '1080p MP4'
+    find('#compact').textContent = portrait ? '720 × 1280 MP4' : '720p MP4'
+    player.poster = folder + 'posters/' + file + '.jpg'
+    player.src = folder + size.value + file + '.mp4'
+    player.setAttribute('aria-label', title)
+    find('h1').textContent = title + (currentCut ? ' · ' + labels[currentCut] : '')
+    find('#master').href = folder + file + '.mp4'
+    find('#compact').href = folder + 'compact/' + file + '.mp4'
+    find('#still').href = player.poster
+    find('nav').hidden = index !== 0 || !featureCut(currentCut)
+    Array.from(list.children).forEach((button,i) => button.setAttribute('aria-pressed', String(i === index)))
+    if (position) player.currentTime = position
+    updateTime()
+    if (play) player.play().catch(() => {})
+  }
+  films.forEach(({title, file, duration}, i) => {
+    const button = document.createElement('button')
+    button.className = 'cut'
+    const image = new Image()
+    image.src = folderFor(films[i]) + 'posters/' + file + '.jpg'
+    if (films[i].portrait) image.className = 'tall'
+    image.alt = ''
+    const caption = document.createElement('span')
+    const length = document.createElement('small')
+    length.textContent = clock(Math.round(duration[""]))
+    caption.append(title, length)
+    button.append(image, caption)
+    button.onclick = () => loadFilm(i, 0, true)
+    list.append(button)
+  })
+  chapters.forEach(([seconds, title]) => {
+    const button = document.createElement('button')
+    const time = document.createElement('small')
+    time.textContent = clock(seconds)
+    button.append(time, title)
+    button.onclick = () => { player.currentTime = seconds; player.play().catch(() => {}) }
+    find('nav').append(button)
+  })
+  // Both soundtrack editions use identical pictures, so you can compare the same moment.
+  cut.onchange = () => {
+    const sync = featureCut(currentCut) && featureCut(cut.value)
+    loadFilm(selected, sync ? player.currentTime : 0, !player.paused)
+    refreshList()
+  }
+  player.onloadedmetadata = updateTime
+  size.onchange = () => loadFilm(selected, player.currentTime, !player.paused)
+  player.ontimeupdate = updateTime
+  loadFilm(0)
+</script>
+</body>
+</html>
