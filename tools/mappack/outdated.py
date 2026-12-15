@@ -31,10 +31,8 @@ def main() -> None:
             continue
         with open(os.path.join(folder, "game.json"), encoding="utf-8") as f:
             definition = json.load(f)
-        if definition.get("worldMaps"):
-            print(f"{game}: made by the running game, nothing to update")
-            continue
-        print(f"{game}: {status(game_build(folder), packs.get(game, {}).get('gameBuild'))}")
+        name = f"{game} icons" if definition.get("worldMaps") else game
+        print(f"{name}: {status(game_build(folder), packs.get(game, {}).get('gameBuild'))}")
 
 
 if __name__ == "__main__":

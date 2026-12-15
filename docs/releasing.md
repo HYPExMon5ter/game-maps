@@ -18,14 +18,28 @@ python -I tools/mappack/publish.py --all        # every game with map data
 python -I tools/mappack/publish.py --all --dry-run   # build only, to check sizes
 ```
 
-This zips everything under `games/<id>/` except `game.json` and uploads it to the
+To publish verified output without replacing locally generated assets, point
+`--source-root` at a directory containing one folder per game. For example, use
+`target/verified/grounded-2/game.json` and put that game's generated files beside it.
+
+```sh
+python -I tools/mappack/publish.py --source-root target/verified grounded-2 sunkenland --dry-run
+python -I tools/mappack/publish.py --source-root target/verified grounded-2 sunkenland
+```
+
+The definitions must match the checkout. Inspect the dry run first. Verify that
+the fixed-world pins match the ones you intend to commit and that every icon,
+photo and terrain tile referenced in the pack is present. Valheim and Stranded
+Deep publish only `icons/`. Their per-world maps and player data stay on the PC.
+
+The publisher packages the selected files, excludes `game.json`, and uploads them to the
 [`maps` release](https://github.com/HYPExMon5ter/game-maps/releases/tag/maps), then
 points `maps.json` there at the new pack. Packs are built reproducibly, so a game
 whose data hasn't changed is skipped and nobody downloads it again. The previous pack
 is kept for apps that were mid-download, and older ones are deleted.
 
 A pack is whatever the checkout has in `games/<id>/`, and the generated part of that
-(tiles, icons, `3d/`) isn't in git. A checkout with older generated data, or without a
+(tiles, icons, previews, `3d/`) isn't in git. A checkout with older generated data, or without a
 game's `3d/`, publishes exactly that: an older map, or a game without its 3D view. Use
 `--all` only where every game's data is current; otherwise name the games, and look at
 what `--dry-run` builds first (it says how many files and megabytes go into each pack and
@@ -53,8 +67,8 @@ python -I tools/mappack/outdated.py
 
 ## Updating maps automatically
 
-`tools/mappack/regenerate.py` does a map update with no one there, for the games whose
-maps come only from the game's files: Sunkenland, Enshrouded and Subnautica 2. Run on a
+`tools/mappack/regenerate.py` can rebuild Sunkenland, Enshrouded and Subnautica 2,
+plus the icon packs for Valheim and Stranded Deep, from the installed games. Run on a
 schedule, it looks for games whose installed Steam build differs from their published
 map's, and for each:
 

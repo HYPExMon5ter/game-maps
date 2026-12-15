@@ -9,6 +9,7 @@ minutes and whenever a game starts, and install new packs on their own.
 Usage (needs the GitHub CLI, logged in):
     python -I tools/mappack/publish.py sons-of-the-forest
     python -I tools/mappack/publish.py --all
+    python -I tools/mappack/publish.py --source-root target/verified grounded-2 --dry-run
     python -I tools/mappack/publish.py sons-of-the-forest --dry-run   # build and check, upload nothing
 
 Packs are built reproducibly, so a game whose map data hasn't changed is skipped
@@ -80,9 +81,46 @@ def pack_files(game_dir: str, extra: str | None = None) -> list[tuple[str, str]]
     return files
 
 
+def has_pack_source(folder: str) -> bool:
+    return os.path.isdir(os.path.join(folder, "tiles")) or os.path.isfile(os.path.join(folder, "icons", "kinds.json"))
+
+
+def check_world_icons(folder: str, files: list[tuple[str, str]]) -> None:
+    """A generated world's pack must be self-contained art, never a player's world."""
+    def read(path):
+        with open(os.path.join(folder, path), encoding="utf-8") as f:
+            return json.load(f)
+
+    try:
+        if not read("game.json").get("worldMaps"):
+            raise ValueError("only generated worlds support icon-only packs")
+        kinds = read("icons/kinds.json")
+        index = read("icons/game/index.json")
+        if not isinstance(kinds, dict) or not kinds or not all(
+            name.strip() and isinstance(ref, str) and re.fullmatch(r"game:item-[A-Za-z0-9_-]+", ref)
+            for name, ref in kinds.items()
+        ):
+            raise ValueError("invalid inventory icon references")
+        icons = {ref.removeprefix("game:") for ref in kinds.values()}
+        if sorted(icons) != index:
+            raise ValueError("inventory icons do not match the icon index")
+        expected = {"icons/kinds.json", "icons/game/index.json"} | {f"icons/game/{name}.png" for name in icons}
+        if {rel for _, rel in files} != expected:
+            raise ValueError("missing or unexpected files in inventory artwork")
+        for path, rel in files:
+            if rel.endswith(".png"):
+                with open(path, "rb") as f:
+                    if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                        raise ValueError(f"{rel} is not a PNG")
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"{folder}: invalid icon pack: {e}") from e
+
+
 def build_pack(game_dir: str, out_path: str, extra: str | None = None) -> dict:
     files = pack_files(game_dir, extra)
-    if extra is None and not any(rel.startswith("tiles/") for _, rel in files):
+    if extra is None and os.path.isfile(os.path.join(game_dir, "icons", "kinds.json")):
+        check_world_icons(game_dir, files)
+    elif extra is None and not any(rel.startswith("tiles/") for _, rel in files):
         raise SystemExit(f"{game_dir} has no tiles/; generate them with tools/mapgen first")
     # Written to the file itself and hashed afterwards: zipfile lays entries out differently
     # in something it can't seek in, which would make every unchanged pack look new.
@@ -154,7 +192,9 @@ def game_build(game_dir: str) -> str | None:
 
 
 def pin_counts(game_dir: str) -> dict[str, int]:
-    """Pins per category."""
+    """Pins per category. Installed icon packs carry no world data."""
+    if os.path.isfile(os.path.join(game_dir, "icons", "kinds.json")):
+        return {}
     with open(os.path.join(game_dir, "pins.json"), encoding="utf-8") as f:
         pins = json.load(f).get("pins", [])
     counts: dict[str, int] = {}
@@ -406,29 +446,53 @@ def publish_game(game: str, game_dir: str, manifest: dict, version: str, repo: s
     return True
 
 
+def source_games(root: str, requested: list[str], include_all: bool) -> list[tuple[str, str]]:
+    """Resolve every source before uploading anything. Staged data must belong to
+    a known game and carry the same definition that ships in this checkout."""
+    known = all_games()
+    if include_all:
+        requested = [g for g in known if has_pack_source(os.path.join(root, g))]
+    if not requested:
+        raise SystemExit(f"no maps found in {root}")
+    sources = []
+    for game in dict.fromkeys(requested):
+        if game not in known:
+            raise SystemExit(f"unknown game: {game} (known: {', '.join(known)})")
+        folder = os.path.join(root, game)
+        if not has_pack_source(folder):
+            raise SystemExit(f"{folder} has no tiles/; generate them with tools/mapgen first")
+        definition = os.path.join(folder, "game.json")
+        if not os.path.isfile(definition):
+            raise SystemExit(f"{folder} is missing game.json")
+        with open(definition, encoding="utf-8") as staged, open(os.path.join(GAMES_DIR, game, "game.json"), encoding="utf-8") as bundled:
+            game_definition = json.load(staged)
+            if game_definition != json.load(bundled):
+                raise SystemExit(f"{folder}/game.json differs from the bundled definition")
+        if game_definition.get("worldMaps"):
+            check_world_icons(folder, pack_files(folder))
+        sources.append((game, folder))
+    return sources
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("games", nargs="*", help="game ids (folders under games/)")
     ap.add_argument("--all", action="store_true", help="publish every game that has map data")
+    ap.add_argument("--source-root", default=GAMES_DIR, type=os.path.abspath,
+                    help="directory with verified <game-id>/ subfolders (default: games/)")
     ap.add_argument("--repo", default=DEFAULT_REPO)
     ap.add_argument("--force", action="store_true", help="publish even if the map data is unchanged or a check fails")
     ap.add_argument("--dry-run", action="store_true", help="build and check packs without uploading")
     args = ap.parse_args()
 
-    if args.all:
-        games = [g for g in all_games() if os.path.isdir(os.path.join(GAMES_DIR, g, "tiles"))]
-    else:
-        games = args.games
-        if not games:
-            ap.error(f"name a game ({', '.join(all_games())}) or pass --all")
-        unknown = [g for g in games if g not in all_games()]
-        if unknown:
-            raise SystemExit(f"unknown game: {', '.join(unknown)} (known: {', '.join(all_games())})")
+    if not args.all and not args.games:
+        ap.error(f"name a game ({', '.join(all_games())}) or pass --all")
+    games = source_games(args.source_root, args.games, args.all)
 
     manifest = public_manifest(args.repo) if args.dry_run else fetch_manifest(args.repo)
     version = dt.datetime.now(dt.timezone.utc).strftime("%Y.%m.%d.%H%M%S")
-    for game in games:
-        publish_game(game, os.path.join(GAMES_DIR, game), manifest, version, args.repo, force=args.force, dry_run=args.dry_run)
+    for game, folder in games:
+        publish_game(game, folder, manifest, version, args.repo, force=args.force, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

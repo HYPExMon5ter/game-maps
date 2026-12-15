@@ -57,9 +57,15 @@ STEAM_FULLY_INSTALLED = "4"
 # map tools' Python, {install} the game's folder, {data} a scratch folder, {out} the map
 # folder that gets published, {mappings} the game's type mappings, {oodle} an Oodle library.
 RECIPES: dict[str, list[tuple[str, list[str]]]] = {
+    "valheim": [
+        ("icons", ["{python}", "-I", "tools/mapgen/world_icons.py", "valheim", "--game", "{install}", "--out", "{out}"]),
+    ],
+    "stranded-deep": [
+        ("icons", ["{python}", "-I", "tools/mapgen/world_icons.py", "stranded-deep", "--game", "{install}", "--out", "{out}"]),
+    ],
     "sunkenland": [
-        ("map", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--out", "{out}"]),
         ("world export", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--export-world", "{data}/world.json"]),
+        ("map", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--out", "{out}", "--locations", "{data}/world.json"]),
         ("pins", ["{python}", "-I", "tools/pins/sunkenland.py", "--out", "{out}", "{data}/world.json"]),
     ],
     "enshrouded": [
@@ -260,6 +266,8 @@ def regenerate(game: str, definition: dict, steam: dict, args) -> str:
         result = f"{'Would publish' if args.dry_run else 'Published'} a map for game build {build}."
     else:
         result = f"The map for game build {build} is the one published."
+    if definition.get("worldMaps"):
+        return result  # Only inventory art ships. World pins are local to the player.
     repo_pins = os.path.join(GAMES_DIR, game, "pins.json")
     if not os.path.exists(repo_pins):
         pins_changed = True
@@ -305,7 +313,7 @@ def regenerate_all(args) -> None:
         game_dir = os.path.join(GAMES_DIR, game)
         with open(os.path.join(game_dir, "game.json"), encoding="utf-8") as f:
             definition = json.load(f)
-        if definition.get("worldMaps"):
+        if definition.get("worldMaps") and game not in RECIPES:
             continue
         steam = publish.app_state(game_dir)
         entry = manifest["packs"].get(game)

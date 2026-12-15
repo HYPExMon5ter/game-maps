@@ -2,10 +2,64 @@ import hashlib
 import json
 import os
 import tempfile
+import shutil
 import unittest
 import zipfile
 
 import publish
+
+
+class SourceGamesTest(unittest.TestCase):
+    def test_uses_only_verified_directories_and_skips_unknown_folders(self):
+        with tempfile.TemporaryDirectory() as root:
+            game = publish.all_games()[0]
+            stage = os.path.join(root, game)
+            os.makedirs(os.path.join(stage, "tiles"))
+            os.makedirs(os.path.join(root, "other", "tiles"))
+            with self.assertRaisesRegex(SystemExit, "missing game.json"):
+                publish.source_games(root, [game], False)
+            with open(os.path.join(stage, "game.json"), "w", encoding="utf-8") as f:
+                json.dump({"id": "wrong"}, f)
+            with self.assertRaisesRegex(SystemExit, "differs"):
+                publish.source_games(root, [game], False)
+            shutil.copyfile(os.path.join(publish.GAMES_DIR, game, "game.json"), os.path.join(stage, "game.json"))
+            self.assertEqual(publish.source_games(root, [], True), [(game, stage)])
+            self.assertEqual(publish.source_games(root, [game, game], False), [(game, stage)])
+            with self.assertRaisesRegex(SystemExit, "unknown game"):
+                publish.source_games(root, [game, "../other"], False)
+            with self.assertRaisesRegex(SystemExit, "no tiles"):
+                publish.source_games(root, [game, publish.all_games()[1]], False)
+
+    def test_generated_world_pack_contains_only_referenced_art(self):
+        with tempfile.TemporaryDirectory() as root:
+            game = "valheim"
+            stage = os.path.join(root, game)
+            icons = os.path.join(stage, "icons")
+            folder = os.path.join(icons, "game")
+            os.makedirs(folder)
+            shutil.copyfile(os.path.join(publish.GAMES_DIR, game, "game.json"), os.path.join(stage, "game.json"))
+            with open(os.path.join(icons, "kinds.json"), "w") as f:
+                json.dump({"Copper": "game:item-copperore"}, f)
+            with open(os.path.join(folder, "index.json"), "w") as f:
+                json.dump(["item-copperore"], f)
+            with self.assertRaisesRegex(SystemExit, "missing or unexpected"):
+                publish.source_games(root, [], True)
+            with open(os.path.join(folder, "item-copperore.png"), "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(publish.source_games(root, [], True), [(game, stage)])
+            self.assertEqual(publish.pin_counts(stage), {})
+            archive = os.path.join(root, "pack.zip")
+            info = publish.build_pack(stage, archive)
+            self.assertEqual(info["files"], 3)
+            with open(os.path.join(stage, "pins.json"), "w") as f:
+                f.write("{}")
+            with self.assertRaisesRegex(SystemExit, "missing or unexpected"):
+                publish.build_pack(stage, archive)
+
+    def test_missing_source_never_falls_back_to_games(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(SystemExit, "no maps found"):
+                publish.source_games(root, [], True)
 
 
 class BuildPackTest(unittest.TestCase):
