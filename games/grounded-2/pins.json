@@ -1249,7 +1249,8 @@
     "x": -488.8594,
     "y": -28.597698,
     "z": -899.6581
-   }
+   },
+   "icon": "game:card-Tier4_ToeBiter_Leviathan_ORC"
   },
   {
    "id": "boss-efa8ca3c9c",
@@ -1259,7 +1260,8 @@
     "x": 149.65355,
     "y": -120.95956,
     "z": -660.6842
-   }
+   },
+   "icon": "game:card-Tier5_KoiFish_G"
   },
   {
    "id": "boss-c1363f3e14",
@@ -1269,7 +1271,8 @@
     "x": 293.73022,
     "y": 62.332916,
     "z": -1803.4373
-   }
+   },
+   "icon": "game:card-Tier2_Scorpion_ORC"
   },
   {
    "id": "boss-12a7c6a160",
@@ -1279,7 +1282,8 @@
     "x": 288.88406,
     "y": 60.741863,
     "z": -1724.8
-   }
+   },
+   "icon": "game:card-Tier2_Scorpion_ORC"
   },
   {
    "id": "boss-ca49439970",
@@ -1289,7 +1293,8 @@
     "x": -174.26486,
     "y": 152.49095,
     "z": -2274.5127
-   }
+   },
+   "icon": "game:card-Tier3_PotatoBeetle_ORC"
   },
   {
    "id": "boss-d2a87530bf",
@@ -1299,7 +1304,8 @@
     "x": -373.26282,
     "y": 132.69868,
     "z": -1649.9802
-   }
+   },
+   "icon": "game:card-Tier3_EarwigM_ORC"
   },
   {
    "id": "boss-5e189247e7",
@@ -1309,7 +1315,8 @@
     "x": -394.25348,
     "y": 134.02435,
     "z": -1638.1536
-   }
+   },
+   "icon": "game:card-Tier3_EarwigF_ORC"
   },
   {
    "id": "boss-a27f350ce5",
@@ -1319,7 +1326,8 @@
     "x": 2189.2026,
     "y": -131.73988,
     "z": 2205.5222
-   }
+   },
+   "icon": "game:card-Tier5_KoiFish_G"
   },
   {
    "id": "boss-43e6535db8",
@@ -1329,7 +1337,8 @@
     "x": 154.41151,
     "y": 192.05,
     "z": -1752.5394
-   }
+   },
+   "icon": "game:card-Tier2_Cockroach_Queen_ORC"
   },
   {
    "id": "boss-86f4fd6a3b",
@@ -1339,7 +1348,8 @@
     "x": -251.21834,
     "y": -95.897545,
     "z": -1257.8645
-   }
+   },
+   "icon": "game:card-Tier3_BlackAntSoldier_ORC"
   },
   {
    "id": "boss-a1413744b0",
@@ -1349,7 +1359,8 @@
     "x": 124.944016,
     "y": 55.963413,
     "z": -1975.4071
-   }
+   },
+   "icon": "game:card-Tier3_PrayingMantis_ORC"
   },
   {
    "id": "boss-b61aefd613",
@@ -1359,7 +1370,8 @@
     "x": 689.42566,
     "y": 113.20479,
     "z": -2364.2249
-   }
+   },
+   "icon": "game:card-Tier2_BlueButterfly_ORC"
   },
   {
    "id": "boss-5bfd44d2fc",
@@ -1369,7 +1381,8 @@
     "x": 454.04388,
     "y": 17.844637,
     "z": -1774.7792
-   }
+   },
+   "icon": "game:card-Tier2_StinkBug_ORC"
   },
   {
    "id": "boss-9c31970540",
@@ -1379,7 +1392,8 @@
     "x": -231.79794,
     "y": -34.6,
     "z": -1254.2225
-   }
+   },
+   "icon": "game:card-Tier3_PotatoBeetle_ORC"
   },
   {
    "id": "boss-3ad7ac5da6",
@@ -1389,7 +1403,8 @@
     "x": -397.73795,
     "y": -13.822677,
     "z": -623.5899
-   }
+   },
+   "icon": "game:card-Tier3_GreenShield_ORC"
   },
   {
    "id": "boss-506846ae63",
@@ -1399,7 +1414,8 @@
     "x": -243.7401,
     "y": 75.158066,
     "z": -1637.618
-   }
+   },
+   "icon": "game:card-Tier2_Scorpion_OGRR"
   },
   {
    "id": "boss-689ee32621",
@@ -1409,7 +1425,8 @@
     "x": -490.0,
     "y": 18.0,
     "z": -2209.5
-   }
+   },
+   "icon": "game:card-Tier3_RustBeetle_OGRR"
   },
   {
    "id": "boss-3d36118c15",
@@ -1419,7 +1436,8 @@
     "x": 471.904,
     "y": -37.59377,
     "z": -2453.6782
-   }
+   },
+   "icon": "game:card-Tier3_KingTermite_OGRR"
   },
   {
    "id": "boss-24d4b421be",
@@ -1429,7 +1447,8 @@
     "x": 2363.77,
     "y": -167.0001,
     "z": 2214.9053
-   }
+   },
+   "icon": "game:card-Tier4_ToeBiter_Leviathan_OGRR"
   },
   {
    "id": "boss-3c242dd159",
@@ -1439,7 +1458,8 @@
     "x": -259.7901,
     "y": -95.93514,
     "z": -1243.9674
-   }
+   },
+   "icon": "game:card-Tier3_BlackAntSoldier_ORC"
   },
   {
    "id": "boss-b3eaab637e",
@@ -1449,7 +1469,8 @@
     "x": 135.67104,
     "y": -105.35726,
     "z": -388.2536
-   }
+   },
+   "icon": "game:card-Tier5_KoiFish_G"
   },
   {
    "id": "boss-2068f258f8",
@@ -1459,7 +1480,8 @@
     "x": 480.0504,
     "y": 116.30572,
     "z": -336.74817
-   }
+   },
+   "icon": "game:card-Tier4_ToeBiter_LeviathanEggs"
   },
   {
    "id": "boss-9e6364ca95",
@@ -1469,7 +1491,8 @@
     "x": -281.42484,
     "y": -4.995544,
     "z": -1803.8635
-   }
+   },
+   "icon": "game:card-Tier3_Cricket_ORC"
   },
   {
    "id": "boss-122a8312a0",
@@ -1479,7 +1502,8 @@
     "x": -270.79117,
     "y": 143.95161,
     "z": -1094.437
-   }
+   },
+   "icon": "game:card-Tier3_Wasp_ORC"
   },
   {
    "id": "boss-382393fd42",
@@ -1489,7 +1513,8 @@
     "x": -25.915747,
     "y": -98.554665,
     "z": -532.873
-   }
+   },
+   "icon": "game:card-Tier5_KoiFish_G"
   },
   {
    "id": "boss-37370eca3f",
@@ -1499,7 +1524,8 @@
     "x": -489.1306,
     "y": 28.242228,
     "z": -1868.3464
-   }
+   },
+   "icon": "game:card-Tier3_RustBeetle_ORC"
   },
   {
    "id": "boss-05ca129b73",
@@ -1509,7 +1535,8 @@
     "x": 1955.0819,
     "y": -143.65678,
     "z": 1918.074
-   }
+   },
+   "icon": "game:card-Tier4_ToeBiter_Leviathan"
   },
   {
    "id": "burgl-03e3e5ab77",
@@ -14099,1574 +14126,1731 @@
    "icon": "game:T_UI_MapMarker_POI"
   },
   {
-   "id": "milk-008e3ddd06",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 976.6453,
-    "y": 9.982448,
-    "z": -2026.9102
-   }
-  },
-  {
    "id": "milk-00cbbbd680",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -216.76901,
     "y": -127.76181,
     "z": -476.72202
-   }
-  },
-  {
-   "id": "milk-02ef1b1c8f",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -170.2,
-    "y": 78.05,
-    "z": -1097.1
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-031c78d7ff",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -608.01624,
     "y": 152.34964,
     "z": -1736.2318
-   }
-  },
-  {
-   "id": "milk-0a53fba522",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1062.0056,
-    "y": -100.62087,
-    "z": -1253.3562
-   }
-  },
-  {
-   "id": "milk-0ac42c5660",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1220.657,
-    "y": -4.3080435,
-    "z": -978.6492
-   }
-  },
-  {
-   "id": "milk-0b173141f9",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 992.0,
-    "y": 7.4,
-    "z": -2254.15
-   }
-  },
-  {
-   "id": "milk-0c82882bdb",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 669.77594,
-    "y": 31.489532,
-    "z": -1429.7164
-   }
-  },
-  {
-   "id": "milk-10eb4c4090",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 110.57502,
-    "y": -196.90698,
-    "z": -523.0563
-   }
-  },
-  {
-   "id": "milk-1381b51007",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1400.2849,
-    "y": 1.8797723,
-    "z": -2162.018
-   }
-  },
-  {
-   "id": "milk-166ad295da",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -542.0968,
-    "y": 40.86265,
-    "z": -1739.1758
-   }
-  },
-  {
-   "id": "milk-174682afdc",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 239.07108,
-    "y": 44.28126,
-    "z": -1953.7689
-   }
-  },
-  {
-   "id": "milk-17ffe21fa3",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 481.6,
-    "y": 4.8,
-    "z": -2252.25
-   }
-  },
-  {
-   "id": "milk-1ae48ecf1e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 444.72473,
-    "y": 66.452415,
-    "z": -250.49759
-   }
-  },
-  {
-   "id": "milk-1c90f53699",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -548.71045,
-    "y": 120.72817,
-    "z": -1086.267
-   }
-  },
-  {
-   "id": "milk-1c9c5fa06b",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 768.6069,
-    "y": 34.55459,
-    "z": -2461.3752
-   }
-  },
-  {
-   "id": "milk-1f4ac75a9a",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 208.01157,
-    "y": -55.693462,
-    "z": -300.77634
-   }
-  },
-  {
-   "id": "milk-2110a13a18",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -516.64954,
-    "y": 150.96788,
-    "z": -1084.0701
-   }
-  },
-  {
-   "id": "milk-228c5ea9c1",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 595.42255,
-    "y": 78.00287,
-    "z": -1042.0034
-   }
-  },
-  {
-   "id": "milk-24c9e1e463",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 143.41606,
-    "y": 53.597477,
-    "z": -1669.971
-   }
-  },
-  {
-   "id": "milk-2501107c9d",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -70.26485,
-    "y": 51.337273,
-    "z": -1370.6156
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-2670363aa6",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -40.503777,
     "y": 27.081215,
     "z": -1938.3147
-   }
-  },
-  {
-   "id": "milk-27362c0995",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1471.4996,
-    "y": -16.668999,
-    "z": -1190.7843
-   }
-  },
-  {
-   "id": "milk-2762e7c5fe",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1089.344,
-    "y": -24.533518,
-    "z": -1851.2074
-   }
-  },
-  {
-   "id": "milk-27821aa98b",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -285.26184,
-    "y": 122.873375,
-    "z": -1690.0172
-   }
-  },
-  {
-   "id": "milk-288f3b9920",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 511.3,
-    "y": 18.85,
-    "z": -1107.95
-   }
-  },
-  {
-   "id": "milk-2a05a950ac",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1140.0692,
-    "y": 78.507256,
-    "z": -2020.7191
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-2d043453d4",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 709.1561,
     "y": 35.326332,
     "z": -1637.7283
-   }
-  },
-  {
-   "id": "milk-2d0789f178",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -345.3659,
-    "y": 6.1367292,
-    "z": -1449.9951
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-2d5f529196",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1000.74713,
     "y": -46.09339,
     "z": -1126.7023
-   }
-  },
-  {
-   "id": "milk-2ee6287c28",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 511.97256,
-    "y": 13.6090555,
-    "z": -1541.7865
-   }
-  },
-  {
-   "id": "milk-30a86ad7c8",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 437.26584,
-    "y": 258.2106,
-    "z": -333.35144
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-31a8954981",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1107.2434,
     "y": 52.449177,
     "z": -821.2671
-   }
-  },
-  {
-   "id": "milk-349d358e3e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1545.3737,
-    "y": 38.870678,
-    "z": -1959.3523
-   }
-  },
-  {
-   "id": "milk-3853c12bd1",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 675.98755,
-    "y": -7.2158456,
-    "z": -1778.756
-   }
-  },
-  {
-   "id": "milk-391b23cd6e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 94.10717,
-    "y": 49.367214,
-    "z": -1708.5642
-   }
-  },
-  {
-   "id": "milk-3a1170fdd1",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1153.6,
-    "y": -31.0,
-    "z": -845.75
-   }
-  },
-  {
-   "id": "milk-3be04242a7",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 218.27875,
-    "y": -4.695964,
-    "z": -1202.3651
-   }
-  },
-  {
-   "id": "milk-40ec574df1",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -229.4429,
-    "y": 69.5,
-    "z": -1863.8561
-   }
-  },
-  {
-   "id": "milk-40f3b6e087",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1342.0212,
-    "y": -5.7403493,
-    "z": -1829.9724
-   }
-  },
-  {
-   "id": "milk-42f92a37e0",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 165.00075,
-    "y": 246.76717,
-    "z": -1086.826
-   }
-  },
-  {
-   "id": "milk-4471987f9c",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -528.2548,
-    "y": -55.51192,
-    "z": -2009.4963
-   }
-  },
-  {
-   "id": "milk-44cb3962cf",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 535.7073,
-    "y": -9.022296,
-    "z": -1464.6428
-   }
-  },
-  {
-   "id": "milk-44f871847d",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -376.81064,
-    "y": -17.489487,
-    "z": -1677.475
-   }
-  },
-  {
-   "id": "milk-45318545ee",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 782.14954,
-    "y": -26.906187,
-    "z": -1575.1298
-   }
-  },
-  {
-   "id": "milk-45c497bd3a",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 63.313526,
-    "y": -206.7363,
-    "z": -638.11566
-   }
-  },
-  {
-   "id": "milk-4789621681",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1207.3313,
-    "y": 82.4863,
-    "z": -2070.9502
-   }
-  },
-  {
-   "id": "milk-48b2211305",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1377.5125,
-    "y": -34.8895,
-    "z": -1274.7463
-   }
-  },
-  {
-   "id": "milk-495a907c64",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1414.1326,
-    "y": -44.551945,
-    "z": -1594.1816
-   }
-  },
-  {
-   "id": "milk-49be1e471e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 432.36493,
-    "y": 49.282482,
-    "z": -153.3046
-   }
-  },
-  {
-   "id": "milk-4bd98ce9a3",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1718.8021,
-    "y": -90.23636,
-    "z": 1771.965
-   }
-  },
-  {
-   "id": "milk-4d9a1a9928",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 545.6673,
-    "y": -12.862681,
-    "z": -922.8422
-   }
-  },
-  {
-   "id": "milk-4f705e40c3",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 34.593395,
-    "y": 30.951824,
-    "z": -821.34204
-   }
-  },
-  {
-   "id": "milk-4f798598f7",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -4.498555,
-    "y": 61.62736,
-    "z": -1791.3334
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-504b4af11f",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 524.222,
     "y": -79.636696,
     "z": -2587.7317
-   }
-  },
-  {
-   "id": "milk-50d32e60e3",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 954.3712,
-    "y": 13.9647455,
-    "z": -1834.1156
-   }
-  },
-  {
-   "id": "milk-53b480c671",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -435.36993,
-    "y": 57.46783,
-    "z": -2252.605
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-53f1db5dbd",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1560.5258,
     "y": 26.162663,
     "z": -1158.4535
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-5400aa5fd9",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -161.08644,
     "y": 100.22136,
     "z": -980.2917
-   }
-  },
-  {
-   "id": "milk-5576c6be33",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1492.9358,
-    "y": 6.866544,
-    "z": -1944.7615
-   }
-  },
-  {
-   "id": "milk-55a87e37cf",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 297.32666,
-    "y": -2.8177083,
-    "z": -2117.5369
-   }
-  },
-  {
-   "id": "milk-55c925ea0b",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 795.5016,
-    "y": 66.89339,
-    "z": -2515.9375
-   }
-  },
-  {
-   "id": "milk-570c368e4d",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1223.029,
-    "y": -6.138761,
-    "z": -1405.7274
-   }
-  },
-  {
-   "id": "milk-573375cfcb",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1437.15,
-    "y": -9.7,
-    "z": -1230.0
-   }
-  },
-  {
-   "id": "milk-581d5e62f5",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 71.9555,
-    "y": 50.72903,
-    "z": -2029.457
-   }
-  },
-  {
-   "id": "milk-5ab4532d2b",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1000.85,
-    "y": -26.15,
-    "z": -1126.6
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-5b5d4fb821",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 416.26254,
     "y": 17.890478,
     "z": -1771.9324
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-5c17665eda",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 843.93787,
     "y": 6.2193675,
     "z": -2497.8618
-   }
-  },
-  {
-   "id": "milk-5c903ad342",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 657.57196,
-    "y": 30.464464,
-    "z": -2475.8376
-   }
-  },
-  {
-   "id": "milk-5cdb897537",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -35.618164,
-    "y": -94.75627,
-    "z": -386.01733
-   }
-  },
-  {
-   "id": "milk-5e1b2be997",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -301.7588,
-    "y": 65.291534,
-    "z": -2272.2668
-   }
-  },
-  {
-   "id": "milk-60757be9ee",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1100.824,
-    "y": -30.9841,
-    "z": -874.77966
-   }
-  },
-  {
-   "id": "milk-61293767b8",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 731.4588,
-    "y": 23.608074,
-    "z": -2581.3777
-   }
-  },
-  {
-   "id": "milk-6c736c5980",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1688.1003,
-    "y": -115.66658,
-    "z": 2301.856
-   }
-  },
-  {
-   "id": "milk-6d81ab76e6",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 653.1032,
-    "y": 2.6425228,
-    "z": -1947.7228
-   }
-  },
-  {
-   "id": "milk-6ff984126e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -91.97523,
-    "y": 12.812898,
-    "z": -2052.85
-   }
-  },
-  {
-   "id": "milk-7061eff245",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 740.9477,
-    "y": -13.285346,
-    "z": -293.11542
-   }
-  },
-  {
-   "id": "milk-7a09477895",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -132.90767,
-    "y": -133.80824,
-    "z": -564.69617
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-7a517eecd6",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -33.5645,
     "y": 65.31367,
     "z": -2098.8804
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-7bf0e54c1b",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 198.40717,
     "y": -264.1263,
     "z": -488.23517
-   }
-  },
-  {
-   "id": "milk-7c1f85de2c",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -61.673492,
-    "y": 77.452415,
-    "z": -1727.4015
-   }
-  },
-  {
-   "id": "milk-7c37bccf37",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -522.4604,
-    "y": 3.7212222,
-    "z": -1118.5337
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-7c55f7f290",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1043.601,
     "y": -87.91494,
     "z": -1168.8282
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-825e90a3a9",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1535.632,
     "y": 46.69887,
     "z": -2385.123
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-844733c6a9",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 592.55475,
     "y": 56.850002,
     "z": -921.25415
-   }
-  },
-  {
-   "id": "milk-86dd6ae757",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 402.3734,
-    "y": 8.623524,
-    "z": -314.44592
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-8a6c99c708",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 490.12204,
     "y": 11.121605,
     "z": -1140.0455
-   }
-  },
-  {
-   "id": "milk-8bb7e3377e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 252.4722,
-    "y": -20.649693,
-    "z": -1201.2705
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-8bd0411a0d",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 520.39984,
     "y": -13.928881,
     "z": -215.74275
-   }
-  },
-  {
-   "id": "milk-8c798cfde1",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -290.27298,
-    "y": 67.83994,
-    "z": -2109.8774
-   }
-  },
-  {
-   "id": "milk-8cd56b584e",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -110.97962,
-    "y": -98.616394,
-    "z": -749.47546
-   }
-  },
-  {
-   "id": "milk-91597956ac",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 692.55,
-    "y": -14.85,
-    "z": -722.7
-   }
-  },
-  {
-   "id": "milk-921148f6f5",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 764.8209,
-    "y": 3.3776083,
-    "z": -2261.1313
-   }
-  },
-  {
-   "id": "milk-92a211b95b",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 407.56207,
-    "y": 47.374123,
-    "z": -1560.5215
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-94024911c5",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1181.5043,
     "y": -32.93272,
     "z": -1066.2136
-   }
-  },
-  {
-   "id": "milk-95676e7236",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1391.45,
-    "y": -7.45,
-    "z": -1461.95
-   }
-  },
-  {
-   "id": "milk-95b618d85d",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1279.7311,
-    "y": -44.588306,
-    "z": -1510.464
-   }
-  },
-  {
-   "id": "milk-95f64837d7",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 529.15,
-    "y": -5.45,
-    "z": -2097.1
-   }
-  },
-  {
-   "id": "milk-98cad5a14f",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 113.15025,
-    "y": 30.839792,
-    "z": -2224.6733
-   }
-  },
-  {
-   "id": "milk-99ba589e1c",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 580.8998,
-    "y": 15.97818,
-    "z": -433.26526
-   }
-  },
-  {
-   "id": "milk-9b4ccbafe7",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 723.65,
-    "y": 0.0,
-    "z": -1077.1
-   }
-  },
-  {
-   "id": "milk-a003268d25",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -459.8211,
-    "y": 8.988608,
-    "z": -1424.6907
-   }
-  },
-  {
-   "id": "milk-a255235ffe",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 130.67065,
-    "y": 226.04654,
-    "z": -1777.0046
-   }
-  },
-  {
-   "id": "milk-a268cc7b08",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1390.7823,
-    "y": 1.9690709,
-    "z": -2163.6807
-   }
-  },
-  {
-   "id": "milk-a4f8f21703",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1224.7765,
-    "y": 6.864033,
-    "z": -2472.7097
-   }
-  },
-  {
-   "id": "milk-a564630467",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -103.11226,
-    "y": 49.4021,
-    "z": -1545.6
-   }
-  },
-  {
-   "id": "milk-a6da54c4ff",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -403.38318,
-    "y": -45.15127,
-    "z": -716.22705
-   }
-  },
-  {
-   "id": "milk-a72bf5adcd",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 752.088,
-    "y": 21.490957,
-    "z": -2464.4922
-   }
-  },
-  {
-   "id": "milk-ab0b4a3afc",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -525.2091,
-    "y": -74.06191,
-    "z": -637.4358
-   }
-  },
-  {
-   "id": "milk-ac12c2ec43",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -173.38734,
-    "y": 99.59284,
-    "z": -2289.3284
-   }
-  },
-  {
-   "id": "milk-ac326297d9",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 516.71075,
-    "y": 76.559135,
-    "z": -280.92603
-   }
-  },
-  {
-   "id": "milk-ad790b3194",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -71.45,
-    "y": 86.15,
-    "z": -1753.4
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-b18611dc95",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -181.93733,
     "y": 79.135826,
     "z": -1238.0309
-   }
-  },
-  {
-   "id": "milk-b3d5b82822",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1331.3148,
-    "y": -1.874572,
-    "z": -1149.4092
-   }
-  },
-  {
-   "id": "milk-b45b50fc81",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 857.23224,
-    "y": 10.390899,
-    "z": -2243.7065
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-b64abc5bf0",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1582.6307,
     "y": 11.661009,
     "z": -1667.6754
-   }
-  },
-  {
-   "id": "milk-b7218bfcef",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -146.24495,
-    "y": -55.23371,
-    "z": -946.09717
-   }
-  },
-  {
-   "id": "milk-b7f56252dd",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -210.70728,
-    "y": 76.267365,
-    "z": -1602.7665
-   }
-  },
-  {
-   "id": "milk-b900023abf",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -248.82921,
-    "y": -55.815155,
-    "z": -307.30966
-   }
-  },
-  {
-   "id": "milk-be3887fcd9",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -402.3959,
-    "y": -58.77651,
-    "z": -377.88068
-   }
-  },
-  {
-   "id": "milk-be59ec3118",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1358.0532,
-    "y": 54.700214,
-    "z": -884.03314
-   }
-  },
-  {
-   "id": "milk-be6f9144ec",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -211.48463,
-    "y": 7.661991,
-    "z": -1505.567
-   }
-  },
-  {
-   "id": "milk-bf1431b4c3",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -497.38474,
-    "y": -56.80833,
-    "z": -336.5063
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-c24ac07ead",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 981.39624,
     "y": 37.72337,
     "z": -2303.616
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-c27391e2fe",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 565.5331,
     "y": 106.33134,
     "z": -977.0617
-   }
-  },
-  {
-   "id": "milk-c285dd702a",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -172.87268,
-    "y": -39.803772,
-    "z": -1259.6628
-   }
-  },
-  {
-   "id": "milk-c421a49b08",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1583.35,
-    "y": 140.05748,
-    "z": -2133.4604
-   }
-  },
-  {
-   "id": "milk-c4b50ca30f",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 490.2215,
-    "y": -15.626869,
-    "z": -2314.2954
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-c738af9098",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 515.05457,
     "y": -7.6021533,
     "z": -1313.4309
-   }
-  },
-  {
-   "id": "milk-c7acbc0992",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -487.80862,
-    "y": -44.08451,
-    "z": -990.09717
-   }
-  },
-  {
-   "id": "milk-cb5445ebc3",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 615.56836,
-    "y": 28.80881,
-    "z": -1040.8197
-   }
-  },
-  {
-   "id": "milk-ccde788512",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 595.4479,
-    "y": -5.9684434,
-    "z": -1460.8204
-   }
-  },
-  {
-   "id": "milk-d253e84049",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1461.0574,
-    "y": -11.740415,
-    "z": -863.66583
-   }
-  },
-  {
-   "id": "milk-d30bce27f8",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -263.0738,
-    "y": 76.4509,
-    "z": -1878.9974
-   }
-  },
-  {
-   "id": "milk-d428d4f364",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1007.30804,
-    "y": 6.8315663,
-    "z": -2268.002
-   }
-  },
-  {
-   "id": "milk-d4b9f280d9",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 308.88742,
-    "y": 58.026493,
-    "z": -1576.7017
-   }
-  },
-  {
-   "id": "milk-d4f1eb0f71",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -453.65106,
-    "y": 146.37164,
-    "z": -2264.6362
-   }
-  },
-  {
-   "id": "milk-d55f8e29d5",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1291.55,
-    "y": 78.05,
-    "z": -1974.85
-   }
-  },
-  {
-   "id": "milk-d8c6f20f58",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -546.05,
-    "y": 76.1,
-    "z": -2161.6
-   }
-  },
-  {
-   "id": "milk-d9662ab1df",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -298.9259,
-    "y": 145.45795,
-    "z": -1431.0735
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-d9fab4efbf",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1240.0,
     "y": -38.030155,
     "z": -561.171
-   }
-  },
-  {
-   "id": "milk-de61cb4bf9",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 375.98267,
-    "y": 35.012985,
-    "z": -2009.8635
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-dfea1f3231",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 1135.6812,
     "y": 113.94331,
     "z": -1959.1394
-   }
-  },
-  {
-   "id": "milk-e2607858aa",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 619.01294,
-    "y": 69.716705,
-    "z": -290.2701
-   }
-  },
-  {
-   "id": "milk-e26c761893",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 206.52457,
-    "y": -46.75237,
-    "z": -689.12445
-   }
-  },
-  {
-   "id": "milk-e3a5a8b997",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 902.95,
-    "y": -62.05,
-    "z": -1485.6
-   }
-  },
-  {
-   "id": "milk-e8db85a963",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": -499.98193,
-    "y": -17.803986,
-    "z": -1371.964
-   }
-  },
-  {
-   "id": "milk-e9b3b5adfc",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 727.43933,
-    "y": -18.199835,
-    "z": -939.34064
-   }
-  },
-  {
-   "id": "milk-eecc28f83a",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 16.200195,
-    "y": 42.855095,
-    "z": -1374.2106
-   }
-  },
-  {
-   "id": "milk-f3ce3f07fa",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1268.312,
-    "y": 51.601803,
-    "z": -2408.2292
-   }
-  },
-  {
-   "id": "milk-f44ad5c69d",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1163.5,
-    "y": -25.7,
-    "z": -681.65
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-f6d930b34c",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 115.5,
     "y": 238.12373,
     "z": -1045.5
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-f76fa8c81a",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": -501.95636,
     "y": 24.236755,
     "z": -960.0429
-   }
-  },
-  {
-   "id": "milk-f7f5607367",
-   "category": "milk",
-   "name": "Milk Nugget",
-   "position": {
-    "x": 1598.3035,
-    "y": 19.786371,
-    "z": -1548.9
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-fa6af4b93f",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 835.1713,
     "y": -42.97089,
     "z": -657.5863
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
   },
   {
    "id": "milk-fe899c7134",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Mega Milk Molar",
    "position": {
     "x": 923.8095,
     "y": 10.93746,
     "z": -1473.7648
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Gold"
+  },
+  {
+   "id": "milk-008e3ddd06",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 976.6453,
+    "y": 9.982448,
+    "z": -2026.9102
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-0a53fba522",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1062.0056,
+    "y": -100.62087,
+    "z": -1253.3562
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-0ac42c5660",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1220.657,
+    "y": -4.3080435,
+    "z": -978.6492
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-1381b51007",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1400.2849,
+    "y": 1.8797723,
+    "z": -2162.018
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-174682afdc",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 239.07108,
+    "y": 44.28126,
+    "z": -1953.7689
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-1ae48ecf1e",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 444.72473,
+    "y": 66.452415,
+    "z": -250.49759
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-1c90f53699",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -548.71045,
+    "y": 120.72817,
+    "z": -1086.267
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-1c9c5fa06b",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 768.6069,
+    "y": 34.55459,
+    "z": -2461.3752
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-1f4ac75a9a",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 208.01157,
+    "y": -55.693462,
+    "z": -300.77634
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-24c9e1e463",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 143.41606,
+    "y": 53.597477,
+    "z": -1669.971
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-27362c0995",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1471.4996,
+    "y": -16.668999,
+    "z": -1190.7843
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-2762e7c5fe",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1089.344,
+    "y": -24.533518,
+    "z": -1851.2074
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-27821aa98b",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -285.26184,
+    "y": 122.873375,
+    "z": -1690.0172
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-2a05a950ac",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1140.0692,
+    "y": 78.507256,
+    "z": -2020.7191
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-349d358e3e",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1545.3737,
+    "y": 38.870678,
+    "z": -1959.3523
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-3853c12bd1",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 675.98755,
+    "y": -7.2158456,
+    "z": -1778.756
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-3be04242a7",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 218.27875,
+    "y": -4.695964,
+    "z": -1202.3651
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-40ec574df1",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -229.4429,
+    "y": 69.5,
+    "z": -1863.8561
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-40f3b6e087",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1342.0212,
+    "y": -5.7403493,
+    "z": -1829.9724
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-42f92a37e0",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 165.00075,
+    "y": 246.76717,
+    "z": -1086.826
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-4471987f9c",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -528.2548,
+    "y": -55.51192,
+    "z": -2009.4963
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-44cb3962cf",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 535.7073,
+    "y": -9.022296,
+    "z": -1464.6428
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-44f871847d",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -376.81064,
+    "y": -17.489487,
+    "z": -1677.475
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-4789621681",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1207.3313,
+    "y": 82.4863,
+    "z": -2070.9502
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-48b2211305",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1377.5125,
+    "y": -34.8895,
+    "z": -1274.7463
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-49be1e471e",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 432.36493,
+    "y": 49.282482,
+    "z": -153.3046
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-4d9a1a9928",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 545.6673,
+    "y": -12.862681,
+    "z": -922.8422
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-4f798598f7",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -4.498555,
+    "y": 61.62736,
+    "z": -1791.3334
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-55a87e37cf",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 297.32666,
+    "y": -2.8177083,
+    "z": -2117.5369
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-55c925ea0b",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 795.5016,
+    "y": 66.89339,
+    "z": -2515.9375
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-570c368e4d",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1223.029,
+    "y": -6.138761,
+    "z": -1405.7274
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-581d5e62f5",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 71.9555,
+    "y": 50.72903,
+    "z": -2029.457
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-5c903ad342",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 657.57196,
+    "y": 30.464464,
+    "z": -2475.8376
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-5cdb897537",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -35.618164,
+    "y": -94.75627,
+    "z": -386.01733
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-5e1b2be997",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -301.7588,
+    "y": 65.291534,
+    "z": -2272.2668
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-60757be9ee",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1100.824,
+    "y": -30.9841,
+    "z": -874.77966
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-6c736c5980",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1688.1003,
+    "y": -115.66658,
+    "z": 2301.856
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-6d81ab76e6",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 653.1032,
+    "y": 2.6425228,
+    "z": -1947.7228
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-7061eff245",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 740.9477,
+    "y": -13.285346,
+    "z": -293.11542
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-7c1f85de2c",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -61.673492,
+    "y": 77.452415,
+    "z": -1727.4015
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-7c37bccf37",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -522.4604,
+    "y": 3.7212222,
+    "z": -1118.5337
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-8c798cfde1",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -290.27298,
+    "y": 67.83994,
+    "z": -2109.8774
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-8cd56b584e",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -110.97962,
+    "y": -98.616394,
+    "z": -749.47546
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-921148f6f5",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 764.8209,
+    "y": 3.3776083,
+    "z": -2261.1313
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-95b618d85d",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1279.7311,
+    "y": -44.588306,
+    "z": -1510.464
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-a268cc7b08",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1390.7823,
+    "y": 1.9690709,
+    "z": -2163.6807
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-a4f8f21703",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1224.7765,
+    "y": 6.864033,
+    "z": -2472.7097
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-a564630467",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -103.11226,
+    "y": 49.4021,
+    "z": -1545.6
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-ab0b4a3afc",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -525.2091,
+    "y": -74.06191,
+    "z": -637.4358
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-ac326297d9",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 516.71075,
+    "y": 76.559135,
+    "z": -280.92603
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-b3d5b82822",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1331.3148,
+    "y": -1.874572,
+    "z": -1149.4092
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-b45b50fc81",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 857.23224,
+    "y": 10.390899,
+    "z": -2243.7065
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-b7218bfcef",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -146.24495,
+    "y": -55.23371,
+    "z": -946.09717
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-be3887fcd9",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -402.3959,
+    "y": -58.77651,
+    "z": -377.88068
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-be59ec3118",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1358.0532,
+    "y": 54.700214,
+    "z": -884.03314
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-be6f9144ec",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -211.48463,
+    "y": 7.661991,
+    "z": -1505.567
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-c4b50ca30f",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 490.2215,
+    "y": -15.626869,
+    "z": -2314.2954
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-cb5445ebc3",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 615.56836,
+    "y": 28.80881,
+    "z": -1040.8197
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-ccde788512",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 595.4479,
+    "y": -5.9684434,
+    "z": -1460.8204
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-d253e84049",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1461.0574,
+    "y": -11.740415,
+    "z": -863.66583
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-d428d4f364",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 1007.30804,
+    "y": 6.8315663,
+    "z": -2268.002
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-d4f1eb0f71",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -453.65106,
+    "y": 146.37164,
+    "z": -2264.6362
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-e8db85a963",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": -499.98193,
+    "y": -17.803986,
+    "z": -1371.964
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-e9b3b5adfc",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 727.43933,
+    "y": -18.199835,
+    "z": -939.34064
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-eecc28f83a",
+   "category": "milk",
+   "name": "Milk Molar",
+   "position": {
+    "x": 16.200195,
+    "y": 42.855095,
+    "z": -1374.2106
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
   },
   {
    "id": "milk-ff9ea45380",
    "category": "milk",
-   "name": "Milk Nugget",
+   "name": "Milk Molar",
    "position": {
     "x": 1709.2637,
     "y": -143.76651,
     "z": 2045.3768
-   }
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar"
+  },
+  {
+   "id": "milk-02ef1b1c8f",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -170.2,
+    "y": 78.05,
+    "z": -1097.1
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-0b173141f9",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 992.0,
+    "y": 7.4,
+    "z": -2254.15
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-0c82882bdb",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 669.77594,
+    "y": 31.489532,
+    "z": -1429.7164
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-10eb4c4090",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 110.57502,
+    "y": -196.90698,
+    "z": -523.0563
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-166ad295da",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -542.0968,
+    "y": 40.86265,
+    "z": -1739.1758
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-17ffe21fa3",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 481.6,
+    "y": 4.8,
+    "z": -2252.25
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-2110a13a18",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -516.64954,
+    "y": 150.96788,
+    "z": -1084.0701
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-228c5ea9c1",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 595.42255,
+    "y": 78.00287,
+    "z": -1042.0034
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-2501107c9d",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -70.26485,
+    "y": 51.337273,
+    "z": -1370.6156
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-288f3b9920",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 511.3,
+    "y": 18.85,
+    "z": -1107.95
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-2d0789f178",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -345.3659,
+    "y": 6.1367292,
+    "z": -1449.9951
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-2ee6287c28",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 511.97256,
+    "y": 13.6090555,
+    "z": -1541.7865
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-30a86ad7c8",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 437.26584,
+    "y": 258.2106,
+    "z": -333.35144
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-391b23cd6e",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 94.10717,
+    "y": 49.367214,
+    "z": -1708.5642
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-3a1170fdd1",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1153.6,
+    "y": -31.0,
+    "z": -845.75
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-45318545ee",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 782.14954,
+    "y": -26.906187,
+    "z": -1575.1298
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-45c497bd3a",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 63.313526,
+    "y": -206.7363,
+    "z": -638.11566
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-495a907c64",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1414.1326,
+    "y": -44.551945,
+    "z": -1594.1816
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-4bd98ce9a3",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1718.8021,
+    "y": -90.23636,
+    "z": 1771.965
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-4f705e40c3",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 34.593395,
+    "y": 30.951824,
+    "z": -821.34204
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-50d32e60e3",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 954.3712,
+    "y": 13.9647455,
+    "z": -1834.1156
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-53b480c671",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -435.36993,
+    "y": 57.46783,
+    "z": -2252.605
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-5576c6be33",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1492.9358,
+    "y": 6.866544,
+    "z": -1944.7615
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-573375cfcb",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1437.15,
+    "y": -9.7,
+    "z": -1230.0
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-5ab4532d2b",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1000.85,
+    "y": -26.15,
+    "z": -1126.6
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-61293767b8",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 731.4588,
+    "y": 23.608074,
+    "z": -2581.3777
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-6ff984126e",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -91.97523,
+    "y": 12.812898,
+    "z": -2052.85
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-7a09477895",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -132.90767,
+    "y": -133.80824,
+    "z": -564.69617
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-86dd6ae757",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 402.3734,
+    "y": 8.623524,
+    "z": -314.44592
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-8bb7e3377e",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 252.4722,
+    "y": -20.649693,
+    "z": -1201.2705
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-91597956ac",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 692.55,
+    "y": -14.85,
+    "z": -722.7
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-92a211b95b",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 407.56207,
+    "y": 47.374123,
+    "z": -1560.5215
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-95676e7236",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1391.45,
+    "y": -7.45,
+    "z": -1461.95
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-95f64837d7",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 529.15,
+    "y": -5.45,
+    "z": -2097.1
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-98cad5a14f",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 113.15025,
+    "y": 30.839792,
+    "z": -2224.6733
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-99ba589e1c",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 580.8998,
+    "y": 15.97818,
+    "z": -433.26526
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-9b4ccbafe7",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 723.65,
+    "y": 0.0,
+    "z": -1077.1
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-a003268d25",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -459.8211,
+    "y": 8.988608,
+    "z": -1424.6907
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-a255235ffe",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 130.67065,
+    "y": 226.04654,
+    "z": -1777.0046
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-a6da54c4ff",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -403.38318,
+    "y": -45.15127,
+    "z": -716.22705
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-a72bf5adcd",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 752.088,
+    "y": 21.490957,
+    "z": -2464.4922
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-ac12c2ec43",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -173.38734,
+    "y": 99.59284,
+    "z": -2289.3284
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-ad790b3194",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -71.45,
+    "y": 86.15,
+    "z": -1753.4
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-b7f56252dd",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -210.70728,
+    "y": 76.267365,
+    "z": -1602.7665
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-b900023abf",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -248.82921,
+    "y": -55.815155,
+    "z": -307.30966
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-bf1431b4c3",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -497.38474,
+    "y": -56.80833,
+    "z": -336.5063
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-c285dd702a",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -172.87268,
+    "y": -39.803772,
+    "z": -1259.6628
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-c421a49b08",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1583.35,
+    "y": 140.05748,
+    "z": -2133.4604
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-c7acbc0992",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -487.80862,
+    "y": -44.08451,
+    "z": -990.09717
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-d30bce27f8",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -263.0738,
+    "y": 76.4509,
+    "z": -1878.9974
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-d4b9f280d9",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 308.88742,
+    "y": 58.026493,
+    "z": -1576.7017
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-d55f8e29d5",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1291.55,
+    "y": 78.05,
+    "z": -1974.85
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-d8c6f20f58",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -546.05,
+    "y": 76.1,
+    "z": -2161.6
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-d9662ab1df",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": -298.9259,
+    "y": 145.45795,
+    "z": -1431.0735
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-de61cb4bf9",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 375.98267,
+    "y": 35.012985,
+    "z": -2009.8635
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-e2607858aa",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 619.01294,
+    "y": 69.716705,
+    "z": -290.2701
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-e26c761893",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 206.52457,
+    "y": -46.75237,
+    "z": -689.12445
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-e3a5a8b997",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 902.95,
+    "y": -62.05,
+    "z": -1485.6
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-f3ce3f07fa",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1268.312,
+    "y": 51.601803,
+    "z": -2408.2292
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-f44ad5c69d",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1163.5,
+    "y": -25.7,
+    "z": -681.65
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
+  },
+  {
+   "id": "milk-f7f5607367",
+   "category": "milk",
+   "name": "Moldy Milk Molar",
+   "position": {
+    "x": 1598.3035,
+    "y": 19.786371,
+    "z": -1548.9
+   },
+   "icon": "game:T_UI_MapMarker_MilkMolar_Buggy"
   },
   {
    "id": "mixr-e7dd9aff82",
@@ -16394,8 +16578,7 @@
     "x": 566.56085,
     "y": -17.64076,
     "z": -1619.8698
-   },
-   "icon": "game:item-ICO_ORC_Chip_Augusta"
+   }
   },
   {
    "id": "orc-192fbd07ba",
@@ -16405,8 +16588,7 @@
     "x": 566.54785,
     "y": -16.326105,
     "z": -1619.8586
-   },
-   "icon": "game:item-ICO_ORC_Chip_Augusta"
+   }
   },
   {
    "id": "orc-5fa98945d0",
@@ -16416,8 +16598,7 @@
     "x": 566.00085,
     "y": -17.633968,
     "z": -1619.4432
-   },
-   "icon": "game:item-ICO_ORC_Chip_Augusta"
+   }
   },
   {
    "id": "orc-74bbe68100",
@@ -16427,8 +16608,7 @@
     "x": 851.296,
     "y": 5.2105994,
     "z": -2504.2502
-   },
-   "icon": "game:item-ICO_ORC_Chip_Augusta"
+   }
   },
   {
    "id": "orc-b99a89e654",
@@ -16438,8 +16618,7 @@
     "x": 848.2963,
     "y": 5.159175,
     "z": -2503.6187
-   },
-   "icon": "game:item-ICO_ORC_Chip_Augusta"
+   }
   },
   {
    "id": "orc-e002e38cdc",
@@ -16449,8 +16628,7 @@
     "x": -55.220924,
     "y": 14.991747,
     "z": -2240.1135
-   },
-   "icon": "game:item-ICO_ORC_Chip_Augusta"
+   }
   },
   {
    "id": "outpost-61cb79ed5e",
@@ -133602,6 +133780,9 @@
  ],
  "markerArt": {
   "flags": {
+   "RestingSpot": [
+    "T_UI_MapMarker_Respawn"
+   ],
    "MarkerBuilding": [
     null,
     "T_UI_Flag_Map_Home",
@@ -133636,7 +133817,82 @@
     "T_UI_Flag_Map_Snackzone",
     "T_UI_Flag_Map_Mushroom"
    ],
+   "MissionObjective": [
+    "T_UI_HUD_ObjectiveMarker"
+   ],
+   "DroppedBackpack": [
+    "T_UI_MapMarker_Backpack"
+   ],
+   "RadarLocation": [
+    "T_UI_Map_Objective"
+   ],
+   "ObjectiveItem": [
+    "T_UI_Map_Objective"
+   ],
+   "UnderAttack": [
+    "T_UI_Payback_SwordMap"
+   ],
+   "PlayerWaypoint": [
+    "T_UI_PlayerIcon_Max",
+    "T_UI_PlayerIcon_Hoops",
+    "T_UI_PlayerIcon_Pete",
+    "T_UI_PlayerIcon_Willow"
+   ],
+   "BaseUnderAttack": [
+    "T_UI_Payback_IconMap"
+   ],
+   "DefensePoint": [
+    "T_UI_PointDefense_Mixr",
+    "T_UI_PointDefense_A",
+    "T_UI_PointDefense_B",
+    "T_UI_PointDefense_C",
+    null
+   ],
+   "MountDroppedBackpack": [
+    "T_UI_MapMarker_Backpack_Buggy"
+   ],
+   "MarkedHaulable": [
+    "T_UI_MapMarker_Waypoint",
+    "T_UI_MapMarker_Waypoint"
+   ],
+   "BurgleQuestFlag": [
+    "T_UI_Flag_burgl"
+   ],
    "UGCMarker": [
+    null,
+    "T_UI_Flag_Map_Home",
+    "T_UI_Flag_Map_Default",
+    "T_UI_Flag_Map_A",
+    "T_UI_Flag_Map_B",
+    "T_UI_Flag_Map_C",
+    "T_UI_Flag_Map_D",
+    "T_UI_Flag_Map_Sleep",
+    "T_UI_Flag_Map_FieldStation",
+    "T_UI_Flag_Map_Labs",
+    "T_UI_Flag_Map_Food",
+    "T_UI_Flag_Map_Water",
+    "T_UI_Flag_Map_Resources",
+    "T_UI_Flag_Map_Valuables",
+    "T_UI_Flag_Map_Puffs",
+    "T_UI_Flag_Map_ScienceATM",
+    "T_UI_Flag_Map_Bugs",
+    "T_UI_Flag_Map_Insect",
+    "T_UI_Flag_Map_Arachnid",
+    "T_UI_Flag_Map_FlyingBug",
+    "T_UI_Flag_Map_Pit",
+    "T_UI_Flag_Map_Target",
+    "T_UI_Flag_Map_Science",
+    "T_UI_Flag_Map_Important",
+    "T_UI_Flag_Map_Spot",
+    "T_UI_Flag_Map_Misc",
+    "T_UI_Flag_Map_Misc2",
+    "T_UI_Flag_Map_Fight",
+    "T_UI_Flag_Map_Death",
+    "T_UI_Flag_burgl",
+    "T_UI_Flag_Map_Snackzone",
+    "T_UI_Flag_Map_Mushroom"
+   ],
+   "UGCEditModeTeleport": [
     null,
     "T_UI_Flag_Map_Home",
     "T_UI_Flag_Map_Default",
@@ -133686,10 +133942,19 @@
    "#6c6663"
   ]
  },
+ "playerIcons": {
+  "Max": "game:T_UI_PlayerIcon_Max",
+  "Hoops": "game:T_UI_PlayerIcon_Hoops",
+  "Pete": "game:T_UI_PlayerIcon_Pete",
+  "Willow": "game:T_UI_PlayerIcon_Willow"
+ },
  "categoryIcons": {
   "lab": "game:T_UI_MapMarker_Lab",
   "landmark": "game:T_UI_MapMarker_POI",
+  "milk": "game:T_UI_MapMarker_MilkMolar_Filter",
   "mixr": "game:T_UI_MapMarker_MIXR",
-  "outpost": "game:T_UI_MapMarker_FieldStation"
+  "orc": "game:T_UI_MapMarker_ORCFlag",
+  "outpost": "game:T_UI_MapMarker_FieldStation",
+  "paint": "game:T_UI_MapMarker_SCAB"
  }
 }

@@ -171,7 +171,7 @@ impl Creatures {
                     (kind, name.as_str())
                 }
             };
-            creatures.push(Creature { id: format!("actor:{:x}", actor as usize), kind, name: name.to_owned(), position: to_proto(position) });
+            creatures.push(Creature { id: format!("actor:{:x}", actor as usize), kind, name: name.to_owned(), species: None, position: to_proto(position) });
         }
         point_at(rt, &mut self.kelvin, kelvin);
         point_at(rt, &mut self.virginia, virginia);

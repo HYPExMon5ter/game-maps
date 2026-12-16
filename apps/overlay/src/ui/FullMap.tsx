@@ -1,6 +1,6 @@
 import { pinName } from '../i18n/pins'
 import { errorText, t } from '../i18n'
-import { AlertCircle, Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, Zap } from 'lucide-react'
+import { AlertCircle, Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, Users, Zap } from 'lucide-react'
 import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { findPin, navigateTo, newCustomPinAt, teleportToLive, teleportToMapPoint, teleportToPin, teleportToWorld } from '../lib/actions'
 import { backend } from '../lib/backend'
@@ -10,7 +10,7 @@ import { fitRect, HANDLES, minMapPanel, moveRect, resizeRect, toFractions, toPix
 import { foundSet } from '../lib/lookup'
 import { toastMs } from '../lib/toast'
 import { toLngLat, toWorld } from '../lib/projection'
-import { readyPeers, sendPing, useGamePings, useSyncStore } from '../lib/sync/sync'
+import { readyPeers, sendPing, shareTeleport, targetOfPin, useGamePings, useSyncStore, useTeleportsTogether } from '../lib/sync/sync'
 import { useUiScale, useWindowSize } from '../lib/uiScale'
 import { findMover } from '../lib/movers'
 import { MapView, type MapContextMenuEvent } from '../map/MapView'
@@ -64,6 +64,7 @@ function ContextMenu({
 }) {
   const teleportOffered = useTeleportOffered()
   const canTeleport = useCanTeleport()
+  const teleportsTogether = useTeleportsTogether()
   const map = useStore((s) => s.map)
   const notify = useStore((s) => s.notify)
   const layer = useStore(selectViewLayer)
@@ -80,6 +81,14 @@ function ContextMenu({
     if (at.liveId) return teleportToLive(at.liveId, live?.name ?? t('Live marker'))
     if (pin) return teleportToPin(pin)
     return at.world ? teleportToWorld(at.world, layer) : teleportToMapPoint(at.lngLat)
+  }
+  function travelTogether() {
+    if (!world) return
+    // A spot on the flat map has no height.
+    const spot = { position: world, layer, snapToGround: !live && !at.world }
+    const target = pin ? targetOfPin(pin.id) : { name: live?.name ?? 'Marked spot', ...spot }
+    if (target) shareTeleport(target)
+    void travel()
   }
   const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
   // Back inside the map when it wouldn't fit below or to the right of the click: the
@@ -124,6 +133,11 @@ function ContextMenu({
       {teleportOffered && (
         <button className={item} disabled={!canTeleport} onClick={() => void travel()}>
           <Zap className="size-4" /> {t('Teleport here')}
+        </button>
+      )}
+      {teleportOffered && teleportsTogether && world && (
+        <button className={item} disabled={!canTeleport} title={t('Teleports you, and everyone connected once they accept')} onClick={travelTogether}>
+          <Users className="size-4" /> {t('Teleport everyone here')}
         </button>
       )}
       {world &&

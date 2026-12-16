@@ -47,12 +47,34 @@ function lngLat(p: Projection, east: number, north: number): [number, number] {
   return [ll.lng, ll.lat]
 }
 
+/** The biomes' colours over the map's square, north up: what the map's tint is, for the 3D models. */
+export function biomePicture(outlines: BiomeOutlines, p: Projection, colors: Map<number, string>, side: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = side
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  ctx.scale(side / (p.maxEast - p.minEast), -side / (p.maxNorth - p.minNorth))
+  ctx.translate(-p.minEast, -p.maxNorth)
+  for (const [id, { polygons }] of Object.entries(outlines.biomes)) {
+    ctx.fillStyle = colors.get(Number(id)) ?? FALLBACK_COLOR
+    ctx.beginPath()
+    for (const ring of polygons.flat()) {
+      ring.forEach(([east, north], i) => (i ? ctx.lineTo(east, north) : ctx.moveTo(east, north)))
+      ctx.closePath()
+    }
+    ctx.fill('evenodd')
+  }
+  return canvas
+}
+
+type BiomeFeatures = FeatureCollection<Geometry, { id: string; name: string; color: string; kind: 'area' | 'label' }>
+
 /** The outlines as map features: a polygon per biome piece, and a point per name. */
-export function biomeFeatures(outlines: BiomeOutlines, p: Projection, colors: Map<number, string>): FeatureCollection<Geometry, { name: string; color: string; kind: 'area' | 'label' }> {
-  const features: FeatureCollection<Geometry, { name: string; color: string; kind: 'area' | 'label' }>['features'] = []
+export function biomeFeatures(outlines: BiomeOutlines, p: Projection, colors: Map<number, string>): BiomeFeatures {
+  const features: BiomeFeatures['features'] = []
   for (const [id, biome] of Object.entries(outlines.biomes)) {
     const color = colors.get(Number(id)) ?? FALLBACK_COLOR
-    const properties = { name: t(biome.name), color }
+    const properties = { id, name: t(biome.name), color }
     features.push({
       type: 'Feature',
       geometry: { type: 'MultiPolygon', coordinates: biome.polygons.map((rings) => rings.map((ring) => ring.map(([e, n]) => lngLat(p, e, n)))) },

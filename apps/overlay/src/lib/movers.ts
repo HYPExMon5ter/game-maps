@@ -18,6 +18,9 @@ export interface Mover {
   /** Game icon of live markers (`icons/game/<icon>.png`). */
   icon?: string
   appearance?: Marker['appearance']
+  /** Which of the game's characters a player is, or what a companion is: what its picture
+   * goes by (see `selectPortrait`). */
+  character?: string
 }
 
 export const COMPANION_COLOR = '#f2c94c'
@@ -37,17 +40,17 @@ function hasTracker(markers: Marker[] | undefined, name: string): boolean {
 }
 
 /** Every other player and companion, without making a list of them: asked with every snapshot. */
-export function eachMover(snapshot: WorldSnapshot | null, visit: (id: string, name: string, kind: 'player' | 'companion', color: string, position: Vec3) => void) {
+export function eachMover(snapshot: WorldSnapshot | null, visit: (id: string, name: string, kind: 'player' | 'companion', color: string, position: Vec3, character?: string) => void) {
   if (!snapshot) return
   const { others, markers, creatures } = snapshot
-  for (const o of others) visit(o.id, o.name, 'player', o.color ? `rgb(${o.color[0]},${o.color[1]},${o.color[2]})` : DEFAULT_PLAYER_COLOR, o.position)
-  if (markers) for (const m of markers) if (m.kind === 'companion') visit(m.id, companionName(m), 'companion', COMPANION_COLOR, m.position)
+  for (const o of others) visit(o.id, o.name, 'player', o.color ? `rgb(${o.color[0]},${o.color[1]},${o.color[2]})` : DEFAULT_PLAYER_COLOR, o.position, o.character ?? undefined)
+  if (markers) for (const m of markers) if (m.kind === 'companion') visit(m.id, companionName(m), 'companion', COMPANION_COLOR, m.position, companionName(m))
   if (!creatures) return
   for (const c of creatures) {
     if (c.kind !== 'friendly') continue
     const name = creatureName(c.name)
     // A companion with a GPS tracker of its own is listed once.
-    if (!hasTracker(markers, name)) visit(c.id, name, 'companion', COMPANION_COLOR, c.position)
+    if (!hasTracker(markers, name)) visit(c.id, name, 'companion', COMPANION_COLOR, c.position, c.species ?? c.name)
   }
 }
 
@@ -78,7 +81,7 @@ export function moversCount(snapshot: WorldSnapshot | null): number {
 /** Other players and companions: drawn as named dots and listed in the players menu. */
 export function movers(snapshot: WorldSnapshot | null): Mover[] {
   const out: Mover[] = []
-  eachMover(snapshot, (id, name, kind, color, position) => out.push({ id, name, kind, color, position }))
+  eachMover(snapshot, (id, name, kind, color, position, character) => out.push({ id, name, kind, color, position, ...(character && { character }) }))
   return out
 }
 
@@ -93,8 +96,8 @@ export function liveEntities(snapshot: WorldSnapshot | null): Mover[] {
 /** The live entity with this id; the first in `liveEntities`' order when several share it. */
 export function findMover(snapshot: WorldSnapshot | null, id: string): Mover | undefined {
   let found: Mover | undefined
-  eachMover(snapshot, (moverId, name, kind, color, position) => {
-    if (!found && moverId === id) found = { id, name, kind, color, position }
+  eachMover(snapshot, (moverId, name, kind, color, position, character) => {
+    if (!found && moverId === id) found = { id, name, kind, color, position, ...(character && { character }) }
   })
   if (found) return found
   const marker = snapshot?.markers?.find((m) => m.kind !== 'companion' && m.id === id)

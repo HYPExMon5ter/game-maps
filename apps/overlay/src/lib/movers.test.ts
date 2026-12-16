@@ -63,4 +63,8 @@ describe('movers', () => {
     ])
     expect(findMover(withCreatures, 'actor:a')?.name).toBe('Virginia')
   })
+  it('knows what a companion is in any language, for its picture', () => {
+    const tame: WorldSnapshot = { ...snap, creatures: [{ id: 'w', kind: 'friendly', name: 'Волк', species: 'enemy_wolf', position: { x: 1, y: 1, z: 1 } }] }
+    expect(movers(tame).map((m) => m.character)).toEqual([undefined, 'Kelvin', 'enemy_wolf'])
+  })
 })

@@ -8,23 +8,25 @@ import { pinName } from '../../i18n/pins'
 import { emit, listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { findPin } from '../actions'
+import { findPin, teleportToLive, teleportToPin } from '../actions'
 import { backend } from '../backend'
 import { logUiError, logUiInfo } from '../errors'
 import type { Pin } from '../game'
 import type { Vec3, WorldLayer } from '../protocol'
 import { pinById } from '../lookup'
+import { travelWarning } from '../teleport'
 import { unlisten } from '../unlisten'
 import { IS_MAP_WINDOW } from '../view'
 import { gameSettings } from '../../settings/model'
 import { useGameSetting, useSettings } from '../../settings/store'
 import { currentFog, fogLoadedFor, mergeFriendFog, useFogStore } from '../../state/fog'
-import { selectAllPins, selectInShownWorld, useStore } from '../../state/store'
+import { selectAllPins, selectCanTeleport, selectInShownWorld, useStore } from '../../state/store'
 import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type PeerFailure, type PeerProbe } from './connectionCheck'
 import { hostPins, sharedLocations } from '../worldExtras'
 import { friendPin, MAX_PINS, SYNC_VERSION, toSharedPin, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
 import { rejoinDelay, shouldRejoin } from './rejoin'
 import type { SyncHandlers, SyncRoom } from './room'
+import { isTrusted, ownPlayerId } from './trust'
 
 export interface Peer {
   id: string
@@ -33,15 +35,25 @@ export interface Peer {
   ready: boolean
   /** Says it hosts this world. */
   host?: boolean
+  /** Who they are in every session (see `lib/sync/trust`). */
+  playerId?: string
+  /** Can be asked to teleport. */
+  teleports?: boolean
 }
 
-export interface TrackRequest {
+/** Something another player wants this one to do. */
+export interface SyncRequest {
   id: number
+  kind: 'track' | 'teleport'
   /** Who asked: names aren't unique, or known yet. */
   peerId: string
   from: string
   target: SharedTarget
   at: number
+  /** A teleport to whoever asked, wherever they are by then. */
+  toSender?: boolean
+  /** A teleport from someone always accepted: when it happens, unless it's turned down. */
+  goesAt?: number
 }
 
 export interface Ping {
@@ -69,7 +81,7 @@ interface SyncState {
   session: string | null
   peers: Record<string, Peer>
   peerPins: Record<string, SharedPin[]>
-  requests: TrackRequest[]
+  requests: SyncRequest[]
   pings: Ping[]
   notices: Notice[]
   /** Peers found but not linked with (latest attempt each). */
@@ -83,7 +95,9 @@ const EMPTY: SyncState = { session: null, peers: {}, peerPins: {}, requests: [],
 
 export const useSyncStore = create<SyncState>(() => EMPTY)
 
-/** How long pings and notices show, and how long a track request waits for an answer. */
+/** How long a player has to turn down a teleport from someone they always accept. */
+export const TELEPORT_COUNTDOWN_MS = 5_000
+/** How long pings and notices show, and how long a request waits for an answer. */
 export const PING_MS = 30_000
 export const NOTICE_MS = 6_000
 const REQUEST_MS = 120_000
@@ -172,7 +186,7 @@ export const handlers: SyncHandlers = {
       peers: { ...s.peers, [peerId]: s.peers[peerId] ?? { id: peerId, name: null, ready: false } },
       failures: s.failures.filter((f) => f.peerId !== peerId),
     }))
-    room?.send({ type: 'hello', version: SYNC_VERSION, name: myName(), host: useStore.getState().snapshot?.world?.kind === 'hosted' }, peerId)
+    room?.send({ type: 'hello', version: SYNC_VERSION, name: myName(), host: useStore.getState().snapshot?.world?.kind === 'hosted', player: ownPlayerId(), teleports: true }, peerId)
     room?.send({ type: 'pins', pins: mySharedPins() }, peerId)
     // None yet (the world's map is still being read) says nothing: they follow once known.
     const locations = locationsToShare()
@@ -198,7 +212,7 @@ export const handlers: SyncHandlers = {
     if (message.type === 'hello') {
       const ready = message.version === SYNC_VERSION
       logUiInfo(`play together: peer ${peerId} is ${message.name ?? 'unnamed'} on message version ${message.version} (ours ${SYNC_VERSION})`)
-      useSyncStore.setState((s) => ({ peers: { ...s.peers, [peerId]: { id: peerId, name: message.name, ready, host: message.host } } }))
+      useSyncStore.setState((s) => ({ peers: { ...s.peers, [peerId]: { id: peerId, name: message.name, ready, host: message.host, playerId: message.player, teleports: message.teleports } } }))
       updateFriendPins()
       // Only the first: a repeated hello doesn't need another round of everything.
       if (ready && !peer?.ready) {
@@ -212,10 +226,16 @@ export const handlers: SyncHandlers = {
     switch (message.type) {
       case 'track':
         logUiInfo(`play together: ${peerName(peerId)} asked to track ${message.target.name}`)
-        useSyncStore.setState((s) => ({
-          requests: [...s.requests.filter((r) => r.peerId !== peerId), { id: ++seq, peerId, from: peerName(peerId), target: message.target, at: now }].slice(-MAX_REQUESTS),
-        }))
+        if (isTrusted(useSettings.getState().ui.trustedPlayers, peer.playerId)) {
+          trackTarget(message.target)
+          announce(t('{{name}} has you tracking {{target}}', { name: peerName(peerId), target: sharedTargetName(message.target) }), 'tracking')
+          break
+        }
+        addRequest({ id: ++seq, kind: 'track', peerId, from: peerName(peerId), target: message.target, at: now })
         useStore.getState().notify(t('{{name}} wants you to track {{target}}', { name: peerName(peerId), target: sharedTargetName(message.target) }))
+        break
+      case 'teleport':
+        receiveTeleport(peer, message.target, message.toSender === true)
         break
       case 'ping':
         addPing({ id: ++seq, from: peerName(peerId), position: message.position, layer: message.layer, at: now })
@@ -243,6 +263,49 @@ export const handlers: SyncHandlers = {
         break
     }
   },
+}
+
+/** One request of a kind from each player: a new one replaces their last. */
+function addRequest(request: SyncRequest) {
+  useSyncStore.setState((s) => ({ requests: [...s.requests.filter((r) => r.peerId !== request.peerId || r.kind !== request.kind), request].slice(-MAX_REQUESTS) }))
+}
+
+/**
+ * Another player wants this one somewhere else. From someone always accepted it happens
+ * after a countdown; anyone else, and anywhere the map warns about, has to be accepted.
+ */
+function receiveTeleport(peer: Peer, target: SharedTarget, toSender: boolean) {
+  const from = peerName(peer.id)
+  const state = useStore.getState()
+  const { teleport, trustedPlayers } = useSettings.getState().ui
+  logUiInfo(`play together: ${from} asked for a teleport to ${toSender ? 'them' : target.name}`)
+  if (!teleport || !selectCanTeleport(state)) {
+    announce(t("{{name}} wanted to teleport you, but you can't teleport right now", { name: from }), 'failed')
+    return
+  }
+  const asks = !isTrusted(trustedPlayers, peer.playerId) || !!travelWarning(state.map, state.snapshot?.local?.position, target.position)
+  const at = Date.now()
+  const request: SyncRequest = { id: ++seq, kind: 'teleport', peerId: peer.id, from, target, at, ...(toSender && { toSender }), ...(!asks && { goesAt: at + TELEPORT_COUNTDOWN_MS }) }
+  // Only one goes ahead by itself: the latest.
+  if (!asks) useSyncStore.setState((s) => ({ requests: s.requests.filter((r) => r.goesAt === undefined) }))
+  addRequest(request)
+  if (asks) return state.notify(requestText(request))
+  const { session } = useSyncStore.getState()
+  setTimeout(() => {
+    const now = useSyncStore.getState()
+    if (!now.requests.some((r) => r.id === request.id)) return
+    // Not into another world the player has gone to meanwhile.
+    if (now.session === session) acceptRequest(request.id)
+    else dismissRequest(request.id)
+  }, TELEPORT_COUNTDOWN_MS)
+}
+
+/** What a request asks for, in words. */
+export function requestText({ kind, from: name, target, toSender, goesAt }: SyncRequest): string {
+  if (kind === 'track') return t('{{name}} wants you to track {{target}}', { name, target: sharedTargetName(target) })
+  if (toSender) return goesAt ? t('{{name}} is teleporting you to them', { name }) : t('{{name}} wants to teleport you to them', { name })
+  const values = { name, target: sharedTargetName(target) }
+  return goesAt ? t('{{name}} is teleporting you to {{target}}', values) : t('{{name}} wants to teleport you to {{target}}', values)
 }
 
 /**
@@ -311,8 +374,13 @@ function send(message: SyncMessage): number {
   return peers.length
 }
 
+/** Players who can be asked to teleport: connected, on a version that knows how. */
+export function teleportPeers(s: Pick<SyncState, 'peers'>): Peer[] {
+  return readyPeers(s).filter((p) => p.teleports)
+}
+
 /** What the map window asks the overlay to do. */
-type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
+type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'teleport'; target: SharedTarget; toSender: boolean; peerId?: string } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
 
 const STATE_EVENT = 'sync-state'
 const STATE_WANTED_EVENT = 'sync-state-wanted'
@@ -328,7 +396,8 @@ function forwarded(action: SyncAction): boolean {
  * for their own pin and for targets missing from the local map pack. */
 export function sharedTargetName(target: SharedTarget): string {
   const pin = target.pinId && pinById(useStore.getState().gamePins, target.pinId)
-  return pin ? pinName(pin) : target.name
+  if (pin) return pinName(pin)
+  return target.name === 'Marked spot' ? t('Marked spot') : target.name
 }
 
 /** Asks everyone in the session to track `target` too. */
@@ -337,6 +406,26 @@ export function shareTrack(target: SharedTarget) {
   const sent = send({ type: 'track', target })
   logUiInfo(`play together: asked ${sent} player(s) to track ${target.name}`)
   useStore.getState().notify(sent ? t('Tracking request for {{target}} sent to {{count}}', { target: sharedTargetName(target), count: sent }) : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), sent ? 'info' : 'error')
+}
+
+/** Asks one player, or everyone, to teleport to `target`. */
+export function shareTeleport(target: SharedTarget, { toSender = false, peerId }: { toSender?: boolean; peerId?: string } = {}) {
+  if (forwarded({ kind: 'teleport', target, toSender, peerId })) return
+  const peers = teleportPeers(useSyncStore.getState()).filter((p) => !peerId || p.id === peerId)
+  for (const p of peers) room?.send({ type: 'teleport', target, ...(toSender && { toSender }) }, p.id)
+  logUiInfo(`play together: asked ${peers.length} player(s) to teleport to ${toSender ? 'this one' : target.name}`)
+  const text = peers.length === 1 ? t('Asked {{name}} to teleport', { name: peerName(peers[0].id) }) : t('Asked {{count}} players to teleport', { count: peers.length })
+  useStore.getState().notify(peers.length ? text : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), peers.length ? 'info' : 'error')
+}
+
+/** Whether there's anyone to teleport along. */
+export const useTeleportsTogether = () => useSyncStore((s) => teleportPeers(s).length > 0)
+
+/** Asks one player, or everyone, to come to where this one is. */
+export function bringToMe(peerId?: string) {
+  const local = useStore.getState().snapshot?.local
+  if (!local) return
+  shareTeleport({ name: myName() ?? t('A player'), position: local.position, layer: local.layer === 'caves' ? 'caves' : 'surface' }, { toSender: true, peerId })
 }
 
 /** Measures what's between the player and their friends (see `connectionCheck`). */
@@ -407,15 +496,33 @@ export function sendPing(position: Vec3, layer: WorldLayer) {
   }
 }
 
-/** Tracks what a request asked for: the map pin when this map has it, else the spot. */
+/** Tracks what a friend does: the map pin when this map has it, else the spot. */
+function trackTarget(target: SharedTarget) {
+  const pin = target.pinId ? findPin(target.pinId) : undefined
+  useStore.getState().setTracked(pin ? { kind: 'pin', id: pin.id } : { kind: 'point', name: target.name, position: target.position, layer: target.layer })
+}
+
+function teleportTo({ from, target, toSender }: SyncRequest) {
+  const senders = toSender ? (useStore.getState().snapshot?.others.filter((o) => o.name === from) ?? []) : []
+  // Two players can have one name: then it's where the one who asked was.
+  if (senders.length === 1) void teleportToLive(senders[0].id, from)
+  else {
+    const pin = target.pinId ? findPin(target.pinId) : undefined
+    void teleportToPin(pin ?? { id: 'shared-target', category: 'custom', custom: true, name: sharedTargetName(target), position: target.position, layer: target.layer, snapToGround: target.snapToGround })
+  }
+  // Somewhere the map warns about: that's asked on the map.
+  const { travelPrompt, mode } = useStore.getState()
+  if (travelPrompt && mode !== 'open') announce(t('Open the map to confirm the teleport'), 'friends')
+}
+
+/** Does what a request asked for. */
 export function acceptRequest(id: number) {
   if (forwarded({ kind: 'accept', id })) return
   const request = useSyncStore.getState().requests.find((r) => r.id === id)
   if (!request) return
-  const { target } = request
-  const pin = target.pinId ? findPin(target.pinId) : undefined
-  useStore.getState().setTracked(pin ? { kind: 'pin', id: pin.id } : { kind: 'point', name: target.name, position: target.position, layer: target.layer })
   dismissRequest(id)
+  if (request.kind === 'teleport') teleportTo(request)
+  else trackTarget(request.target)
 }
 
 export function dismissRequest(id: number) {
@@ -423,12 +530,26 @@ export function dismissRequest(id: number) {
   useSyncStore.setState((s) => ({ requests: s.requests.filter((r) => r.id !== id) }))
 }
 
-/** Accepts the newest request (the accept key); false when none is waiting. */
+/** The request the keys answer: a teleport about to happen, else the newest. */
+export function keyRequest(requests: SyncRequest[]): SyncRequest | undefined {
+  return requests.find((r) => r.goesAt !== undefined) ?? requests.at(-1)
+}
+
+/** Accepts a request with the accept key; false when none is waiting. */
 export function acceptLatestRequest(): boolean {
-  const latest = useSyncStore.getState().requests.at(-1)
+  const latest = keyRequest(useSyncStore.getState().requests)
   if (!latest) return false
   acceptRequest(latest.id)
-  announce(t('Tracking {{target}}', { target: sharedTargetName(latest.target) }), 'tracking')
+  if (latest.kind === 'track') announce(t('Tracking {{target}}', { target: sharedTargetName(latest.target) }), 'tracking')
+  return true
+}
+
+/** Turns a request down with the cancel key; false when none is waiting. */
+export function dismissLatestRequest(): boolean {
+  const latest = keyRequest(useSyncStore.getState().requests)
+  if (!latest) return false
+  dismissRequest(latest.id)
+  announce(latest.goesAt ? t('Teleport cancelled') : t('Request ignored'), 'done')
   return true
 }
 
@@ -454,6 +575,8 @@ export function useSync() {
   const rejoins = useRef(0)
   useEffect(() => {
     rejoins.current = 0
+    // Where they lead is in the world being left.
+    useSyncStore.setState({ requests: [] })
   }, [session])
   useEffect(() => {
     if (!enabled || !gameId || !session) return
@@ -547,6 +670,7 @@ export function useSync() {
     })
     const actions = listen<SyncAction>(ACTION_EVENT, ({ payload: a }) => {
       if (a.kind === 'track') shareTrack(a.target)
+      else if (a.kind === 'teleport') shareTeleport(a.target, { toSender: a.toSender, peerId: a.peerId })
       else if (a.kind === 'ping') sendPing(a.position, a.layer)
       else if (a.kind === 'accept') acceptRequest(a.id)
       else if (a.kind === 'check') void runConnectionCheck()
@@ -576,5 +700,5 @@ export function useSyncMirror() {
 /** A pin's details as something to track together. */
 export function targetOfPin(pinId: string): SharedTarget | null {
   const pin = selectAllPins(useStore.getState()).find((p) => p.id === pinId)
-  return pin ? { name: pin.name, position: pin.position, layer: pin.layer ?? 'surface', pinId: pin.id } : null
+  return pin ? { name: pin.name, position: pin.position, layer: pin.layer ?? 'surface', pinId: pin.id, ...(pin.snapToGround && { snapToGround: true }) } : null
 }

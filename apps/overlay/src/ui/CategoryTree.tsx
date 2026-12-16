@@ -10,7 +10,7 @@ import { formatDistance } from '../lib/compass'
 import { markerLook, markerName, matchingMarkers } from '../lib/markers'
 import { groundDistance } from '../lib/projection'
 import { useSettings } from '../settings/store'
-import { filterGroups, isItemVisible, type FilterGroup, type FilterItem } from '../lib/filters'
+import { filterGroups, isItemVisible, isSection, type FilterGroup, type FilterItem, type FilterRow, type Filters, type FilterSection } from '../lib/filters'
 import { GAME_MARKERS_CATEGORY, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { useStore } from '../state/store'
@@ -38,6 +38,7 @@ function useGroups(pins: Pin[], gameMarkers: number): FilterGroup[] {
       return {
         ...group,
         total: group.total + gameMarkers,
+        rows: group.rows.map((row) => (row.key === GAME_MARKERS_CATEGORY ? { ...row, total: gameMarkers } : row)),
         items: group.items.map((item) => (item.key === GAME_MARKERS_CATEGORY ? { ...item, total: gameMarkers } : item)),
       }
     })
@@ -46,33 +47,100 @@ function useGroups(pins: Pin[], gameMarkers: number): FilterGroup[] {
 
 const counted = ({ found, total }: { found: number; total: number }) => (total === 0 ? '' : found > 0 ? `${found}/${total}` : `${total}`)
 
-function Item({ item, gameId }: { item: FilterItem; gameId: string }) {
-  const visible = useStore((s) => isItemVisible(item, s.user))
-  const solo = useStore((s) => s.user.only?.key === item.key)
-  const { toggleItem, showOnly, showAllAgain } = useStore.getState()
+/** A line of an open group: its eye, and "Only" to see nothing else. A heading also opens. */
+function Line({ row, gameId, indent, visible, partly, open, onClick, onToggle }: {
+  row: FilterRow
+  gameId: string
+  indent: string
+  visible: boolean
+  /** "3/8" while only some of what's under a heading shows. */
+  partly?: string | null
+  open?: boolean
+  onClick: () => void
+  onToggle: () => void
+}) {
+  const solo = useStore((s) => s.user.only?.key === row.key)
+  const { showOnly, showAllAgain } = useStore.getState()
+  const name = t(row.label)
+  const only = solo ? t('Show everything again') : t('Only show {{name}}', { name })
+  const toggle = t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name })
+  const heading = open !== undefined
   return (
-    <li className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${visible ? '' : 'opacity-45'}`}>
-      <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-[30px] text-left" onClick={() => toggleItem(item)} aria-pressed={visible}>
-        <CategoryIcon gameId={gameId} category={item.category} icon={item.icon} color={item.color} size={16} />
-        <span className="truncate text-[12.5px]">{t(item.label)}</span>
+    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${visible ? '' : 'opacity-45'}`}>
+      <button
+        type="button"
+        className={`flex min-w-0 flex-1 cursor-pointer items-center py-1.5 text-left ${heading ? 'gap-1.5' : 'gap-2'} ${indent}`}
+        onClick={onClick}
+        {...(heading ? { 'aria-expanded': open } : { 'aria-pressed': visible })}
+      >
+        {heading && <ChevronRight className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-90' : ''}`} />}
+        <CategoryIcon gameId={gameId} category={row.category} icon={row.icon} color={row.color} size={16} />
+        <span className={`truncate text-[12.5px] ${heading ? 'ml-0.5' : ''}`}>{name}</span>
       </button>
       <button
         type="button"
         className={`shrink-0 cursor-pointer px-1.5 text-[11px] hover:underline group-hover/item:inline-flex group-has-focus-visible/item:inline-flex ${
           solo ? 'inline-flex font-semibold text-accent' : 'hidden text-ink-dim hover:text-ink'
         }`}
-        onClick={() => (solo ? showAllAgain() : showOnly(item))}
-        aria-label={solo ? t('Show everything again') : t('Only show {{name}}', { name: t(item.label) })}
-        title={solo ? t('Show everything again') : t('Only show {{name}}', { name: t(item.label) })}
+        onClick={() => (solo ? showAllAgain() : showOnly(row))}
+        aria-label={only}
+        title={only}
       >
         {t('Only')}
       </button>
-      <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">{counted(item)}</span>
-      <button type="button" className="ml-2 cursor-pointer text-ink-faint hover:text-ink" onClick={() => toggleItem(item)} aria-label={t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name: t(item.label) })} title={t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name: t(item.label) })}>
+      <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
+        {partly && <span className="text-accent">{partly} · </span>}
+        {counted(row)}
+      </span>
+      <button type="button" className="ml-2 cursor-pointer text-ink-faint hover:text-ink" onClick={onToggle} aria-label={toggle} title={toggle}>
         {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
       </button>
+    </div>
+  )
+}
+
+function Item({ item, gameId, indent = 'pl-[30px]' }: { item: FilterItem; gameId: string; indent?: string }) {
+  const visible = useStore((s) => isItemVisible(item, s.user))
+  const toggle = () => useStore.getState().toggleItem(item)
+  return (
+    <li>
+      <Line row={item} gameId={gameId} indent={indent} visible={visible} onClick={toggle} onToggle={toggle} />
     </li>
   )
+}
+
+function Section({ section, gameId }: { section: FilterSection; gameId: string }) {
+  const open = useStore((s) => s.user.openGroups.includes(section.key))
+  const shown = useStore((s) => countShown(section.items, s.user))
+  const { toggleGroupOpen, setSectionVisible } = useStore.getState()
+  const partly = shown > 0 && shown < section.items.length ? `${shown}/${section.items.length}` : null
+  return (
+    <li>
+      <Line
+        row={section}
+        gameId={gameId}
+        indent="pl-[10px]"
+        visible={shown > 0}
+        partly={partly}
+        open={open}
+        onClick={() => toggleGroupOpen(section.key)}
+        onToggle={() => setSectionVisible(section, shown === 0)}
+      />
+      {open && (
+        <ul>
+          {section.items.map((item) => (
+            <Item key={item.key} item={item} gameId={gameId} indent="pl-[50px]" />
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+function countShown(items: FilterItem[], filters: Filters): number {
+  let n = 0
+  for (const item of items) if (isItemVisible(item, filters)) n++
+  return n
 }
 
 /** React to changed flags immediately. Sample only the moving player's distances. */
@@ -105,7 +173,7 @@ export function GameMarkerRows({ query = '', empty = false }: { query?: string; 
               onClick={() => openGameMarker(marker.id)}
               title={name}
             >
-              <CategoryIcon gameId={game.id} color={marker.kind === 'objective' ? '#78f2e1' : look.color} icon={look.icon} size={18} />
+              <CategoryIcon gameId={game.id} color={marker.kind === 'objective' ? '#78f2e1' : look.color} icon={look.icon} shape={look.shape} size={18} />
               <span className="min-w-0 flex-1 truncate text-[12.5px]">{name}</span>
               {distance !== null && <span className="text-[11px] tabular-nums text-ink-dim">{formatDistance(distance, units)}</span>}
             </button>
@@ -118,11 +186,7 @@ export function GameMarkerRows({ query = '', empty = false }: { query?: string; 
 
 function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
   const open = useStore((s) => s.user.openGroups.includes(group.id))
-  const shown = useStore((s) => {
-    let n = 0
-    for (const item of group.items) if (isItemVisible(item, s.user)) n++
-    return n
-  })
+  const shown = useStore((s) => countShown(group.items, s.user))
   const { setCategoriesVisible, toggleGroupOpen } = useStore.getState()
   const partly = shown > 0 && shown < group.items.length
   return (
@@ -150,9 +214,9 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
       </div>
       {open && (
         <ul>
-          {group.id === GAME_MARKERS_CATEGORY && group.total > 0 ? <GameMarkerRows /> : group.items.map((item) => (
-            <Item key={item.key} item={item} gameId={gameId} />
-          ))}
+          {group.id === GAME_MARKERS_CATEGORY && group.total > 0 ? <GameMarkerRows /> : group.rows.map((row) =>
+            isSection(row) ? <Section key={row.key} section={row} gameId={gameId} /> : <Item key={row.key} item={row} gameId={gameId} />,
+          )}
         </ul>
       )}
     </li>
@@ -198,8 +262,9 @@ export function CategoryMatches({ pins, gameMarkers, query }: { pins: Pin[]; gam
   const text = searchTerm(query.trim())
   const matches = groups.flatMap((group) => {
     const includes = (label: string) => searchTerm(label).includes(text) || searchTerm(t(label)).includes(text)
-    const items = includes(group.name) ? group.items : group.items.filter((item) => includes(item.label))
-    return items.map((item) => ({ group, item }))
+    // A heading stands for the kinds under it, unless the search is for one of them.
+    const rows = includes(group.name) ? group.rows : group.rows.flatMap((row): FilterRow[] => (includes(row.label) ? [row] : isSection(row) ? row.items.filter((item) => includes(item.label)) : []))
+    return rows.map((item) => ({ group, item }))
   }).slice(0, MAX_MATCHES)
   if (!gameId || matches.length === 0) return null
   return (

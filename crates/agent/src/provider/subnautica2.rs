@@ -227,7 +227,7 @@ impl Subnautica2 {
                 let name = ue.get::<FString>(s, &self.m.player_name).to_string_lossy();
                 // `FColor`: blue, green, red, alpha.
                 let color = self.m.player_color.as_ref().and_then(|f| cx.call_get::<[u8; 4]>(s, f)).map(|[b, g, r, _]| [r, g, b]);
-                Some((RemotePlayer { id: format!("{s:x}"), name, color, position: to_proto(position), forward }, pawn))
+                Some((RemotePlayer { id: format!("{s:x}"), name, color, character: None, position: to_proto(position), forward }, pawn))
             })
             .collect()
     }
@@ -341,7 +341,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 self.slow.environment = self.m.world.as_ref().and_then(|w| World::environment(cx, w, state));
             }
         }
-        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None });
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None });
         let snapshot = self.as_read(frame, self.dying);
         self.measure(started.elapsed());
         snapshot

@@ -692,7 +692,7 @@ impl StrandedDeep {
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
             // Split-screen players share the machine's peer, so they have no name of their own.
             let name = self.player_name(cx, other).filter(|n| Some(n) != local_name.as_ref()).unwrap_or_else(|| format!("Player {}", i + 1));
-            others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, position: to_proto(position), forward });
+            others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, character: None, position: to_proto(position), forward });
         }
         if !self.logged_first_scan {
             self.logged_first_scan = true;
@@ -771,7 +771,7 @@ impl StrandedDeep {
                 };
                 (kind, name)
             };
-            found.push(Creature { id: format!("{:x}", c as usize), kind, name, position: to_proto(p) });
+            found.push(Creature { id: format!("{:x}", c as usize), kind, name, species: None, position: to_proto(p) });
         }
         self.nearby = found;
     }
@@ -1029,7 +1029,7 @@ impl Provider for StrandedDeep {
                 return None;
             }
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-            Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None })
+            Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None })
         })();
 
         if self.last_world_refresh.is_none_or(|t| now - t >= WORLD_REFRESH) {

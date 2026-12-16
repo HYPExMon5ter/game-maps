@@ -5,7 +5,7 @@ import { MapPinPlus, Search, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { customPinAtPlayer, flyToPin, openGameMarker } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
-import { flagSymbol, iconUrl, inventoryIcon, nativeMapSymbol, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
+import { iconStyle, iconUrl, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
 import { glyphColor } from '../map/badges'
 import { groundDistance } from '../lib/projection'
@@ -69,33 +69,46 @@ const BADGE_CLIPS: Partial<Record<BadgeShape, string>> = {
   shield: 'polygon(6% 4%, 94% 4%, 94% 60%, 50% 100%, 6% 60%)',
 }
 
-export function CategoryIcon({ gameId, category, icon, color, size = 22 }: { gameId: string; category?: Category; icon?: string; color?: string; size?: number }) {
+export function CategoryIcon({ gameId, category, icon, color, shape: own, size = 22 }: { gameId: string; category?: Category; icon?: string; color?: string; shape?: BadgeShape; size?: number }) {
   const ref = icon ?? category?.icon ?? 'builtin:pin'
   const url = iconUrl(gameId, ref)
-  if (url && nativeMapSymbol(ref)) return <img src={url} width={size} height={size} alt="" className="shrink-0 object-contain" draggable={false} />
-  const user = ref.startsWith('user:')
+  const style = iconStyle(ref)
+  if (url && style === 'symbol') return <img src={url} width={size} height={size} alt="" className="shrink-0 object-contain" draggable={false} />
   const background = color ?? category?.color ?? '#ffffff'
-  if (url && flagSymbol(ref)) {
-    return (
-      <span className="shrink-0" style={{ width: size, height: size, background, maskImage: `url("${url}")`, maskSize: 'contain' }}>
+  if (url && style === 'tinted') {
+    const tinted = (px: number) => (
+      <span className="isolate shrink-0" style={{ width: px, height: px, background, maskImage: `url("${url}")`, maskSize: 'contain' }}>
         <img src={url} alt="" className="size-full object-contain mix-blend-multiply" draggable={false} />
       </span>
     )
+    if (own !== 'waypoint') return tinted(size)
+    return (
+      <span className="inline-grid shrink-0 place-items-center rounded-full bg-[#16202d]" style={{ width: size, height: size, boxShadow: `inset 0 0 0 1.5px ${background}` }}>
+        {tinted(size * 0.75)}
+      </span>
+    )
   }
-  const inventory = inventoryIcon(ref)
   const darkGlyph = glyphColor(background) !== '#ffffff'
-  const shape = category?.shape ?? 'circle'
-  const outline = shape === 'circle' ? 'rounded-full ring-1 ring-white/70' : shape === 'square' ? 'rounded-[22%] ring-1 ring-white/70' : ''
+  const item = style === 'item'
+  const shape = own ?? category?.shape ?? 'circle'
+  const rounding = shape === 'circle' ? 'rounded-full' : shape === 'square' ? 'rounded-[22%]' : ''
+  const clipPath = BADGE_CLIPS[shape]
   return (
     <span
-      className={`inline-grid shrink-0 place-items-center overflow-hidden ${outline}`}
-      style={{ width: size, height: size, background: inventory ? '#16202d' : background, boxShadow: inventory ? `inset 0 0 0 1.5px ${background}` : undefined, clipPath: BADGE_CLIPS[shape] }}
+      className={`relative inline-grid shrink-0 place-items-center overflow-hidden ${rounding} ${rounding && !item ? 'ring-1 ring-white/70' : ''}`}
+      style={{ width: size, height: size, background, clipPath }}
     >
+      {/* An item sits on a dark badge, which leaves the category's colour as the rim. */}
+      {item && <span className={`absolute ${clipPath ? 'inset-[2px]' : 'inset-[1.5px]'} bg-[#16202d] ${rounding}`} style={{ clipPath }} />}
       {url ? (
         <img
+          // An opened group can list hundreds.
+          loading="lazy"
+          decoding="async"
           src={url}
           alt=""
-          className={user ? 'size-full object-cover' : inventory ? 'size-[85%] object-contain' : `size-[61%] object-contain ${darkGlyph ? 'brightness-0 opacity-85' : ''}`}
+          className={style === 'picture' ? `size-[86%] object-cover ${shape === 'circle' ? 'rounded-full' : ''}` : item ? `relative object-contain ${shape === 'diamond' ? 'size-[62%]' : 'size-[85%]'}` : `size-[61%] object-contain ${darkGlyph ? 'brightness-0 opacity-85' : ''}`}
+          style={style === 'picture' ? { clipPath } : undefined}
           draggable={false}
         />
       ) : (

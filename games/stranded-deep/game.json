@@ -25,7 +25,7 @@
         "url": "tiles/{z}/{x}/{y}.jpg",
         "tileSize": 256,
         "minNativeZoom": 3,
-        "maxNativeZoom": 7,
+        "maxNativeZoom": 8,
         "maxZoom": 10
       },
       "projection": {
@@ -55,6 +55,7 @@
       "color": "#2e9e4f",
       "icon": "builtin:island",
       "shape": "hexagon",
+      "size": "large",
       "visible": true,
       "visitInside": true
     },
@@ -64,6 +65,7 @@
       "color": "#e53935",
       "icon": "builtin:skull",
       "shape": "shield",
+      "size": "large",
       "visible": true,
       "visitInside": true
     },
@@ -73,6 +75,7 @@
       "color": "#fdd835",
       "icon": "builtin:flag",
       "shape": "shield",
+      "size": "large",
       "visible": true,
       "visitInside": true
     },
@@ -102,6 +105,7 @@
       "color": "#ff9800",
       "icon": "builtin:chest",
       "shape": "diamond",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -112,6 +116,7 @@
       "color": "#90a4ae",
       "icon": "builtin:wrench",
       "shape": "diamond",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -121,6 +126,7 @@
       "name": "Food Plants",
       "color": "#8bc34a",
       "icon": "builtin:food",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -130,6 +136,7 @@
       "name": "Medicinal Plants",
       "color": "#26a69a",
       "icon": "builtin:leaf",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -139,6 +146,7 @@
       "name": "Clay & Stone",
       "color": "#bcaaa4",
       "icon": "builtin:pickaxe",
+      "size": "small",
       "visible": true,
       "remembered": true
     },

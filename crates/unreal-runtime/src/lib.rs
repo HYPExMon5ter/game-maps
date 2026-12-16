@@ -142,6 +142,15 @@ impl Unreal {
         self.names.is(name, text)
     }
 
+    /// The object's own name as the engine keeps it. Cheap, and another object that's since
+    /// been made at the same address has another one.
+    ///
+    /// # Safety
+    /// `obj` must be a live object.
+    pub unsafe fn object_name(&self, obj: Obj) -> FName {
+        mem::try_read(obj + OBJECT_NAME).unwrap_or_default()
+    }
+
     /// # Safety
     /// `obj` must be a live object.
     pub unsafe fn name(&self, obj: Obj) -> String {

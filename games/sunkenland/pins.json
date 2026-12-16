@@ -226,7 +226,8 @@
     "z": -679.91
    },
    "layer": "surface",
-   "description": "Big Bucket Fortress"
+   "description": "Big Bucket Fortress",
+   "icon": "game:creature-Freya"
   },
   {
    "id": "companion:leia@-1483,42,-1016",
@@ -238,7 +239,8 @@
     "z": -1016.31
    },
    "layer": "surface",
-   "description": "Radio Island"
+   "description": "Radio Island",
+   "icon": "game:creature-Leia"
   },
   {
    "id": "companion:ronan@-1097,55,492",
@@ -250,7 +252,8 @@
     "z": 492.06
    },
    "layer": "surface",
-   "description": "Zion Atoll"
+   "description": "Zion Atoll",
+   "icon": "game:creature-Ronan"
   },
   {
    "id": "chest:ammo-box@-1008,62,-1000",
@@ -9390,7 +9393,8 @@
     "z": 164.29
    },
    "layer": "surface",
-   "description": "Underwater, 26 m deep"
+   "description": "Underwater, 26 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1501,-28,-287",
@@ -9402,7 +9406,8 @@
     "z": -287.31
    },
    "layer": "surface",
-   "description": "Underwater, 56 m deep"
+   "description": "Underwater, 56 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1629,11,172",
@@ -9414,7 +9419,8 @@
     "z": 171.99
    },
    "layer": "surface",
-   "description": "Underwater, 18 m deep"
+   "description": "Underwater, 18 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1679,23,28",
@@ -9426,7 +9432,8 @@
     "z": 28.08
    },
    "layer": "surface",
-   "description": "Underwater, 6 m deep"
+   "description": "Underwater, 6 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1695,-2,-483",
@@ -9438,7 +9445,8 @@
     "z": -483.41
    },
    "layer": "surface",
-   "description": "Underwater, 30 m deep"
+   "description": "Underwater, 30 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1742,15,-225",
@@ -9450,7 +9458,8 @@
     "z": -225.4
    },
    "layer": "surface",
-   "description": "Underwater, 13 m deep"
+   "description": "Underwater, 13 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1838,-5,260",
@@ -9462,7 +9471,8 @@
     "z": 259.5
    },
    "layer": "surface",
-   "description": "Underwater, 34 m deep"
+   "description": "Underwater, 34 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1840,16,-155",
@@ -9474,7 +9484,8 @@
     "z": -155.1
    },
    "layer": "surface",
-   "description": "Underwater, 12 m deep"
+   "description": "Underwater, 12 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1859,16,46",
@@ -9486,7 +9497,8 @@
     "z": 45.6
    },
    "layer": "surface",
-   "description": "Underwater, 13 m deep"
+   "description": "Underwater, 13 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1939,20,-195",
@@ -9498,7 +9510,8 @@
     "z": -194.71
    },
    "layer": "surface",
-   "description": "Underwater, 9 m deep"
+   "description": "Underwater, 9 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1965,19,-62",
@@ -9510,7 +9523,8 @@
     "z": -62.3
    },
    "layer": "surface",
-   "description": "Underwater, 10 m deep"
+   "description": "Underwater, 10 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-1999,9,276",
@@ -9522,7 +9536,8 @@
     "z": 275.69
    },
    "layer": "surface",
-   "description": "Underwater, 19 m deep"
+   "description": "Underwater, 19 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-2011,17,542",
@@ -9534,7 +9549,8 @@
     "z": 541.58
    },
    "layer": "surface",
-   "description": "Underwater, 12 m deep"
+   "description": "Underwater, 12 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:marlins@-2108,15,-201",
@@ -9546,7 +9562,8 @@
     "z": -200.68
    },
    "layer": "surface",
-   "description": "Underwater, 14 m deep"
+   "description": "Underwater, 14 m deep",
+   "icon": "game:creature-Marlin"
   },
   {
    "id": "fish:ornamental-fish@-1107,-50,-80",
@@ -9558,7 +9575,8 @@
     "z": -80.31
    },
    "layer": "surface",
-   "description": "Underwater, 78 m deep"
+   "description": "Underwater, 78 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1368,-86,795",
@@ -9570,7 +9588,8 @@
     "z": 795.0
    },
    "layer": "surface",
-   "description": "Underwater, 115 m deep"
+   "description": "Underwater, 115 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1669,-14,-340",
@@ -9582,7 +9601,8 @@
     "z": -340.31
    },
    "layer": "surface",
-   "description": "Underwater, 42 m deep"
+   "description": "Underwater, 42 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1796,11,84",
@@ -9594,7 +9614,8 @@
     "z": 84.35
    },
    "layer": "surface",
-   "description": "Underwater, 17 m deep"
+   "description": "Underwater, 17 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1802,1,-163",
@@ -9606,7 +9627,8 @@
     "z": -163.42
    },
    "layer": "surface",
-   "description": "Underwater, 28 m deep"
+   "description": "Underwater, 28 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1861,-19,-574",
@@ -9618,7 +9640,8 @@
     "z": -573.61
    },
    "layer": "surface",
-   "description": "Underwater, 48 m deep"
+   "description": "Underwater, 48 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1900,3,410",
@@ -9630,7 +9653,8 @@
     "z": 410.29
    },
    "layer": "surface",
-   "description": "Underwater, 25 m deep"
+   "description": "Underwater, 25 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-1959,10,-206",
@@ -9642,7 +9666,8 @@
     "z": -206.18
    },
    "layer": "surface",
-   "description": "Underwater, 19 m deep"
+   "description": "Underwater, 19 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:ornamental-fish@-2145,-8,-217",
@@ -9654,7 +9679,8 @@
     "z": -216.61
    },
    "layer": "surface",
-   "description": "Underwater, 36 m deep"
+   "description": "Underwater, 36 m deep",
+   "icon": "game:creature-Tigerfish"
   },
   {
    "id": "fish:sea-turtle@-1329,12,-92",
@@ -9666,7 +9692,8 @@
     "z": -92.3
    },
    "layer": "surface",
-   "description": "Underwater, 17 m deep"
+   "description": "Underwater, 17 m deep",
+   "icon": "game:creature-Turtle"
   },
   {
    "id": "fish:sea-turtle@-1347,21,-798",
@@ -9678,7 +9705,8 @@
     "z": -798.01
    },
    "layer": "surface",
-   "description": "Underwater, 8 m deep"
+   "description": "Underwater, 8 m deep",
+   "icon": "game:creature-Turtle"
   },
   {
    "id": "fish:sea-turtle@-1570,14,291",
@@ -9690,7 +9718,8 @@
     "z": 290.59
    },
    "layer": "surface",
-   "description": "Underwater, 15 m deep"
+   "description": "Underwater, 15 m deep",
+   "icon": "game:creature-Turtle"
   },
   {
    "id": "fish:sea-turtle@-2361,10,-304",
@@ -9702,7 +9731,8 @@
     "z": -304.03
    },
    "layer": "surface",
-   "description": "Underwater, 18 m deep"
+   "description": "Underwater, 18 m deep",
+   "icon": "game:creature-Turtle"
   },
   {
    "id": "fish:sharks@-1092,9,226",
@@ -9714,7 +9744,8 @@
     "z": 226.09
    },
    "layer": "surface",
-   "description": "Underwater, 20 m deep"
+   "description": "Underwater, 20 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1208,8,-1035",
@@ -9726,7 +9757,8 @@
     "z": -1034.51
    },
    "layer": "surface",
-   "description": "Underwater, 20 m deep"
+   "description": "Underwater, 20 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1404,-13,-172",
@@ -9738,7 +9770,8 @@
     "z": -172.0
    },
    "layer": "surface",
-   "description": "Underwater, 42 m deep"
+   "description": "Underwater, 42 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1449,-8,-189",
@@ -9750,7 +9783,8 @@
     "z": -189.11
    },
    "layer": "surface",
-   "description": "Underwater, 36 m deep"
+   "description": "Underwater, 36 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1501,-8,-330",
@@ -9762,7 +9796,8 @@
     "z": -329.5
    },
    "layer": "surface",
-   "description": "Underwater, 36 m deep"
+   "description": "Underwater, 36 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1640,-4,-384",
@@ -9774,7 +9809,8 @@
     "z": -384.21
    },
    "layer": "surface",
-   "description": "Underwater, 33 m deep"
+   "description": "Underwater, 33 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1751,18,63",
@@ -9786,7 +9822,8 @@
     "z": 63.27
    },
    "layer": "surface",
-   "description": "Underwater, 10 m deep"
+   "description": "Underwater, 10 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1839,12,-170",
@@ -9798,7 +9835,8 @@
     "z": -170.3
    },
    "layer": "surface",
-   "description": "Underwater, 17 m deep"
+   "description": "Underwater, 17 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-1999,7,276",
@@ -9810,7 +9848,8 @@
     "z": 275.69
    },
    "layer": "surface",
-   "description": "Underwater, 22 m deep"
+   "description": "Underwater, 22 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "fish:sharks@-2073,10,-194",
@@ -9822,7 +9861,8 @@
     "z": -194.2
    },
    "layer": "surface",
-   "description": "Underwater, 18 m deep"
+   "description": "Underwater, 18 m deep",
+   "icon": "game:creature-Shark"
   },
   {
    "id": "forage:branches@-1893,31,-55",

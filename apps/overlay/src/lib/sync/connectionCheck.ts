@@ -3,7 +3,7 @@
 // what's known and where to look.
 
 import { t } from '../../i18n'
-import { connectionOf } from '../together'
+import { connectionOf, peerOf } from '../together'
 import type { Peer } from './sync'
 
 /** Open: direct links work. Strict: a new port per destination, so two strict sides can't link. */
@@ -228,7 +228,7 @@ export function checkLines({ report, playTogether, session, players, peers, fail
     const count = failures.filter((f) => f.kind === kind).length
     if (count) lines.push(FAILURE_LINES[kind](count))
   }
-  const missing = players.filter((p) => connectionOf(p, peers) === 'not-connected')
+  const missing = players.filter((p) => connectionOf(peerOf(p, peers)) === 'not-connected')
   if (missing.length) {
     lines.push({
       tone: 'warn',

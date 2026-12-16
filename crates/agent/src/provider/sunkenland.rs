@@ -14,9 +14,11 @@
 //! - `UIInGameTextChat.IsChatInputActive`, `QuantumConsole.IsActive`: suppress hotkeys
 //!   while typing.
 
+mod clock;
 mod companions;
 mod creatures;
 mod marks;
+mod networked;
 mod places;
 mod session;
 
@@ -51,17 +53,13 @@ const WORLD_REFRESH: Duration = Duration::from_secs(2);
 const WORLD_RETRY: Duration = Duration::from_millis(250);
 const CREATURE_REFRESH: Duration = Duration::from_millis(250);
 const COMPANION_REFRESH: Duration = Duration::from_secs(1);
+const CLOCK_REFRESH: Duration = Duration::from_secs(1);
 /// Discovering a place is rare, and the check goes through each one.
 const VISITED_REFRESH: Duration = Duration::from_secs(10);
 /// How far a place's pin can be from where the game keeps it.
 const PLACE_REACH: f32 = 120.0;
-/// How often placed flags are searched for (an object search; they rarely change).
+/// How often placed flags are read (they rarely change).
 const FLAG_REFRESH: Duration = Duration::from_secs(10);
-/// A search that took longer than `SLOW_FLAG_SEARCH` stutters the game (50 ms or more in a
-/// late-game world), so from then on they wait for the map to open, with this as the
-/// longest gap.
-const SLOW_FLAG_REFRESH: Duration = Duration::from_secs(3600);
-const SLOW_FLAG_SEARCH: Duration = Duration::from_millis(2);
 /// Creatures farther than this from the player are left out.
 const CREATURE_RADIUS: f32 = 500.0;
 const MAX_ENTITIES: usize = 256;
@@ -196,12 +194,11 @@ pub struct Sunkenland {
     map_marks: Vec<Marker>,
     logged_marks: bool,
     logged_mark_error: bool,
+    networked: Option<networked::Networked>,
     flag_members: Option<marks::Flags>,
     flags: Vec<Marker>,
     last_flag_refresh: Option<Instant>,
-    flag_refresh: Duration,
     logged_flags: bool,
-    logged_flag_error: bool,
     session_members: Option<session::Session>,
     /// One layout serves every `List<T>` of reference types.
     list_layout: Option<ListLayout>,
@@ -230,6 +227,9 @@ pub struct Sunkenland {
     visited: Vec<Vec3>,
     last_visited_refresh: Option<Instant>,
     wind: Option<Wind>,
+    clock: Option<clock::Clock>,
+    time: Option<clock::Time>,
+    last_clock_refresh: Option<Instant>,
     /// Pins waiting to go on the game's map, and when they're next tried after the world
     /// wasn't ready for them.
     pending_pins: Option<Vec<GamePin>>,
@@ -424,23 +424,27 @@ impl Sunkenland {
         let creature_members = creatures::Creatures::resolve(rt, world_class);
         let session_members = session::Session::resolve(rt);
         let mark_members = marks::MapMarks::resolve(rt, global_class);
+        let networked = networked::Networked::resolve(rt);
+        let clock = clock::Clock::resolve(rt);
         let flag_members = marks::Flags::resolve(rt);
         let companion_members = companions::Companions::resolve(rt);
         let place_members = places::Places::resolve(rt);
         let discovered = rt.class("", "Location").ok().and_then(|c| rt.method(c, "get_IsDiscovered", 0).ok());
         notes.push(format!(
-            "Sunkenland extras: orders={} places={} game_marks={} discovered={} wind={}",
+            "Sunkenland extras: orders={} places={} game_marks={} discovered={} wind={} clock={}",
             companion_members.is_some(),
             place_members.is_some(),
             mark_members.as_ref().is_some_and(|m| m.can_write()),
             discovered.is_some(),
             world.as_ref().is_some_and(|w| w.wind.is_some()),
+            clock.is_some(),
         ));
-        notes.push(format!("Sunkenland map marks: {} flags: {}", mark_members.is_some(), flag_members.is_some()));
+        notes.push(format!("Sunkenland map marks: {} flags: {} networked: {}", mark_members.is_some(), flag_members.is_some(), networked.is_some()));
         notes.push(format!(
-            "Sunkenland creatures={} ({} types) session={}",
+            "Sunkenland creatures={} ({} types) animals={} session={}",
             creature_members.is_some(),
             creature_members.as_ref().map_or(0, |c| c.type_count()),
+            creature_members.as_ref().is_some_and(|c| c.has_animals()),
             session_members.is_some(),
         ));
         notes.push(format!(
@@ -466,12 +470,11 @@ impl Sunkenland {
             map_marks: Vec::new(),
             logged_marks: false,
             logged_mark_error: false,
+            networked,
             flag_members,
             flags: Vec::new(),
             last_flag_refresh: None,
-            flag_refresh: FLAG_REFRESH,
             logged_flags: false,
-            logged_flag_error: false,
             session_members,
             list_layout: None,
             notes,
@@ -496,6 +499,9 @@ impl Sunkenland {
             visited: Vec::new(),
             last_visited_refresh: None,
             wind: None,
+            clock,
+            time: None,
+            last_clock_refresh: None,
             pending_pins: None,
             pins_retry_at: None,
             dead: false,
@@ -523,6 +529,15 @@ impl Sunkenland {
             player
         } else {
             std::ptr::null_mut()
+        }
+    }
+
+    /// The local player's `PlayerDummy`, the networked object others see; null without one.
+    unsafe fn local_dummy(&self, cx: &Cx) -> *mut ManagedObject {
+        let player = self.player_character(cx);
+        match self.player.dummy {
+            Some(dummy) if !player.is_null() => dummy.get(player),
+            _ => std::ptr::null_mut(),
         }
     }
 
@@ -554,29 +569,13 @@ impl Sunkenland {
     }
 
     unsafe fn refresh_flags(&mut self, cx: &Cx) {
-        let Some(members) = &self.flag_members else { return };
+        let (Some(members), Some(networked)) = (&self.flag_members, &self.networked) else { return };
         let started = Instant::now();
-        match members.read(cx.rt, cx.unity) {
-            Ok(flags) => {
-                if !self.logged_flags {
-                    self.logged_flags = true;
-                    let ms = started.elapsed().as_secs_f32() * 1000.0;
-                    self.notes.push(format!("Flags on first read, in {ms:.2} ms: {:?}", flags.iter().map(|f| (&f.label, f.position)).collect::<Vec<_>>()));
-                }
-                self.flags = flags;
-                let took = started.elapsed();
-                self.flag_refresh = if took > SLOW_FLAG_SEARCH { SLOW_FLAG_REFRESH } else { FLAG_REFRESH };
-                if took > SLOW_FLAG_SEARCH {
-                    crate::filelog::write(&format!("slow flag search: {:.1} ms", took.as_secs_f32() * 1000.0));
-                }
-            }
-            // Often only that the world isn't fully up yet: the next search tries again.
-            Err(e) => {
-                if !self.logged_flag_error {
-                    self.logged_flag_error = true;
-                    self.notes.push(format!("Flags unavailable: {e}"));
-                }
-            }
+        self.flags = members.read(cx.rt, cx.unity, networked, self.local_dummy(cx));
+        if !self.logged_flags {
+            self.logged_flags = true;
+            let ms = started.elapsed().as_secs_f32() * 1000.0;
+            self.notes.push(format!("Flags on first read, in {ms:.2} ms: {:?}", self.flags.iter().map(|f| (&f.label, f.position)).collect::<Vec<_>>()));
         }
     }
 
@@ -607,8 +606,9 @@ impl Sunkenland {
 
     unsafe fn refresh_creatures(&mut self, cx: &Cx, around: Vector3) {
         let Some(scene) = self.world_scene(cx).map(|(_, s)| s) else { return };
+        let player = self.local_dummy(cx);
         let Some(members) = self.creature_members.as_mut() else { return };
-        match members.read(cx.rt, cx.unity, scene, around, CREATURE_RADIUS) {
+        match members.read(cx.rt, cx.unity, scene, self.networked.as_ref().map(|n| (n, player)), around, CREATURE_RADIUS) {
             Ok(found) => {
                 if !self.logged_creatures {
                     self.logged_creatures = true;
@@ -662,7 +662,7 @@ impl Sunkenland {
         }
         // The player transform yaws with the camera (the game's own map uses it).
         let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None })
+        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None })
     }
 
     /// Display name of an object, cached for [`NAME_REFRESH`].
@@ -681,11 +681,7 @@ impl Sunkenland {
             return;
         };
         let players_field = w.players;
-        let player = self.player_character(cx);
-        let local_dummy: *mut ManagedObject = match (self.player.dummy, player.is_null()) {
-            (Some(f), false) => f.get(player),
-            _ => std::ptr::null_mut(),
-        };
+        let local_dummy = self.local_dummy(cx);
         let local_transform = self.local_transform(cx);
 
         let dummies = self.list(cx, scene, players_field);
@@ -706,7 +702,7 @@ impl Sunkenland {
                 networked.or_else(|| d.cached_name.and_then(|f| read_string(f.get(dummy))))
             })
             .unwrap_or_else(|| "Player".into());
-            others.push(RemotePlayer { id: format!("{:x}", dummy as usize), name, color: None, position: to_proto(pos), forward });
+            others.push(RemotePlayer { id: format!("{:x}", dummy as usize), name, color: None, character: None, position: to_proto(pos), forward });
         }
         if !self.logged_first_scan {
             self.logged_first_scan = true;
@@ -914,12 +910,17 @@ impl Provider for Sunkenland {
                 self.pending_pins = None;
             }
             self.nearby.clear();
+            if let Some(members) = &mut self.creature_members {
+                members.forget();
+            }
             self.map_marks.clear();
             self.flags.clear();
             self.last_flag_refresh = None;
             self.companions.clear();
             self.visited.clear();
             self.wind = None;
+            self.time = None;
+            self.last_clock_refresh = None;
             self.dead = false;
             // All of it is read again as soon as there's a player, not whenever it was next
             // due in the world before.
@@ -961,7 +962,7 @@ impl Provider for Sunkenland {
                 self.names_at = Some(now);
                 self.names.clear();
             }
-            if self.last_flag_refresh.is_none_or(|t| now - t >= self.flag_refresh) {
+            if self.last_flag_refresh.is_none_or(|t| now - t >= FLAG_REFRESH) {
                 self.last_flag_refresh = Some(now);
                 self.refresh_flags(cx);
             }
@@ -974,6 +975,10 @@ impl Provider for Sunkenland {
             if self.last_companion_refresh.is_none_or(|t| now - t >= COMPANION_REFRESH) {
                 self.last_companion_refresh = Some(now);
                 self.refresh_companions(cx);
+            }
+            if self.last_clock_refresh.is_none_or(|t| now - t >= CLOCK_REFRESH) {
+                self.last_clock_refresh = Some(now);
+                self.time = self.clock.as_ref().and_then(|c| c.read(cx.rt, cx.unity));
             }
             if self.last_visited_refresh.is_none_or(|t| now - t >= VISITED_REFRESH) {
                 self.last_visited_refresh = Some(now);
@@ -1019,7 +1024,14 @@ impl Provider for Sunkenland {
             session: self.session.clone(),
             world: self.game_world.clone(),
             companions: self.companions.clone(),
-            environment: self.wind.map(|wind| Environment { day: None, hour: 0, minute: 0, season: None, weather: None, wind: Some(wind) }),
+            environment: (self.time.is_some() || self.wind.is_some()).then(|| Environment {
+                day: self.time.map(|t| t.day),
+                hour: self.time.map_or(0, |t| t.hour),
+                minute: self.time.map_or(0, |t| t.minute),
+                season: None,
+                weather: None,
+                wind: self.wind,
+            }),
             visited: self.visited.clone(),
             ..Default::default()
         }
@@ -1230,7 +1242,7 @@ mod tests {
         let mut p = Sunkenland::detect(&rt).expect("provider detected");
         let notes = p.take_notes().join("\n");
         println!("{notes}");
-        for want in ["global=true", "world=true", "players=true", "chat=true", "console=true", "teleport=true", "ground_probe=true", "companions=true", "boats=true", "helicopters=true", "own=true", "valid_check=true", "name=true", "joined=true", "creatures=true (10 types)", "session=true", "map marks: true flags: true", "orders=true", "places=true", "game_marks=true", "discovered=true", "wind=true"] {
+        for want in ["global=true", "world=true", "players=true", "chat=true", "console=true", "teleport=true", "ground_probe=true", "companions=true", "boats=true", "helicopters=true", "own=true", "valid_check=true", "name=true", "joined=true", "creatures=true (10 types)", "animals=true", "session=true", "map marks: true flags: true networked: true", "orders=true", "places=true", "game_marks=true", "discovered=true", "wind=true clock=true"] {
             assert!(notes.contains(want), "missing {want} in:\n{notes}");
         }
         let caps = p.capabilities();

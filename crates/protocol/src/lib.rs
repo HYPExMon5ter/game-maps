@@ -95,6 +95,10 @@ pub struct LocalPlayer {
     /// sRGB color the game assigns the player, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    /// Which of the game's characters they are, where players pick one (a key of the map
+    /// pack's `playerIcons`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
 }
 
 /// Where the game's camera is and what it sees.
@@ -122,6 +126,9 @@ pub struct RemotePlayer {
     pub name: String,
     /// sRGB color the game assigns the player, if any.
     pub color: Option<[u8; 3]>,
+    /// As `LocalPlayer::character`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
     pub position: Vec3,
     pub forward: Option<Vec3>,
 }
@@ -426,6 +433,10 @@ pub struct Creature {
     pub kind: CreatureKind,
     /// What it is, as the game names it (e.g. "Fingers", "Deer").
     pub name: String,
+    /// What it is in any language, for games that name it in the player's. This, or else the
+    /// name, is its key in the map pack's `icons/creatures.json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub species: Option<String>,
     pub position: Vec3,
 }
 
@@ -443,8 +454,10 @@ pub enum HotkeyAction {
     QuickMark,
     /// Track the closest thing not found yet.
     NearestUnfound,
-    /// Accept the latest track request from another player.
+    /// Accept the latest request from another player: to track something, or be teleported.
     AcceptRequest,
+    /// Turn the latest request from another player down.
+    DismissRequest,
 }
 
 /// A key binding using Windows virtual-key codes.
@@ -772,11 +785,13 @@ mod tests {
                     layer: WorldLayer::Caves,
                     camera: None,
                     color: Some([90, 170, 24]),
+                    character: Some("Max".into()),
                 }),
                 others: vec![RemotePlayer {
                     id: "7".into(),
                     name: "Kelvin".into(),
                     color: Some([255, 0, 128]),
+                    character: None,
                     position: Vec3::new(-5.0, 0.5, 10.0),
                     forward: None,
                 }],
@@ -789,7 +804,7 @@ mod tests {
                     icon: Some("RobbyLogo".into()),
                     position: Vec3::new(3.0, 4.0, 5.0),
                 }],
-                creatures: vec![Creature { id: "actor:1".into(), kind: CreatureKind::Hostile, name: "Fingers".into(), position: Vec3::new(6.0, 7.0, 8.0) }],
+                creatures: vec![Creature { id: "actor:1".into(), kind: CreatureKind::Hostile, name: "Fingers".into(), species: Some("7".into()), position: Vec3::new(6.0, 7.0, 8.0) }],
                 session: Some(MultiplayerSession { id: "lobby:1".into(), player_name: Some("A".into()) }),
                 world: Some(GameWorld { id: "sp:42".into(), name: Some("Island".into()), kind: WorldKind::SinglePlayer }),
                 companions: vec![CompanionStatus {
@@ -858,13 +873,13 @@ mod tests {
         let nan = Vec3::new(f32::NAN, 0.0, 0.0);
         let at = Vec3::new(1.0, 2.0, 3.0);
         let mut snapshot = WorldSnapshot {
-            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None, color: None }),
+            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None, color: None, character: None }),
             others: vec![
-                RemotePlayer { id: "1".into(), name: "A".into(), color: None, position: nan, forward: None },
-                RemotePlayer { id: "2".into(), name: "B".into(), color: None, position: at, forward: Some(Vec3::new(f32::INFINITY, 0.0, 0.0)) },
+                RemotePlayer { id: "1".into(), name: "A".into(), color: None, character: None, position: nan, forward: None },
+                RemotePlayer { id: "2".into(), name: "B".into(), color: None, character: None, position: at, forward: Some(Vec3::new(f32::INFINITY, 0.0, 0.0)) },
             ],
             markers: vec![Marker { id: "m".into(), kind: MarkerKind::Locator, label: None, appearance: None, translate_label: false, icon: None, position: nan }],
-            creatures: vec![Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), position: nan }],
+            creatures: vec![Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), species: None, position: nan }],
             companions: vec![CompanionStatus {
                 id: "k".into(),
                 name: "Kelvin".into(),
@@ -888,7 +903,7 @@ mod tests {
         assert_eq!((back.companions[0].position, back.companions[0].stats.len()), (None, 0));
         assert_eq!((back.dropped_bag, back.visited.as_slice()), (None, [at].as_slice()));
 
-        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None, color: None }), ..Default::default() };
+        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None }), ..Default::default() };
         lost.sanitize();
         assert_eq!(lost.local, None);
     }

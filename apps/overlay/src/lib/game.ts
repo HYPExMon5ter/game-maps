@@ -2,7 +2,7 @@
 // `gamemaps://` protocol.
 
 import type { ChecklistEntry } from './checklist'
-import { withKindIcons, worldIcon } from './kindIcons'
+import { withKindIcons, packPicture } from './kindIcons'
 import { glyphUrl } from './glyphs'
 import type { Projection, WorldBounds } from './projection'
 import type { Hotkey, Vec3, WorldLayer } from './protocol'
@@ -37,7 +37,10 @@ export interface GameMap {
 export const LAYER_LABELS: Record<WorldLayer, string> = { surface: 'Surface', caves: 'Underground', other: 'Other' }
 
 /** A badge's outline: what kind of thing a pin is, before reading its symbol. */
-export type BadgeShape = 'circle' | 'square' | 'diamond' | 'hexagon' | 'shield'
+export type BadgeShape = 'circle' | 'square' | 'diamond' | 'hexagon' | 'shield' | 'waypoint'
+
+/** How much a category's pins stand out: places over what lies around them. */
+export type PinSize = 'small' | 'normal' | 'large'
 
 export interface Category {
   id: string
@@ -46,6 +49,8 @@ export interface Category {
   icon: string
   /** Circle when left out. */
   shape?: BadgeShape
+  /** Normal when left out. */
+  size?: PinSize
   visible: boolean
   /** Collectibles: marked found automatically when the player passes them. */
   autoFound?: boolean
@@ -63,6 +68,9 @@ export interface Category {
   split?: boolean
   /** Pin names that count as another kind in a split category. */
   mergeNames?: Record<string, string>
+  /** Headings for a split category with too many kinds for one list. Kinds in none of them
+   * are listed under the category's own name. */
+  kindGroups?: { name: string; kinds: string[] }[]
 }
 
 /** A pack may supply the game's ordered map symbols and colors for player markers. */
@@ -73,6 +81,8 @@ export interface MarkerArt {
 
 export interface GameDefinition {
   markerArt?: MarkerArt
+  /** Portraits of the characters players pick from, by name. */
+  playerIcons?: Record<string, string>
   id: string
   name: string
   process: string
@@ -139,13 +149,19 @@ export interface Pin {
 }
 
 /** A generated world's discoveries work independently of this optional art pack. */
-export async function loadWorldIcons(id: string): Promise<Record<string, string>> {
-  const response = await fetch(`${ASSET_BASE}/games/${encodeURIComponent(id)}/icons/kinds.json`)
+export const loadWorldIcons = (id: string) => iconFile(id, 'kinds')
+
+/** Pictures of a game's creatures, by what the agent reports (see `Creature.species`).
+ * Packs from before 0.11 have none. */
+export const loadCreatureIcons = (id: string) => iconFile(id, 'creatures')
+
+async function iconFile(id: string, file: string): Promise<Record<string, string>> {
+  const response = await fetch(`${ASSET_BASE}/games/${encodeURIComponent(id)}/icons/${file}.json`)
   if (!response.ok) return {}
   const icons: unknown = await response.json()
   if (!icons || typeof icons !== 'object' || Array.isArray(icons)) return {}
   return Object.fromEntries(
-    Object.entries(icons).filter((entry): entry is [string, string] => worldIcon(entry[1])),
+    Object.entries(icons).filter((entry): entry is [string, string] => packPicture(entry[1])),
   )
 }
 
@@ -173,10 +189,11 @@ export async function loadGame(id: string, installed: boolean): Promise<{ game: 
   if (pack?.categoryIcons) {
     for (const category of game.categories) {
       const symbol = pack.categoryIcons[category.id]
-      if (symbol && nativeMapSymbol(symbol)) category.icon = symbol
+      if (symbol && /^game:T_UI_MapMarker_\w+$/.test(symbol)) category.icon = symbol
     }
   }
   if (pack?.markerArt) game.markerArt = pack.markerArt
+  if (pack?.playerIcons) game.playerIcons = pack.playerIcons
   const pins = pack?.pins ?? []
   return { game, pins: withKindIcons(id, withIconAliases(pins, game.iconAliases)) }
 }
@@ -205,6 +222,7 @@ interface PinPack {
   pins: Pin[]
   categoryIcons?: Record<string, string>
   markerArt?: MarkerArt
+  playerIcons?: Record<string, string>
 }
 
 async function pinPack(url: string): Promise<PinPack | null> {
@@ -272,14 +290,24 @@ export function tileUrl(game: GameDefinition, map: GameMap, tiles: TileSource = 
   return `${ASSET_BASE}/games/${encodeURIComponent(game.id)}/${tiles.url}`
 }
 
-/** A few games supply a complete symbol, including its own contrast outline. */
-export function nativeMapSymbol(ref: string): boolean {
-  return /^game:T_UI_MapMarker_[A-Za-z0-9_]+$/.test(ref)
-}
+/**
+ * How an icon is drawn, so that it looks on the map as it does in the game:
+ * - `symbol`: the game's own map symbol in its own colours, with nothing around it
+ * - `tinted`: a white map symbol with its own outline, in the colour the game gives it
+ * - `picture`: fills the badge, ringed in the badge's colour
+ * - `item`: inventory art or a creature in its own colours, on a dark badge
+ * - `glyph`: a white silhouette on a badge in the category's colour
+ */
+export type IconStyle = 'symbol' | 'tinted' | 'picture' | 'item' | 'glyph'
 
-/** Trail markers have their own outlined frame and can be tinted. */
-export function flagSymbol(ref: string): boolean {
-  return /^game:T_UI_Flag_[A-Za-z0-9_]+$/.test(ref)
+const GAME_SYMBOL = /^game:T_UI_(?:MapMarker_(?:MilkMolar|ORCFlag)\w*|BChip_\w+)$/
+const TINTED_SYMBOL = /^game:T_UI_(?:(?:Flag|PlayerIcon|Payback|PointDefense)_\w+|HUD_ObjectiveMarker|Map_Objective|MapMarker_(?:Lab|FieldStation|MIXR|POI|Respawn|Waypoint|Flag|Backpack\w*))$/
+
+export function iconStyle(ref: string): IconStyle {
+  if (ref.startsWith('user:') || ref.startsWith('game:card-')) return 'picture'
+  if (/^game:(?:item|creature)-/.test(ref)) return 'item'
+  if (GAME_SYMBOL.test(ref)) return 'symbol'
+  return TINTED_SYMBOL.test(ref) ? 'tinted' : 'glyph'
 }
 
 /** Only map-pack assets are eligible. Never fetch a URL from pin metadata. */
@@ -292,14 +320,10 @@ export function pinPreview(gameId: string, pin: Pin): { url: string; photo: bool
   if (!ref || !/^game:[A-Za-z0-9_-]+$/.test(ref)) return null
   // Sons of the Forest uses white inventory silhouettes. An ordinary category
   // glyph or a map brush would just repeat the legend at a larger size.
-  if (!inventoryIcon(ref) && !(gameId === 'sons-of-the-forest' && ref.endsWith('Icon'))) return null
+  const style = iconStyle(ref)
+  if (style !== 'item' && style !== 'picture' && !(gameId === 'sons-of-the-forest' && ref.endsWith('Icon'))) return null
   const url = iconUrl(gameId, ref)
   return url ? { url, photo: false } : null
-}
-
-/** Inventory textures use real colour. HUD glyphs are monochrome masks. */
-export function inventoryIcon(ref: string): boolean {
-  return ref.startsWith('game:item-')
 }
 
 /**

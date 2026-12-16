@@ -546,7 +546,7 @@ impl Valheim {
             return None;
         }
         let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None })
+        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None })
     }
 
     /// `ZNet` and the world that's loaded right now.
@@ -618,14 +618,14 @@ impl Valheim {
             let Ok(position) = cx.unity.position(cx.rt, transform) else { continue };
             let Some(name) = self.player_name(cx, other) else { continue };
             let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-            others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, position: to_proto(position), forward });
+            others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, character: None, position: to_proto(position), forward });
         }
         // Nobody else is in a world that isn't open to anyone.
         if self.game_world.as_ref().is_none_or(|w| w.kind != WorldKind::SinglePlayer) {
             let local_name = self.player_name(cx, player);
             for (name, position) in self.far_players(cx) {
                 if Some(&name) != local_name.as_ref() && !others.iter().any(|o| o.name == name) {
-                    others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, position, forward: None });
+                    others.push(RemotePlayer { id: format!("player:{name}"), name, color: None, character: None, position, forward: None });
                 }
             }
         }
@@ -695,7 +695,7 @@ impl Valheim {
         for (kind, (c, p)) in most_pressing(found, MAX_ENTITIES) {
             let Some(key) = read_string(name_f.get(c)) else { continue };
             let name = self.localized(cx, &key);
-            nearby.push(Creature { id: format!("{:x}", c as usize), kind, name, position: to_proto(p) });
+            nearby.push(Creature { id: format!("{:x}", c as usize), kind, name, species: key.strip_prefix('$').map(str::to_owned), position: to_proto(p) });
         }
         self.nearby = nearby;
     }
@@ -1297,7 +1297,7 @@ impl Provider for Valheim {
             }
             self.notes.push(format!("Valheim map read in {:?} (biome {after_biome:?}, mask at {after_mask:?})", started.elapsed()));
             let meters = pixel_meters;
-            Some(Box::new(move || terrain::draw(size, meters, &biome, &mask, &height)) as Box<dyn FnOnce() -> Terrain + Send>)
+            Some(Box::new(move || terrain::draw(size, meters, biome, mask, height)) as Box<dyn FnOnce() -> Terrain + Send>)
         } else {
             None
         };

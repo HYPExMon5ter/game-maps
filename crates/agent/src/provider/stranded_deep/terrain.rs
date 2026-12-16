@@ -9,8 +9,12 @@ use crate::worldmap::Terrain;
 /// `game.json` projects the map onto this square, centered on the world's origin.
 pub const MAP_MIN: f32 = -2400.0;
 pub const MAP_SIDE: f32 = 4800.0;
-/// Pixels per side of the picture: the app cuts it into 16 tiles of 256.
-pub const IMAGE_SIDE: usize = 4096;
+/// Pixels per side of the picture: 0.59 m each, where the heightmaps have a sample every
+/// 0.98 m. The app cuts it into 32 tiles of 256.
+pub const IMAGE_SIDE: usize = 8192;
+/// How many pixels to each side the slope of the ground is taken over: a little more than
+/// from one sample to the next, between which the ground is flat.
+const SLOPE_REACH: usize = 2;
 /// Cells per side of `biomes.bin`. Finer would make looking for the nearest one slow.
 const BIOME_SIDE: usize = 1024;
 /// Cells per side of the open ocean's shading, which changes slowly.
@@ -81,20 +85,24 @@ impl ZoneTerrain {
 /// Goes over the cells of a `side`-square grid over the whole map (rows from the south)
 /// that are on a zone's terrain, with the height in the middle of each.
 fn rasterize<T: Send>(grid: &mut [T], side: usize, zones: &[ZoneTerrain], set: impl Fn(&mut T, &ZoneTerrain, f32) + Sync) {
+    fill_rows(grid, side, |row, cells| rasterize_row(cells, row, zones, &set));
+}
+
+/// [`rasterize`] for one row of the grid.
+fn rasterize_row<T>(cells: &mut [T], row: usize, zones: &[ZoneTerrain], set: impl Fn(&mut T, &ZoneTerrain, f32)) {
+    let side = cells.len();
     let cell = MAP_SIDE / side as f32;
     let middle = |i: usize| MAP_MIN + (i as f32 + 0.5) * cell;
     let cell_at = |x: f32| (((x - MAP_MIN) / cell).floor().max(0.0) as usize).min(side - 1);
-    fill_rows(grid, side, |row, cells| {
-        for zone in zones {
-            let Some(height_at) = zone.heights_along(middle(row)) else { continue };
-            let (first, last) = (cell_at(zone.origin_x), cell_at(zone.origin_x + zone.size_x));
-            for (c, cell) in cells.iter_mut().enumerate().take(last + 1).skip(first) {
-                if let Some(height) = height_at(middle(c)) {
-                    set(cell, zone, height);
-                }
+    for zone in zones {
+        let Some(height_at) = zone.heights_along(middle(row)) else { continue };
+        let (first, last) = (cell_at(zone.origin_x), cell_at(zone.origin_x + zone.size_x));
+        for (c, cell) in cells.iter_mut().enumerate().take(last + 1).skip(first) {
+            if let Some(height) = height_at(middle(c)) {
+                set(cell, zone, height);
             }
         }
-    });
+    }
 }
 
 /// The biome at a height.
@@ -210,10 +218,10 @@ type Sea = (f32, f32);
 
 /// The open ocean's shading, on a `SEA_SIDE`-square grid coarser than the picture: how far
 /// each point is from an island's drop-off, and its swells.
-fn open_seas(heights: &[f32]) -> Vec<Sea> {
-    let step = IMAGE_SIDE / SEA_SIDE;
+fn open_seas(zones: &[ZoneTerrain]) -> Vec<Sea> {
     let cell = MAP_SIDE / SEA_SIDE as f32;
-    let shelf: Vec<bool> = (0..SEA_SIDE * SEA_SIDE).map(|i| heights[(i / SEA_SIDE * step + step / 2) * IMAGE_SIDE + i % SEA_SIDE * step + step / 2] > SEA_LEVEL - OPEN_SEA_DEPTH).collect();
+    let mut shelf = vec![false; SEA_SIDE * SEA_SIDE];
+    rasterize(&mut shelf, SEA_SIDE, zones, |cell, _, height| *cell = height > SEA_LEVEL - OPEN_SEA_DEPTH);
     let mut seas: Vec<Sea> = distance_to(&shelf, SEA_SIDE).into_iter().map(|d| ((d * cell).min(ABYSS_METERS * 2.0), 0.0)).collect();
     fill_rows(&mut seas, SEA_SIDE, |row, seas| {
         let r = row as f32 * cell;
@@ -243,25 +251,30 @@ fn land(height: f32, slope: f32, rocky: bool) -> Rgb {
 /// Draws the world, `IMAGE_SIDE` pixels per side with row 0 in the north, and its biomes.
 pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
     let meters = MAP_SIDE / IMAGE_SIDE as f32;
-    // Heights first, row 0 in the south: shading needs each pixel's neighbors.
-    let mut heights = vec![NO_FLOOR; IMAGE_SIDE * IMAGE_SIDE];
-    rasterize(&mut heights, IMAGE_SIDE, zones, |cell, _, height| *cell = height);
-    let mut rocky = vec![false; IMAGE_SIDE * IMAGE_SIDE];
-    rasterize(&mut rocky, IMAGE_SIDE, zones, |cell, zone, _| *cell = zone.rocky);
     let mut biomes = vec![DEEP_SEA; BIOME_SIDE * BIOME_SIDE];
     rasterize(&mut biomes, BIOME_SIDE, zones, |cell, _, height| *cell = biome_of(height, true));
 
-    let seas = open_seas(&heights);
+    let seas = open_seas(zones);
     let sea_columns: Vec<(usize, f32)> = (0..IMAGE_SIDE).map(sea_cell).collect();
-    let inv_two_meters = 1.0 / (2.0 * meters);
-    let height = |c: usize, r: usize| heights[r.min(IMAGE_SIDE - 1) * IMAGE_SIDE + c.min(IMAGE_SIDE - 1)];
+    let per_meter = 1.0 / (2.0 * SLOPE_REACH as f32 * meters);
     let mut image = vec![0u8; IMAGE_SIDE * IMAGE_SIDE * 3];
     fill_rows(&mut image, IMAGE_SIDE * 3, |row_from_north, pixels| {
         let row = IMAGE_SIDE - 1 - row_from_north;
         let (sea_row, down) = sea_cell(row);
         let (top, bottom) = (&seas[sea_row * SEA_SIDE..][..SEA_SIDE], &seas[(sea_row + 1) * SEA_SIDE..][..SEA_SIDE]);
+        // The height of each pixel, whether it's on a rocky island, and the heights of the
+        // rows its slope is taken from. Made row by row: for the whole picture at once they
+        // would take more memory than the picture.
+        let mut ground = vec![(NO_FLOOR, false); IMAGE_SIDE];
+        rasterize_row(&mut ground, row, zones, |cell, zone, height| *cell = (height, zone.rocky));
+        let heights_of = |row: usize| {
+            let mut heights = vec![NO_FLOOR; IMAGE_SIDE];
+            rasterize_row(&mut heights, row, zones, |cell, _, height| *cell = height);
+            heights
+        };
+        let (south, north) = (heights_of(row.saturating_sub(SLOPE_REACH)), heights_of((row + SLOPE_REACH).min(IMAGE_SIDE - 1)));
         for (c, pixel) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let h = height(c, row);
+            let (h, rocky) = ground[c];
             let color = if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
                 let (col, across) = sea_columns[c];
                 let between = |of: fn(&Sea) -> f32| {
@@ -271,12 +284,12 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
                 open_sea(between(|s| s.0), between(|s| s.1))
             } else {
                 // Gradient in meters per meter, for light from the north-west.
-                let dx = (height(c + 1, row) - height(c.saturating_sub(1), row)) * inv_two_meters;
-                let dz = (height(c, row + 1) - height(c, row.saturating_sub(1))) * inv_two_meters;
+                let dx = (ground[(c + SLOPE_REACH).min(IMAGE_SIDE - 1)].0 - ground[c.saturating_sub(SLOPE_REACH)].0) * per_meter;
+                let dz = (north[c] - south[c]) * per_meter;
                 let light = (1.0 + (-dx + dz) * 0.35).clamp(0.7, 1.25);
                 if h > SEA_LEVEL {
                     let slope = (dx * dx + dz * dz).sqrt();
-                    land(h - SEA_LEVEL, slope, rocky[row * IMAGE_SIDE + c]).map(|v| v * light)
+                    land(h - SEA_LEVEL, slope, rocky).map(|v| v * light)
                 } else {
                     // The sea floor shows through shallow water only.
                     let depth = SEA_LEVEL - h;
@@ -352,6 +365,40 @@ mod tests {
         assert_eq!(biome_of(-90.0, true), DEEP_SEA);
     }
 
+    /// `cargo test --release -p game-maps-agent -- --ignored --nocapture times_a_stranded_deep_world`
+    /// The checksum says whether the picture is still the same.
+    #[test]
+    #[ignore = "a benchmark"]
+    fn times_a_stranded_deep_world() {
+        // As many zones as the game has, each an island with hills rising from the drop-off.
+        let zones: Vec<ZoneTerrain> = (0..49)
+            .map(|i| {
+                let hill = |c: usize, r: usize| {
+                    let (x, z) = (c as f32 / 128.0 - 1.0, r as f32 / 128.0 - 1.0);
+                    let bumps = (x * 9.0 + i as f32).sin() * (z * 7.0).cos() * 0.06;
+                    (0.8 - (x * x + z * z) * 0.8 + bumps).clamp(0.0, 1.0)
+                };
+                ZoneTerrain {
+                    origin_x: -2300.0 + (i % 7) as f32 * 700.3,
+                    origin_z: -2300.0 + (i / 7) as f32 * 700.3,
+                    size_x: 250.0,
+                    size_z: 250.0,
+                    base_y: -100.0,
+                    scale_y: 150.0,
+                    resolution: 257,
+                    heights: (0..257 * 257).map(|s| hill(s % 257, s / 257)).collect(),
+                    rocky: i % 5 == 0,
+                }
+            })
+            .collect();
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            let terrain = draw(&zones);
+            let took = started.elapsed();
+            println!("drawn in {:.0} ms, checksum {:x}", took.as_secs_f64() * 1000.0, crate::rows::checksum(&terrain));
+        }
+    }
+
     #[test]
     fn draws_islands_north_up() {
         // An island in the north-east corner of the map, the rest open sea.
@@ -363,7 +410,7 @@ mod tests {
         let sw = pixel(5, IMAGE_SIDE - 5);
         assert!(sw[2] > sw[0], "the south-west is sea: {sw:?}");
         // The sea darkens away from the island.
-        let near = pixel(IMAGE_SIDE - 150, 150);
+        let near = pixel(IMAGE_SIDE - 300, 300);
         assert!(near[2] > sw[2] + 30, "near the island the sea is lighter: {near:?} against {sw:?}");
         // Biomes run from the south.
         assert_eq!(terrain.biomes[0], DEEP_SEA);

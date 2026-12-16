@@ -27,8 +27,8 @@
         "url": "tiles/{z}/{x}/{y}.jpg",
         "tileSize": 256,
         "minNativeZoom": 3,
-        "maxNativeZoom": 7,
-        "maxZoom": 11
+        "maxNativeZoom": 8,
+        "maxZoom": 10
       },
       "projection": {
         "east": "x",
@@ -58,6 +58,7 @@
       "color": "#e53935",
       "icon": "builtin:skull",
       "shape": "shield",
+      "size": "large",
       "visible": true
     },
     {
@@ -66,6 +67,7 @@
       "color": "#2e9e4f",
       "icon": "builtin:trade",
       "shape": "hexagon",
+      "size": "large",
       "visible": true
     },
     {
@@ -74,6 +76,7 @@
       "color": "#8e24aa",
       "icon": "builtin:cave",
       "shape": "square",
+      "size": "large",
       "visible": true,
       "visitInside": true
     },
@@ -140,6 +143,7 @@
       "color": "#d9804a",
       "icon": "builtin:nut",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -149,6 +153,7 @@
       "color": "#b0bec5",
       "icon": "builtin:cylinder",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -158,6 +163,7 @@
       "color": "#e0e0e0",
       "icon": "builtin:gem",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -167,6 +173,7 @@
       "color": "#5e35b1",
       "icon": "builtin:diamond",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -176,6 +183,7 @@
       "color": "#ff5722",
       "icon": "builtin:flame",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -186,6 +194,7 @@
       "color": "#8d6e63",
       "icon": "builtin:box",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -196,6 +205,7 @@
       "color": "#ffca28",
       "icon": "builtin:hexagon",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -206,6 +216,7 @@
       "color": "#d81b60",
       "icon": "builtin:grape",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -216,6 +227,7 @@
       "color": "#ffb300",
       "icon": "builtin:mushroom",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -226,6 +238,7 @@
       "color": "#7cb342",
       "icon": "builtin:leaf",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -236,6 +249,7 @@
       "color": "#c0a062",
       "icon": "builtin:wheat",
       "shape": "circle",
+      "size": "small",
       "visible": true,
       "remembered": true
     },
@@ -274,6 +288,7 @@
       "color": "#78909c",
       "icon": "builtin:map",
       "shape": "square",
+      "size": "small",
       "visible": false
     }
   ],

@@ -11,9 +11,11 @@ export type Connection =
   /** In the game, not connected to us. */
   | 'not-connected'
 
-/** How the app is connected to `player`, matched on the name both report. */
-export function connectionOf(player: Pick<RemotePlayer, 'name'>, peers: Peer[]): Connection {
-  const peer = peers.find((p) => p.name === player.name)
+/** The copy of the app `player` runs, matched on the name both report. */
+export const peerOf = (player: Pick<RemotePlayer, 'name'>, peers: Peer[]): Peer | undefined => peers.find((p) => p.name === player.name)
+
+/** How the app is connected to a player, by their copy of it. */
+export function connectionOf(peer: Peer | undefined): Connection {
   if (!peer) return 'not-connected'
   return peer.ready ? 'connected' : 'outdated'
 }

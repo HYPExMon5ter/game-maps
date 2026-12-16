@@ -4,7 +4,7 @@ import type { FilterSet } from '../lib/filterSets'
 import { GAME_MARKERS_CATEGORY } from '../lib/game'
 import { withKindIcons } from '../lib/kindIcons'
 import { pinById } from '../lib/lookup'
-import { isCategoryVisible, isItemVisible, isPinVisible, onlyFilters, withCategories, withItem, type FilterItem, type Filters, type OnlyFilter } from '../lib/filters'
+import { isCategoryVisible, isItemVisible, isPinVisible, isSection, onlyFilters, withCategories, withItem, withSection, type FilterItem, type FilterRow, type Filters, type FilterSection, type OnlyFilter } from '../lib/filters'
 import type { GameDefinition, GameMap, Pin } from '../lib/game'
 import type { LinkStatus, OverlayMode, PathInfo, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
 import type { PinTimers } from '../lib/timers'
@@ -107,6 +107,8 @@ interface AppState {
   worldMapReady: boolean
   /** Inventory pictures for the current game's discoveries, shared by its worlds. */
   worldIcons?: Record<string, string>
+  /** Pictures of the game's creatures (see `loadCreatureIcons`). */
+  creatureIcons?: Record<string, string>
   /** Bumped when a generated world's map files change. */
   worldMapVersion: number
   /** How many teleports "teleport back" can undo. */
@@ -143,6 +145,7 @@ interface AppState {
   /** A generated world's map files changed; `tiles` if not only its pins did. */
   setWorldMap(pins: Pin[], tiles: boolean): void
   setWorldIcons(gameId: string, icons: Record<string, string>): void
+  setCreatureIcons(gameId: string, icons: Record<string, string>): void
   setWorldIndex(index: WorldIndex): void
   setBackSteps(steps: number): void
   setRoute(route: PathInfo | null): void
@@ -157,8 +160,9 @@ interface AppState {
   setFriendPins(pins: Pin[]): void
   setMapView(view: SavedMapView): void
   toggleItem(item: FilterItem): void
+  setSectionVisible(section: FilterSection, visible: boolean): void
   setCategoriesVisible(ids: string[], visible: boolean): void
-  showOnly(item: Pick<FilterItem, 'key' | 'label'>): void
+  showOnly(row: FilterRow): void
   showAllAgain(): void
   toggleGroupOpen(id: string): void
   setAllCategories(visible: boolean): void
@@ -221,7 +225,7 @@ export const useStore = create<AppState>((set) => ({
     set({
       game, travelPrompt: null, map: game.maps[0] ?? null,
       gamePins: game.worldMaps ? withKindIcons(game.id, gamePins) : gamePins,
-      worldIcons: undefined, worldMapReady,
+      worldIcons: undefined, creatureIcons: undefined, worldMapReady,
       user, world, worldIndex, route: null, ...session,
     }),
   setWorld: (world, worldIndex, user, session, worldPins) =>
@@ -243,6 +247,7 @@ export const useStore = create<AppState>((set) => ({
     if (s.game?.id !== gameId || !s.game.worldMaps) return s
     return { worldIcons, gamePins: withKindIcons(gameId, s.gamePins, worldIcons) }
   }),
+  setCreatureIcons: (gameId, creatureIcons) => set((s) => (s.game?.id === gameId ? { creatureIcons } : s)),
   setWorldIndex: (worldIndex) => set({ worldIndex }),
   setBackSteps: (backSteps) => set({ backSteps }),
   setRoute: (route) => set({ route }),
@@ -263,12 +268,14 @@ export const useStore = create<AppState>((set) => ({
       const filters = s.user.only?.before ?? s.user
       return { user: { ...s.user, ...withItem(filters, item.key, !isItemVisible(item, filters)), only: null } }
     }),
+  setSectionVisible: (section, visible) => set((s) => ({ user: { ...s.user, ...withSection(s.user.only?.before ?? s.user, section, visible), only: null } })),
   setCategoriesVisible: (ids, visible) => set((s) => ({ user: { ...s.user, ...withCategories(s.user.only?.before ?? s.user, ids, visible), only: null } })),
-  showOnly: ({ key, label }) =>
+  showOnly: (row) =>
     set((s) => {
+      const { key, label } = row
       if (!s.game) return {}
       const before: Filters = s.user.only?.before ?? { hiddenCategories: s.user.hiddenCategories, shownCategories: s.user.shownCategories }
-      const filters = onlyFilters(s.game.categories, key)
+      const filters = onlyFilters(s.game.categories, isSection(row) ? row.keys : [key])
       // Keep a matching card, never a different location over the results.
       // Tracking is independent of the selection and stays active.
       const pin = s.selectedPinId ? pinById(selectAllPins(s), s.selectedPinId) : undefined
@@ -368,3 +375,7 @@ export function selectAllPins(s: Pick<AppState, 'gamePins' | 'user' | 'friendPin
 }
 
 let mergedPins: { game: Pin[]; custom: Pin[]; friends: Pin[]; all: Pin[] } | null = null
+
+/** The picture of a player's character or of a companion (see `Mover.character`). */
+export const selectPortrait = (character: string | null | undefined) => (s: AppState): string | undefined =>
+  character ? (s.game?.playerIcons?.[character] ?? s.creatureIcons?.[character]) : undefined

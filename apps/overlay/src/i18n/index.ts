@@ -1,6 +1,7 @@
 import { createInstance } from 'i18next'
 import { useSyncExternalStore } from 'react'
 import { isBuiltin, type BuiltinLanguage, type Language } from './languages'
+import terms from './terms.json'
 
 type Messages = Record<string, string>
 
@@ -20,6 +21,8 @@ const catalogs: Record<BuiltinLanguage, () => Promise<Messages>> = {
 }
 /** Every catalog has the same message ids. English has no file, so it borrows another's. */
 const messageIds = (base: BuiltinLanguage) => catalogs[base === 'en' ? 'ru' : base]()
+/** Names one game translates its own way, or that mean something else there. */
+const gameTerms: Record<string, Partial<Record<BuiltinLanguage, Messages>>> = terms
 
 // Fills in the values of a message. The catalogs stay here, where plain lookups are quicker.
 const engine = createInstance()
@@ -30,6 +33,9 @@ export const MAX_LANGUAGE_BYTES = 1024 * 1024
 let custom: LanguagePack | null = null
 let selected: Language = 'en'
 let current: Messages = {}
+let termsGame: string | null = null
+/** The shown game's own words in this language. */
+let own: Messages | undefined
 /** The latest choice, shown once its catalog is here. */
 let wanted: { language: Language; pack: LanguagePack | null } = { language: 'en', pack: null }
 let revision = 0
@@ -60,8 +66,21 @@ export async function selectLanguage(language: Language | null, pack: LanguagePa
   const locale = activeLocale()
   nameOrder = new Intl.Collator(locale, { numeric: true }).compare
   if (typeof document !== 'undefined') document.documentElement.lang = locale
+  changed()
+}
+
+function changed() {
+  own = ownTerms()
   revision++
   for (const listen of listeners) listen()
+}
+
+const ownTerms = () => termsGame === null ? undefined : gameTerms[termsGame]?.[activeLocale()]
+
+/** The game whose own words come first from now on. */
+export function selectGameTerms(gameId: string | null) {
+  termsGame = gameId
+  if (ownTerms() !== own) changed()
 }
 
 type Values = Record<string, string | number>
@@ -69,7 +88,8 @@ type Values = Record<string, string | number>
 /** English is the stable message id and fallback. Player-provided values are data,
  * never i18next options or HTML. Plain lookups also serve high-volume map labels. */
 export function t(key: string, values?: Values): string {
-  const messages = selected === 'custom' && custom && Object.hasOwn(custom.messages, key) ? custom.messages : current
+  const messages = selected === 'custom' && custom && Object.hasOwn(custom.messages, key) ? custom.messages
+    : own && Object.hasOwn(own, key) ? own : current
   const text = Object.hasOwn(messages, key) ? messages[key] : key
   if (!values) return text
   return engine.services.interpolator.interpolate(text, values, activeLocale(), {})

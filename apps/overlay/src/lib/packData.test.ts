@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { filterGroups } from './filters'
-import { loadGame, withFriendsCategory, withIconAliases, type GameDefinition, type Pin } from './game'
+import { loadCreatureIcons, loadGame, withFriendsCategory, withIconAliases, type GameDefinition, type Pin } from './game'
 import { glyphUrl } from './glyphs'
-import { KIND_ICONS, withKindIcons, worldIcon } from './kindIcons'
+import { KIND_ICONS, withKindIcons, packPicture } from './kindIcons'
 import { toLngLat, toWorld } from './projection'
 import { languageTemplate } from '../i18n'
 import { EMPTY_SESSION, EMPTY_USER_DATA, useStore } from '../state/store'
@@ -58,6 +58,27 @@ describe('map pack loading', () => {
   })
 })
 
+describe('creature pictures', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('come from the pack, and older packs have none', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ Deer: 'game:creature-Deer', 7: 'game:card-Aphid', Bat: 'game:../bat', Fox: 'user:fox.png' }))
+    expect(await loadCreatureIcons('sons-of-the-forest')).toEqual({ Deer: 'game:creature-Deer', 7: 'game:card-Aphid' })
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }))
+    expect(await loadCreatureIcons('sons-of-the-forest')).toEqual({})
+  })
+
+  it('are left alone by ones that arrive for the game shown before', () => {
+    const game = Object.values(definitions).find((g) => g.id === 'valheim')!
+    const { setGame, setCreatureIcons } = useStore.getState()
+    setGame(game, [], EMPTY_USER_DATA, DEFAULT_WORLD_INFO, EMPTY_INDEX, EMPTY_SESSION, true)
+    const icons = { enemy_deer: 'game:creature-Deer' }
+    setCreatureIcons('valheim', icons)
+    setCreatureIcons('sons-of-the-forest', {})
+    expect(useStore.getState().creatureIcons).toBe(icons)
+  })
+})
+
 describe('generated world art', () => {
   const discovery = (name: string, icon?: string): Pin => ({
     id: name, name, category: 'berries', icon, position: { x: 1, y: 2, z: 3 }, layer: 'surface',
@@ -91,7 +112,7 @@ describe('generated world art', () => {
 
   it('rejects paths and values that would coerce to a valid inventory icon', () => {
     for (const icon of [null, ['game:item-berry'], {}, 'game:item-../path', 'user:file.png', 'builtin:map']) {
-      expect(worldIcon(icon)).toBe(false)
+      expect(packPicture(icon)).toBe(false)
     }
   })
 
@@ -116,7 +137,7 @@ describe.each(Object.entries(definitions).map(([path, game]) => [game.id, game, 
     }
     add(game.bagName)
     add(game.checklistName)
-    for (const item of [...game.categories, ...game.maps, ...(game.biomes ?? []), ...(game.groups ?? [])]) add(item.name)
+    for (const item of [...game.categories, ...game.maps, ...(game.biomes ?? []), ...(game.groups ?? []), ...game.categories.flatMap((c) => c.kindGroups ?? [])]) add(item.name)
     for (const entry of game.checklist ?? []) {
       add(entry.name)
       add(entry.note)
@@ -147,6 +168,8 @@ describe.each(Object.entries(definitions).map(([path, game]) => [game.id, game, 
     for (const category of game.categories.filter((c) => c.split)) {
       const items = groups.flatMap((g) => g.items).filter((item) => item.category === category && item.total)
       const icons = items.map((item) => item.icon ?? category.icon)
+      const kinds = (category.kindGroups ?? []).flatMap((g) => g.kinds)
+      expect(kinds.filter((kind) => !items.some((item) => item.label === kind)), category.name).toEqual([])
       expect(new Set(icons).size, category.name).toBe(items.length)
     }
   })

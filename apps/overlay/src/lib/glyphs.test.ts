@@ -199,7 +199,10 @@ describe('glyphs', () => {
   })
 })
 
-describe.each(GAMES.map((g) => [g.id, g] as const))('%s badges', (_, definition) => {
+/** Categories the game's own map draws in one colour, told apart by their symbol alone. */
+const SAME_COLOR_IN_GAME: Record<string, string[]> = { 'grounded-2': ['mixr'] }
+
+describe.each(GAMES.map((g) => [g.id, g] as const))('%s badges', (gameId, definition) => {
   const categories: Category[] = withFriendsCategory(definition).categories
 
   it('only uses symbols that exist', () => {
@@ -211,7 +214,8 @@ describe.each(GAMES.map((g) => [g.id, g] as const))('%s badges', (_, definition)
   })
 
   it('tells every category apart by color and by symbol', () => {
-    expect(new Set(categories.map((c) => c.color)).size).toBe(categories.length)
+    const colored = categories.filter((c) => !SAME_COLOR_IN_GAME[gameId]?.includes(c.id))
+    expect(new Set(colored.map((c) => c.color)).size).toBe(colored.length)
     expect(new Set(categories.map((c) => c.icon)).size).toBe(categories.length)
   })
 })

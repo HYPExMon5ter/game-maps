@@ -16,6 +16,8 @@ export interface SharedTarget {
   layer: WorldLayer
   /** The map pin, when it's one every copy of the game's map has. */
   pinId?: string
+  /** The height isn't known: teleports go to the ground there. */
+  snapToGround?: boolean
 }
 
 /** A custom pin its owner shares with the group. */
@@ -32,9 +34,12 @@ export interface SharedPin {
 }
 
 export type SyncMessage =
-  | { type: 'hello'; version: number; name: string | null; host?: boolean }
+  /** `player`: the same for this person in every session. `teleports`: understands `teleport`. */
+  | { type: 'hello'; version: number; name: string | null; host?: boolean; player?: string; teleports?: boolean }
   /** "Track this with me." */
   | { type: 'track'; target: SharedTarget }
+  /** "Come here": to `target`, or with `toSender` to wherever the sender is by then. */
+  | { type: 'teleport'; target: SharedTarget; toSender?: boolean }
   /** A spot to look at, shown briefly. */
   | { type: 'ping'; position: Vec3; layer: WorldLayer }
   /** The sender's shared pins, all of them (replaces what was sent before). */
@@ -53,6 +58,7 @@ export type Location = [string, string, string, number, number, number]
 export const MAX_LOCATIONS = 20000
 
 const MAX_TEXT = 2000
+const MAX_PLAYER_ID = 64
 export const MAX_PINS = 500
 const MAX_FOUND = 5000
 /** Base64 of the largest fog bitmap (see `lib/fog`). */
@@ -65,11 +71,22 @@ export function parseMessage(data: unknown): SyncMessage | null {
   switch (data.type) {
     case 'hello':
       return typeof data.version === 'number' && (data.name === null || isText(data.name))
-        ? { type: 'hello', version: data.version, name: data.name as string | null, host: data.host === true }
+        ? {
+            type: 'hello',
+            version: data.version,
+            name: data.name as string | null,
+            host: data.host === true,
+            ...(isText(data.player) && data.player && data.player.length <= MAX_PLAYER_ID && { player: data.player }),
+            ...(data.teleports === true && { teleports: true }),
+          }
         : null
     case 'track': {
       const target = parseTarget(data.target)
       return target ? { type: 'track', target } : null
+    }
+    case 'teleport': {
+      const target = parseTarget(data.target)
+      return target ? { type: 'teleport', target, ...(data.toSender === true && { toSender: true }) } : null
     }
     case 'ping':
       return isVec3(data.position) && isLayer(data.layer) ? { type: 'ping', position: data.position, layer: data.layer } : null
@@ -92,7 +109,7 @@ export function parseMessage(data: unknown): SyncMessage | null {
 function parseTarget(t: unknown): SharedTarget | null {
   if (!isObject(t) || !isText(t.name) || !isVec3(t.position) || !isLayer(t.layer)) return null
   if (t.pinId !== undefined && !isText(t.pinId)) return null
-  return { name: t.name, position: t.position, layer: t.layer, ...(t.pinId !== undefined && { pinId: t.pinId as string }) }
+  return { name: t.name, position: t.position, layer: t.layer, ...(t.pinId !== undefined && { pinId: t.pinId as string }), ...(t.snapToGround === true && { snapToGround: true }) }
 }
 
 function isLocation(l: unknown): l is Location {

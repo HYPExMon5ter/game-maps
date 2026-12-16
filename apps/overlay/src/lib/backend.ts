@@ -33,6 +33,7 @@ export interface ActionKeys {
   quick_mark: Hotkey | null
   nearest_unfound: Hotkey | null
   accept_request: Hotkey | null
+  dismiss_request: Hotkey | null
 }
 
 export interface AppSettings {

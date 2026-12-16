@@ -6,6 +6,7 @@
 //! the spots a trader could be at once it's placed).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use image::{ExtendedColorType, ImageBuffer, RgbImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
 use crate::files::{swap_into_place, write_atomic};
 use crate::link::{AgentLink, LoadedWorld};
@@ -35,10 +37,9 @@ const JPEG_QUALITY: u8 = 88;
 /// The whole map is this tile (see `projection` in the game's `game.json`).
 const BASE_ZOOM: u32 = 3;
 const BASE_TILE: u32 = 3;
-/// Zoom levels below the base; the deepest is 16 tiles across, 2x the game's texture.
-const LEVELS: u32 = 5;
-/// Written last, so a folder without it has no finished tiles.
-const DONE_FILE: &str = "done";
+/// Written last, so a folder without it has no finished tiles. It gets a new name when the
+/// agent draws worlds in a new way: a map from before is then made again when its world loads.
+const DONE_FILE: &str = "done-2";
 
 #[derive(Clone, Serialize)]
 struct Ready {
@@ -360,38 +361,37 @@ async fn refresh(app: &AppHandle, dir: &Path, agent_world: &str) -> Result<bool,
 fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
     let started = std::time::Instant::now();
     let raw = dir.join("terrain.rgb");
-    let bytes = std::fs::read(&raw).map_err(|e| format!("could not read the terrain: {e}"))?;
-    let terrain: RgbImage = ImageBuffer::from_raw(size, size, bytes).ok_or("the terrain has the wrong size")?;
+    let unread = |e: std::io::Error| format!("could not read the terrain: {e}");
+    // The deepest level shows the terrain at its own size, each one above it at half that.
+    let across = size.div_ceil(TILE_SIZE).next_power_of_two();
+    let side = across * TILE_SIZE;
+    let terrain: Box<dyn Read + Send> = if side == size {
+        Box::new(std::fs::File::open(&raw).map_err(unread)?)
+    } else {
+        let image: RgbImage = ImageBuffer::from_raw(size, size, std::fs::read(&raw).map_err(unread)?).ok_or("the terrain has the wrong size")?;
+        Box::new(Cursor::new(imageops::resize(&image, side, side, FilterType::CatmullRom).into_raw()))
+    };
     let tiles = dir.join("tiles");
     let staging = dir.join("tiles.staging");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
 
-    // Deepest first: each level below the terrain's own size is the one before it halved.
-    let mut halved: Option<RgbImage> = None;
-    for level in (0..LEVELS).rev() {
-        let across = 1u32 << level;
-        let side = TILE_SIZE * across;
-        let zoom = BASE_ZOOM + level;
-        if side == size {
-            halved = None;
-            write_level(&staging, zoom, across, |column, row, tile| copy_tile(&terrain, column, row, tile))?;
-        } else if side == size * 2 {
-            // Every tile straight from its part of the terrain, instead of by way of an
-            // image of the whole level (48 MB for Valheim's).
-            write_level(&staging, zoom, across, |column, row, tile| double_tile(&terrain, column, row, tile))?;
-        } else {
-            let from = halved.as_ref().unwrap_or(&terrain);
-            let image = if side * 2 == from.width() {
-                halve(from)
-            } else {
-                let filter = if side > from.width() { FilterType::CatmullRom } else { FilterType::Triangle };
-                imageops::resize(from, side, side, filter)
-            };
-            write_level(&staging, zoom, across, |column, row, tile| copy_tile(&image, column, row, tile))?;
-            halved = Some(image);
+    // The player has just spawned in this world: half the cores, and only when the game
+    // doesn't want them.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)))
+        .start_handler(|_| unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    pool.install(|| {
+        let mut halved = cut_level(&staging, across, terrain)?;
+        for level in (0..across.ilog2()).rev() {
+            halved = cut_level(&staging, 1 << level, halved.as_slice())?;
         }
-    }
+        Ok::<(), String>(())
+    })?;
     std::fs::write(staging.join(DONE_FILE), []).map_err(|e| e.to_string())?;
     swap_into_place(&staging, &tiles).map_err(|e| format!("could not put the tiles in place: {e}"))?;
     let _ = std::fs::remove_file(raw);
@@ -403,91 +403,43 @@ fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
 const TILE_ROW: usize = TILE_SIZE as usize * 3;
 const TILE_BYTES: usize = TILE_SIZE as usize * TILE_ROW;
 
-/// Writes the level at `zoom`, `across` tiles per side, across worker threads. `draw` fills
-/// in the tile at a column and row. The first failure stops the rest.
-fn write_level(tiles: &Path, zoom: u32, across: u32, draw: impl Fn(u32, u32, &mut [u8]) + Sync) -> Result<(), String> {
+/// Writes the level that's `across` tiles per side from its `picture`, and returns that at
+/// half its size for the level above. The first failure stops the rest.
+///
+/// A row of tiles at a time: the deepest level's whole picture is 200 MB, beside a game.
+fn cut_level(tiles: &Path, across: u32, mut picture: impl Read) -> Result<Vec<u8>, String> {
+    let zoom = BASE_ZOOM + across.ilog2();
     let first = BASE_TILE * across;
     let columns: Vec<PathBuf> = (0..across).map(|column| tiles.join(zoom.to_string()).join((first + column).to_string())).collect();
     for folder in &columns {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
-    // In order of rows, as the image is in memory.
-    (0..across * across).into_par_iter().try_for_each_init(
-        || (vec![0u8; TILE_BYTES], Vec::new()),
-        |(tile, jpeg), index| {
-            let (row, column) = (index / across, index % across);
-            draw(column, row, tile);
-            jpeg.clear();
-            JpegEncoder::new_with_quality(&mut *jpeg, JPEG_QUALITY).encode(tile, TILE_SIZE, TILE_SIZE, ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
-            std::fs::write(columns[column as usize].join(format!("{}.jpg", first + row)), jpeg).map_err(|e| e.to_string())
-        },
-    )
+    let stride = across as usize * TILE_ROW;
+    let mut strip = vec![0u8; across as usize * TILE_BYTES];
+    let mut halved = vec![0u8; across as usize * strip.len() / 4];
+    for (row, halved) in halved.chunks_exact_mut(strip.len() / 4).enumerate() {
+        picture.read_exact(&mut strip).map_err(|e| format!("could not read the terrain: {e}"))?;
+        let file = format!("{}.jpg", first as usize + row);
+        columns.par_iter().enumerate().try_for_each_init(
+            || (vec![0u8; TILE_BYTES], Vec::new()),
+            |(tile, jpeg), (column, folder)| {
+                for (out, line) in tile.chunks_exact_mut(TILE_ROW).zip(strip.chunks_exact(stride)) {
+                    out.copy_from_slice(&line[column * TILE_ROW..][..TILE_ROW]);
+                }
+                jpeg.clear();
+                JpegEncoder::new_with_quality(&mut *jpeg, JPEG_QUALITY).encode(tile, TILE_SIZE, TILE_SIZE, ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+                std::fs::write(folder.join(&file), jpeg).map_err(|e| e.to_string())
+            },
+        )?;
+        halve(&strip, stride, halved);
+    }
+    Ok(halved)
 }
 
-/// The tile at a column and row of `image`.
-fn copy_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
-    let stride = image.width() as usize * 3;
-    let start = row as usize * TILE_SIZE as usize * stride + column as usize * TILE_ROW;
-    for (y, out) in tile.as_chunks_mut::<TILE_ROW>().0.iter_mut().enumerate() {
-        out.copy_from_slice(&image.as_raw()[start + y * stride..][..TILE_ROW]);
-    }
-}
-
-/// Catmull-Rom weights (in 128ths) of the four pixels around a spot a quarter of a pixel
-/// past the second one. Doubling an image only ever needs these, forwards and backwards.
-const QUARTER: [i32; 4] = [-9, 111, 29, -3];
-
-/// The tile at a column and row of `image` at twice its size.
-fn double_tile(image: &RgbImage, column: u32, row: u32, tile: &mut [u8]) {
-    const HALF: usize = TILE_SIZE as usize / 2;
-    /// Rows of the image a tile is made from: its own, and two more on each side.
-    const ROWS: usize = HALF + 4;
-    let (width, height) = (image.width() as usize, image.height() as usize);
-    let raw = image.as_raw();
-    let (left, top) = (column as usize * HALF, row as usize * HALF);
-    // Each pixel of the tile sits a quarter of a pixel before or after the middle of one of
-    // the image's: an even one between it and the one before, an odd one and the one after.
-    let weights = |at: usize| if at.is_multiple_of(2) { (at / 2, [QUARTER[3], QUARTER[2], QUARTER[1], QUARTER[0]]) } else { (at / 2 + 1, QUARTER) };
-
-    // Along the rows first, in 128ths.
-    let mut wide = vec![[0i32; 3]; ROWS * TILE_SIZE as usize];
-    for (y, out) in wide.as_chunks_mut::<{ TILE_SIZE as usize }>().0.iter_mut().enumerate() {
-        let line = &raw[(top + y).saturating_sub(2).min(height - 1) * width * 3..][..width * 3];
-        // With two more on each side too, so the edges of the image need no care below.
-        let mut pixels = [[0i32; 3]; ROWS];
-        for (x, pixel) in pixels.iter_mut().enumerate() {
-            let at = (left + x).saturating_sub(2).min(width - 1) * 3;
-            *pixel = [i32::from(line[at]), i32::from(line[at + 1]), i32::from(line[at + 2])];
-        }
-        for (x, out) in out.iter_mut().enumerate() {
-            let (from, w) = weights(x);
-            let p = &pixels[from..from + 4];
-            for c in 0..3 {
-                out[c] = p[0][c] * w[0] + p[1][c] * w[1] + p[2][c] * w[2] + p[3][c] * w[3];
-            }
-        }
-    }
-    // Then down the columns.
-    for (y, out) in tile.as_chunks_mut::<TILE_ROW>().0.iter_mut().enumerate() {
-        let (from, w) = weights(y);
-        let line = |i: usize| &wide[(from + i) * TILE_SIZE as usize..][..TILE_SIZE as usize];
-        let (a, b, c, d) = (line(0), line(1), line(2), line(3));
-        for (x, out) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            for i in 0..3 {
-                let sum = a[x][i] * w[0] + b[x][i] * w[1] + c[x][i] * w[2] + d[x][i] * w[3];
-                out[i] = ((sum + (1 << 13)) >> 14).clamp(0, 255) as u8;
-            }
-        }
-    }
-}
-
-/// `image` at half its size, each pixel the average of the four it covers.
-fn halve(image: &RgbImage) -> RgbImage {
-    let (width, height) = (image.width() / 2, image.height() / 2);
-    let stride = image.width() as usize * 3;
-    let mut out = vec![0u8; width as usize * height as usize * 3];
-    out.par_chunks_exact_mut(width as usize * 3).enumerate().for_each(|(y, out)| {
-        let rows = &image.as_raw()[y * 2 * stride..][..stride * 2];
+/// An image (`stride` bytes per row) at half its size, each pixel the average of the four it
+/// covers.
+fn halve(image: &[u8], stride: usize, out: &mut [u8]) {
+    out.par_chunks_exact_mut(stride / 2).zip(image.par_chunks_exact(stride * 2)).for_each(|(out, rows)| {
         let (upper, lower) = rows.split_at(stride);
         for ((out, a), b) in out.as_chunks_mut::<3>().0.iter_mut().zip(upper.as_chunks::<6>().0).zip(lower.as_chunks::<6>().0) {
             for c in 0..3 {
@@ -496,7 +448,6 @@ fn halve(image: &RgbImage) -> RgbImage {
             }
         }
     });
-    RgbImage::from_raw(width, height, out).expect("as many bytes as pixels")
 }
 
 #[cfg(test)]
@@ -569,38 +520,10 @@ mod tests {
     }
 
     #[test]
-    fn doubled_tiles_match_a_doubled_image() {
-        let terrain = noise(512);
-        let whole = imageops::resize(&terrain, 1024, 1024, FilterType::CatmullRom);
-        let mut tile = vec![0u8; TILE_BYTES];
-        for (column, row) in [(0, 0), (1, 2), (2, 1), (3, 3)] {
-            double_tile(&terrain, column, row, &mut tile);
-            let (left, top) = (column * TILE_SIZE, row * TILE_SIZE);
-            for (i, got) in tile.as_chunks::<3>().0.iter().enumerate() {
-                let (x, y) = (left + i as u32 % TILE_SIZE, top + i as u32 / TILE_SIZE);
-                // The image's own edges, where there's nothing to look past, are handled differently.
-                if [x, y].iter().any(|&at| !(4..1020).contains(&at)) {
-                    continue;
-                }
-                let want = whole.get_pixel(x, y).0;
-                assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1), "{got:?} instead of {want:?} at {x}, {y}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_flat_map_stays_flat_up_to_its_edges() {
-        let terrain = RgbImage::from_pixel(256, 256, image::Rgb([7, 130, 255]));
-        let mut tile = vec![0u8; TILE_BYTES];
-        double_tile(&terrain, 0, 1, &mut tile);
-        assert!(tile.as_chunks::<3>().0.iter().all(|p| *p == [7, 130, 255]));
-        assert!(halve(&terrain).pixels().all(|p| p.0 == [7, 130, 255]));
-    }
-
-    #[test]
     fn halving_averages_each_four_pixels() {
-        let image = RgbImage::from_raw(2, 2, vec![0, 10, 255, 1, 20, 255, 1, 30, 255, 1, 41, 254]).unwrap();
-        assert_eq!(halve(&image).as_raw(), &[1, 25, 255]);
+        let mut pixel = [0; 3];
+        halve(&[0, 10, 255, 1, 20, 255, 1, 30, 255, 1, 41, 254], 6, &mut pixel);
+        assert_eq!(pixel, [1, 25, 255]);
     }
 
     #[test]
@@ -636,10 +559,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("game-maps-tiles-bench-{}", std::process::id()));
         for _ in 0..3 {
             std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("terrain.rgb"), noise(2048).as_raw()).unwrap();
+            std::fs::write(dir.join("terrain.rgb"), noise(8192).as_raw()).unwrap();
             let started = Instant::now();
-            build_tiles(&dir, 2048).unwrap();
-            println!("341 tiles in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
+            build_tiles(&dir, 8192).unwrap();
+            println!("1365 tiles in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             std::fs::remove_dir_all(&dir).unwrap();
         }
     }
@@ -650,23 +573,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let size = 512u32;
-        // The north half is white, the south half black.
-        let mut bytes = vec![0u8; (size * size * 3) as usize];
-        bytes[..(size * size * 3 / 2) as usize].fill(255);
-        std::fs::write(dir.join("terrain.rgb"), bytes).unwrap();
+        // Red in the north half, green in the west half.
+        let terrain = RgbImage::from_fn(size, size, |x, y| image::Rgb([if y < size / 2 { 255 } else { 0 }, if x < size / 2 { 255 } else { 0 }, 0]));
+        std::fs::write(dir.join("terrain.rgb"), terrain.as_raw()).unwrap();
 
         build_tiles(&dir, size).unwrap();
 
         let tiles = dir.join("tiles");
         assert!(tiles.join(DONE_FILE).is_file());
         assert!(!dir.join("terrain.rgb").exists());
-        assert!(tiles.join("3/3/3.jpg").is_file());
-        // The deepest level starts at tile (3 * 16, 3 * 16).
-        let north = image::open(tiles.join("7/48/48.jpg")).unwrap().to_rgb8();
-        let south = image::open(tiles.join("7/48/63.jpg")).unwrap().to_rgb8();
-        assert!(north.get_pixel(5, 5).0[0] > 200);
-        assert!(south.get_pixel(5, 5).0[0] < 50);
-        assert_eq!(std::fs::read_dir(tiles.join("7")).unwrap().count(), 16);
+        let is = |tile: &str, x: u32, y: u32, north: bool, west: bool| {
+            let [red, green, _] = image::open(tiles.join(tile)).unwrap().to_rgb8().get_pixel(x, y).0;
+            assert!((red > 200) == north && (green > 200) == west, "{tile} at {x}, {y}: {red} {green}");
+        };
+        // The deepest level starts at tile (3 * 2, 3 * 2), and is the terrain at its own size.
+        is("4/6/6.jpg", 5, 5, true, true);
+        is("4/7/6.jpg", 5, 5, true, false);
+        is("4/6/7.jpg", 5, 5, false, true);
+        is("4/7/7.jpg", 5, 5, false, false);
+        // All of them, in the one above.
+        is("3/3/3.jpg", 50, 50, true, true);
+        is("3/3/3.jpg", 200, 50, true, false);
+        is("3/3/3.jpg", 50, 200, false, true);
+        assert_eq!(std::fs::read_dir(tiles.join("4")).unwrap().count(), 2);
+        assert!(!tiles.join("5").exists());
+
+        // A size no level has is enlarged to the next one that does.
+        std::fs::write(dir.join("terrain.rgb"), vec![90u8; 300 * 300 * 3]).unwrap();
+        build_tiles(&dir, 300).unwrap();
+        assert!(tiles.join("4/7/7.jpg").is_file() && !tiles.join("5").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

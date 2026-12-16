@@ -3,6 +3,7 @@
 // the underground 3D view. Every part is optional; a map pack without it has no 3D.
 
 import { ASSET_BASE } from './game'
+import type { ObjectsInfo } from './objects3d'
 import type { Projection } from './projection'
 import type { Vec3 } from './protocol'
 
@@ -29,8 +30,18 @@ export interface MeshInfo {
   water?: string
 }
 
+/** The bare ground that the map's models stand on (see `objects3d.ts`). */
+export interface GroundInfo {
+  terrain: TerrainInfo
+  /** What's laid over it, in place of the map's own imagery. */
+  pictures: { url: string; tileSize: number; minNativeZoom: number; maxNativeZoom: number }
+}
+
 export interface Map3D {
+  /** The ground with everything on it, as high as a fall from the sky would end. */
   terrain?: TerrainInfo
+  ground?: GroundInfo
+  objects?: ObjectsInfo
   meshes: MeshInfo[]
 }
 
@@ -49,7 +60,7 @@ export async function load3d(gameId: string, mapId: string): Promise<Map3D | nul
       .then((d) => {
         const out: Record<string, Map3D> = {}
         if (d?.version !== 1) return out
-        for (const [id, m] of Object.entries(d.maps ?? {})) out[id] = { terrain: m.terrain, meshes: m.meshes ?? [] }
+        for (const [id, m] of Object.entries(d.maps ?? {})) out[id] = { terrain: m.terrain, ground: m.ground, objects: m.objects, meshes: m.meshes ?? [] }
         return out
       })
       .catch(() => ({}))

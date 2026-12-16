@@ -1,6 +1,5 @@
-//! What players placed in the world. Flags and similar markers are `Buoy` objects, found
-//! with one object search every few seconds (no list of them exists; `IsAI` ones are the
-//! game's own location flags). Map marks, drawn on the game's map:
+//! What players placed in the world. Flags and similar markers are `Buoy` objects, which no
+//! list of the game's has (see `networked`); `IsAI` ones are the game's own location flags. Map marks, drawn on the game's map:
 //! `Global.code.uiCompass.get_MapMarks()`, a Fusion `NetworkDictionary<long,
 //! MapMarkNetworkStruct>`. It's a generic struct, so it's walked through its own
 //! enumerator: the methods are found on the closed types of the live values.
@@ -10,6 +9,7 @@ use std::ffi::c_void;
 use game_maps_protocol::{GamePin, Marker, MarkerKind};
 use unity_runtime::{read_string, Class, Field, ManagedObject, Method, Runtime, Unity, Vector3};
 
+use super::networked::Networked;
 use super::LateMethod;
 use crate::provider::to_proto;
 
@@ -106,13 +106,13 @@ impl Flags {
         })
     }
 
-    /// Flags and markers players placed.
+    /// Flags and markers players placed in the world `player` is in.
     ///
     /// # Safety
-    /// Must run on the game's main thread.
-    pub unsafe fn read(&self, rt: &Runtime, unity: &Unity) -> Result<Vec<Marker>, String> {
+    /// Must run on the game's main thread; `player` must be null or a networked object.
+    pub unsafe fn read(&self, rt: &Runtime, unity: &Unity, networked: &Networked, player: *mut ManagedObject) -> Vec<Marker> {
         let mut flags = Vec::new();
-        for buoy in unity.find_objects(rt, self.class, false).map_err(|e| e.to_string())? {
+        for buoy in networked.all(rt, unity, player, self.class) {
             if self.skipped.contains(&self.marker_type.get::<i32>(buoy)) || rt.invoke(&self.is_ai, buoy, &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(true) {
                 continue;
             }
@@ -130,7 +130,7 @@ impl Flags {
                 break;
             }
         }
-        Ok(flags)
+        flags
     }
 }
 

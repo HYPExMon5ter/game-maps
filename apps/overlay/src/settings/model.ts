@@ -72,6 +72,13 @@ export interface GameSettings {
   deathMarker: boolean
 }
 
+/** Someone the player always accepts requests from: who their app says they are, and the
+ * name they last had in a game. */
+export interface TrustedPlayer {
+  id: string
+  name: string
+}
+
 /** One-time messages already dealt with. */
 export interface Onboarding {
   /** Chose how to play (see `lib/playStyle`). */
@@ -124,6 +131,8 @@ export interface Settings {
   fogHidePins: boolean
   /** Fog of war: how far around the player the map is revealed, in meters. */
   fogRadius: number
+  /** Friends whose track requests and teleports go ahead without asking (see `lib/sync/trust`). */
+  trustedPlayers: TrustedPlayer[]
   hud: HudSettings
   /** Per game, by game id; missing values use `DEFAULT_GAME_SETTINGS`. */
   games: Record<string, Partial<GameSettings>>
@@ -182,6 +191,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fogHideMap: true,
   fogHidePins: true,
   fogRadius: 100,
+  trustedPlayers: [],
   hud: { minimap: false, anchor: { x: 1, y: 0 }, width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
 }

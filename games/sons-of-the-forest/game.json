@@ -26,7 +26,7 @@
         "tileSize": 256,
         "minNativeZoom": 3,
         "maxNativeZoom": 8,
-        "maxZoom": 11
+        "maxZoom": 10
       },
       "projection": {
         "east": "x",
@@ -46,7 +46,7 @@
           "tileSize": 256,
           "minNativeZoom": 3,
           "maxNativeZoom": 8,
-          "maxZoom": 11
+          "maxZoom": 10
         }
       }
     }
@@ -106,6 +106,7 @@
       "color": "#9c4dcc",
       "icon": "builtin:cave",
       "shape": "hexagon",
+      "size": "large",
       "visible": true,
       "entrance": true
     },
@@ -116,6 +117,7 @@
       "color": "#00acc1",
       "icon": "builtin:bunker",
       "shape": "square",
+      "size": "large",
       "visible": true,
       "entrance": true
     },
@@ -188,6 +190,7 @@
       "name": "Ammo & Explosives",
       "color": "#827717",
       "icon": "builtin:ammo",
+      "size": "small",
       "visible": true,
       "autoFound": true
     },
@@ -214,6 +217,7 @@
       "name": "Food & Medicine",
       "color": "#43a047",
       "icon": "builtin:food",
+      "size": "small",
       "visible": false,
       "autoFound": true
     },
@@ -223,6 +227,7 @@
       "name": "Crafting Materials",
       "color": "#90a4ae",
       "icon": "builtin:layers",
+      "size": "small",
       "visible": false,
       "autoFound": true
     },

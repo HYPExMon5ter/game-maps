@@ -9,7 +9,8 @@
     "x": -3309.14,
     "y": -18.53,
     "z": -4189.47
-   }
+   },
+   "icon": "game:creature-AngelComb_Adult_01_IconBake"
   },
   {
    "id": "angel-comb-29109ad02c",
@@ -19,7 +20,8 @@
     "x": -3447.48,
     "y": -579.76,
     "z": -4480.28
-   }
+   },
+   "icon": "game:creature-AngelComb_Adult_01_IconBake"
   },
   {
    "id": "angel-comb-6bb5c202c5",
@@ -29,7 +31,8 @@
     "x": -1656.64,
     "y": -428.61,
     "z": -4334.91
-   }
+   },
+   "icon": "game:creature-AngelComb_Adult_01_IconBake"
   },
   {
    "id": "angel-comb-723eeba2da",
@@ -39,7 +42,8 @@
     "x": -3309.48,
     "y": -8.56,
     "z": -4188.56
-   }
+   },
+   "icon": "game:creature-AngelComb_Adult_01_IconBake"
   },
   {
    "id": "angel-comb-931025fdae",
@@ -49,7 +53,8 @@
     "x": -3539.08,
     "y": -60.18,
     "z": -4234.63
-   }
+   },
+   "icon": "game:creature-AngelComb_Adult_01_IconBake"
   },
   {
    "id": "anomaly-5637df1252",
@@ -33153,7 +33158,8 @@
     "x": -2774.6,
     "y": -506.59,
     "z": -3236.47
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "great-jaw-5a67b5ae46",
@@ -33163,7 +33169,8 @@
     "x": -2790.18,
     "y": -505.24,
     "z": -3141.8
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "great-jaw-64de0d5656",
@@ -33173,7 +33180,8 @@
     "x": -2881.53,
     "y": -419.84,
     "z": -3482.85
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "great-jaw-9ceeab5691",
@@ -33183,7 +33191,8 @@
     "x": -2843.76,
     "y": -474.48,
     "z": -3214.36
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "great-jaw-b7a4968a1f",
@@ -33193,7 +33202,8 @@
     "x": -2885.39,
     "y": -503.59,
     "z": -3158.02
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "great-jaw-eb628874dc",
@@ -33203,7 +33213,8 @@
     "x": -3454.03,
     "y": -99.15,
     "z": -4659.12
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "great-jaw-fa592c8956",
@@ -33213,7 +33224,8 @@
     "x": -3016.09,
     "y": -398.84,
     "z": -3315.76
-   }
+   },
+   "icon": "game:creature-Clamthulu_01"
   },
   {
    "id": "leviathan-22dbd72779",
@@ -33223,7 +33235,8 @@
     "x": -3113.7,
     "y": -264.2,
     "z": -3282.9
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-4afc6ecdd1",
@@ -33233,7 +33246,8 @@
     "x": -2499.1,
     "y": -355.3,
     "z": -3156.8
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-4cf80f8419",
@@ -33243,7 +33257,8 @@
     "x": -3168.1,
     "y": -228.7,
     "z": -3305.1
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-afdb34d83c",
@@ -33253,7 +33268,8 @@
     "x": -2822.5,
     "y": -343.4,
     "z": -3441.8
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-d5eb9558e4",
@@ -33263,7 +33279,8 @@
     "x": -3138.7,
     "y": -262.9,
     "z": -3548.7
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-e5075a813b",
@@ -33273,7 +33290,8 @@
     "x": -2791.6,
     "y": -345.9,
     "z": -3206.6
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-e5532ec4ed",
@@ -33283,7 +33301,8 @@
     "x": -2724.6,
     "y": -311.2,
     "z": -3051.8
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "leviathan-966f501d9e",
@@ -33293,7 +33312,8 @@
     "x": -1955.4,
     "y": -666.44,
     "z": -3219.61
-   }
+   },
+   "icon": "game:creature-UI_Icon_Creatures_CollectorLeviathan"
   },
   {
    "id": "lifepod-f0751d7f3d",

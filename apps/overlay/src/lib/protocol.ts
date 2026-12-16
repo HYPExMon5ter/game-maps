@@ -31,6 +31,8 @@ export interface LocalPlayer {
   camera?: CameraView | null
   /** sRGB color assigned by the game. */
   color?: [number, number, number] | null
+  /** Which of the game's characters they are (a key of `GameDefinition.playerIcons`). */
+  character?: string | null
 }
 
 /** A walking route from the game's navigation mesh (or the app's cave grids). */
@@ -78,6 +80,7 @@ export interface RemotePlayer {
   id: string
   name: string
   color: [number, number, number] | null
+  character?: string | null
   position: Vec3
   forward: Vec3 | null
 }
@@ -225,10 +228,13 @@ export interface Creature {
   kind: CreatureKind
   /** The game's type name (e.g. "Fingers", "Deer"). */
   name: string
+  /** What it is in any language, if its name is in the game's: either is its key in the
+   * pack's `icons/creatures.json`. */
+  species?: string | null
   position: Vec3
 }
 
-export type HotkeyAction = 'toggle_map' | 'zoom_in' | 'zoom_out' | 'teleport_back' | 'quick_mark' | 'nearest_unfound' | 'accept_request'
+export type HotkeyAction = 'toggle_map' | 'zoom_in' | 'zoom_out' | 'teleport_back' | 'quick_mark' | 'nearest_unfound' | 'accept_request' | 'dismiss_request'
 
 export interface Hotkey {
   action: HotkeyAction

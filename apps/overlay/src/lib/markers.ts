@@ -4,7 +4,7 @@
 
 import { t } from '../i18n'
 import { searchTerm } from '../i18n/search'
-import { flagSymbol, type MarkerArt, type Pin } from './game'
+import { iconStyle, type BadgeShape, type MarkerArt, type Pin } from './game'
 import type { Marker, Vec3 } from './protocol'
 
 /** Icon of pings that come from the game (see the Valheim provider). */
@@ -66,20 +66,33 @@ export function markerIcon(m: Pick<Marker, 'icon'>): string {
   return m.icon.includes(':') ? m.icon : `game:${m.icon}`
 }
 
-/** Resolve artwork only when the game supplied a choice and this pack knows it. */
-export function markerLook(m: Pick<Marker, 'icon' | 'appearance'>, art?: MarkerArt) {
+export interface MarkerLook {
+  icon: string
+  color: string
+  shape?: BadgeShape
+}
+
+/** What the game draws for a marker whose own symbol this pack doesn't have. */
+const DEFAULT_FLAG = 'T_UI_Flag_Map_Default'
+/** Players' waypoints: their face in a drop of their colour. */
+const WAYPOINT_GROUP = 'PlayerWaypoint'
+
+/** A marker's symbol and colour in the game, when it says and this pack has the symbol. */
+export function markerLook(m: Pick<Marker, 'icon' | 'appearance'>, art?: MarkerArt): MarkerLook {
   const a = m.appearance
   const icon = markerIcon(m)
   const fallback = { icon, color: '#475569' }
   if (!a) return fallback
-  const brush = art?.flags[a.group]?.[a.variant]
+  const brushes = art?.flags[a.group]
+  const brush = brushes?.[a.variant] ?? brushes?.find((b) => b === DEFAULT_FLAG)
   const flag = brush && `game:${brush}`
   const choice = art?.palette[a.color_variant]
   const shade = choice && /^#[0-9a-f]{6}$/i.test(choice) ? choice : undefined
   // Direct FColor is more specific than a palette slot. No guessed variant
   // offsets or reconstruction from the user-entered label.
   const color = a.color ? '#' + a.color.map((v) => v.toString(16).padStart(2, '0')).join('') : shade
-  return flag && flagSymbol(flag) ? { icon: flag, color: color ?? '#ffffff' } : { icon, color: color ?? fallback.color }
+  if (!flag || iconStyle(flag) === 'glyph') return { icon, color: color ?? fallback.color }
+  return { icon: flag, color: color ?? '#ffffff', ...(a.group === WAYPOINT_GROUP && { shape: 'waypoint' as const }) }
 }
 
 /** Display name for a GPS icon, e.g. `GolfCartIcon` -> `Golf Cart`. */

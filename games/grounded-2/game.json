@@ -32,7 +32,7 @@
         "tileSize": 256,
         "minNativeZoom": 3,
         "maxNativeZoom": 8,
-        "maxZoom": 11
+        "maxZoom": 10
       },
       "projection": {
         "east": "x",
@@ -56,29 +56,35 @@
     { "id": "creatures", "name": "Creatures", "categories": ["boss"] }
   ],
   "categories": [
-    { "id": "landmark", "name": "Landmarks", "color": "#fbc02d", "icon": "builtin:map", "shape": "square", "visible": true, "visitInside": true },
-    { "id": "outpost", "name": "Ranger Outposts", "color": "#43a047", "icon": "builtin:radio", "shape": "hexagon", "visible": true },
-    { "id": "lab", "name": "Labs", "color": "#26c6da", "icon": "builtin:research", "shape": "hexagon", "visible": true },
-    { "id": "mixr", "name": "MIX.R", "color": "#e53935", "icon": "builtin:hazard", "shape": "shield", "visible": true },
-    { "id": "teleporter", "name": "Teleporters", "color": "#7e57c2", "icon": "builtin:layers", "shape": "hexagon", "visible": true },
+    { "id": "landmark", "name": "Landmarks", "color": "#eab942", "icon": "builtin:map", "shape": "square", "visible": true, "visitInside": true },
+    { "id": "outpost", "name": "Ranger Outposts", "color": "#af7de4", "icon": "builtin:radio", "shape": "hexagon", "size": "large", "visible": true },
+    { "id": "lab", "name": "Labs", "color": "#e25b4f", "icon": "builtin:research", "shape": "hexagon", "size": "large", "visible": true },
+    { "id": "mixr", "name": "MIX.R", "color": "#eab942", "icon": "builtin:hazard", "shape": "shield", "size": "large", "visible": true },
+    { "id": "teleporter", "name": "Teleporters", "color": "#26c6da", "icon": "builtin:layers", "shape": "hexagon", "visible": true },
     { "id": "burgl", "name": "BURG.L Stations", "color": "#ff7043", "icon": "builtin:bot", "visible": true },
-    { "id": "analyzer", "name": "Resource Analyzers", "color": "#58b5a0", "icon": "builtin:microscope", "visible": false },
-    { "id": "comm-array", "name": "Comm Arrays", "color": "#78909c", "icon": "builtin:satellite", "visible": false },
-    { "id": "disk", "name": "Optical Disks", "color": "#ab47bc", "icon": "builtin:disc", "shape": "diamond", "visible": true, "autoFound": true },
-    { "id": "note", "name": "Notes & Audio Logs", "color": "#90caf9", "icon": "builtin:book", "visible": true, "autoFound": true },
+    { "id": "analyzer", "name": "Resource Analyzers", "color": "#58b5a0", "icon": "builtin:microscope", "size": "small", "visible": false },
+    { "id": "comm-array", "name": "Comm Arrays", "color": "#78909c", "icon": "builtin:satellite", "size": "small", "visible": false },
+    { "id": "disk", "name": "Optical Disks", "color": "#3f6fe0", "icon": "builtin:disc", "shape": "diamond", "visible": true, "autoFound": true },
+    { "id": "note", "name": "Notes & Audio Logs", "color": "#90caf9", "icon": "builtin:book", "size": "small", "visible": true, "autoFound": true },
     { "id": "key", "name": "Keys & Key Items", "color": "#ffd54f", "icon": "builtin:key", "shape": "diamond", "visible": true, "autoFound": true },
     { "id": "recipe", "name": "Recipes & Figurines", "color": "#4db6ac", "icon": "builtin:blueprint", "visible": true, "autoFound": true },
-    { "id": "science", "name": "Raw Science", "color": "#66bb6a", "icon": "builtin:atom", "visible": true, "autoFound": true },
+    { "id": "science", "name": "Raw Science", "color": "#9b5cf0", "icon": "builtin:atom", "size": "small", "visible": true, "autoFound": true },
     { "id": "paint", "name": "Paint", "color": "#ec407a", "icon": "builtin:palette", "visible": true, "autoFound": true },
-    { "id": "orc", "name": "O.R.C. Receivers", "color": "#ef5350", "icon": "builtin:cpu", "visible": true, "autoFound": true },
+    { "id": "orc", "name": "O.R.C. Receivers", "color": "#c084fc", "icon": "builtin:cpu", "visible": true, "autoFound": true },
     { "id": "upgrade", "name": "Upgrade Shards", "color": "#b0bec5", "icon": "builtin:gem", "visible": true, "autoFound": true, "split": true },
     { "id": "unique", "name": "Unique Gear", "color": "#ffa726", "icon": "builtin:sword", "shape": "shield", "visible": true, "autoFound": true, "split": true },
-    { "id": "cache", "name": "Loot Bags", "color": "#a1887f", "icon": "builtin:backpack", "visible": false },
-    { "id": "body", "name": "Scientist Remains", "color": "#8d6e63", "icon": "builtin:skull", "visible": false },
-    { "id": "resource", "name": "Resource Nodes", "color": "#9ccc65", "icon": "builtin:pickaxe", "visible": false, "split": true },
-    { "id": "milk", "name": "Milk Nuggets", "color": "#eceff1", "icon": "builtin:milk", "shape": "diamond", "visible": true, "autoFound": true },
-    { "id": "dig", "name": "Buried Items", "color": "#795548", "icon": "builtin:shovel", "visible": false },
-    { "id": "egg", "name": "Buggy Eggs", "color": "#fff176", "icon": "builtin:egg", "visible": false, "split": true },
-    { "id": "boss", "name": "Bosses & Named Creatures", "color": "#c62828", "icon": "builtin:bug", "shape": "shield", "visible": true }
+    { "id": "cache", "name": "Loot Bags", "color": "#a1887f", "icon": "builtin:backpack", "size": "small", "visible": false },
+    { "id": "body", "name": "Scientist Remains", "color": "#8d6e63", "icon": "builtin:skull", "size": "small", "visible": false },
+    { "id": "resource", "name": "Resource Nodes", "color": "#9ccc65", "icon": "builtin:pickaxe", "size": "small", "visible": false, "split": true,
+      "kindGroups": [
+        { "name": "Minerals & Stone", "kinds": ["Brittle Quartzite Shard", "Sturdy Quartzite Shard", "Supreme Quartzite Shard", "Brittle Marble Shard", "Sturdy Marble Shard", "Supreme Marble Shard", "Brittle Bismuth Shard", "Sturdy Bismuth Shard", "Supreme Bismuth Shard", "Phantom Quartz Shard", "EverChar Coal Chunk", "Gunpowder Clump", "Salt Shard", "Clay", "Rust", "Pebblet"] },
+        { "name": "Plants & Fibers", "kinds": ["Pond Moss", "Dandelion Tuft", "Pine Needle", "Horsetail Stem", "Wooden Splinter", "Acorn Top", "Spiky Bur", "Pinecone Piece", "Pollen", "Fertilizer", "Gloom Chunk", "Spew Spore Chunk", "Lingonberry Chunk", "Blueberry Chunk", "Carrot Frond", "Potato Eye", "Pumpkin Seed", "Milkweed Chunk", "Milkweed Tuft", "Cattail Fluff", "Flower Petal", "Lint"] },
+        { "name": "Creature Materials", "kinds": ["Web Fiber", "Chrysalis Hide", "Pupa Hide", "Grub Hide", "Wasp Paper", "Wax", "Koi Fish Scale", "Snake Scale", "Sunken Bone", "Crow Feather Piece", "Toenail"] },
+        { "name": "Food & Candy", "kinds": ["Purple Jelly Chunk", "Sour Lump", "Spicy Shard", "Mint Shard", "Gum Nugget", "Chocolate Chunk", "Potato Bits", "Carrot Bits", "Pumpkin Bits", "Fresh Apple Bits", "Fresh Cookie Sandwich Bits", "Fresh Donut Chunk", "Fresh Billy Hog Bite"] }
+      ] },
+    { "id": "milk", "name": "Milk Molars", "color": "#eceff1", "icon": "builtin:milk", "shape": "diamond", "visible": true, "autoFound": true, "split": true },
+    { "id": "dig", "name": "Buried Items", "color": "#795548", "icon": "builtin:shovel", "size": "small", "visible": false },
+    { "id": "egg", "name": "Buggy Eggs", "color": "#fff176", "icon": "builtin:egg", "size": "small", "visible": false, "split": true },
+    { "id": "boss", "name": "Bosses & Named Creatures", "color": "#c62828", "icon": "builtin:bug", "shape": "shield", "size": "large", "visible": true }
   ]
 }

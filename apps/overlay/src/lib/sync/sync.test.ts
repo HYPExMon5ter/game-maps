@@ -1,13 +1,17 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { selectLanguage } from '../../i18n'
 import { pinDescription, pinName } from '../../i18n/pins'
 import { withGameSettings } from '../../settings/model'
 import { useSettings } from '../../settings/store'
 import { EMPTY_USER_DATA, useStore } from '../../state/store'
-import type { GameDefinition, Pin } from '../game'
+import { teleportToLive, teleportToPin } from '../actions'
+import type { GameDefinition, GameMap, Pin } from '../game'
 import type { SyncMessage } from './messages'
 import type { SyncRoom } from './room'
-import { acceptLatestRequest, acceptRequest, announce, attachRoom, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, sharedTargetName, shareTrack, takeHeldProgress, useSyncStore } from './sync'
+import { acceptLatestRequest, acceptRequest, announce, attachRoom, bringToMe, dismissLatestRequest, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, sharedTargetName, shareTeleport, shareTrack, takeHeldProgress, TELEPORT_COUNTDOWN_MS, useSyncStore } from './sync'
+import { setTrusted } from './trust'
+
+vi.mock('../actions', async (original) => ({ ...(await original<typeof import('../actions')>()), teleportToPin: vi.fn(), teleportToLive: vi.fn() }))
 
 const at = { x: 1, y: 2, z: 3 }
 
@@ -81,11 +85,11 @@ describe('sync', () => {
       const [friend] = useStore.getState().friendPins
       expect(pinName(friend)).toBe('Base')
       expect(pinDescription(friend)).toBe('Автор метки — Base\nTrack')
-      expect(sharedTargetName(target)).toBe('Кусочек сосновой шишки')
+      expect(sharedTargetName(target)).toBe('Кусок шишки')
       expect(sharedTargetName({ ...target, pinId: 'absent' })).toBe('Pinecone Piece')
       handlers.onMessage('p1', { type: 'track', target })
       expect(acceptLatestRequest()).toBe(true)
-      expect(useSyncStore.getState().notices.at(-1)?.text).toContain('Кусочек сосновой шишки')
+      expect(useSyncStore.getState().notices.at(-1)?.text).toContain('Кусок шишки')
       await selectLanguage('en')
       expect(pinDescription(friend)).toBe('Shared by Base\nTrack')
     } finally {
@@ -207,12 +211,137 @@ describe('sync', () => {
   })
 })
 
+describe('teleporting each other', () => {
+  const target = { name: 'Shovel', position: at, layer: 'surface' } as const
+  let sent: ReturnType<typeof fakeRoom>['sent']
+  const requests = () => useSyncStore.getState().requests
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(teleportToPin).mockClear()
+    vi.mocked(teleportToLive).mockClear()
+    const fake = fakeRoom()
+    sent = fake.sent
+    useSyncStore.setState({ requests: [], pings: [], notices: [], report: null })
+    attachRoom(fake.room, 'lobby:1')
+    const local = { position: at, layer: 'surface' }
+    useStore.setState({
+      tracked: null,
+      travelPrompt: null,
+      game: { id: 'grounded-2', categories: [] } as unknown as GameDefinition,
+      status: { state: 'connected', game_id: 'grounded-2', capabilities: { teleport: true } } as never,
+      snapshot: { local, others: [{ id: 'live-ana', name: 'Ana', position: at }] } as never,
+    })
+    useSettings.getState().setUi({ teleport: true, trustedPlayers: [] })
+    handlers.onPeerJoin('p1')
+    handlers.onMessage('p1', { type: 'hello', version: 1, name: 'Ana', player: 'ana-id', teleports: true })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    useStore.setState({ game: null, map: null, status: null, snapshot: null })
+    useSettings.getState().setUi({ trustedPlayers: [] })
+  })
+
+  it('asks first, and waits for the answer', () => {
+    handlers.onMessage('p1', { type: 'teleport', target })
+    vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS * 2)
+    expect(teleportToPin).not.toHaveBeenCalled()
+    expect(requests()).toMatchObject([{ kind: 'teleport', from: 'Ana' }])
+    expect(requests()[0].goesAt).toBeUndefined()
+    acceptLatestRequest()
+    expect(teleportToPin).toHaveBeenCalledTimes(1)
+    expect(requests()).toEqual([])
+  })
+
+  it('counts down when it comes from someone always accepted', () => {
+    setTrusted({ id: 'ana-id', name: 'Ana' }, true)
+    handlers.onMessage('p1', { type: 'teleport', target, toSender: true })
+    vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS - 1)
+    expect(teleportToLive).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    // To where Ana is by now, not where Ana was on asking.
+    expect(teleportToLive).toHaveBeenCalledWith('live-ana', 'Ana')
+    expect(requests()).toEqual([])
+  })
+
+  it('goes once when told to go now', () => {
+    setTrusted({ id: 'ana-id', name: 'Ana' }, true)
+    handlers.onMessage('p1', { type: 'teleport', target })
+    acceptLatestRequest()
+    vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS)
+    expect(teleportToPin).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the countdown with the cancel key, whatever was asked since', () => {
+    setTrusted({ id: 'ana-id', name: 'Ana' }, true)
+    handlers.onMessage('p1', { type: 'teleport', target })
+    ready('p2', 'Bo')
+    handlers.onMessage('p2', { type: 'track', target })
+    dismissLatestRequest()
+    vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS)
+    expect(teleportToPin).not.toHaveBeenCalled()
+    expect(requests()).toMatchObject([{ kind: 'track', from: 'Bo' }])
+  })
+
+  it('can be cancelled, and does not outlive the session', () => {
+    setTrusted({ id: 'ana-id', name: 'Ana' }, true)
+    handlers.onMessage('p1', { type: 'teleport', target })
+    expect(dismissLatestRequest()).toBe(true)
+    handlers.onMessage('p1', { type: 'teleport', target })
+    attachRoom(fakeRoom().room, 'lobby:2')
+    vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS)
+    expect(teleportToPin).not.toHaveBeenCalled()
+    expect(requests()).toEqual([])
+  })
+
+  it('asks before going somewhere dangerous, whoever sends it', () => {
+    setTrusted({ id: 'ana-id', name: 'Ana' }, true)
+    const area = { name: 'Abyss', minEast: 0, maxEast: 10, minNorth: 0, maxNorth: 10, travelWarning: 'Deadly' }
+    useStore.setState({
+      map: { projection: { east: 'x', north: 'z', up: 'y' }, areas: [area] } as unknown as GameMap,
+      snapshot: { local: { position: { x: 50, y: 0, z: 50 }, layer: 'surface' }, others: [] } as never,
+    })
+    handlers.onMessage('p1', { type: 'teleport', target })
+    expect(requests()[0].goesAt).toBeUndefined()
+  })
+
+  it('says so instead of asking when this player cannot teleport', () => {
+    useSettings.getState().setUi({ teleport: false })
+    handlers.onMessage('p1', { type: 'teleport', target })
+    expect(requests()).toEqual([])
+    expect(useSyncStore.getState().notices.at(-1)?.kind).toBe('failed')
+  })
+
+  it('tracks right away for someone always accepted', () => {
+    setTrusted({ id: 'ana-id', name: 'Ana' }, true)
+    handlers.onMessage('p1', { type: 'track', target })
+    expect(requests()).toEqual([])
+    expect(useStore.getState().tracked).toMatchObject({ kind: 'point', name: 'Shovel' })
+  })
+
+  it('does not trust someone else with the same name', () => {
+    setTrusted({ id: 'other-id', name: 'Ana' }, true)
+    handlers.onMessage('p1', { type: 'track', target })
+    expect(requests()).toHaveLength(1)
+  })
+
+  it('asks only players whose app knows how', () => {
+    ready('p2', 'Old')
+    sent.length = 0
+    bringToMe()
+    expect(sent).toMatchObject([{ to: 'p1', message: { type: 'teleport', toSender: true } }])
+    sent.length = 0
+    shareTeleport(target, { peerId: 'p2' })
+    expect(sent).toEqual([])
+  })
+})
+
 describe('hasSyncNotice', () => {
   const target = { name: 'Shovel', position: at, layer: 'surface' } as const
 
   it('is true while a track request or notice waits to be seen', () => {
     expect(hasSyncNotice({ requests: [], notices: [] })).toBe(false)
-    expect(hasSyncNotice({ requests: [{ id: 1, peerId: 'a', from: 'Ana', target, at: 0 }], notices: [] })).toBe(true)
+    expect(hasSyncNotice({ requests: [{ id: 1, kind: 'track', peerId: 'a', from: 'Ana', target, at: 0 }], notices: [] })).toBe(true)
     expect(hasSyncNotice({ requests: [], notices: [{ id: 1, text: 'Hi', kind: 'done', at: 0 }] })).toBe(true)
   })
 })

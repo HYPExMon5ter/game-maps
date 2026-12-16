@@ -2,8 +2,8 @@
 // thing in them ("Ore" into iron, copper...). A filter is a category id, or
 // `<category>/<kind>` for one kind; a kind follows its category until it's set by itself.
 
-import { worldIcon } from './kindIcons'
-import { GAME_MARKERS_CATEGORY, type BadgeShape, type Category, type GameDefinition, type Pin } from './game'
+import { packPicture } from './kindIcons'
+import { FRIENDS_CATEGORY, GAME_MARKERS_CATEGORY, type BadgeShape, type Category, type GameDefinition, type Pin, type PinSize } from './game'
 
 export interface Filters {
   hiddenCategories: string[]
@@ -21,10 +21,30 @@ export interface FilterItem {
   found: number
 }
 
+/** Kinds listed together under a heading of their own: a split category, or part of one. */
+export interface FilterSection {
+  key: string
+  category: Category
+  label: string
+  icon?: string
+  color?: string
+  /** What to set to show or hide it: the whole category where it can, so that kinds
+   * found later follow. */
+  keys: string[]
+  items: FilterItem[]
+  total: number
+  found: number
+}
+
+/** A line of an open group. */
+export type FilterRow = FilterItem | FilterSection
+
 export interface FilterGroup {
   id: string
   name: string
   categories: Category[]
+  rows: FilterRow[]
+  /** Everything in `rows`, without the headings. */
   items: FilterItem[]
   total: number
   found: number
@@ -76,6 +96,20 @@ export function isPinVisible(category: Category | undefined, pin: Pin, filters: 
   return isKeyVisible(kindKey(category, kindOf(category, pin)), category, filters)
 }
 
+/** `isPinVisible` for many pins: goes by the category alone where none of its kinds is set by itself. */
+export function pinFilter(categories: ReadonlyMap<string, Category>, filters: Filters): (pin: Pin) => boolean {
+  const withKinds = new Set([...filters.hiddenCategories, ...filters.shownCategories].flatMap((key) => (key.includes('/') ? [key.split('/')[0]] : [])))
+  const visible = new Map<string, boolean>()
+  return (pin) => {
+    if (withKinds.has(pin.category)) return isPinVisible(categories.get(pin.category), pin, filters)
+    let v = visible.get(pin.category)
+    if (v === undefined) visible.set(pin.category, (v = isCategoryVisible(categories.get(pin.category), filters)))
+    return v
+  }
+}
+
+export const isSection = (row: FilterRow): row is FilterSection => 'items' in row
+
 export function isItemVisible(item: FilterItem, filters: Filters): boolean {
   return isKeyVisible(item.key, item.category, filters)
 }
@@ -92,9 +126,33 @@ export function withCategories({ hiddenCategories, shownCategories }: Filters, i
   return visible ? { hiddenCategories: others(hiddenCategories), shownCategories: [...others(shownCategories), ...ids] } : { hiddenCategories: [...others(hiddenCategories), ...ids], shownCategories: others(shownCategories) }
 }
 
-/** Filters that show `key` and nothing else. */
-export function onlyFilters(categories: Category[], key: string): Filters {
-  return { hiddenCategories: categories.map((c) => c.id).filter((id) => id !== key), shownCategories: [key] }
+/** `filters` with everything under a heading set. */
+export function withSection(filters: Filters, { category, keys }: FilterSection, visible: boolean): Filters {
+  if (keys.includes(category.id)) return withCategories(filters, [category.id], visible)
+  return keys.reduce((next, key) => withItem(next, key, visible), filters)
+}
+
+/** Filters that show `keys` and nothing else. */
+export function onlyFilters(categories: Category[], keys: string[]): Filters {
+  return { hiddenCategories: categories.map((c) => c.id).filter((id) => !keys.includes(id)), shownCategories: keys }
+}
+
+const sum = (items: FilterItem[]) => ({ total: items.reduce((n, i) => n + i.total, 0), found: items.reduce((n, i) => n + i.found, 0) })
+
+/** The lines of one category: itself, or its kinds under their headings. */
+function rowsOf(category: Category, items: FilterItem[]): FilterRow[] {
+  if (items.length === 1) return items
+  const section = (label: string, items: FilterItem[]): FilterRow => items.length === 1 ? items[0] : ({
+    key: `${category.id}#${label}`, category, label, icon: items[0].icon, color: items[0].color, keys: items.map((i) => i.key), items, ...sum(items),
+  })
+  const heading = new Map((category.kindGroups ?? []).flatMap((g) => g.kinds.map((kind) => [kindKey(category, kind), g.name] as const)))
+  const named = (category.kindGroups ?? []).flatMap(({ name }) => {
+    const members = items.filter((item) => heading.get(item.key) === name)
+    return members.length ? [section(name, members)] : []
+  })
+  const rest = items.filter((item) => !heading.has(item.key))
+  if (!named.length) return [{ ...section(category.name, items), icon: undefined, color: undefined, keys: [category.id] }]
+  return rest.length ? [...named, section(category.name, rest)] : named
 }
 
 function itemsOf(category: Category, pins: Pin[], found: ReadonlySet<string>): FilterItem[] {
@@ -112,9 +170,9 @@ function itemsOf(category: Category, pins: Pin[], found: ReadonlySet<string>): F
   const kinds = [...items.values()].sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
   // With nothing in it yet, as in a world that's still being explored, it's one line.
   if (category.split && kinds.length > 0) return kinds
-  // A single resource (e.g. Copper) can supply its inventory picture for the
-  // whole category. Never let the first arbitrary item stand for a mixed group.
-  if (kinds.length && worldIcon(kinds[0].icon) && pins.every((pin) => pin.name === category.name)) return kinds
+  // A picture all its pins share (e.g. Copper's, or a creature's) stands for the whole
+  // category. Never let the first arbitrary item stand for a mixed group.
+  if (kinds.length && packPicture(kinds[0].icon) && pins.every((pin) => pin.icon === kinds[0].icon)) return kinds
   return kinds.length > 0 ? kinds.map((k) => ({ ...k, icon: undefined, color: undefined })) : [{ key: category.id, category, label: category.name, total: 0, found: 0 }]
 }
 
@@ -148,17 +206,38 @@ function groupPins(game: GameDefinition, pins: Pin[], found: ReadonlySet<string>
   if (rest.length) groups.push({ ...OWN_PINS_GROUP, categories: rest })
   return groups.map(({ id, name, categories: ids }) => {
     const members = ids.flatMap((c) => categories.get(c) ?? [])
-    const items = members.flatMap((c) => itemsOf(c, byCategory.get(c.id) ?? [], found))
-    return { id, name, categories: members, items, total: items.reduce((n, i) => n + i.total, 0), found: items.reduce((n, i) => n + i.found, 0) }
+    const rows = members.flatMap((c) => rowsOf(c, itemsOf(c, byCategory.get(c.id) ?? [], found)))
+    const items = rows.flatMap((row) => (isSection(row) ? row.items : row))
+    // A group that is one category has its heading already.
+    const only = rows.length === 1 && isSection(rows[0])
+    return { id, name, categories: members, rows: only ? items : rows, items, ...sum(items) }
   })
+}
+
+/** How a pin is drawn. All that look the same share one, as there are thousands of pins and
+ * about a hundred looks. */
+export interface PinLook {
+  color: string
+  icon: string
+  shape?: BadgeShape
+  /** Multiplies the size the badge has at this zoom. */
+  scale: number
 }
 
 /** A pin as the map draws it. */
 export interface ShownPin {
   pin: Pin
-  color: string
-  icon: string
-  shape?: BadgeShape
+  look: PinLook
+}
+
+const PIN_SCALE: Record<PinSize, number> = { small: 0.74, normal: 1, large: 1.2 }
+const PIN_TIERS: Record<PinSize, number> = { large: 0, normal: 1, small: 2 }
+
+/** Which pins win where badges collide, best (lowest) first: the larger ones, then in the
+ * game's order of categories. */
+export function pinRanks(categories: Category[]): (pin: Pin) => number {
+  const ranks = new Map(categories.map((c, i) => [c.id, PIN_TIERS[c.size ?? 'normal'] * categories.length + i]))
+  return (pin) => (pin.custom || pin.category === FRIENDS_CATEGORY ? -1 : (ranks.get(pin.category) ?? categories.length * 3))
 }
 
 /**
@@ -173,13 +252,28 @@ export function shownPins(
   options: { selected: string | null; tracked?: string | null; showFound: boolean; hiddenByFog?: ((pin: Pin) => boolean) | null },
 ): ShownPin[] {
   const out: ShownPin[] = []
+  const isVisible = pinFilter(categories, filters)
+  const looks = new Map<string, ReturnType<typeof categoryLooks>>()
   for (const pin of pins) {
-    const cat = categories.get(pin.category)
     const selected = pin.id === options.selected || pin.id === options.tracked
-    if (!selected && !isPinVisible(cat, pin, filters)) continue
+    if (!selected && !isVisible(pin)) continue
     if (!selected && !options.showFound && found.has(pin.id)) continue
     if (options.hiddenByFog?.(pin)) continue
-    out.push({ pin, color: pin.color ?? cat?.color ?? '#ffffff', icon: pin.icon ?? cat?.icon ?? 'builtin:pin', shape: cat?.shape })
+    let lookOf = looks.get(pin.category)
+    if (!lookOf) looks.set(pin.category, (lookOf = categoryLooks(categories.get(pin.category))))
+    out.push({ pin, look: lookOf(pin) })
   }
   return out
+}
+
+/** The looks of a category's pins: its own, or with a pin's own colour or icon. */
+function categoryLooks(category: Category | undefined): (pin: Pin) => PinLook {
+  const { color = '#ffffff', icon = 'builtin:pin', shape, size = 'normal' } = category ?? {}
+  const looks = new Map<string, PinLook>()
+  return (pin) => {
+    const key = pin.color ? `${pin.icon}|${pin.color}` : (pin.icon ?? '')
+    let look = looks.get(key)
+    if (!look) looks.set(key, (look = { color: pin.color ?? color, icon: pin.icon ?? icon, shape, scale: PIN_SCALE[size] }))
+    return look
+  }
 }

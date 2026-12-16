@@ -86,6 +86,11 @@ function cloudsFor(grid: Grid): Clouds {
   return made
 }
 
+/** Lets go of the clouds, for when no map shows fog any more. */
+export function dropClouds() {
+  clouds = null
+}
+
 function paintClouds(request: CloudRequest): Promise<Uint8ClampedArray<ArrayBuffer>> {
   return new Promise<Uint8ClampedArray<ArrayBuffer>>((resolve, reject) => {
     const worker = new Worker(new URL('./clouds.worker.ts', import.meta.url), { type: 'module' })

@@ -8,6 +8,7 @@ describe('creatureName', () => {
     expect(creatureName('Fingers')).toBe('Fingers')
     expect(creatureName('John2')).toBe('John 2')
     expect(creatureName('Slug_Deprecated')).toBe('Slug deprecated')
+    expect(creatureName('O.R.C. Red Soldier Ant')).toBe('O.R.C. Red Soldier Ant')
   })
 })
 

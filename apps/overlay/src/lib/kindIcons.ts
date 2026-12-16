@@ -189,9 +189,9 @@ export const KIND_ICONS: Record<string, Record<string, string>> = {
   },
 }
 
-/** Only inventory pictures from this game's pack can override discovery symbols. */
-export function worldIcon(value: unknown): value is string {
-  return typeof value === 'string' && /^game:item-[A-Za-z0-9_-]+$/.test(value)
+/** Only pictures from this game's pack can override symbols: of items, or of creatures. */
+export function packPicture(value: unknown): value is string {
+  return typeof value === 'string' && /^game:(?:item|creature|card)-[A-Za-z0-9_-]+$/.test(value)
 }
 
 const SHARED_ICONS = new Set(['game:AmmoIcon', 'game:MeatBiteIcon'])
@@ -204,9 +204,9 @@ export function withKindIcons(game: string, pins: Pin[], native?: Record<string,
     // Already displayed discoveries may have the fallback or an older version
     // of the inventory picture. Preserve explicit overrides and custom pins.
     if (pin.custom || (pin.icon && !SHARED_ICONS.has(pin.icon) &&
-      !(native && (pin.icon === symbol || worldIcon(pin.icon))))) return pin
+      !(native && (pin.icon === symbol || packPicture(pin.icon))))) return pin
     const item = native && Object.hasOwn(native, pin.name) ? native[pin.name] : null
-    const icon = worldIcon(item) ? item : symbol
-    return icon === pin.icon || (!icon && !worldIcon(pin.icon)) ? pin : { ...pin, icon }
+    const icon = packPicture(item) ? item : symbol
+    return icon === pin.icon || (!icon && !packPicture(pin.icon)) ? pin : { ...pin, icon }
   })
 }

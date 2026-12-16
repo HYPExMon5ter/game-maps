@@ -19,6 +19,7 @@ import type { AgentLog, Corner, Hotkey, HotkeyAction } from '../lib/protocol'
 import { exportPins, importPins, newPinsFrom } from '../lib/pinTransfer'
 import { saveProblemReport } from '../lib/report'
 import { readyPeers, useSyncStore } from '../lib/sync/sync'
+import { setTrusted } from '../lib/sync/trust'
 import { MAX_UI_SCALE, MIN_UI_SCALE, useUiScale } from '../lib/uiScale'
 import { ConnectionCheck } from '../ui/ConnectionCheck'
 import { Button, Segmented, Slider, Toggle } from '../ui/controls'
@@ -598,6 +599,26 @@ function PlayTogether(props: ControlProps) {
   )
 }
 
+/** The players whose requests go ahead without asking, to stop that. */
+function TrustedPlayers({ label, hint }: ControlProps) {
+  const players = useSettings((s) => s.ui.trustedPlayers)
+  return (
+    <div>
+      <Row label={label} hint={hint}>
+        {players.length === 0 && <span className="text-[12px] text-ink-faint">{t('Nobody')}</span>}
+      </Row>
+      {players.map((p) => (
+        <div key={p.id} className="flex items-center gap-2 py-1 pl-1 text-[13px]">
+          <span className="min-w-0 flex-1 truncate">{p.name}</span>
+          <Button onClick={() => setTrusted(p, false)} aria-label={t('Stop accepting requests from {{name}}', { name: p.name })}>
+            {t('Remove')}
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 const useLinkStatus = () => useBackendState(events.status, backend.status)
 
 function Diagnostics({ label }: ControlProps) {
@@ -706,7 +727,8 @@ export const SETTINGS: SettingDef[] = [
   { id: 'back-key', category: 'keys', scope: 'all', label: 'Teleport back', hint: 'Back to where you were before your last teleport; press again to go further back', keywords: 'hotkey keybind undo return', Control: BackKey },
   { id: 'quick-mark-key', category: 'keys', scope: 'all', label: 'Quick mark', hint: 'Drops a pin where you stand, without opening the map', keywords: 'hotkey keybind pin marker', Control: actionKey('quick_mark') },
   { id: 'nearest-key', category: 'keys', scope: 'all', label: 'Track nearest', hint: "Tracks the closest thing you haven't found, in the categories shown on the map", keywords: 'hotkey keybind unfound collectible closest', Control: actionKey('nearest_unfound') },
-  { id: 'accept-key', category: 'keys', scope: 'all', label: 'Accept a track request', hint: "Accepts a friend's request without opening the map", keywords: 'hotkey keybind share friend multiplayer', Control: actionKey('accept_request') },
+  { id: 'accept-key', category: 'keys', scope: 'all', label: 'Accept a request', hint: "Tracks what a friend asked you to, or teleports right away, without opening the map", keywords: 'hotkey keybind share friend multiplayer track teleport now', Control: actionKey('accept_request') },
+  { id: 'dismiss-key', category: 'keys', scope: 'all', label: 'Turn down a request', hint: 'Also cancels a teleport a friend started', keywords: 'hotkey keybind share friend multiplayer cancel ignore teleport', Control: actionKey('dismiss_request') },
   { id: 'zoom-in', category: 'keys', scope: 'all', label: 'Zoom in', hint: 'The open map, or the mini-map while playing', keywords: 'hotkey keybind', Control: zoomKey('zoom_in') },
   { id: 'zoom-out', category: 'keys', scope: 'all', label: 'Zoom out', hint: 'The mouse wheel also zooms the open map', keywords: 'hotkey keybind', Control: zoomKey('zoom_out') },
   { id: 'zoom-reset', category: 'keys', scope: 'all', label: 'Default zoom keys', hint: 'Numpad + and −, and = and −', keywords: 'reset restore hotkey', Control: ResetZoomKeys },
@@ -758,6 +780,7 @@ export const SETTINGS: SettingDef[] = [
 
   { id: 'connection-check', category: 'multiplayer', scope: 'game', label: 'Connection check', hint: "Tests your connection to friends, and what's in the way if you can't reach them", keywords: 'network firewall nat vpn troubleshoot friends cant connect', applies: (ctx) => live(ctx) && ctx.window === 'map', Control: ({ label, hint, ctx }) => <ConnectionCheck label={label} hint={hint} gameId={ctx.game?.id} /> },
   { id: 'share-progress', category: 'multiplayer', scope: 'game', label: 'Share progress', hint: 'Found items and explored areas are shared with friends who also turned this on', keywords: 'found fog explored merge friends', applies: live, Control: gameToggle('shareProgress', 'playTogether') },
+  { id: 'trusted-players', category: 'multiplayer', scope: 'all', label: 'Always accepted', hint: "Requests from these players go ahead without asking. You get 5 seconds to cancel when they teleport you. Turn it on next to a player's name", keywords: 'trust auto accept party friends track teleport requests', Control: TrustedPlayers },
   { id: 'friend-markers', category: 'multiplayer', scope: 'game', label: 'Friends over the game', hint: 'Shows where other players are, with their name and distance', keywords: 'players teammates marker hud', applies: live, Control: gameToggle('friendMarkers') },
   { id: 'share-locations', category: 'multiplayer', scope: 'game', label: 'Share this world with friends', hint: "When you host, friends who join get the world's locations, which the game doesn't give them", keywords: 'host pins locations join', applies: valheim, Control: gameToggle('shareLocations') },
   { id: 'game-map', category: 'multiplayer', scope: 'game', label: "Use the game's own map too", hint: "Sync supported pins, pings and tracked targets. In Grounded 2, a ping moves your shared waypoint.", keywords: 'pin ping marker in-game shared cartography table', applies: (ctx) => !!ctx.game?.gameMap, Control: gameToggle('gameMap') },

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use game_maps_protocol::{CompanionOrderOption, CompanionStat, CompanionStatus, Creature, CreatureKind, Vec3};
-use unreal_runtime::{Args, FString, FVector, Function, Obj, Property, TArray, Unreal};
+use unreal_runtime::{Args, FName, FString, FVector, Function, Obj, Property, TArray, Unreal};
 
 use crate::unreal::{to_proto, UeCx};
 
@@ -103,10 +103,11 @@ impl CreatureMembers {
 /// Reads creatures and the buggy, remembering what doesn't change.
 #[derive(Default)]
 pub struct Creatures {
-    /// Each creature's type name, by LOD actor (looked up once each).
-    names: HashMap<Obj, String>,
-    /// The buggy's own name, by creature.
-    pet_names: HashMap<Obj, String>,
+    /// Each creature's type name and that name's string id, by LOD actor (looked up once each),
+    /// with the actor's own name: another one can be made where a creature was.
+    names: HashMap<Obj, (FName, String, Option<String>)>,
+    /// The buggy's own name, by creature, with the object's name as well.
+    pet_names: HashMap<Obj, (FName, String)>,
     /// Whether a LOD actor class is a creature's, so each class is looked up once.
     creature_classes: HashMap<Obj, bool>,
     /// The player's `TeamComponent` and `PetMasterComponent`, with the character they're of.
@@ -161,15 +162,19 @@ impl Creatures {
                     _ => CreatureKind::Animal,
                 }
             };
-            let name = match self.names.get(&lod) {
-                Some(n) => n.clone(),
+            let object = ue.object_name(lod);
+            let (name, species) = match self.names.get(&lod).filter(|(of, ..)| *of == object) {
+                Some((_, name, species)) => (name.clone(), species.clone()),
                 None => {
-                    let n = cx.call_get::<[i32; 4]>(lod, &m.type_name).and_then(|[t, id, ..]| cx.loc_text(t, id)).unwrap_or_default();
-                    self.names.insert(lod, n.clone());
-                    n
+                    let (name, species) = match cx.call_get::<[i32; 4]>(lod, &m.type_name) {
+                        Some([table, id, ..]) => (cx.loc_text(table, id).unwrap_or_default(), Some(id.to_string())),
+                        None => Default::default(),
+                    };
+                    self.names.insert(lod, (object, name.clone(), species.clone()));
+                    (name, species)
                 }
             };
-            out.push(Creature { id: format!("{lod:x}"), kind, name, position });
+            out.push(Creature { id: format!("{lod:x}"), kind, name, species, position });
         }
         // Creatures come and go; forget names of ones no longer around.
         if self.names.len() > 4096 {
@@ -197,8 +202,9 @@ impl Creatures {
         let pet = ue.get_obj(master, m.current_pet.as_ref()?)?;
         let state = m.pet_health_state.as_ref().map(|p| ue.get::<u8>(master, p)).unwrap_or(0);
         let behavior = m.pet_behavior.as_ref().map(|p| ue.get::<u8>(master, p));
-        let name = match self.pet_names.get(&pet) {
-            Some(n) => n.clone(),
+        let object = ue.object_name(pet);
+        let name = match self.pet_names.get(&pet).filter(|(of, _)| *of == object) {
+            Some((_, n)) => n.clone(),
             None => {
                 let n = m.instance_name.as_ref().and_then(|f| {
                     let mut args = Args::new(f);
@@ -207,7 +213,7 @@ impl Creatures {
                     Some(args.get::<FString>("ReturnValue").ok()?.to_string_lossy())
                 });
                 let n = n.filter(|n| !n.is_empty()).unwrap_or_else(|| "Buggy".into());
-                self.pet_names.insert(pet, n.clone());
+                self.pet_names.insert(pet, (object, n.clone()));
                 n
             }
         };

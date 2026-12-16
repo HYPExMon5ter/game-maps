@@ -1,0 +1,25 @@
+{
+  "grounded-2": {
+    "ru": { "Sunny": "Солнышко", "Controller": "Контроллер", "Waypoint": "Путевая метка" },
+    "es": { "Sunny": "Solecito", "Clay": "Barro", "Waypoint": "Marcador" },
+    "zh-CN": { "Sunny": "日日" }
+  },
+  "sons-of-the-forest": {
+    "zh-CN": { "Cloth": "布" }
+  },
+  "subnautica-2": {
+    "ru": { "Rebreather": "Ребризер" },
+    "es": { "Rebreather": "Reciclador" },
+    "pt-BR": { "Power Plant": "Usina de Energia" },
+    "zh-CN": { "Rebreather": "循环呼吸器" }
+  },
+  "sunkenland": {
+    "ru": { "Radiation": "Излучение" },
+    "es": { "Power Plant": "Planta de Energía" },
+    "zh-CN": { "Power Plant": "核电站" }
+  },
+  "valheim": {
+    "ru": { "Bed": "Кровать" },
+    "zh-CN": { "Bed": "床铺" }
+  }
+}

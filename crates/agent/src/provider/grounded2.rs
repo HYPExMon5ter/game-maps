@@ -50,7 +50,10 @@ struct Members {
     player_array: Property,
     pawn_of_state: Property,
     player_name: Property,
-    player_color: Option<(Obj, Property)>,
+    /// `SurvivalPlayerCharacter`, its color and which character it is.
+    character: Option<(Obj, Option<Property>, Option<Property>)>,
+    /// The colors the game's map draws the characters in, in order.
+    character_colors: Option<(Property, Property)>,
     teleport: std::sync::Arc<Function>,
     character_movement: Property,
     set_movement_mode: std::sync::Arc<Function>,
@@ -76,7 +79,10 @@ impl Members {
             player_array: ue.property_of(ue.find_struct("/Script/Engine.GameStateBase")?, "PlayerArray", "Array<Object<PlayerState>>")?,
             pawn_of_state: ue.property_of(state, "PawnPrivate", "Object<Pawn>")?,
             player_name: ue.property_of(state, "PlayerNamePrivate", "Str")?,
-            player_color: character.and_then(|c| ue.property_of(c, "PlayerColor", "Struct<Color>").ok().map(|p| (c, p))),
+            character: character.map(|c| (c, ue.property_of(c, "PlayerColor", "Struct<Color>").ok(), ue.property_of(c, "CharacterIdentity", "Enum<EPlayerCharacterIdentity>").ok())),
+            character_colors: ue.property_of(world, "OwningGameInstance", "Object<GameInstance>").ok().zip(
+                ue.find_struct("/Script/Maine.SurvivalGameInstance").ok().and_then(|c| ue.property_of(c, "PlayerColors", "Array<Struct<Color>>").ok()),
+            ),
             teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
             character_movement: ue.property_of(ue.find_struct("/Script/Engine.Character")?, "CharacterMovement", "Object<CharacterMovementComponent>")?,
             set_movement_mode: ue.function(ue.find_struct("/Script/Engine.CharacterMovementComponent")?, "SetMovementMode")?,
@@ -107,11 +113,23 @@ impl Members {
     }
 }
 
+/// `EPlayerCharacterIdentity`, as the map pack names their portraits.
+const CHARACTERS: [&str; 4] = ["Max", "Hoops", "Pete", "Willow"];
+
+/// How the game's map shows a player.
+#[derive(Clone, Default)]
+struct PlayerLook {
+    color: Option<[u8; 3]>,
+    character: Option<String>,
+}
+
 /// What's read every `SLOW_REFRESH` rather than every tick.
 #[derive(Default)]
 struct Slow {
     at: Option<Instant>,
-    player_color: Option<[u8; 3]>,
+    /// Whether the markers are still to be read since then (see `snapshot`).
+    markers_due: bool,
+    look: PlayerLook,
     creatures: Vec<Creature>,
     markers: Vec<Marker>,
     backpack: Option<Vec3>,
@@ -373,17 +391,24 @@ impl Grounded2 {
         states.as_slice().iter().copied().filter(|&s| s != 0 && ue.alive(s)).collect()
     }
 
-    /// A player state's pawn may be a spectator or a mount during transitions.
-    unsafe fn player_color(&self, cx: &UeCx, pawn: Obj) -> Option<[u8; 3]> {
-        let (class, prop) = self.m.player_color.as_ref()?;
-        if !cx.ue.is_a(pawn, *class) {
-            return None;
+    /// How the game's map shows a player. A player state's pawn may be a spectator or a
+    /// mount during transitions, which it doesn't show.
+    unsafe fn player_look(&self, cx: &UeCx, world: Obj, pawn: Obj) -> PlayerLook {
+        let ue = &cx.ue;
+        let Some((_, own_color, identity)) = self.m.character.as_ref().filter(|(class, ..)| ue.is_a(pawn, *class)) else { return PlayerLook::default() };
+        let identity = identity.as_ref().map(|p| usize::from(ue.get::<u8>(pawn, p)));
+        let assigned = self.m.character_colors.as_ref().zip(identity).and_then(|((instance, colors), i)| {
+            let colors: TArray<[u8; 4]> = ue.get(ue.get_obj(world, instance)?, colors);
+            markers::marker_rgb(*colors.as_slice().get(i)?)
+        });
+        PlayerLook {
+            color: assigned.or_else(|| markers::marker_rgb(ue.get(pawn, own_color.as_ref()?))),
+            character: identity.and_then(|i| CHARACTERS.get(i)).map(|&name| name.to_owned()),
         }
-        markers::marker_rgb(cx.ue.get(pawn, prop))
     }
 
     /// Other players, with their characters.
-    unsafe fn read_others(&self, cx: &UeCx, states: &[Obj], local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
+    unsafe fn read_others(&self, cx: &UeCx, world: Obj, states: &[Obj], local_pawn: Option<Obj>) -> Vec<(RemotePlayer, Obj)> {
         let ue = &cx.ue;
         states
             .iter()
@@ -392,9 +417,68 @@ impl Grounded2 {
                 let position = cx.location(pawn)?;
                 let forward = cx.rotation(pawn).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
                 let name = ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy();
-                Some((RemotePlayer { id: format!("{s:x}"), name, color: self.player_color(cx, pawn), position: to_proto(position), forward }, pawn))
+                let PlayerLook { color, character } = self.player_look(cx, world, pawn);
+                Some((RemotePlayer { id: format!("{s:x}"), name, color, character, position: to_proto(position), forward }, pawn))
             })
             .collect()
+    }
+
+    unsafe fn player_name(&self, cx: &UeCx, player_state: Option<Obj>) -> Option<String> {
+        player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy())
+    }
+
+    /// Reads the first half of what changes slowly: the world, its clock, the creatures around.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn read_surroundings(&mut self, cx: &UeCx, world: Obj, state: Obj, player_state: Option<Obj>, pawn: Obj, here: Vec3, in_world: usize) {
+        self.slow.look = self.player_look(cx, world, pawn);
+        if let (Some(player), Some(m)) = (player_state, &self.m.survey) {
+            self.survey.observe(cx, m, player);
+        }
+        self.slow.standalone = cx.is_standalone(pawn).unwrap_or(false);
+        if let Some(w) = &self.m.world {
+            // Everyone in the world, not only those with a character: a friend who is dead or
+            // still loading hasn't left, and the world hasn't stopped being hosted.
+            (self.slow.world, self.slow.session) = w.read(cx, state, pawn, in_world.max(1), self.player_name(cx, player_state));
+            self.slow.environment = w.environment(cx, state);
+        }
+        if let Some(c) = &self.m.creatures {
+            let players: Vec<Obj> = std::iter::once(pawn).chain(self.other_pawns.iter().copied()).collect();
+            let buggy = self.creature_reader.buggy(cx, c, pawn);
+            // The buggy is listed as a companion, not among the bugs.
+            let pet = buggy.as_ref().map(|(_, pet)| *pet);
+            self.slow.creatures = self.creature_reader.nearby(cx, c, state, pawn, &players, here, pet);
+            self.slow.buggy = buggy.map(|(status, _)| status);
+        }
+    }
+
+    /// Reads the other half: the game's markers, and the player's backpack.
+    unsafe fn read_markers(&mut self, cx: &UeCx, state: Obj, player_state: Option<Obj>) {
+        self.slow.markers_due = false;
+        let player_name = self.player_name(cx, player_state);
+        if let Some(m) = &self.m.markers {
+            let read = self.marker_reader.read(cx, m, state, player_state, player_name.as_deref(), self.slow.look.color);
+            self.slow.markers = read.markers;
+            self.slow.backpack = read.backpack;
+            let guid = player_state.zip(m.player_guid.as_ref()).map(|(s, p)| cx.ue.get::<[u32; 4]>(s, p));
+            if let (None, Some(c), Some(g)) = (read.backpack, &self.m.creatures, guid) {
+                if self.slow.bag.due(Instant::now()) {
+                    self.slow.bag.found = Creatures::find_backpack(cx, c, state, g);
+                }
+                if let Some(bag) = self.slow.bag.found {
+                    self.slow.backpack = Creatures::backpack_at(cx, c, bag, g);
+                    // Emptied, or it's another object now: looked for once more.
+                    if self.slow.backpack.is_none() {
+                        self.slow.bag = BagSearch::default();
+                    }
+                }
+            }
+        } else {
+            self.slow.markers.clear();
+        }
+        // The app selects companions by their marker, and finds their card by its name.
+        self.slow.markers.extend(self.slow.buggy.as_ref().and_then(|b| {
+            Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), appearance: None, translate_label: false, icon: None, position: b.position? })
+        }));
     }
 }
 
@@ -439,61 +523,29 @@ impl Provider<UnrealEngine> for Grounded2 {
         if self.players_at.is_none_or(|t| t.elapsed() >= PLAYERS_REFRESH) {
             self.players_at = Some(Instant::now());
             let states = self.player_states(cx, local.world);
-            (self.others, self.other_pawns) = self.read_others(cx, &states, Some(pawn)).into_iter().unzip();
+            (self.others, self.other_pawns) = self.read_others(cx, local.world, &states, Some(pawn)).into_iter().unzip();
             let dying = self.m.is_dead.as_ref().and_then(|f| cx.call_bool(pawn, f)).unwrap_or(false);
             self.set_dying(dying);
-            let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
-            if let Some(state) = game_state.filter(|_| self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH)) {
-                self.slow.at = Some(Instant::now());
-                self.slow.player_color = self.player_color(cx, pawn);
+            if let Some(state) = cx.ue.get_obj(local.world, &self.m.game_state) {
                 let player_state = cx.ue.get_obj(local.controller, &self.m.player_state);
-                if let (Some(player), Some(m)) = (player_state, &self.m.survey) {
-                    self.survey.observe(cx, m, player);
-                }
-                let player_name = player_state.map(|s| cx.ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy());
-                self.slow.standalone = cx.is_standalone(pawn).unwrap_or(false);
-                if let Some(w) = &self.m.world {
-                    // Everyone in the world, not only those with a character: a friend who is
-                    // dead or still loading hasn't left, and the world hasn't stopped being
-                    // hosted.
-                    (self.slow.world, self.slow.session) = w.read(cx, state, pawn, states.len().max(1), player_name.clone());
-                }
-                if let Some(c) = &self.m.creatures {
-                    let players: Vec<Obj> = std::iter::once(pawn).chain(self.other_pawns.iter().copied()).collect();
-                    let buggy = self.creature_reader.buggy(cx, c, pawn);
-                    // The buggy is listed as a companion, not among the bugs.
-                    let pet = buggy.as_ref().map(|(_, pet)| *pet);
-                    self.slow.creatures = self.creature_reader.nearby(cx, c, state, pawn, &players, here, pet);
-                    self.slow.buggy = buggy.map(|(status, _)| status);
-                }
-                if let Some(m) = &self.m.markers {
-                    let read = self.marker_reader.read(cx, m, state, player_state, player_name.as_deref());
-                    self.slow.markers = read.markers;
-                    self.slow.backpack = read.backpack;
-                    let guid = player_state.zip(m.player_guid.as_ref()).map(|(s, p)| cx.ue.get::<[u32; 4]>(s, p));
-                    if let (None, Some(c), Some(g)) = (read.backpack, &self.m.creatures, guid) {
-                        if self.slow.bag.due(Instant::now()) {
-                            self.slow.bag.found = Creatures::find_backpack(cx, c, state, g);
-                        }
-                        if let Some(bag) = self.slow.bag.found {
-                            self.slow.backpack = Creatures::backpack_at(cx, c, bag, g);
-                            // Emptied, or it's another object now: looked for once more.
-                            if self.slow.backpack.is_none() {
-                                self.slow.bag = BagSearch::default();
-                            }
-                        }
+                // Both halves ask the game a lot, so the markers wait for the next time the
+                // players are read. Not on arriving in a world: that's one long frame anyway,
+                // and a backpack that's there already isn't news.
+                let arriving = self.slow.at.is_none();
+                if self.slow.at.is_none_or(|t| t.elapsed() >= SLOW_REFRESH) {
+                    self.slow.at = Some(Instant::now());
+                    self.read_surroundings(cx, local.world, state, player_state, pawn, here, states.len());
+                    self.slow.markers_due = true;
+                    if arriving {
+                        self.read_markers(cx, state, player_state);
                     }
-                } else {
-                    self.slow.markers.clear();
+                } else if self.slow.markers_due {
+                    self.read_markers(cx, state, player_state);
                 }
-                // The app selects companions by their marker, and finds their card by its name.
-                self.slow.markers.extend(self.slow.buggy.as_ref().and_then(|b| {
-                    Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), appearance: None, translate_label: false, icon: None, position: b.position? })
-                }));
-                self.slow.environment = self.m.world.as_ref().and_then(|w| w.environment(cx, state));
             }
         }
-        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: self.slow.player_color });
+        let PlayerLook { color, character } = self.slow.look.clone();
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color, character });
         self.as_read(frame, self.dying)
     }
 

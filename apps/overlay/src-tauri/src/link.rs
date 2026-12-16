@@ -1175,7 +1175,7 @@ impl AgentLink {
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomIn } => overlay::zoom(app, 1),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomOut } => overlay::zoom(app, -1),
             // The map does these itself.
-            AgentMessage::HotkeyPressed { action: action @ (HotkeyAction::QuickMark | HotkeyAction::NearestUnfound | HotkeyAction::AcceptRequest) } => {
+            AgentMessage::HotkeyPressed { action: action @ (HotkeyAction::QuickMark | HotkeyAction::NearestUnfound | HotkeyAction::AcceptRequest | HotkeyAction::DismissRequest) } => {
                 let _ = app.emit("hotkey-action", action);
             }
             AgentMessage::HotkeyPressed { action: HotkeyAction::TeleportBack } => {
@@ -1271,7 +1271,7 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let link = Arc::new(AgentLink::new());
         let mut s = snapshot("session:7", WorldKind::Joined, Some("party"));
-        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None });
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
         {
             let mut inner = lock(&link.inner);
             inner.status = LinkStatus {
@@ -1364,7 +1364,7 @@ mod tests {
     #[test]
     fn guest_arrival_requires_a_new_snapshot_near_the_target() {
         let mut s = snapshot("park", WorldKind::Joined, None);
-        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None });
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
         let target = |snap| TeleportTarget::Position { position: Vec3::new(100.0, 0.0, 50.0), snap_to_ground: snap, layer: WorldLayer::Surface };
         let exact = Arrival::requested(&s, &target(false)).unwrap();
         let ground = Arrival::requested(&s, &target(true)).unwrap();
@@ -1385,7 +1385,7 @@ mod tests {
         let mut s = snapshot("park", WorldKind::Joined, None);
         let target = TeleportTarget::Position { position: Vec3::new(3.0, 0.0, 0.0), snap_to_ground: true, layer: WorldLayer::Surface };
         assert!(Arrival::requested(&s, &target).is_err());
-        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None });
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
         let trip = Arrival::requested(&s, &target).unwrap();
         s.frame += 1;
         assert!(!trip.observed(&s));

@@ -661,7 +661,7 @@ impl Provider<KeenEngine> for Enshrouded {
         }
         self.follow_journey(pose.position);
         snap.dying = players.dying;
-        snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None });
+        snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None, character: None });
         snap.markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
             m.refresh();
@@ -697,6 +697,7 @@ impl Provider<KeenEngine> for Enshrouded {
                 id: format!("entity:{entity}"),
                 name: only_other.clone().unwrap_or_else(|| "Player".to_owned()),
                 color: None,
+                character: None,
                 position: to_proto(pose.position),
                 forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])),
             })

@@ -2,7 +2,7 @@
 // map, and opening the same menus. Shown over the 2D map while 3D is on underground.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { shownPins } from '../lib/filters'
+import { pinRanks, shownPins } from '../lib/filters'
 import { useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { useSettings } from '../settings/store'
@@ -260,18 +260,19 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const found = new Set(foundIds)
     const shown = cavePins(game, data.meshes, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog }))
-    const rank = new Map(game.categories.map((category, i) => [category.id, i]))
-    const markers: PinMarker[] = shown.map((v) => ({
-      rank: v.pin.custom || v.pin.shared ? -1 : (rank.get(v.pin.category) ?? rank.size),
-      color: v.color,
-      id: v.pin.id,
-      name: pinName(v.pin),
-      position: v.pin.position,
-      badge: badgeKey(v.color, v.icon, v.shape),
-      found: found.has(v.pin.id),
-      focused: v.pin.id === selected || v.pin.id === tracked,
+    const rank = pinRanks(game.categories)
+    const markers: PinMarker[] = shown.map(({ pin, look }) => ({
+      rank: rank(pin),
+      scale: look.scale,
+      color: look.color,
+      id: pin.id,
+      name: pinName(pin),
+      position: pin.position,
+      badge: badgeKey(look.color, look.icon, look.shape),
+      found: found.has(pin.id),
+      focused: pin.id === selected || pin.id === tracked,
     }))
-    const needed = new Map(shown.map((v) => [badgeKey(v.color, v.icon, v.shape), v]))
+    const needed = new Map(shown.map(({ look }) => [badgeKey(look.color, look.icon, look.shape), look]))
     void Promise.all(
       [...needed].map(([key, v]) => getBadgeImage(game.id, key, v.color, v.icon, v.shape).then((img) => cave.setBadge(key, img), () => {})),
     ).then(() => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { activeLocale, errorText, languageRevision, languageTemplate, MAX_LANGUAGE_BYTES, parseLanguageFile, readLanguagePack, selectLanguage, t } from '.'
+import { activeLocale, errorText, languageRevision, languageTemplate, MAX_LANGUAGE_BYTES, parseLanguageFile, readLanguagePack, selectGameTerms, selectLanguage, t } from '.'
 import { CHOOSE_LANGUAGE, detectLanguage, LANGUAGE_IDS } from './languages'
 import { pinDescription, pinName } from './pins'
 import { readSettings } from '../settings/model'
@@ -9,8 +9,12 @@ import ru from './ru.json'
 import zh from './zh-CN.json'
 import es from './es.json'
 import pt from './pt-BR.json'
+import terms from './terms.json'
 
-afterEach(() => selectLanguage('en', null))
+afterEach(async () => {
+  selectGameTerms(null)
+  await selectLanguage('en', null)
+})
 
 it('localizes both native and JavaScript errors while retaining unknown diagnostics', async () => {
   await selectLanguage('ru')
@@ -81,6 +85,28 @@ describe('interface language', () => {
     }
     expect(activeLocale()).toBe('es')
   })
+})
+
+it("uses a game's own words for its names, and an imported translation over both", async () => {
+  for (const [game, languages] of Object.entries(terms)) {
+    for (const [language, own] of Object.entries(languages)) {
+      for (const key of Object.keys(own)) expect(Object.hasOwn(ru, key), `${game} ${language} ${key}`).toBe(true)
+    }
+  }
+  await selectLanguage('ru')
+  const general = t('Sunny')
+  const before = languageRevision()
+  selectGameTerms('grounded-2')
+  expect(languageRevision()).toBe(before + 1)
+  expect(t('Sunny')).toBe('Солнышко')
+  expect(t('Settings')).toBe(ru.Settings)
+  await selectLanguage('custom', { name: 'Mine', base: 'ru', messages: { Sunny: 'Санни' } })
+  expect([t('Sunny'), t('Waypoint')]).toEqual(['Санни', 'Путевая метка'])
+  await selectLanguage('en', null)
+  expect(t('Sunny')).toBe('Sunny')
+  await selectLanguage('ru')
+  selectGameTerms('valheim')
+  expect(t('Sunny')).toBe(general)
 })
 
 it('searches in both languages across switches without translating player text or changing ids', async () => {

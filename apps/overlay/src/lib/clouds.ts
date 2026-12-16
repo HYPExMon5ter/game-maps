@@ -5,6 +5,8 @@
 /** Dark gaps and bright tops of the clouds. */
 const SHADOW: [number, number, number] = [62, 74, 90]
 const LIGHT: [number, number, number] = [168, 178, 190]
+/** What they come down to from afar. */
+export const CLOUD_COLOR = SHADOW.map((v, i) => (v + LIGHT[i]) / 2) as [number, number, number]
 /** How far in from the edge the clouds fade out, as a share of the map. */
 const EDGE_FADE = 0.12
 /** Around the map, so the clouds don't stop at a hard edge. */

@@ -1,6 +1,9 @@
-//! Fills big grids row by row on all of the processor's cores.
+//! Fills big grids row by row on several threads, without getting in the game's way: it's
+//! being played meanwhile.
 
 use std::sync::Mutex;
+
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
 use crate::lock;
 
@@ -10,17 +13,24 @@ const BAND: usize = 32;
 
 /// Calls `fill(row, cells)` for every row of `grid`, `width` cells each. The threads are
 /// done when this returns, so none is left behind when the agent unloads.
+///
+/// Only for threads of the agent's own: the one calling helps, and keeps the low priority.
 pub fn fill_rows<T: Send>(grid: &mut [T], width: usize, fill: impl Fn(usize, &mut [T]) + Sync) {
     if width == 0 || grid.is_empty() {
         return;
     }
     let bands = grid.len().div_ceil(width * BAND);
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(bands);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).min(bands);
     let work = Mutex::new(grid.chunks_mut(width * BAND).enumerate());
-    let run = || loop {
-        let Some((band, cells)) = lock(&work).next() else { break };
-        for (i, row) in cells.chunks_mut(width).enumerate() {
-            fill(band * BAND + i, row);
+    let run = || {
+        unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        }
+        loop {
+            let Some((band, cells)) = lock(&work).next() else { break };
+            for (i, row) in cells.chunks_mut(width).enumerate() {
+                fill(band * BAND + i, row);
+            }
         }
     };
     std::thread::scope(|s| {
@@ -29,6 +39,15 @@ pub fn fill_rows<T: Send>(grid: &mut [T], width: usize, fill: impl Fn(usize, &mu
         }
         run();
     });
+}
+
+/// For the benchmarks of what's drawn with this.
+#[cfg(test)]
+pub fn checksum(terrain: &crate::worldmap::Terrain) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    (&terrain.image, &terrain.biomes).hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(test)]

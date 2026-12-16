@@ -14,14 +14,20 @@ export function PinPreview({ gameId, pin }: { gameId: string; pin: Pin }) {
   return <Picture key={preview.url} {...preview} name={pinName(pin)} />
 }
 
+/** Width over height of the last photo shown. A game's photos all have one shape, so the next
+ * one's box has it from the start, and what's below doesn't move when the photo is in. */
+let lastShape = 8 / 5
+
 function Picture({ url, photo, name }: { url: string; photo: boolean; name: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [shape, setShape] = useState(lastShape)
   if (failed) return null
 
-  // The entire image stays visible even on a short screen. Keep the action
-  // buttons close at hand, then offer the original frame on demand.
+  // A photo's box takes the photo's own shape, so it fills the pane edge to edge. On a short
+  // screen the box gets lower to keep the action buttons close at hand: the entire image
+  // stays visible, and a blur of itself fills the sides.
   const label = t('Enlarge {{name}}', { name })
   return (
     <>
@@ -31,14 +37,22 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
         title={label}
         disabled={!loaded}
         onClick={() => dialog.current?.showModal()}
-        className={`group relative mt-3 grid w-full cursor-zoom-in place-items-center overflow-hidden rounded-xl border border-line bg-radial from-white/10 to-black/30 focus-visible:outline-accent ${photo ? 'h-[clamp(92px,calc(100vh-525px),266px)]' : 'h-[clamp(74px,15vh,130px)] py-2'}`}
+        style={photo ? { aspectRatio: shape } : undefined}
+        className={`group relative mt-3 grid w-full cursor-zoom-in place-items-center overflow-hidden rounded-xl border border-line bg-radial from-white/10 to-black/30 focus-visible:outline-accent ${photo ? 'max-h-[clamp(92px,calc(100vh-525px),310px)]' : 'h-[clamp(74px,15vh,130px)] py-2'}`}
       >
+        {photo && loaded && <img src={url} alt="" draggable={false} className="absolute size-full scale-125 object-cover opacity-50 blur-lg" />}
         <img
           src={url}
           alt={name}
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(true)}
+          onLoad={(e) => {
+            if (photo) {
+              lastShape = e.currentTarget.naturalWidth / e.currentTarget.naturalHeight
+              setShape(lastShape)
+            }
+            setLoaded(true)
+          }}
           onError={() => setFailed(true)}
           className={`absolute size-full object-contain ${photo ? '' : 'p-2.5 drop-shadow-lg'} ${loaded ? '' : 'invisible'}`}
         />

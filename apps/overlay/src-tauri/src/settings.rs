@@ -69,16 +69,18 @@ pub struct ActionKeys {
     pub quick_mark: Option<Hotkey>,
     pub nearest_unfound: Option<Hotkey>,
     pub accept_request: Option<Hotkey>,
+    pub dismiss_request: Option<Hotkey>,
 }
 
 impl Default for ActionKeys {
-    /// F6 to F8: free in the games so far, and easy to find without looking.
+    /// F6 to F9: free in the games so far, and easy to find without looking.
     fn default() -> Self {
         let key = |action, vk| Some(Hotkey { action, vk, ctrl: false, shift: false, alt: false });
         Self {
             quick_mark: key(HotkeyAction::QuickMark, 0x75),
             nearest_unfound: key(HotkeyAction::NearestUnfound, 0x76),
             accept_request: key(HotkeyAction::AcceptRequest, 0x77),
+            dismiss_request: key(HotkeyAction::DismissRequest, 0x78),
         }
     }
 }
@@ -90,12 +92,13 @@ impl ActionKeys {
             HotkeyAction::QuickMark => Some(&mut self.quick_mark),
             HotkeyAction::NearestUnfound => Some(&mut self.nearest_unfound),
             HotkeyAction::AcceptRequest => Some(&mut self.accept_request),
+            HotkeyAction::DismissRequest => Some(&mut self.dismiss_request),
             _ => None,
         }
     }
 
     fn bindings(&self) -> impl Iterator<Item = &Hotkey> {
-        [&self.quick_mark, &self.nearest_unfound, &self.accept_request].into_iter().flatten()
+        [&self.quick_mark, &self.nearest_unfound, &self.accept_request, &self.dismiss_request].into_iter().flatten()
     }
 }
 

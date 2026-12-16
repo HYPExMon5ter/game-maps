@@ -151,18 +151,63 @@ input[type='range']:hover::-webkit-slider-thumb {
   pointer-events: none;
 }
 
+/* A player's character, as the game's own map shows it: the artwork takes `color`. */
+.player-face {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 2.5px solid currentColor;
+  background: #16202d;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+}
+
+.player-face > div {
+  width: 88%;
+  aspect-ratio: 1;
+  isolation: isolate;
+  background: currentColor;
+  mask-size: contain;
+}
+
+.player-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.player-face > div img {
+  mix-blend-mode: multiply;
+}
+
+.player-face > img {
+  width: 92%;
+  height: 92%;
+  border-radius: 999px;
+}
+
+.player-face-local {
+  color: #38bdf8;
+  pointer-events: none;
+}
+
 /* Full map: players and companions open their details on click. */
 .player-remote-clickable {
   pointer-events: auto;
   cursor: pointer;
 }
 
-.player-remote-clickable:hover .player-remote-dot {
+/* Never on a marker itself: MapLibre places it with its transform, with every snapshot. */
+.player-remote-clickable .player-remote-dot,
+.player-remote-clickable .player-face {
+  transition: transform 120ms ease;
+}
+
+.player-remote-clickable:hover .player-remote-dot,
+.player-remote-clickable:hover .player-face {
   transform: scale(1.2);
 }
 
 .player-remote-dot {
-  transition: transform 120ms ease;
   width: 14px;
   height: 14px;
   border-radius: 999px;

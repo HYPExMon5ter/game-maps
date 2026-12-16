@@ -83,6 +83,7 @@ fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
         (Some(a), Some(b)) => {
             a.layer != b.layer
                 || a.color != b.color
+                || a.character != b.character
                 || a.position.distance_sq(b.position) > LOCAL_MOVE_EPSILON * LOCAL_MOVE_EPSILON
                 || forward_changed(a.forward, b.forward)
                 || camera_changed(a.camera.as_ref(), b.camera.as_ref())
@@ -101,6 +102,7 @@ fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
             a.id != b.id
                 || a.name != b.name
                 || a.color != b.color
+                || a.character != b.character
                 || a.position.distance_sq(b.position) > REMOTE_MOVE_EPSILON * REMOTE_MOVE_EPSILON
                 || forward_changed(a.forward, b.forward)
         })
@@ -141,6 +143,7 @@ fn markers_changed(prev: &[Marker], next: &[Marker]) -> bool {
             a.id != b.id
                 || a.label != b.label
                 || a.icon != b.icon
+                || a.appearance != b.appearance
                 || a.position.distance_sq(b.position) > MARKER_MOVE_EPSILON * MARKER_MOVE_EPSILON
         })
 }
@@ -183,7 +186,7 @@ fn forward_changed(a: Option<Vec3>, b: Option<Vec3>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_maps_protocol::{decode_line, CompanionStat, CreatureKind, GameWorld, LocalPlayer, RemotePlayer, WorldKind, WorldLayer};
+    use game_maps_protocol::{decode_line, CompanionStat, CreatureKind, GameWorld, LocalPlayer, MarkerAppearance, MarkerKind, RemotePlayer, WorldKind, WorldLayer};
 
     /// What `stream` has to say about `sample`.
     fn said(stream: &mut Stream, sample: &WorldSnapshot, now: Instant) -> Option<AgentMessage> {
@@ -206,7 +209,7 @@ mod tests {
         assert!(matches!(said(&mut stream, &sample, start + HEARTBEAT), Some(AgentMessage::SnapshotUpdate(u)) if u.visited.is_none()));
 
         sample.local.as_mut().unwrap().position.x = 9.0;
-        sample.creatures.push(Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), position: Vec3::ZERO });
+        sample.creatures.push(Creature { id: "c".into(), kind: CreatureKind::Animal, name: "Deer".into(), species: None, position: Vec3::ZERO });
         let Some(AgentMessage::SnapshotUpdate(update)) = said(&mut stream, &sample, start + HEARTBEAT) else { panic!("an update") };
         assert!(update.visited.is_none() && update.markers.is_none());
         update.apply(&mut app);
@@ -253,7 +256,7 @@ mod tests {
     fn snap(pos: Vec3, fwd: Vec3) -> WorldSnapshot {
         WorldSnapshot {
             frame: 0,
-            local: Some(LocalPlayer { position: pos, forward: Some(fwd), layer: WorldLayer::Surface, camera: None, color: None }),
+            local: Some(LocalPlayer { position: pos, forward: Some(fwd), layer: WorldLayer::Surface, camera: None, color: None, character: None }),
             others: vec![],
             markers: vec![],
             creatures: vec![],
@@ -284,7 +287,7 @@ mod tests {
     fn creatures_moving_a_meter_are_sent() {
         let a = snap(Vec3::new(1.0, 1.0, 1.0), Vec3::new(0.0, 0.0, 1.0));
         let mut b = a.clone();
-        b.creatures.push(Creature { id: "actor:1".into(), kind: CreatureKind::Animal, name: "Deer".into(), position: Vec3::ZERO });
+        b.creatures.push(Creature { id: "actor:1".into(), kind: CreatureKind::Animal, name: "Deer".into(), species: None, position: Vec3::ZERO });
         assert!(has_meaningful_change(&a, &b));
         let mut c = b.clone();
         c.creatures[0].position.x = 0.5;
@@ -327,10 +330,19 @@ mod tests {
     }
 
     #[test]
+    fn markers_given_another_look_are_sent() {
+        let look = |variant| MarkerAppearance { group: "MarkerBuilding".into(), variant, color_variant: 0, color: None };
+        let marker = Marker { id: "hud:1".into(), kind: MarkerKind::Locator, label: Some("Home".into()), translate_label: false, appearance: Some(look(-1)), icon: None, position: Vec3::ZERO };
+        let a = vec![marker.clone()];
+        assert!(!markers_changed(&a, &a.clone()));
+        assert!(markers_changed(&a, &[Marker { appearance: Some(look(1)), ..marker }]));
+    }
+
+    #[test]
     fn remote_player_join_and_move_are_sent() {
         let a = snap(Vec3::new(1.0, 1.0, 1.0), Vec3::new(0.0, 0.0, 1.0));
         let mut b = a.clone();
-        b.others.push(RemotePlayer { id: "1".into(), name: "A".into(), color: None, position: Vec3::ZERO, forward: None });
+        b.others.push(RemotePlayer { id: "1".into(), name: "A".into(), color: None, character: None, position: Vec3::ZERO, forward: None });
         assert!(has_meaningful_change(&a, &b));
         let mut c = b.clone();
         c.others[0].position.x = 1.0;

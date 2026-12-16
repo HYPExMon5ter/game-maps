@@ -1,6 +1,7 @@
 // MapLibre style for a game map: raster base, track line, and pin symbols.
 
-import type { ExpressionSpecification, Map as MlMap, StyleSpecification } from 'maplibre-gl'
+import type { FeatureCollection } from 'geojson'
+import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, StyleSpecification } from 'maplibre-gl'
 import { tileUrl, type GameDefinition, type GameMap, type Pin } from '../lib/game'
 import { mapBounds, mapZoom } from '../lib/projection'
 
@@ -8,12 +9,42 @@ import { mapBounds, mapZoom } from '../lib/projection'
 export const CAVES_LAYER = 'caves'
 /** Style layer with the fog of war, added with its first picture. */
 export const FOG_LAYER = 'fog'
+/** Opacity of the fog when it only shades unexplored areas. */
+export const FOG_SHADE = 0.55
+/** How much of the biomes' colours lies over the map. */
+export const BIOME_TINT = 0.2
 const BIOME_LABEL_LAYER = 'biome-label'
 
-/** Shows or hides the fog. While it's shown, the names of biomes are under it too. */
-export function showFog(ml: Pick<MlMap, 'setLayoutProperty' | 'moveLayer'>, shown: boolean) {
-  ml.setLayoutProperty(FOG_LAYER, 'visibility', shown ? 'visible' : 'none')
-  ml.moveLayer(BIOME_LABEL_LAYER, shown ? FOG_LAYER : 'pin-dots')
+/**
+ * Puts the names of biomes under the fog, or over everything on the ground. Never under it in
+ * 3D: what's draped over the terrain has to stay together (see `BIOME_LABEL_LAYER` in the
+ * style), so there `nameBiomes` leaves out what the fog hides.
+ */
+export function placeBiomeNames(ml: Pick<MlMap, 'moveLayer'>, underFog: boolean) {
+  ml.moveLayer(BIOME_LABEL_LAYER, underFog ? FOG_LAYER : 'pin-dots')
+}
+
+/** Which biomes have their name on the map; null: all of them. */
+export function nameBiomes(ml: Pick<MlMap, 'setFilter'>, ids: string[] | null) {
+  ml.setFilter(BIOME_LABEL_LAYER, ids ? ['all', BIOME_NAMES, ['in', ['get', 'id'], ['literal', ids]]] : BIOME_NAMES)
+}
+
+const BIOME_NAMES: ExpressionSpecification = ['==', ['get', 'kind'], 'label']
+
+/** Sources of what's marked on the map. Most of them are empty most of the time. */
+const MARKS = ['pins', 'selected-pin', 'track', 'trail', 'markers', 'creatures', 'pings'] as const
+export type MarkSource = (typeof MARKS)[number]
+
+/** Visible while there's something in its source, as the map's global state says. */
+const whileFilled = (source: MarkSource): ExpressionSpecification => ['case', ['boolean', ['global-state', source], false], 'visible', 'none']
+
+/**
+ * Sets what's in one of the map's sources. While that's nothing its layers are hidden:
+ * MapLibre would go on tiling, draping and placing them all the same.
+ */
+export function setMarks(ml: Pick<MlMap, 'getSource' | 'setGlobalStateProperty'>, source: MarkSource, features: FeatureCollection['features']) {
+  ml.getSource<GeoJSONSource>(source)?.setData({ type: 'FeatureCollection', features })
+  ml.setGlobalStateProperty(source, features.length > 0)
 }
 
 /** Relative zoom (see `mapZoom`) from which pin names are shown. */
@@ -55,9 +86,111 @@ export interface PinDisplay {
   declutter: boolean
   focusSize: number
   labels: boolean
+  /** In the 3D view, where things are drawn at their own height (see `raisedTwin`). */
+  raised: boolean
 }
 
-export const DEFAULT_PIN_DISPLAY: PinDisplay = { size: 1, declutter: true, focusSize: 1.35, labels: true }
+export const DEFAULT_PIN_DISPLAY: PinDisplay = { size: 1, declutter: true, focusSize: 1.35, labels: true, raised: false }
+
+type Layers = StyleSpecification['layers']
+type CircleLayer = Extract<Layers[number], { type: 'circle' }>
+type SymbolLayer = Extract<Layers[number], { type: 'symbol' }>
+
+/** Shapes drawn by `raisedTwin`, as distance fields (see `shapeImage`). */
+export const DISC = 'shape:disc'
+export const RING = 'shape:ring'
+const SHAPE_RADIUS = { [DISC]: 12, [RING]: 24 }
+/** Half the width of the ring's line. */
+const RING_LINE = 1.5
+/** MapLibre's distance fields reach this far around a shape's edge (pixels). */
+const FIELD_REACH = 8
+
+/** A disc or a ring that MapLibre can colour and scale. */
+export function shapeImage(shape: typeof DISC | typeof RING): { width: number; height: number; data: Uint8ClampedArray } {
+  const radius = SHAPE_RADIUS[shape]
+  const side = 2 * (radius + FIELD_REACH)
+  const data = new Uint8ClampedArray(side * side * 4)
+  for (let i = 0; i < side * side; i++) {
+    const from = Math.hypot((i % side) + 0.5 - side / 2, Math.floor(i / side) + 0.5 - side / 2) - radius
+    const outside = shape === RING ? Math.abs(from) - RING_LINE : from
+    data[i * 4 + 3] = 255 * (0.75 - outside / FIELD_REACH)
+  }
+  return { width: side, height: side, data }
+}
+
+/** A circle's radius as the size of the shape that stands in for it. */
+function shapeSize(shape: typeof DISC | typeof RING, radius: unknown): number | ExpressionSpecification {
+  const scale = 1 / SHAPE_RADIUS[shape]
+  if (typeof radius === 'number') return radius * scale
+  const [name, curve, input, ...stops] = radius as [string, unknown, unknown, ...number[]]
+  return [name, curve, input, ...stops.map((v, i) => (i % 2 ? v * scale : v))] as ExpressionSpecification
+}
+
+export const twinId = (layer: string) => `${layer}-raised`
+
+/**
+ * MapLibre draws circles on the ground, whatever is under the thing they mark. In the 3D
+ * view this layer takes the place of one, with a symbol that can be raised. A `RING` takes
+ * the circle's outline only.
+ */
+function raisedTwin({ id, source, minzoom, filter, paint = {} }: CircleLayer, shape: typeof DISC | typeof RING): SymbolLayer {
+  const line = shape === RING
+  return {
+    id: twinId(id),
+    type: 'symbol',
+    source,
+    ...(minzoom !== undefined && { minzoom }),
+    ...(filter && { filter }),
+    layout: {
+      visibility: 'none',
+      'icon-image': shape,
+      'icon-size': shapeSize(shape, paint['circle-radius']),
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      // In the order circles have: by where they are on screen, each turn would sort them.
+      'symbol-z-order': 'source',
+    },
+    paint: line
+      ? { 'icon-color': paint['circle-stroke-color'], 'icon-opacity': paint['circle-stroke-opacity'] ?? 1 }
+      : {
+          'icon-color': paint['circle-color'],
+          'icon-opacity': paint['circle-opacity'] ?? 1,
+          'icon-halo-color': paint['circle-stroke-color'],
+          'icon-halo-width': paint['circle-stroke-width'],
+        },
+  }
+}
+
+const withTwins = (layers: Layers): Layers => layers.flatMap<Layers[number]>((l) => (l.type === 'circle' ? [l, raisedTwin(l, FILLED.has(l.id) ? DISC : RING)] : [l]))
+const FILLED = new Set(['pin-dots', 'creatures'])
+
+/** The circles, and what they mark. */
+const CIRCLES: Record<string, MarkSource> = {
+  'pin-dots': 'pins',
+  creatures: 'creatures',
+  pings: 'pings',
+  'track-target': 'track',
+  'selected-pin-ring': 'selected-pin',
+  'focus-markers-ring': 'markers',
+}
+
+/** Has the layers of `MARKS` show only while there's something in them. */
+const withMarksHidden = (layers: Layers): Layers =>
+  layers.map((l) => {
+    const source = MARKS.find((s) => 'source' in l && l.source === s)
+    return source && !l.layout?.visibility ? ({ ...l, layout: { ...l.layout, visibility: whileFilled(source) } } as Layers[number]) : l
+  })
+
+/**
+ * Raises everything that marks a spot to its height above the ground (its `above`, in
+ * metres); `exaggeration` is how tall the terrain is drawn, null without any.
+ */
+export function raiseMarks(ml: Pick<MlMap, 'getLayersOrder' | 'getLayer' | 'setLayoutProperty'>, exaggeration: number | null) {
+  for (const id of ml.getLayersOrder()) {
+    if (ml.getLayer(id)?.type !== 'symbol' || id === BIOME_LABEL_LAYER) continue
+    ml.setLayoutProperty(id, 'symbol-height-offset', exaggeration === null ? undefined : ['*', ['coalesce', ['get', 'above'], 0], exaggeration])
+  }
+}
 
 /**
  * Badge scale by zoom (the badge image is 44 px): small when the whole map is in view,
@@ -70,14 +203,15 @@ const BADGE_SCALE: [number, number][] = [
   [5, 0.94],
 ]
 
-/** `icon-size` for pins (and live markers) at the given user size. */
-function pinIconSize(map: GameMap, size: number): ExpressionSpecification {
-  const stops = BADGE_SCALE.flatMap(([zoom, scale]) => {
-    const base = scale * size
-    return [mapZoom(map.projection, zoom), base]
-  })
+/** `icon-size` for live markers and creatures at the given user size. */
+function badgeSize(map: GameMap, size: number, ofStop: (px: number) => unknown = (px) => px): ExpressionSpecification {
+  const stops = BADGE_SCALE.flatMap(([zoom, scale]) => [mapZoom(map.projection, zoom), ofStop(scale * size)])
   return ['interpolate', ['linear'], ['zoom'], ...stops] as ExpressionSpecification
 }
+
+/** The same for pins, whose categories can be larger or smaller (see `ShownPin.scale`). Only
+ * for them: MapLibre works a size that's each feature's own out for every one of them. */
+const pinIconSize = (map: GameMap, size: number) => badgeSize(map, size, (px) => ['*', px, ['get', 'scale']])
 
 function focusScale(map: GameMap, display: PinDisplay, ring = false): ExpressionSpecification {
   const stops = BADGE_SCALE.flatMap(([zoom, scale]) => {
@@ -102,6 +236,11 @@ function dotRadius(map: GameMap, size: number): ExpressionSpecification {
   return ['interpolate', ['linear'], ['zoom'], z(2), 1.5 * size, z(3), 2.5 * size, z(5), 4 * size]
 }
 
+/** Creatures against pins: many move about at once, around where the player already looks. */
+const CREATURE_SCALE = 0.85
+
+const ICON_ANCHOR: ExpressionSpecification = ['coalesce', ['get', 'anchor'], 'center']
+
 /** Whether a pin is found, as its feature state says (see `markFoundPins`). */
 const IS_FOUND: ExpressionSpecification = ['boolean', ['feature-state', 'found'], false]
 
@@ -124,6 +263,11 @@ export function markFoundPins(ml: Pick<MlMap, 'setFeatureState' | 'removeFeature
 
 /** Applies the user's pin size and declutter settings to a loaded map. */
 export function applyPinDisplay(ml: MlMap, map: GameMap, display: PinDisplay) {
+  const circle = (id: string, shape: typeof DISC | typeof RING, radius: number | ExpressionSpecification) => {
+    ml.setPaintProperty(id, 'circle-radius', radius)
+    ml.setLayoutProperty(twinId(id), 'icon-size', shapeSize(shape, radius))
+  }
+  if (display.raised) for (const shape of [DISC, RING] as const) if (!ml.hasImage(shape)) ml.addImage(shape, shapeImage(shape), { sdf: true })
   ml.setLayoutProperty('pins', 'icon-size', pinIconSize(map, display.size))
   ml.setLayoutProperty('pins', 'icon-allow-overlap', !display.declutter)
   ml.setLayoutProperty('pins', 'icon-ignore-placement', !display.declutter)
@@ -134,55 +278,87 @@ export function applyPinDisplay(ml: MlMap, map: GameMap, display: PinDisplay) {
   for (const layer of ['selected-pin', 'focus-markers']) {
     ml.setLayoutProperty(layer, 'icon-size', focusScale(map, display))
     ml.setLayoutProperty(layer, 'text-offset', [0, 1.55 * display.size * display.focusSize])
-    ml.setPaintProperty(layer + '-ring', 'circle-radius', focusScale(map, display, true))
+    circle(layer + '-ring', RING, focusScale(map, display, true))
   }
-  ml.setPaintProperty('track-target', 'circle-radius', 10 * display.size * display.focusSize)
-  ml.setLayoutProperty('markers', 'icon-size', pinIconSize(map, display.size))
-  ml.setLayoutProperty('pin-dots', 'visibility', display.declutter ? 'visible' : 'none')
-  ml.setPaintProperty('pin-dots', 'circle-radius', dotRadius(map, display.size))
+  circle('track-target', RING, 10 * display.size * display.focusSize)
+  ml.setLayoutProperty('markers', 'icon-size', badgeSize(map, display.size))
+  ml.setLayoutProperty('creature-icons', 'icon-size', badgeSize(map, display.size * CREATURE_SCALE))
+  circle('pin-dots', DISC, dotRadius(map, display.size))
+  for (const [layer, source] of Object.entries(CIRCLES)) {
+    const shown = layer !== 'pin-dots' || display.declutter
+    ml.setLayoutProperty(layer, 'visibility', shown && !display.raised ? whileFilled(source) : 'none')
+    ml.setLayoutProperty(twinId(layer), 'visibility', shown && display.raised ? whileFilled(source) : 'none')
+  }
 }
+
+/**
+ * The size to give MapLibre for map pictures of `pixels` a side. It would enlarge them by up
+ * to 1.41 between two zoom levels, and not look at the screen's scaling at all. Asking for a
+ * smaller size brings in the next level sooner, so the picture is enlarged by at most 1.19,
+ * for about 40% more tiles in view.
+ */
+export function rasterTileSize(pixels: number, pixelRatio = globalThis.devicePixelRatio ?? 1): number {
+  return Math.round((pixels * 0.84) / Math.min(Math.max(pixelRatio, 1), 2))
+}
+
+/**
+ * Zoom levels short of the map's deepest to which marks are cut into tiles. From there on the
+ * tiles are only enlarged, which places things to within half a pixel (a tile is 8192 steps
+ * wide), and there are a lot fewer of them.
+ */
+const MARK_TILE_LEVELS = 3
 
 /**
  * `baseTiles` is where the map's own
  * imagery comes from, for games whose worlds each have theirs.
+ *
+ * The mini-map takes the pictures at their own size: it's small, and at its usual zoom a
+ * smaller one would have it load four times the tiles as the player walks.
  */
-export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileUrl(game, map)): StyleSpecification {
+export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileUrl(game, map), variant: 'full' | 'mini' = 'full'): StyleSpecification {
   const z = (relative: number) => mapZoom(map.projection, relative)
+  const tileSize = (pixels: number) => (variant === 'mini' ? pixels : rasterTileSize(pixels))
   const caves = map.layerTiles?.caves
+  const marks = (options?: { promoteId: string }) => ({
+    type: 'geojson' as const,
+    maxzoom: map.tiles.maxZoom - MARK_TILE_LEVELS,
+    data: { type: 'FeatureCollection' as const, features: [] },
+    ...options,
+  })
   return {
     version: 8,
     sources: {
       base: {
         type: 'raster',
         tiles: [baseTiles],
-        tileSize: map.tiles.tileSize,
+        tileSize: tileSize(map.tiles.tileSize),
         minzoom: map.tiles.minNativeZoom,
         maxzoom: map.tiles.maxNativeZoom,
         bounds: insetBounds(mapBounds(map.projection)),
       },
       // By id, so marking one found changes that one (feature state) instead of sending
       // thousands of pins to be tiled again.
-      pins: { type: 'geojson', promoteId: 'id', data: { type: 'FeatureCollection', features: [] } },
-      'selected-pin': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      track: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      trail: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      biomes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      markers: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      creatures: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      pings: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      pins: marks({ promoteId: 'id' }),
+      'selected-pin': marks(),
+      track: marks(),
+      trail: marks(),
+      biomes: marks(),
+      markers: marks(),
+      creatures: marks(),
+      pings: marks(),
       ...(caves && {
         caves: {
           type: 'raster',
           tiles: [tileUrl(game, map, caves)],
-          tileSize: caves.tileSize,
+          tileSize: tileSize(caves.tileSize),
           minzoom: caves.minNativeZoom,
           maxzoom: caves.maxNativeZoom,
           bounds: insetBounds(mapBounds(map.projection)),
         },
       }),
     },
-    layers: [
-      { id: 'background', type: 'background', paint: { 'background-color': map.background } },
+    layers: withMarksHidden(withTwins([
+      { id: 'background', type: 'background', paint: { 'background-color': map.background, 'background-opacity-transition': { duration: 0, delay: 0 } } },
       { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
       // Cave layouts, shown only while viewing the underground layer.
       ...(caves
@@ -202,7 +378,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         type: 'fill',
         source: 'biomes',
         filter: ['==', ['get', 'kind'], 'area'],
-        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.2 },
+        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': BIOME_TINT },
       },
       {
         id: 'biome-line',
@@ -238,11 +414,12 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
       },
       {
         // Biome names. Above the lines: 3D terrain is drawn once for every run of imagery,
-        // fills and lines, and a name between them makes it two. Fog moves it (see `showFog`).
+        // fills and lines, and a name between them makes it two. Fog moves it on the flat map
+        // (see `placeBiomeNames`).
         id: BIOME_LABEL_LAYER,
         type: 'symbol',
         source: 'biomes',
-        filter: ['==', ['get', 'kind'], 'label'],
+        filter: BIOME_NAMES,
         layout: {
           'text-field': ['get', 'name'],
           'text-font': FONT,
@@ -252,6 +429,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           // A handful of names: always shown, and pins still place over them.
           'text-allow-overlap': true,
           'text-ignore-placement': true,
+          'symbol-z-order': 'source',
         },
         paint: { 'text-color': 'rgba(255,248,230,0.92)', 'text-halo-color': 'rgba(20,16,28,0.85)', 'text-halo-width': 1.6 },
       },
@@ -281,8 +459,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           'icon-allow-overlap': !DEFAULT_PIN_DISPLAY.declutter,
           'icon-ignore-placement': !DEFAULT_PIN_DISPLAY.declutter,
           'icon-padding': ['interpolate', ['linear'], ['zoom'], mapZoom(map.projection, 0), 10, mapZoom(map.projection, 2), 5, mapZoom(map.projection, 4), 1],
-          // Placed first (and so kept when badges collide): by category order (game.json
-          // lists the important ones first); pins on the other layer last.
+          // Placed first (and so kept when badges collide): see `pinRanks`; pins on the
+          // other layer last.
           'symbol-sort-key': ['+', ['get', 'rank'], ['case', ['get', 'otherLayer'], 1000, 0]],
           'symbol-z-order': 'source',
           'text-field': nameField(map, true, DEFAULT_PIN_DISPLAY.declutter),
@@ -306,11 +484,26 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         id: 'creatures',
         type: 'circle',
         source: 'creatures',
+        filter: ['!', ['has', 'icon']],
         paint: {
           'circle-color': ['get', 'color'],
           'circle-radius': ['interpolate', ['linear'], ['zoom'], z(0), 3, z(LABEL_ZOOM), 5],
           'circle-stroke-color': 'rgba(0,0,0,0.75)',
           'circle-stroke-width': 1.2,
+        },
+      },
+      {
+        // Those the map pack has a picture of, ringed in the color of their dot.
+        id: 'creature-icons',
+        type: 'symbol',
+        source: 'creatures',
+        filter: ['has', 'icon'],
+        layout: {
+          'icon-image': ['get', 'icon'],
+          'icon-size': badgeSize(map, DEFAULT_PIN_DISPLAY.size * CREATURE_SCALE),
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-z-order': 'source',
         },
       },
       {
@@ -322,7 +515,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           'text-field': ['get', 'name'],
           'text-font': FONT,
           'text-size': 11,
-          'text-offset': [0, 0.9],
+          'text-offset': ['case', ['has', 'icon'], ['literal', [0, 1.4]], ['literal', [0, 0.9]]],
           'text-anchor': 'top',
           'text-optional': true,
         },
@@ -365,7 +558,9 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         filter: ['!', ['get', 'focus']],
         layout: {
           'icon-image': ['get', 'icon'],
-          'icon-size': pinIconSize(map, DEFAULT_PIN_DISPLAY.size),
+          'icon-size': badgeSize(map, DEFAULT_PIN_DISPLAY.size),
+          // A waypoint's tip is its spot; everything else is centred on its own.
+          'icon-anchor': ICON_ANCHOR,
           'icon-allow-overlap': false,
           'icon-ignore-placement': false,
           'text-field': nameField(map, true),
@@ -387,7 +582,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
       },
       ...focusLayers(map, 'focus-markers'),
       ...focusLayers(map, 'selected-pin'),
-    ],
+    ])),
   }
 }
 
@@ -420,6 +615,7 @@ function focusLayers(map: GameMap, id: 'focus-markers' | 'selected-pin'): StyleS
       layout: {
         'icon-image': ['get', 'icon'],
         'icon-size': focusScale(map, DEFAULT_PIN_DISPLAY),
+        'icon-anchor': ICON_ANCHOR,
         'icon-allow-overlap': true,
         'icon-ignore-placement': false,
         'text-field': ['get', 'name'],

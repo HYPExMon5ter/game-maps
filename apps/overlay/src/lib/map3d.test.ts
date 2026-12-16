@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { decodeMesh, meshAt, trueScaleExaggeration, type MeshInfo } from './map3d'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { decodeMesh, load3d, meshAt, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
 import type { Projection } from './projection'
 
 const SOTF: Projection = { east: 'x', north: 'z', up: 'y', minEast: -2000, maxEast: 2000, minNorth: -2000, maxNorth: 2000, tileZoom: 3, tileX: 3, tileY: 3 }
@@ -22,6 +22,29 @@ function meshFile(vertices: number[][], triangles: number[][], min: number[], ma
   triangles.flat().forEach((t, i) => (big ? v.setUint32(at + i * 4, t, true) : v.setUint16(at + i * 2, t, true)))
   return buf
 }
+
+describe('load3d', () => {
+  afterEach(() => {
+    reset3d()
+    vi.unstubAllGlobals()
+  })
+  const serve = (index: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(index))))
+
+  it('reads the ground and models of a map that has them, and the terrain alone of one that has not', async () => {
+    const terrain = { url: '3d/dem/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 5, minHeight: 0, maxHeight: 9 }
+    const ground = { terrain, pictures: { url: '3d/ground/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 8 } }
+    const objects = { file: '3d/objects.bin', look: { gain: 1, gamma: 1 } }
+    serve({ version: 1, maps: { new: { terrain, ground, objects }, old: { terrain } } })
+    expect(await load3d('test', 'new')).toEqual({ terrain, ground, objects, meshes: [] })
+    expect(await load3d('test', 'old')).toEqual({ terrain, ground: undefined, objects: undefined, meshes: [] })
+    expect(await load3d('test', 'none')).toBeNull()
+  })
+
+  it('leaves out a format it does not know', async () => {
+    serve({ version: 2, maps: { new: { meshes: [{}] } } })
+    expect(await load3d('test', 'new')).toBeNull()
+  })
+})
 
 describe('decodeMesh', () => {
   it('reads positions, indices and bounds without copying', () => {

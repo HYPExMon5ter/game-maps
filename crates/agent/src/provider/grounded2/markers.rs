@@ -1,17 +1,22 @@
 //! The game's own map markers (other players' waypoints, signs players built, the
 //! backpack left where someone died), the player's waypoint as a ping, and chat.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use game_maps_protocol::{Marker, MarkerAppearance, MarkerKind, Vec3};
-use unreal_runtime::{Args, FString, FVector, Function, Obj, Property, TArray, Unreal};
+use unreal_runtime::{Args, FName, FString, FVector, Function, Obj, Property, TArray, Unreal};
 
 use crate::unreal::{from_proto, to_proto, UeCx};
 
 /// `EHUDMarkerType`
+const RESTING_SPOT: u8 = 2;
+const MARKER_BUILDING: u8 = 3;
+const MISSION_OBJECTIVE: u8 = 4;
 const DROPPED_BACKPACK: u8 = 7;
 const PLAYER_WAYPOINT: u8 = 20;
+const UGC_MARKER: u8 = 34;
+const MOUNT_DROPPED_BACKPACK: u8 = 37;
 
 /// Entries the game can put on its map. Other players, mounts and the local bag
 /// have dedicated layers. Ignore editor previews and unknown values on new builds.
@@ -56,12 +61,43 @@ fn marker_style(kind: u8) -> Option<(&'static str, &'static str, MarkerKind)> {
     })
 }
 
-fn flag_group(kind: u8) -> Option<&'static str> {
+/// The `EHUDMarkerType` names of the markers that have symbols on the game's map: the map
+/// pack lists the symbols under them, by variant.
+fn symbol_group(kind: u8) -> Option<&'static str> {
+    Some(match kind {
+        RESTING_SPOT => "RestingSpot",
+        MARKER_BUILDING => "MarkerBuilding",
+        MISSION_OBJECTIVE => "MissionObjective",
+        9 => "RadarLocation",
+        11 => "ObjectiveItem",
+        17 => "UnderAttack",
+        PLAYER_WAYPOINT => "PlayerWaypoint",
+        23 => "BaseUnderAttack",
+        28 => "DefensePoint",
+        UGC_MARKER => "UGCMarker",
+        35 => "BurgleQuestFlag",
+        MOUNT_DROPPED_BACKPACK => "MountDroppedBackpack",
+        38 => "MarkedHaulable",
+        _ => return None,
+    })
+}
+
+/// The color of the player's SCA.B theme that the game's map draws a marker in when the
+/// marker has none of its own.
+fn theme_color(kind: u8) -> &'static str {
     match kind {
-        3 => Some("MarkerBuilding"),
-        34 => Some("UGCMarker"),
-        _ => None,
+        RESTING_SPOT | MOUNT_DROPPED_BACKPACK => "SCABOSAccentThree",
+        _ => "Augusta_MapColorMarker",
     }
+}
+
+/// An `FLinearColor` as the sRGB color it's shown as.
+fn linear_rgb([r, g, b, _]: [f32; 4]) -> [u8; 3] {
+    [r, g, b].map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        let shown = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        (shown * 255.0).round() as u8
+    })
 }
 
 /// Unreal stores FColor as BGRA. A transparent or untinted default leaves
@@ -95,9 +131,10 @@ pub struct MarkerMembers {
     array_markers: Property,
     location: Property,
     kind: Property,
-    variant: Option<Property>,
-    color_variant: Option<Property>,
-    color: Option<Property>,
+    variant: Option<Arc<Function>>,
+    color_variant: Option<Arc<Function>>,
+    color: Option<Arc<Function>>,
+    global_color: Option<Arc<Function>>,
     name: Property,
     restricted_to: Property,
     hidden_by: Property,
@@ -138,9 +175,11 @@ impl MarkerMembers {
             array_markers: ue.property_of(class("/Script/Maine.HUDMarkerArray")?, "MarkerArray", "Array<Object<HUDMarkerData>>")?,
             location: ue.property_of(marker, "Location", "Struct<Vector_NetQuantize>")?,
             kind: ue.property_of(marker, "MarkerType", "Enum<EHUDMarkerType>")?,
-            variant: ue.property_of(marker, "MarkerTypeVariant", "Int8").ok(),
-            color_variant: ue.property_of(marker, "MarkerTypeColorVariant", "Int8").ok(),
-            color: ue.property_of(marker, "Color", "Struct<Color>").ok(),
+            // The getters the game's map uses: they look through to what a marker stands for.
+            variant: ue.function(marker, "GetMarkerVariant").ok(),
+            color_variant: ue.function(marker, "GetMarkerColorVariant").ok(),
+            color: ue.function(marker, "GetColor").ok(),
+            global_color: class("/Script/Maine.UserInterfaceStatics").ok().and_then(|c| ue.function(c, "GetGlobalColorLinear").ok()),
             name: ue.property_of(marker, "DisplayName", "Str")?,
             restricted_to: ue.property_of(marker, "RestrictedToPlayer", "Struct<Guid>")?,
             hidden_by: ue.property_of(marker, "HiddenByPlayers", "Array<Struct<Guid>>")?,
@@ -151,6 +190,70 @@ impl MarkerMembers {
             chat_open: chat_class.and_then(|c| ue.function(c, "IsChatBoxOpen").ok()),
             chat_class,
         })
+    }
+}
+
+unsafe fn global_color(cx: &UeCx, m: &MarkerMembers, context: Obj, name: FName) -> Option<[u8; 3]> {
+    let mut args = Args::new(m.global_color.as_ref()?);
+    args.set("WorldContextObject", context).ok()?;
+    args.set("EnumName", name).ok()?;
+    cx.ue.call(0, &mut args).ok()?;
+    args.get::<[f32; 4]>("ReturnValue").ok().map(linear_rgb)
+}
+
+/// Reads of the markers between two of the theme's colors, which the player can change.
+const THEME_READS: u32 = 4;
+/// Reads between two of a marker's look: short for what a player can give another one while
+/// it stands there, long for the rest, where it may still be on its way from the host.
+const EDITABLE_READS: u32 = 3;
+const FIXED_READS: u32 = 20;
+
+/// How a marker is drawn, as its getters say: each is a call into the game.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Look {
+    variant: i8,
+    color_variant: i8,
+    /// A waypoint's: its player's.
+    color: Option<[u8; 3]>,
+}
+
+struct KnownLook {
+    /// What the look is of. Another marker can be where one was, but not with its name.
+    name: FName,
+    kind: u8,
+    /// In which of the reads it's asked again, so that they don't all come up in the same one.
+    turn: u32,
+    look: Look,
+}
+
+/// The looks of the markers there are.
+#[derive(Default)]
+struct Looks {
+    known: HashMap<Obj, KnownLook>,
+    reads: u32,
+    turns: u32,
+}
+
+impl Looks {
+    fn get(&mut self, marker: Obj, name: FName, kind: u8, ask: impl FnOnce() -> Look) -> Look {
+        let every = if matches!(kind, MARKER_BUILDING | PLAYER_WAYPOINT | UGC_MARKER) { EDITABLE_READS } else { FIXED_READS };
+        let known = self.known.get(&marker).filter(|k| k.name == name && k.kind == kind);
+        if let Some(k) = known.filter(|k| self.reads.wrapping_add(k.turn) % every != 0) {
+            return k.look;
+        }
+        let turn = known.map(|k| k.turn).unwrap_or_else(|| {
+            self.turns = self.turns.wrapping_add(1);
+            self.turns
+        });
+        let look = ask();
+        self.known.insert(marker, KnownLook { name, kind, turn, look });
+        look
+    }
+
+    /// Ends a read that found the markers in `there`: the others are gone.
+    fn read(&mut self, there: &HashSet<Obj>) {
+        self.known.retain(|marker, _| there.contains(marker));
+        self.reads = self.reads.wrapping_add(1);
     }
 }
 
@@ -171,15 +274,32 @@ pub struct Markers {
     chat_pause: Option<std::time::Instant>,
     /// When part of the table was last searched.
     chat_searched: Option<std::time::Instant>,
+    looks: Looks,
+    /// The theme's colors asked for lately, and their names in the game's own form.
+    theme: HashMap<&'static str, Option<[u8; 3]>>,
+    theme_names: HashMap<&'static str, FName>,
 }
 
 impl Markers {
+    /// A color of the player's current SCA.B theme, as shown.
+    unsafe fn theme_color(&mut self, cx: &UeCx, m: &MarkerMembers, context: Obj, name: &'static str) -> Option<[u8; 3]> {
+        if let Some(color) = self.theme.get(name) {
+            return *color;
+        }
+        if !self.theme_names.contains_key(name) {
+            self.theme_names.insert(name, cx.name(name)?);
+        }
+        let color = global_color(cx, m, context, self.theme_names[name]);
+        self.theme.insert(name, color);
+        color
+    }
+
     /// The game's markers worth showing on the map.
     ///
     /// # Safety
     /// Game thread only; `game_state` must be the world's `SurvivalGameState`, and
-    /// `player_state` the local player's.
-    pub unsafe fn read(&self, cx: &UeCx, m: &MarkerMembers, game_state: Obj, player_state: Option<Obj>, player_name: Option<&str>) -> MarkerRead {
+    /// `player_state` the local player's. `player_color`: the local player's on the map.
+    pub unsafe fn read(&mut self, cx: &UeCx, m: &MarkerMembers, game_state: Obj, player_state: Option<Obj>, player_name: Option<&str>, player_color: Option<[u8; 3]>) -> MarkerRead {
         let ue = &cx.ue;
         let mut out = MarkerRead::default();
         let Some(manager) = ue.get_obj(game_state, &m.hud_markers) else { return out };
@@ -187,6 +307,9 @@ impl Markers {
         let mut all: Vec<Obj> = ue.get::<TArray<Obj>>(manager, &m.replicated).to_vec();
         for array in &m.arrays {
             all.extend_from_slice(ue.get::<TArray<Obj>>(manager + array.offset, &m.array_markers).as_slice());
+        }
+        if self.looks.reads.is_multiple_of(THEME_READS) {
+            self.theme.clear();
         }
         let mut seen = HashSet::new();
         for marker in all {
@@ -227,11 +350,20 @@ impl Markers {
                 _ if name.is_empty() => fallback.to_owned(),
                 _ => name,
             };
-            let appearance = flag_group(kind).map(|group| MarkerAppearance {
-                group: group.into(),
-                variant: m.variant.as_ref().map_or(-1, |p| ue.get(marker, p)),
-                color_variant: m.color_variant.as_ref().map_or(-1, |p| ue.get(marker, p)),
-                color: m.color.as_ref().and_then(|p| marker_rgb(ue.get(marker, p))),
+            let appearance = symbol_group(kind).map(|group| {
+                let Look { variant, color_variant, color } = self.looks.get(marker, ue.object_name(marker), kind, || {
+                    let index = |f: &Option<Arc<Function>>| f.as_ref().and_then(|f| cx.call_get::<i32>(marker, f)).and_then(|v| i8::try_from(v).ok()).unwrap_or(-1);
+                    let own_color = m.color.as_ref().filter(|_| kind == PLAYER_WAYPOINT);
+                    Look { variant: index(&m.variant), color_variant: index(&m.color_variant), color: own_color.and_then(|f| cx.call_get(marker, f)).and_then(marker_rgb) }
+                });
+                let color = match kind {
+                    PLAYER_WAYPOINT => color,
+                    MISSION_OBJECTIVE => player_color,
+                    // One picked for it, from the map's palette.
+                    _ if color_variant >= 0 => None,
+                    _ => self.theme_color(cx, m, manager, theme_color(kind)),
+                };
+                MarkerAppearance { group: group.into(), variant, color_variant, color }
             });
             out.markers.push(Marker {
                 id: format!("hud:{marker:x}"),
@@ -243,6 +375,7 @@ impl Markers {
                 position,
             });
         }
+        self.looks.read(&seen);
         out
     }
 
@@ -258,8 +391,8 @@ impl Markers {
         cx.ue.call(controller, &mut args).map_err(|e| e.to_string())
     }
 
-    /// Forgets the chat box of the last world: something else can be where it was, and the
-    /// next one gets a box of its own.
+    /// Forgets the chat box and the markers of the last world: something else can be where
+    /// they were, and the next one gets its own.
     pub fn forget(&mut self) {
         *self = Self::default();
     }
@@ -309,13 +442,57 @@ mod tests {
     }
 
     #[test]
-    fn trail_variants_are_separate_from_waypoints_and_preserve_real_colors() {
-        assert_eq!(flag_group(3), Some("MarkerBuilding"));
-        assert_eq!(flag_group(34), Some("UGCMarker"));
-        assert_eq!(flag_group(PLAYER_WAYPOINT), None);
+    fn symbols_are_listed_by_marker_type_and_keep_their_colors() {
+        assert_eq!(symbol_group(3), Some("MarkerBuilding"));
+        assert_eq!(symbol_group(34), Some("UGCMarker"));
+        assert_eq!(symbol_group(PLAYER_WAYPOINT), Some("PlayerWaypoint"));
+        assert_eq!(symbol_group(8), None);
+        // The map's own purple for ranger outposts.
+        assert_eq!(linear_rgb([0.428691, 0.205079, 0.783538, 1.0]), [0xaf, 0x7d, 0xe5]);
         assert_eq!(marker_rgb([71, 69, 174, 255]), Some([174, 69, 71]));
         assert_eq!(marker_rgb([255; 4]), None);
         assert_eq!(marker_rgb([0; 4]), None);
+    }
+
+    #[test]
+    fn looks_are_asked_for_seldom_and_never_passed_on() {
+        let look = |variant| Look { variant, color_variant: -1, color: None };
+        let name = |number| FName { index: 7, number };
+        let there: HashSet<Obj> = (1..=60).collect();
+        let mut looks = Looks::default();
+        // For each read, how many of 30 signs and 30 radar signals were asked.
+        let asked: Vec<usize> = (0..21)
+            .map(|_| {
+                let mut asked = 0;
+                // In the same order each time, as the game lists them.
+                for marker in 1..=60 {
+                    let kind = if marker <= 30 { MARKER_BUILDING } else { 9 };
+                    looks.get(marker, name(marker as u32), kind, || {
+                        asked += 1;
+                        look(0)
+                    });
+                }
+                looks.read(&there);
+                asked
+            })
+            .collect();
+        assert_eq!(asked[0], 60);
+        // A third of the signs and a twentieth of the signals.
+        assert!(asked[1..].iter().all(|&n| n == 11 || n == 12), "{asked:?}");
+        assert_eq!(asked[1..].iter().sum::<usize>(), 30 * 20 / 3 + 30, "each is asked again in its time: {asked:?}");
+
+        // A sign that's been repainted says so within the reads it may take.
+        let seen = (0..EDITABLE_READS).map(|_| {
+            let l = looks.get(1, name(1), MARKER_BUILDING, || look(5));
+            looks.read(&there);
+            l.variant
+        });
+        assert_eq!(seen.last(), Some(5));
+
+        // Another marker where one was: by its name at once, and for good once it's gone.
+        assert_eq!(looks.get(31, name(99), 9, || look(2)).variant, 2);
+        looks.read(&HashSet::new());
+        assert!(looks.known.is_empty());
     }
 
     #[test]

@@ -90,6 +90,27 @@ export function sampleTile(t: HeightTile, px: number, py: number): number {
   return top + (bottom - top) * (fy - y0)
 }
 
+/** Zoom levels past the whole map's tile that `heightMap` reads: 16 tiles. */
+const HEIGHT_MAP_LEVELS = 2
+
+/** The heights of the whole map at once, coarsely: for many spots, without waiting on each. */
+export async function heightMap(gameId: string, terrain: TerrainInfo, p: Projection): Promise<(at: Vec3) => number | null> {
+  const zoom = Math.min((p.tileZoom ?? 0) + HEIGHT_MAP_LEVELS, terrain.maxNativeZoom)
+  const level = { ...terrain, maxNativeZoom: zoom }
+  const side = 2 ** (zoom - (p.tileZoom ?? 0))
+  const url = gameAssetUrl(gameId, terrain.url).replace('{z}', String(zoom))
+  const read = (i: number) => {
+    const [x, y] = [(p.tileX ?? 0) * side + (i % side), (p.tileY ?? 0) * side + Math.floor(i / side)]
+    return readTile(url.replace('{x}', String(x)).replace('{y}', String(y)), terrain.tileSize).catch(() => null)
+  }
+  const all = await Promise.all(Array.from({ length: side * side }, (_, i) => read(i)))
+  return (at) => {
+    const { x, y, px, py } = tilePixel(level, p, at[p.east], at[p.north])
+    const tile = all[(y - (p.tileY ?? 0) * side) * side + x - (p.tileX ?? 0) * side]
+    return tile ? sampleTile(tile, px, py) : null
+  }
+}
+
 /** The terrain height under a world position, or null without elevation data. */
 export async function terrainHeight(gameId: string, terrain: TerrainInfo, p: Projection, at: Vec3): Promise<number | null> {
   const { x, y, px, py } = tilePixel(terrain, p, at[p.east], at[p.north])

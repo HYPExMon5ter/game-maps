@@ -573,7 +573,9 @@ fn serve_asset(app: &AppHandle, uri_path: &str, is_head: bool, if_none_match: Op
         meta.is_file().then_some((path, file, meta))
     });
     let response = |cache_control: &str| Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*").header(header::CACHE_CONTROL, cache_control);
-    // What's missing now may be downloaded or made in a moment.
+    // What's missing now may be downloaded or made in a moment. The status matters: the map
+    // enlarges the tile above one that answers 404, but not for other errors. Worlds drawn
+    // before 0.11 lack the closest tiles, and packs leave out those that show nothing more.
     let missing = || response("no-cache").status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
     let Some((path, mut file, meta)) = found else { return missing() };
     let builder = response(if is_immutable_asset(&decoded) { "public, max-age=31536000, immutable" } else { "no-cache" });

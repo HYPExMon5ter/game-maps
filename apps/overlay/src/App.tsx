@@ -20,7 +20,7 @@ import { reset3d } from './lib/map3d'
 import { applyUpdate } from './lib/snapshot'
 import { installedPack, useInstalledPack } from './state/backendState'
 import { useView3D } from './state/view3d'
-import { acceptLatestRequest, announce, useSync, useSyncMirror } from './lib/sync/sync'
+import { acceptLatestRequest, dismissLatestRequest, announce, useSync, useSyncMirror } from './lib/sync/sync'
 import { startPersisting } from './state/persist'
 import { useTrail } from './state/trail'
 import { loadWorldView, useWorldTracking } from './state/useWorlds'
@@ -34,7 +34,7 @@ import { useOverGame } from './lib/overGame'
 import { gameSettings } from './settings/model'
 import { mapHotkey, useGameHud, useSettings } from './settings/store'
 import { pinName } from './i18n/pins'
-import { errorText, t, useLanguage } from './i18n'
+import { errorText, selectGameTerms, t, useLanguage } from './i18n'
 import { startSettings } from './settings/sync'
 import { IS_MAP_WINDOW } from './lib/view'
 import { ErrorBoundary } from './ui/ErrorBoundary'
@@ -290,7 +290,7 @@ function useActionKeys() {
         announce(pin ? t('Tracking the nearest: {{name}}', { name: pinName(pin) }) : t('Nothing left to find nearby'), pin ? 'tracking' : 'failed')
       } else if (action === 'accept_request' && !acceptLatestRequest()) {
         announce(t('No requests to accept'), 'failed')
-      }
+      } else if (action === 'dismiss_request') dismissLatestRequest()
     })
     return () => unlisten(keys)
   }, [])
@@ -400,6 +400,7 @@ function useGameLoader() {
         }
         const view = await loadWorldView(game)
         if (cancelled) return
+        selectGameTerms(game.id)
         useStore.getState().setGame(game, view.pins ?? pins, view.user, view.world, view.index, view.session, !!view.pins)
         setRequested(null)
       } catch (e) {

@@ -5,7 +5,7 @@ import { useSettings } from '../settings/store'
 import { pinName } from '../i18n/pins'
 import { mapHandle, view3dHandle } from '../map/handle'
 import { isCategoryVisible, selectAllPins, selectCanTeleport, useStore } from '../state/store'
-import { isPinVisible } from './filters'
+import { pinFilter } from './filters'
 import { backend } from './backend'
 import { groundHeight, loadGround, packGroundAt } from './ground'
 import { inShroud, loadShroud } from './shroud'
@@ -297,7 +297,7 @@ export function trackNearestUnfound(hidden?: (pin: Pin) => boolean): Pin | null 
   const shown = s.game.categories.filter((c) => isCategoryVisible(c, s.user))
   const collectible = shown.filter((c) => c.autoFound)
   const categories = new Map(s.game.categories.map((c) => [c.id, c]))
-  const pins = s.gamePins.filter((p) => isPinVisible(categories.get(p.category), p, s.user))
+  const pins = s.gamePins.filter(pinFilter(categories, s.user))
   const pin = nearestUnfound(pins, collectible.length ? collectible : shown, s.user.found, local, s.map.projection, hidden)
   if (pin) s.setTracked({ kind: 'pin', id: pin.id })
   return pin

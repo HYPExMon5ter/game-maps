@@ -1,16 +1,19 @@
 import { t } from '../i18n'
 import { Radio } from 'lucide-react'
-import { sendPing, useGamePings } from '../lib/sync/sync'
+import { sendPing, useGamePings, useSyncStore } from '../lib/sync/sync'
 import { useShallow } from 'zustand/react/shallow'
 import { formatDistance } from '../lib/compass'
 import { markerLook } from '../lib/markers'
 import { CategoryIcon } from './Sidebar'
 import { findMover, MOVER_KIND_LABELS } from '../lib/movers'
 import { groundDistance } from '../lib/projection'
+import { peerOf } from '../lib/together'
 import { selectViewLayer, useStore } from '../state/store'
 import { CompanionPanel } from './CompanionPanel'
 import { Button, ButtonGrid, CloseButton } from './controls'
 import { LiveActions } from './LiveActions'
+import { MoverIcon } from './MoverIcon'
+import { TrustSwitch } from './TrustSwitch'
 import { useSettings } from '../settings/store'
 
 /** Details of the selected live entity (player, companion, golf cart, ...) with its actions. */
@@ -25,9 +28,10 @@ export function LiveDetails() {
   const entity = useStore(
     useShallow((s) => {
       const e = s.selectedLiveId ? findMover(s.snapshot, s.selectedLiveId) : undefined
-      return e && { id: e.id, name: e.name, kind: e.kind, color: e.color, icon: e.icon, appearance: e.appearance }
+      return e && { id: e.id, name: e.name, kind: e.kind, color: e.color, character: e.character, icon: e.icon, appearance: e.appearance }
     }),
   )
+  const peers = useSyncStore((s) => s.peers)
   const distance = useStore((s) => {
     const at = s.selectedLiveId ? findMover(s.snapshot, s.selectedLiveId)?.position : undefined
     const local = s.snapshot?.local
@@ -43,14 +47,13 @@ export function LiveDetails() {
       </div>
     )
   }
+  const peer = entity.kind === 'player' ? peerOf(entity, Object.values(peers)) : undefined
   const look = entity.kind === 'marker' ? markerLook({ icon: entity.icon ?? null, appearance: entity.appearance }, game.markerArt) : null
 
   return (
     <div className="glass surface-in scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
       <div className="flex items-start gap-3">
-        {look ? <CategoryIcon gameId={game.id} {...look} size={36} /> : (
-          <span className="size-9 shrink-0 rounded-full ring-2 ring-white/80" style={{ background: entity.color }} />
-        )}
+        {look ? <CategoryIcon gameId={game.id} {...look} size={36} /> : <MoverIcon color={entity.color} character={entity.character} size={36} />}
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-[16px] font-semibold leading-tight">{entity.name}</h2>
           <p className="text-[12px] text-ink-faint">
@@ -76,6 +79,11 @@ export function LiveDetails() {
           </Button>
         )}
       </ButtonGrid>
+      {peer?.ready && (
+        <div className="mt-3">
+          <TrustSwitch peer={peer} hint />
+        </div>
+      )}
       {entity.kind === 'companion' && <CompanionPanel name={entity.name} />}
     </div>
   )

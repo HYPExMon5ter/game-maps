@@ -360,7 +360,7 @@ impl SonsOfTheForest {
             self.dying = self.is_dying(cx);
         }
 
-        Some(LocalPlayer { position, forward, layer: self.layer, camera: None, color: None })
+        Some(LocalPlayer { position, forward, layer: self.layer, camera: None, color: None, character: None })
     }
 
     unsafe fn refresh_remote(&mut self, cx: &Cx, local_transform: *mut ManagedObject) {
@@ -424,6 +424,7 @@ impl SonsOfTheForest {
                 id: format!("{:x}", go as usize),
                 name,
                 color,
+                character: None,
                 position: to_proto(pos),
                 forward,
             });

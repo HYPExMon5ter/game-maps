@@ -1,6 +1,6 @@
 import { pinDescription, pinName } from '../i18n/pins'
 import { t } from '../i18n'
-import { Check, Copy, LocateFixed, Navigation, Pencil, Radio, Send, Timer, Trash2, Zap } from 'lucide-react'
+import { Check, Copy, LocateFixed, Navigation, Pencil, Radio, Send, Timer, Trash2, Users, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { findPin, flyToPin, teleportToPin } from '../lib/actions'
 import { formatDistance, type Units } from '../lib/compass'
@@ -9,7 +9,7 @@ import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { groundDistance, type Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
-import { readyPeers, sendPing, shareTrack, targetOfPin, useGamePings, useSyncStore } from '../lib/sync/sync'
+import { readyPeers, sendPing, shareTeleport, shareTrack, targetOfPin, useGamePings, useSyncStore, useTeleportsTogether } from '../lib/sync/sync'
 import { formatRemaining } from '../lib/timers'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { linkedPortals } from '../lib/worldExtras'
@@ -172,6 +172,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const gamePins = useStore((s) => s.gamePins)
   const teleportOffered = useTeleportOffered()
   const canTeleport = useCanTeleport()
+  const teleportsTogether = useTeleportsTogether()
   const gamePings = useGamePings()
   const together = useSyncStore((s) => readyPeers(s).length > 0)
   const { selectPin, toggleFound, setTracked, deleteCustomPin, notify } = useStore.getState()
@@ -237,6 +238,19 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
         {teleportOffered && (
           <Button disabled={!canTeleport} title={canTeleport ? undefined : t('Load your character in this world to teleport')} onClick={() => teleportToPin(pin)}>
             <Zap className="size-4" /> {t('Teleport')}
+          </Button>
+        )}
+        {teleportOffered && teleportsTogether && (
+          <Button
+            disabled={!canTeleport}
+            title={t('Teleports you, and everyone connected once they accept')}
+            onClick={() => {
+              const target = targetOfPin(pin.id)
+              if (target) shareTeleport(target)
+              void teleportToPin(pin)
+            }}
+          >
+            <Users className="size-4" /> {t('Teleport everyone')}
           </Button>
         )}
         {gamePings && (

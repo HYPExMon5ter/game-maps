@@ -13,7 +13,7 @@ const marker = (id: string, icon: string, x: number, kind: Marker['kind'] = 'loc
 })
 
 describe('player marker appearance', () => {
-  const art = { flags: { MarkerBuilding: [null, 'T_UI_Flag_Map_Home'] }, palette: ['#ae4547', '#45ae92'] }
+  const art = { flags: { MarkerBuilding: [null, 'T_UI_Flag_Map_Home'], PlayerWaypoint: ['T_UI_PlayerIcon_Max'] }, palette: ['#ae4547', '#45ae92'] }
   const appearance: NonNullable<Marker['appearance']> = { group: 'MarkerBuilding', variant: 1, color_variant: 0, color: null }
   const m = { ...marker('custom', 'builtin:signpost', 0), appearance }
   it('uses the actual brush slot, palette and direct color without changing the marker id', () => {
@@ -25,6 +25,14 @@ describe('player marker appearance', () => {
     expect(markerLook(m).icon).toBe('builtin:signpost')
     for (const variant of [-1, 0, 99]) expect(markerLook({ ...m, appearance: { ...appearance, variant } }, art).icon).toBe('builtin:signpost')
     expect(markerLook({ ...m, appearance: { ...appearance, group: 'Unknown' } }, art).icon).toBe('builtin:signpost')
+  })
+  it("falls back to the game's plain flag where the pack has one, in the marker's colour", () => {
+    const flags = { MarkerBuilding: [null, 'T_UI_Flag_Map_Home', 'T_UI_Flag_Map_Default'] }
+    expect(markerLook({ ...m, appearance: { ...appearance, variant: 99 } }, { ...art, flags })).toEqual({ icon: 'game:T_UI_Flag_Map_Default', color: '#ae4547' })
+  })
+  it("draws a waypoint as its player's", () => {
+    const waypoint = { ...m, appearance: { group: 'PlayerWaypoint', variant: 0, color_variant: -1, color: [251, 236, 133] as [number, number, number] } }
+    expect(markerLook(waypoint, art)).toEqual({ icon: 'game:T_UI_PlayerIcon_Max', color: '#fbec85', shape: 'waypoint' })
   })
 })
 

@@ -13,7 +13,7 @@ import { resolveTracked } from '../lib/tracking'
 import { unlisten } from '../lib/unlisten'
 import { mirrorWaypoint, type MirrorInput, type MirrorState } from '../lib/gameWaypoint'
 import { useInstalledPack } from './backendState'
-import { loadWorldIcons, loadWorldPins, worldMapBase, type Pin } from '../lib/game'
+import { loadCreatureIcons, loadWorldIcons, loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
 import { mergeGameExplored, useFogStore } from './fog'
@@ -90,7 +90,7 @@ async function showWorldMap({ game_id: gameId, world_id: worldId, tiles, explore
 
 /** Shows a world's map when it's ready. Only the overlay (`record`) saves what's explored. */
 export function useWorldMaps(record: boolean) {
-  useWorldArt()
+  usePackArt()
   useHiddenPins()
   useEffect(() => {
     const ready = events.worldMapReady((map) => {
@@ -100,19 +100,25 @@ export function useWorldMaps(record: boolean) {
   }, [record])
 }
 
-/** A download can finish before, during or after a world switch. Replace only the
- * discovery symbols, without restarting the map or disturbing its current selection. */
-function useWorldArt() {
-  const gameId = useStore((s) => s.game?.worldMaps ? s.game.id : undefined)
+/** The map pack's pictures of creatures and, for generated worlds, of discoveries. A
+ * download can finish before, during or after a world switch. Replace only the symbols,
+ * without restarting the map or disturbing its current selection. */
+function usePackArt() {
+  const gameId = useStore((s) => s.game?.id)
+  const worldMaps = useStore((s) => !!s.game?.worldMaps)
   const installed = useInstalledPack(gameId)
   useEffect(() => {
     if (!gameId || !installed) return
     let current = true
-    void loadWorldIcons(gameId).then((icons) => {
-      if (current) useStore.getState().setWorldIcons(gameId, icons)
-    }).catch((e: unknown) => logUiError(`could not read discovery icons: ${String(e)}`))
+    const show = async () => {
+      const [creatures, discoveries] = await Promise.all([loadCreatureIcons(gameId), worldMaps ? loadWorldIcons(gameId) : null])
+      if (!current) return
+      useStore.getState().setCreatureIcons(gameId, creatures)
+      if (discoveries) useStore.getState().setWorldIcons(gameId, discoveries)
+    }
+    show().catch((e: unknown) => logUiError(`could not read the map's pictures: ${String(e)}`))
     return () => { current = false }
-  }, [gameId, installed])
+  }, [gameId, worldMaps, installed])
 }
 
 /** Shows or hides silver not found with a wishbone as the option changes. */

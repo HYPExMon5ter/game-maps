@@ -159,7 +159,7 @@ impl Creatures {
                 let name = self.names.get(&data)?.clone()?;
                 let target = m.target.as_ref().and_then(|f| cx.call_get::<Obj>(actor, f));
                 let kind = if target.is_some_and(|t| players.contains(&t)) { CreatureKind::Hostile } else { CreatureKind::Animal };
-                Some(Creature { id: format!("{actor:x}"), kind, name, position })
+                Some(Creature { id: format!("{actor:x}"), kind, name, species: None, position })
             })
             .collect()
     }

@@ -9,16 +9,18 @@ import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { findMover, movers, moversCount } from '../lib/movers'
 import { groundDistance } from '../lib/projection'
-import { useSyncStore } from '../lib/sync/sync'
-import { CONNECTION_LABELS, connectionOf } from '../lib/together'
-import { useCanTeleport } from '../lib/teleport'
+import { bringToMe, teleportPeers, useSyncStore } from '../lib/sync/sync'
+import { CONNECTION_LABELS, connectionOf, peerOf } from '../lib/together'
+import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { selectViewLayer, useStore } from '../state/store'
 import { use3DDownload, useMap3D, useView3D } from '../state/view3d'
-import { IconButton } from './controls'
+import { Button, IconButton } from './controls'
 import { useDismiss } from './useDismiss'
+import { TrustSwitch } from './TrustSwitch'
 import { useStatusLine } from './useStatusLine'
 import { WorldMenu } from './WorldMenu'
 import { LiveActions } from './LiveActions'
+import { MoverIcon } from './MoverIcon'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { mapHotkey, useSettings } from '../settings/store'
 
@@ -90,11 +92,19 @@ function PlayersMenu() {
 /** The open players menu. The list only changes with who's there; each row follows its own. */
 function PlayersList({ onClose }: { onClose: () => void }) {
   const ids = useStore(useShallow((s) => movers(s.snapshot).map((m) => m.id)))
+  const teleportOffered = useTeleportOffered()
+  const canTeleport = useCanTeleport()
+  const group = useSyncStore((s) => teleportPeers(s).length > 1)
   return (
-    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[280px] cursor-default overflow-y-auto rounded-xl p-1.5">
+    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[310px] cursor-default overflow-y-auto rounded-xl p-1.5">
       {ids.map((id) => (
         <PlayerRow key={id} id={id} onClose={onClose} />
       ))}
+      {teleportOffered && group && (
+        <Button className="mt-1 w-full" disabled={!canTeleport} onClick={() => bringToMe()} title={t('Teleports everyone connected to where you are, once they accept')}>
+          <Users className="size-4 shrink-0" /> {t('Bring everyone to me')}
+        </Button>
+      )}
     </div>
   )
 }
@@ -107,35 +117,43 @@ function PlayerRow({ id, onClose }: { id: string; onClose: () => void }) {
       if (!m) return null
       const local = s.snapshot?.local
       const distance = local && s.map && s.game ? formatDistance(groundDistance(s.map.projection, local.position, m.position) / s.game.unitsPerMeter, units) : null
-      return { name: m.name, kind: m.kind, color: m.color, distance }
+      return { name: m.name, kind: m.kind, color: m.color, character: m.character, distance }
     }),
   )
   const selectLive = useStore((s) => s.selectLive)
   const peers = useSyncStore((s) => s.peers)
   const inRoom = useSyncStore((s) => s.session !== null)
   if (!row) return null
-  const connection = row.kind === 'player' && inRoom ? connectionOf(row, Object.values(peers)) : null
+  const peer = row.kind === 'player' ? peerOf(row, Object.values(peers)) : undefined
+  const connection = row.kind === 'player' && inRoom ? connectionOf(peer) : null
   return (
-    <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-panel-raised">
-      <button
-        type="button"
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        title={t('Show details')}
-        onClick={() => {
-          selectLive(id)
-          onClose()
-        }}
-      >
-        <span className="size-3 shrink-0 rounded-full ring-2 ring-white" style={{ background: row.color }} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px]">{row.name}</span>
-          {row.distance && <span className="block text-[11px] text-ink-faint">{row.distance}</span>}
-          {connection && (
-            <span className={`block text-[11px] ${connection === 'connected' ? 'text-live' : connection === 'outdated' ? 'text-danger' : 'text-ink-faint'}`}>{t(CONNECTION_LABELS[connection])}</span>
-          )}
-        </span>
-      </button>
-      <LiveActions entity={{ id, name: row.name }} compact />
+    <div className="rounded-lg px-2 py-1.5 hover:bg-panel-raised">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          title={t('Show details')}
+          onClick={() => {
+            selectLive(id)
+            onClose()
+          }}
+        >
+          <MoverIcon color={row.color} character={row.character} size={22} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px]">{row.name}</span>
+            {row.distance && <span className="block text-[11px] text-ink-faint">{row.distance}</span>}
+            {connection && (
+              <span className={`block text-[11px] ${connection === 'connected' ? 'text-live' : connection === 'outdated' ? 'text-danger' : 'text-ink-faint'}`}>{t(CONNECTION_LABELS[connection])}</span>
+            )}
+          </span>
+        </button>
+        <LiveActions entity={{ id, name: row.name, kind: row.kind }} compact />
+      </div>
+      {peer?.ready && (
+        <div className="pl-[30px]">
+          <TrustSwitch peer={peer} />
+        </div>
+      )}
     </div>
   )
 }

@@ -53,6 +53,8 @@ export interface PinMarker {
   badge: string
   color: string
   rank: number
+  /** Multiplies the badge's size. */
+  scale: number
   found: boolean
   focused: boolean
 }
@@ -227,6 +229,7 @@ interface CavePin {
   sprite: Sprite
   badge: SpriteMaterial
   dot: SpriteMaterial
+  scale: number
   focused: boolean
 }
 
@@ -557,7 +560,7 @@ export class Cave3D {
       sprite.userData = { kind: 'pin', id: p.id, name: p.name }
       sprite.position.copy(this.toScene(p.position))
       if (!sprite.parent) this.#scene.add(sprite)
-      next.set(p.id, { sprite, badge, dot, focused: p.focused })
+      next.set(p.id, { sprite, badge, dot, scale: p.scale, focused: p.focused })
     }
     for (const [id, entry] of this.#pins) if (!next.has(id)) this.#scene.remove(entry.sprite)
     this.#pins = next
@@ -576,8 +579,8 @@ export class Cave3D {
     if (this.#target) this.#scaleSprite(this.#target, this.#targetPx)
     const screen = new Vector3()
     this.#layout.clear()
-    for (const { sprite, badge, dot, focused } of this.#pins.values()) {
-      const size = focused ? px.focused : px.badge
+    for (const { sprite, badge, dot, scale, focused } of this.#pins.values()) {
+      const size = focused ? px.focused : px.badge * scale
       screen.copy(sprite.position).project(camera)
       const x = screen.x * halfW
       const y = screen.y * halfH
