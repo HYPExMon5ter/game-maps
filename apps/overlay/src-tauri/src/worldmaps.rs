@@ -423,7 +423,7 @@ fn cut_level(tiles: &Path, across: u32, mut picture: impl Read) -> Result<Vec<u8
         columns.par_iter().enumerate().try_for_each_init(
             || (vec![0u8; TILE_BYTES], Vec::new()),
             |(tile, jpeg), (column, folder)| {
-                for (out, line) in tile.chunks_exact_mut(TILE_ROW).zip(strip.chunks_exact(stride)) {
+                for (out, line) in tile.as_chunks_mut::<TILE_ROW>().0.iter_mut().zip(strip.chunks_exact(stride)) {
                     out.copy_from_slice(&line[column * TILE_ROW..][..TILE_ROW]);
                 }
                 jpeg.clear();
