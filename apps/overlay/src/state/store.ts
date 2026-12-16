@@ -88,7 +88,7 @@ export function selectSession(s: MapSession): MapSession {
 
 export const EMPTY_USER_DATA: GameUserData = { customPins: [], found: [], hiddenCategories: [], shownCategories: [], filterSets: [], only: null, openGroups: [], notes: {}, timers: {} }
 
-interface AppState {
+export interface AppState {
   status: LinkStatus | null
   mode: OverlayMode
   snapshot: WorldSnapshot | null
@@ -362,6 +362,15 @@ export function selectCanTeleport(s: AppState): boolean {
   return !!(s.status?.state === 'connected' && s.status.capabilities?.teleport && s.game &&
     s.snapshot?.local && !s.snapshot.dying && selectInShownWorld(s))
 }
+
+/** Whether the player can have the game move others: anyone in some games, the host in others. */
+export function selectMovesPlayers(s: Pick<AppState, 'status' | 'snapshot'>): boolean {
+  const who = s.status?.capabilities?.move_players
+  return who === 'anyone' || (who === 'host' && s.snapshot?.world?.kind === 'hosted')
+}
+
+/** Whether the player, as a guest, can have the game bring everyone to them at once. */
+export const selectGathersPlayers = (s: Pick<AppState, 'status' | 'snapshot'>): boolean => !!s.status?.capabilities?.gather_players && s.snapshot?.world?.kind === 'joined'
 
 /** Game pins plus the user's custom pins. */
 export function selectAllPins(s: Pick<AppState, 'gamePins' | 'user' | 'friendPins'>): Pin[] {

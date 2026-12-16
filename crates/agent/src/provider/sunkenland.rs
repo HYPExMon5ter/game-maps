@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, CompanionOrderOption, PlaceInfo, CompanionStatus, Creature, Environment, GamePin, GameWorld, Wind, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, CompanionOrderOption, PlaceInfo, CompanionStatus, Creature, Environment, GamePin, GameWorld, Wind, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldSnapshot};
 use unity_runtime::{read_string, Class, Field, ListLayout, ManagedObject, Method, Runtime, Vector3};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -870,7 +870,7 @@ impl Provider for Sunkenland {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { game_waypoint: false,
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, game_waypoint: false,
             live_location: true,
             teleport: self.teleport.is_some(),
             other_players: self.dummy.is_some() && self.world.as_ref().is_some_and(|w| w.players.is_some()),

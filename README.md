@@ -418,7 +418,7 @@ playing. Closing the window turns it off.
 
 **Play together** is on by default (Settings → Multiplayer). Everyone in the same
 multiplayer session running Game Maps finds each other automatically, with no account or
-server.
+server. It works between Windows and Linux.
 Host and guest travel work independently of **Play together**. You don't need Game Maps
 on the host's PC to try a move as a guest. In Grounded 2 and Subnautica 2, the app checks
 for arrival before adding a guest's Return entry. If it can't confirm the move, check
@@ -435,6 +435,19 @@ to you. Going to someone yourself is instant. They're asked first, unless they t
 **Teleport now** and **Cancel**. Places the map warns about, like the Abyss, are always
 asked about. Everyone needs a version of Game Maps that has this and a game that supports
 teleport. Settings → Multiplayer lists who you always accept.
+
+Players who don't have Game Maps, on a console or a friend's PC for example, can't be asked,
+so they're moved right away, where the game allows it. Going to them always works. Bringing
+them to you, or sending them to a spot, depends on the game:
+
+| Game | Who can move players without Game Maps |
+|---|---|
+| Valheim | Anyone |
+| Grounded 2 | The host, or anyone while the host runs Game Maps. Other guests can bring everyone at once |
+| Subnautica 2 | The host, or anyone while the host runs Game Maps |
+| Sons of the Forest, Enshrouded, Sunkenland, Stranded Deep | Nobody: these games have no way to do it |
+
+This hasn't been tried with a second player yet.
 
 **Friends over the game** shows other players' names
 and distances, and **Share progress** merges found items and explored areas with friends

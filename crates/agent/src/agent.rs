@@ -34,6 +34,8 @@ pub enum Command {
     SetStreamRate(u32),
     MapOpened,
     Teleport { request_id: u32, target: TeleportTarget },
+    MovePlayer { request_id: u32, player: String, to: Option<TeleportTarget> },
+    GatherPlayers { request_id: u32 },
     ExportWorld { request_id: u32 },
     FindPath { request_id: u32, to: Vec3 },
     CheckRoute { request_id: u32, points: Vec<Vec3> },
@@ -54,6 +56,8 @@ impl Command {
     fn is_request(&self) -> bool {
         match self {
             Self::Teleport { .. }
+            | Self::MovePlayer { .. }
+            | Self::GatherPlayers { .. }
             | Self::ExportWorld { .. }
             | Self::FindPath { .. }
             | Self::CheckRoute { .. }
@@ -161,6 +165,14 @@ pub struct Shared {
     pub in_tick: Gauge,
     game: Option<&'static str>,
     capabilities: Capabilities,
+}
+
+/// The answer to a request to move other players.
+fn moved(s: &Shared, request_id: u32, result: Result<(), String>) -> AgentMessage {
+    if let Err(e) = &result {
+        s.log(LogLevel::Warn, format!("moving players failed: {e}"));
+    }
+    AgentMessage::TeleportResult { request_id, ok: result.is_ok(), error: result.err(), note: None }
 }
 
 fn split<T>(result: Result<T, String>) -> (Option<T>, Option<String>) {
@@ -391,6 +403,20 @@ impl<E: Engine> Ticker for Main<E> {
                         Err(e) => (false, None, Some(e)),
                     };
                     answer(reply, AgentMessage::TeleportResult { request_id, ok, error, note });
+                }
+                Command::MovePlayer { request_id, player, to } => {
+                    let result = match st.provider.as_mut() {
+                        Some(p) => unsafe { p.move_other(&cx, &player, to.as_ref()) },
+                        None => Err("this game has no teleport support".into()),
+                    };
+                    answer(reply, moved(s, request_id, result));
+                }
+                Command::GatherPlayers { request_id } => {
+                    let result = match st.provider.as_mut() {
+                        Some(p) => unsafe { p.gather_others(&cx) },
+                        None => Err("this game has no teleport support".into()),
+                    };
+                    answer(reply, moved(s, request_id, result));
                 }
                 Command::FindPath { request_id, to } => {
                     let result = match (st.last_local, st.provider.as_mut()) {

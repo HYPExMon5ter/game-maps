@@ -1,11 +1,13 @@
 import { pinName } from '../i18n/pins'
 import { errorText, t } from '../i18n'
-import { AlertCircle, Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, Users, Zap } from 'lucide-react'
+import { AlertCircle, Check, Copy, Footprints, Info, MapPinPlus, Navigation, Pencil, Radio, Trash2, UserRoundPlus, Users, Zap } from 'lucide-react'
 import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { findPin, navigateTo, newCustomPinAt, teleportToLive, teleportToMapPoint, teleportToPin, teleportToWorld } from '../lib/actions'
+import { useShallow } from 'zustand/react/shallow'
+import { findPin, mapPointDestination, moverDestination, navigateTo, newCustomPinAt, pinDestination, travelTo, worldDestination } from '../lib/actions'
 import { backend } from '../lib/backend'
 import type { GameMap, Pin } from '../lib/game'
-import type { CompanionStatus, Vec3 } from '../lib/protocol'
+import { sendablePlayers, sendPlayer } from '../lib/moving'
+import type { CompanionStatus, RemotePlayer, Vec3 } from '../lib/protocol'
 import { fitRect, HANDLES, minMapPanel, moveRect, resizeRect, toFractions, toPixels, type Handle, type Rect, type Size } from '../lib/layout'
 import { foundSet } from '../lib/lookup'
 import { toastMs } from '../lib/toast'
@@ -76,19 +78,31 @@ function ContextMenu({
   const pin = at.pinId ? findPin(at.pinId) : undefined
   const live = at.liveId ? findMover(useStore.getState().snapshot, at.liveId) : undefined
   const world = pin?.position ?? live?.position ?? at.world ?? (map ? toWorld(map.projection, at.lngLat) : null)
+  const peers = useSyncStore((s) => s.peers)
+  const movable = useStore(useShallow((s) => sendablePlayers(s, peers))).filter((o) => o.id !== at.liveId)
+  function destination() {
+    if (at.liveId) return moverDestination(at.liveId, live?.name ?? t('Live marker'))
+    if (pin) return pinDestination(pin)
+    return at.world ? worldDestination(at.world, layer) : mapPointDestination(at.lngLat)
+  }
   function travel() {
     onClose()
-    if (at.liveId) return teleportToLive(at.liveId, live?.name ?? t('Live marker'))
-    if (pin) return teleportToPin(pin)
-    return at.world ? teleportToWorld(at.world, layer) : teleportToMapPoint(at.lngLat)
+    return travelTo(destination())
+  }
+  function sharedTarget() {
+    if (pin) return targetOfPin(pin.id)
+    // A spot on the flat map has no height.
+    return world && { name: live?.name ?? 'Marked spot', position: world, layer, snapToGround: !live && !at.world }
   }
   function travelTogether() {
-    if (!world) return
-    // A spot on the flat map has no height.
-    const spot = { position: world, layer, snapToGround: !live && !at.world }
-    const target = pin ? targetOfPin(pin.id) : { name: live?.name ?? 'Marked spot', ...spot }
+    const target = sharedTarget()
     if (target) shareTeleport(target)
     void travel()
+  }
+  function send(player: RemotePlayer) {
+    onClose()
+    const target = sharedTarget()
+    if (target) sendPlayer(player, destination(), target)
   }
   const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 touch:py-2.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
   // Back inside the map when it wouldn't fit below or to the right of the click: the
@@ -140,6 +154,12 @@ function ContextMenu({
           <Users className="size-4" /> {t('Teleport everyone here')}
         </button>
       )}
+      {teleportOffered &&
+        movable.map((o) => (
+          <button key={o.id} className={item} disabled={!canTeleport} title={t('Teleports {{name}} right away', { name: o.name })} onClick={() => send(o)}>
+            <UserRoundPlus className="size-4 shrink-0" /> <span className="min-w-0 truncate">{t('Teleport {{name}} here', { name: o.name })}</span>
+          </button>
+        ))}
       {world &&
         map &&
         sendable.map((c) => (

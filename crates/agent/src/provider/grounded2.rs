@@ -8,7 +8,7 @@ mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -29,6 +29,9 @@ const MOVE_WALKING: u8 = 1;
 const MOVE_FLYING: u8 = 5;
 /// Teleports land this far (meters) above the destination, so the player drops onto it.
 const GROUND_CLEARANCE: f32 = 0.5;
+/// How far above and below an exact spot something to stand on is looked for before another
+/// player is put there.
+const FOOTING: f32 = 5.0;
 /// How often the other players are read, and whether the player's alive: calls into the game.
 const PLAYERS_REFRESH: Duration = Duration::from_millis(100);
 /// How often what changes slowly is read again: the world, creatures, markers, the clock.
@@ -60,6 +63,9 @@ struct Members {
     player_state: Property,
     /// `SurvivalPlayerCharacter.ServerRequestTeleport`: how a client asks the host.
     request_teleport: Option<std::sync::Arc<Function>>,
+    /// `SurvivalPlayerCharacter.ServerTeleportPartyNear`: brings everyone else to whoever
+    /// calls it, each to a free spot. Guests can.
+    gather_party: Option<std::sync::Arc<Function>>,
     world_settings: Option<std::sync::Arc<Function>>,
     surface_elevation: Option<std::sync::Arc<Function>>,
     is_dead: Option<std::sync::Arc<Function>>,
@@ -88,6 +94,7 @@ impl Members {
             set_movement_mode: ue.function(ue.find_struct("/Script/Engine.CharacterMovementComponent")?, "SetMovementMode")?,
             player_state: ue.property_of(ue.find_struct("/Script/Engine.Controller")?, "PlayerState", "Object<PlayerState>")?,
             request_teleport: character.and_then(|c| ue.function(c, "ServerRequestTeleport").ok()),
+            gather_party: character.and_then(|c| ue.function(c, "ServerTeleportPartyNear").ok()),
             world_settings: ue.find_struct("/Script/Maine.SurvivalGameplayStatics").ok().and_then(|c| ue.function(c, "GetSurvivalWorldSettingsFrom").ok()),
             surface_elevation: ue.find_struct("/Script/Maine.SurvivalWorldSettings").ok().and_then(|c| ue.function(c, "GetSurfaceElevation").ok()),
             is_dead: ue.find_struct("/Script/Maine.SurvivalCharacter").ok().and_then(|c| ue.function(c, "IsDead").ok()),
@@ -418,7 +425,7 @@ impl Grounded2 {
                 let forward = cx.rotation(pawn).map(|r| dir_to_proto(FRotator { pitch: 0.0, ..r }.forward()));
                 let name = ue.get::<unreal_runtime::FString>(s, &self.m.player_name).to_string_lossy();
                 let PlayerLook { color, character } = self.player_look(cx, world, pawn);
-                Some((RemotePlayer { id: format!("{s:x}"), name, color, character, position: to_proto(position), forward }, pawn))
+                Some((RemotePlayer { id: player_id(s), name, color, character, position: to_proto(position), forward }, pawn))
             })
             .collect()
     }
@@ -488,7 +495,7 @@ impl Provider<UnrealEngine> for Grounded2 {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.as_ref().is_some_and(MarkerMembers::can_ping), resource_survey: self.m.survey.is_some() }
+        Capabilities { move_players: MovePlayers::Host, gather_players: self.m.gather_party.is_some(), game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.as_ref().is_some_and(MarkerMembers::can_ping), resource_survey: self.m.survey.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -673,10 +680,59 @@ impl Provider<UnrealEngine> for Grounded2 {
             TeleportTarget::Player { id } => {
                 let p = self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?;
                 self.let_go(cx);
-                self.move_pawn(cx, pawn, Vec3::new(p.x + 1.0, p.y + GROUND_CLEARANCE, p.z)).map(|()| None)
+                self.move_pawn(cx, pawn, beside(p)).map(|()| None)
             }
         }
     }
+
+    /// The server moves a character the way it corrects one, so the game on the other
+    /// player's side needs nothing of ours. The ground has to be loaded here: the server
+    /// would let them fall through anything else, and they can't be held in the air as the
+    /// local player is (their own game moves them).
+    unsafe fn move_other(&mut self, cx: &UeCx, player: &str, to: Option<&TeleportTarget>) -> Result<(), String> {
+        let local = cx.local().ok_or("not in a world")?;
+        let own = local.pawn.ok_or("not in a world")?;
+        if !cx.is_server(own).ok_or("the game could not determine the session role")? {
+            return Err("Only the host can move another player in this game".into());
+        }
+        let states = self.player_states(cx, local.world);
+        let pawn_of = |id: &str| {
+            let state = states.iter().copied().find(|s| player_id(*s) == id)?;
+            cx.ue.get_obj(state, &self.m.pawn_of_state).filter(|&p| cx.ue.alive(p))
+        };
+        let pawn = pawn_of(player).filter(|&p| p != own).ok_or("player not found")?;
+        if self.m.is_dead.as_ref().and_then(|f| cx.call_bool(pawn, f)).unwrap_or(false) {
+            return Err("They can't be moved until they're back on their feet".into());
+        }
+        let next_to = |pawn: Obj| cx.location(pawn).map(|p| beside(to_proto(p)));
+        let destination = match to {
+            None => next_to(own).ok_or("the player has no position")?,
+            Some(TeleportTarget::Player { id }) => pawn_of(id).and_then(next_to).ok_or("player not found")?,
+            Some(TeleportTarget::Position { position, .. }) if !position.is_finite() => return Err("invalid destination".into()),
+            Some(TeleportTarget::Position { position, snap_to_ground, .. }) => {
+                let ground = if *snap_to_ground { Self::ground(cx, *position) } else { cx.ground_below(*position, FOOTING) };
+                let ground = ground.ok_or("That place isn't loaded in your game. Go there first, then bring them to you.")?;
+                Vec3::new(position.x, if *snap_to_ground { ground } else { position.y } + GROUND_CLEARANCE, position.z)
+            }
+        };
+        self.move_pawn(cx, pawn, destination)
+    }
+
+    unsafe fn gather_others(&mut self, cx: &UeCx) -> Result<(), String> {
+        let pawn = cx.local().and_then(|l| l.pawn).ok_or("not in a world")?;
+        let gather = self.m.gather_party.as_ref().ok_or("moving other players is not supported for this game")?;
+        cx.ue.call(pawn, &mut Args::new(gather)).map_err(|e| e.to_string())
+    }
+}
+
+/// How a player is told apart for as long as they're in the world (`RemotePlayer::id`).
+fn player_id(state: Obj) -> String {
+    format!("{state:x}")
+}
+
+/// Where someone joining a player at `at` is put: not inside them.
+fn beside(at: Vec3) -> Vec3 {
+    Vec3::new(at.x + 1.0, at.y + GROUND_CLEARANCE, at.z)
 }
 
 #[cfg(test)]

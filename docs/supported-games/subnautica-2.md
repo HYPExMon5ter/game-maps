@@ -68,6 +68,11 @@ Everyone in the same world who runs Game Maps finds each other on their own, and
 share pings, pins and what to track. Pings also show in Subnautica 2 itself, so friends
 without Game Maps see them too.
 
+If you host, or the host runs Game Maps too, you can also move players who don't use Game
+Maps: **Bring to me**, next to their name, or **Teleport … here** when you right-click the
+map. They aren't asked, so tell them first. This hasn't been tried with a second player
+yet.
+
 ## Before you start
 
 Play Subnautica 2 in **Windowed** or **Windowed Fullscreen**, so Game Maps can draw over

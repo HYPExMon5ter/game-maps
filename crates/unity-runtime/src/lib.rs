@@ -584,6 +584,15 @@ impl Field {
         std::ptr::read_unaligned(value.add(self.offset - layout::OBJECT_HEADER) as *const T)
     }
 
+    /// Where this field, itself a struct, is in a struct stored inline.
+    ///
+    /// # Safety
+    /// `value` must point at a struct containing this field.
+    pub unsafe fn inline(&self, value: *const u8) -> *const u8 {
+        debug_assert!(!self.is_static);
+        value.add(self.offset - layout::OBJECT_HEADER)
+    }
+
     /// Writes an instance field. Not for references: those need the GC's write barrier.
     ///
     /// # Safety

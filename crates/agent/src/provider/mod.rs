@@ -56,6 +56,22 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// Must run on the game's main thread.
     unsafe fn teleport(&mut self, cx: &E::Cx<'_>, target: &TeleportTarget) -> Result<Option<TeleportNote>, String>;
 
+    /// Moves another player to `to`, or next to this one (see `AppMessage::MovePlayer`).
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn move_other(&mut self, _cx: &E::Cx<'_>, _player: &str, _to: Option<&TeleportTarget>) -> Result<(), String> {
+        Err("moving other players is not supported for this game".into())
+    }
+
+    /// Brings everyone else in the world to this player (see `AppMessage::GatherPlayers`).
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn gather_others(&mut self, _cx: &E::Cx<'_>) -> Result<(), String> {
+        Err("moving other players is not supported for this game".into())
+    }
+
     /// Starts exporting the loaded world (items, points of interest, cave layouts) for
     /// dev tooling. The export may span many frames; see [`Provider::poll_export`].
     ///

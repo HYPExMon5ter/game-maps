@@ -69,6 +69,12 @@ Height comes from `WorldGenerator.GetHeight`, which works anywhere, loaded or no
 Positions in dungeons keep their height. Teleports are refused while dead or attached to a
 ship or seat.
 
+Anyone can move anyone (`MovePlayer`): `Chat.TeleportPlayer(Int64, Vector3, Quaternion,
+Boolean)` sends `RPC_TeleportPlayer` to that player's game, which calls the same
+`Player.TeleportTo` without checking who asked. The id is the user part of
+`ZNet.PlayerInfo.m_characterID`. Their game loads the place first, so the app doesn't wait
+for them to arrive. Untested with a second player.
+
 ## Multiplayer
 
 `ZNet.m_world` has `m_uid`, `m_seed` and `m_name` on clients too, so the world id and the

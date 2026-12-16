@@ -4,14 +4,14 @@ import { pinDescription, pinName } from '../../i18n/pins'
 import { withGameSettings } from '../../settings/model'
 import { useSettings } from '../../settings/store'
 import { EMPTY_USER_DATA, useStore } from '../../state/store'
-import { teleportToLive, teleportToPin } from '../actions'
+import { movePlayers, travelTo } from '../actions'
 import type { GameDefinition, GameMap, Pin } from '../game'
 import type { SyncMessage } from './messages'
 import type { SyncRoom } from './room'
 import { acceptLatestRequest, acceptRequest, announce, attachRoom, bringToMe, dismissLatestRequest, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, sharedTargetName, shareTeleport, shareTrack, takeHeldProgress, TELEPORT_COUNTDOWN_MS, useSyncStore } from './sync'
 import { setTrusted } from './trust'
 
-vi.mock('../actions', async (original) => ({ ...(await original<typeof import('../actions')>()), teleportToPin: vi.fn(), teleportToLive: vi.fn() }))
+vi.mock('../actions', async (original) => ({ ...(await original<typeof import('../actions')>()), travelTo: vi.fn(), movePlayers: vi.fn() }))
 
 const at = { x: 1, y: 2, z: 3 }
 
@@ -218,8 +218,8 @@ describe('teleporting each other', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.mocked(teleportToPin).mockClear()
-    vi.mocked(teleportToLive).mockClear()
+    vi.mocked(travelTo).mockClear()
+    vi.mocked(movePlayers).mockClear()
     const fake = fakeRoom()
     sent = fake.sent
     useSyncStore.setState({ requests: [], pings: [], notices: [], report: null })
@@ -229,6 +229,7 @@ describe('teleporting each other', () => {
       tracked: null,
       travelPrompt: null,
       game: { id: 'grounded-2', categories: [] } as unknown as GameDefinition,
+      map: { projection: { east: 'x', north: 'z', up: 'y' } } as unknown as GameMap,
       status: { state: 'connected', game_id: 'grounded-2', capabilities: { teleport: true } } as never,
       snapshot: { local, others: [{ id: 'live-ana', name: 'Ana', position: at }] } as never,
     })
@@ -245,11 +246,11 @@ describe('teleporting each other', () => {
   it('asks first, and waits for the answer', () => {
     handlers.onMessage('p1', { type: 'teleport', target })
     vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS * 2)
-    expect(teleportToPin).not.toHaveBeenCalled()
+    expect(travelTo).not.toHaveBeenCalled()
     expect(requests()).toMatchObject([{ kind: 'teleport', from: 'Ana' }])
     expect(requests()[0].goesAt).toBeUndefined()
     acceptLatestRequest()
-    expect(teleportToPin).toHaveBeenCalledTimes(1)
+    expect(travelTo).toHaveBeenCalledTimes(1)
     expect(requests()).toEqual([])
   })
 
@@ -257,10 +258,12 @@ describe('teleporting each other', () => {
     setTrusted({ id: 'ana-id', name: 'Ana' }, true)
     handlers.onMessage('p1', { type: 'teleport', target, toSender: true })
     vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS - 1)
-    expect(teleportToLive).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(1)
+    expect(travelTo).not.toHaveBeenCalled()
     // To where Ana is by now, not where Ana was on asking.
-    expect(teleportToLive).toHaveBeenCalledWith('live-ana', 'Ana')
+    const now = { x: 40, y: 2, z: 3 }
+    useStore.setState({ snapshot: { ...useStore.getState().snapshot!, others: [{ id: 'live-ana', name: 'Ana', position: now }] } as never })
+    vi.advanceTimersByTime(1)
+    expect(travelTo).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ana', position: now }))
     expect(requests()).toEqual([])
   })
 
@@ -269,7 +272,7 @@ describe('teleporting each other', () => {
     handlers.onMessage('p1', { type: 'teleport', target })
     acceptLatestRequest()
     vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS)
-    expect(teleportToPin).toHaveBeenCalledTimes(1)
+    expect(travelTo).toHaveBeenCalledTimes(1)
   })
 
   it('stops the countdown with the cancel key, whatever was asked since', () => {
@@ -279,7 +282,7 @@ describe('teleporting each other', () => {
     handlers.onMessage('p2', { type: 'track', target })
     dismissLatestRequest()
     vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS)
-    expect(teleportToPin).not.toHaveBeenCalled()
+    expect(travelTo).not.toHaveBeenCalled()
     expect(requests()).toMatchObject([{ kind: 'track', from: 'Bo' }])
   })
 
@@ -290,7 +293,7 @@ describe('teleporting each other', () => {
     handlers.onMessage('p1', { type: 'teleport', target })
     attachRoom(fakeRoom().room, 'lobby:2')
     vi.advanceTimersByTime(TELEPORT_COUNTDOWN_MS)
-    expect(teleportToPin).not.toHaveBeenCalled()
+    expect(travelTo).not.toHaveBeenCalled()
     expect(requests()).toEqual([])
   })
 
@@ -333,6 +336,51 @@ describe('teleporting each other', () => {
     sent.length = 0
     shareTeleport(target, { peerId: 'p2' })
     expect(sent).toEqual([])
+  })
+
+  describe('moving someone without the app for a friend', () => {
+    const bo = { id: 'live-bo', name: 'Bo', position: at }
+    const play = (move_players: string, kind: string, others: object[] = [{ id: 'live-ana', name: 'Ana', position: at }, bo]) =>
+      useStore.setState({
+        status: { state: 'connected', game_id: 'grounded-2', capabilities: { teleport: true, move_players } } as never,
+        snapshot: { local: { position: at, layer: 'surface' }, world: { id: useStore.getState().world.id, name: null, kind }, others } as never,
+      })
+
+    it('tells friends whether this game can', () => {
+      const moves = () => sent.map((s) => s.message.type === 'hello' && s.message.moves).at(-2)
+      play('host', 'hosted')
+      handlers.onPeerJoin('p2')
+      expect(moves()).toBe(true)
+      play('host', 'joined')
+      handlers.onPeerJoin('p3')
+      expect(moves()).toBe(false)
+      play('anyone', 'joined')
+      handlers.onPeerJoin('p4')
+      expect(moves()).toBe(true)
+    })
+
+    it('moves them to the one who asked, at once', () => {
+      play('host', 'hosted')
+      handlers.onMessage('p1', { type: 'move', players: ['Bo'], target, toSender: true })
+      expect(movePlayers).toHaveBeenCalledExactlyOnceWith([bo], expect.objectContaining({ name: 'Ana' }))
+      expect(requests()).toEqual([])
+      expect(useSyncStore.getState().notices.at(-1)?.text).toBe('Ana is teleporting Bo')
+    })
+
+    it('does not where it cannot, for someone it cannot tell apart, or for a friend with the app', () => {
+      play('host', 'joined')
+      handlers.onMessage('p1', { type: 'move', players: ['Bo'], target })
+      play('host', 'hosted', [bo, { ...bo, id: 'other-bo' }])
+      handlers.onMessage('p1', { type: 'move', players: ['Bo'], target })
+      play('host', 'hosted')
+      useSettings.getState().setUi({ teleport: false })
+      handlers.onMessage('p1', { type: 'move', players: ['Bo'], target })
+      useSettings.getState().setUi({ teleport: true })
+      handlers.onMessage('p2', { type: 'hello', version: 1, name: 'Bo', teleports: true })
+      handlers.onMessage('p1', { type: 'move', players: ['Bo'], target })
+      expect(movePlayers).not.toHaveBeenCalled()
+      expect(useSyncStore.getState().notices.at(-1)?.kind).toBe('failed')
+    })
   })
 })
 

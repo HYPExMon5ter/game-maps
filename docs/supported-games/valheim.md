@@ -172,6 +172,12 @@ Search **valheim** in the settings to find these. Everything else is in the
 Everyone in your world running Game Maps finds each other automatically, with no account
 or server. See [Playing together](../../README.md#playing-together).
 
+You can also move players who don't use Game Maps, whether you host or joined. **Bring to
+me**, next to their name, brings them to you, and right-clicking the map has **Teleport …
+here**. They aren't asked, so tell them first. Their game takes them there through a
+loading screen, like a portal. The map only knows players who share their position or are
+near you. This hasn't been tried with a second player yet.
+
 ## Getting started
 
 1. Set the game to **Fullscreen Window** (borderless).

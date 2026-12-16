@@ -27,6 +27,14 @@ describe('parseMessage', () => {
     expect(parseMessage({ type: 'teleport', target: { ...target, position: null } })).toBeNull()
   })
 
+  it('reads whom to move, and where', () => {
+    const target = { name: 'Ana', position: at, layer: 'surface' }
+    expect(parseMessage({ type: 'hello', version: 1, name: 'Ana', moves: true })).toEqual({ type: 'hello', version: 1, name: 'Ana', host: false, moves: true })
+    expect(parseMessage({ type: 'move', players: ['Bo'], target, toSender: true })).toEqual({ type: 'move', players: ['Bo'], target, toSender: true })
+    for (const players of [undefined, [], 'Bo', [1], Array(65).fill('Bo')]) expect(parseMessage({ type: 'move', players, target })).toBeNull()
+    expect(parseMessage({ type: 'move', players: ['Bo'] })).toBeNull()
+  })
+
   it('rejects anything else', () => {
     expect(parseMessage(null)).toBeNull()
     expect(parseMessage('ping')).toBeNull()

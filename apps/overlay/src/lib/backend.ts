@@ -111,6 +111,10 @@ export const backend = {
   lastSnapshot: () => invoke<WorldSnapshot | null>('get_last_snapshot'),
   /** Resolves to the game's note on what it did instead of an exact teleport, if any. */
   teleport: (target: TeleportTarget) => invoke<TeleportNote | null>('teleport', { target }),
+  /** Moves another player to `to`, or to the player (`null`). Whether they're there already: their own game may still be taking them. */
+  movePlayer: (player: string, to: TeleportTarget | null) => invoke<boolean>('move_player', { player, to }),
+  /** Brings everyone else in the world to the player. */
+  gatherPlayers: () => invoke<void>('gather_players'),
   /** Back to where the player was before their last teleport (one step per call). */
   teleportBack: () => invoke<TeleportNote | null>('teleport_back'),
   /** Brings the game's own map in line with the player's pins. */

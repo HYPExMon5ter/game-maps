@@ -83,6 +83,24 @@ pub struct Capabilities {
     /// (`AppMessage::SetGameWaypoint`).
     #[serde(default)]
     pub game_waypoint: bool,
+    /// Who can move another player (`AppMessage::MovePlayer`).
+    #[serde(default)]
+    pub move_players: MovePlayers,
+    /// A guest can bring everyone in the world to them (`AppMessage::GatherPlayers`).
+    #[serde(default)]
+    pub gather_players: bool,
+}
+
+/// Whose game can move another player, who needn't have the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MovePlayers {
+    /// Each player's own game decides where they are.
+    #[default]
+    Nobody,
+    /// The world's host.
+    Host,
+    Anyone,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -709,6 +727,13 @@ pub enum AppMessage {
     /// agent can't see it: in Wine, the app's windows don't exist.
     MapInFront { in_front: bool },
     Teleport { request_id: u32, target: TeleportTarget },
+    /// Moves another player (their `RemotePlayer::id`), whether or not they have the app:
+    /// to `to`, or next to the player without it. See `Capabilities::move_players`. Answered
+    /// with `AgentMessage::TeleportResult`.
+    MovePlayer { request_id: u32, player: String, to: Option<TeleportTarget> },
+    /// Moves everyone else in the world next to the player. Answered with
+    /// `AgentMessage::TeleportResult`.
+    GatherPlayers { request_id: u32 },
     /// Scan the loaded world for items and points of interest (slow; dev tooling).
     ExportWorld { request_id: u32 },
     /// A walking route from the player to `to` on the game's navigation mesh.
@@ -779,7 +804,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 agent_version: "0.1.0".into(),
                 game: Some("sons-of-the-forest".into()),
-                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, resource_survey: false, game_waypoint: false },
+                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, resource_survey: false, game_waypoint: false, move_players: MovePlayers::Anyone, gather_players: false },
                 module: Some("game_maps_agent-0123.dll".into()),
             },
             AgentMessage::Snapshot(Box::new(WorldSnapshot {

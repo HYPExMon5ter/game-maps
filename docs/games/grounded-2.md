@@ -110,10 +110,21 @@ the assets made for the actor's LOD class (`ActorLiteData.LODActorClass`). The a
 resource finder uses (`bShowLootInResourceFinder`).
 
 An export alone misses many harvest placements. The level extract supplies
-placed foliage, its resource rows and the unique loot in stashes. Merge in that
+placed foliage, its resource rows and what fixed containers hold. Merge in that
 order after the original pins. The first ID for a name and position stays stable
 so earlier found marks and notes still apply. The pack includes bismuth,
 pinecones and the Masked Stranger's gear.
+
+Some keys, disks, notes and gear are never lying around: they're on a dead scientist, in an
+Ominent chest, in a chest you dig up or in a chunk of gum, and the export only knows the
+container. The level places those once (`SG_Augusta_Once` in `BP_ItemSpawnManager`), each
+with a spawn template (`SD_Augusta_*`) that names its blueprint. The extractor follows that
+blueprint's `LootComponent`, through the chest that digging spawns, and keeps what's sure to
+be there: a drop chance of 1 in a template with one blueprint. `tools/pins/grounded2.py`
+writes it on the container's pin ("Contains: …") and gives each find its own pin that says
+where it is and what else is there. What's left to chance, like the other buried chests,
+is never shown as certain. Chests and buried chests that the level places aren't in the
+export, so their pins come from here.
 
 Follow each point of interest's reward into the matching inspection picture and
 marker brush. Pack photos in `previews/` and small game icons in `icons/game/`.
@@ -121,7 +132,9 @@ Multiple locations can share a picture. Where the game supplies no picture,
 leave it absent. The pack also names the game's own art for things the agent reports:
 `icons/creatures.json` (bestiary cards by the creature's name id, which is the same in
 every language), and in `pins.json` `playerIcons` (portraits by character) and `markerArt`
-(marker brushes and the marker palette). The three kinds of Milk Molar are told apart by the level extract, since an
+(marker brushes and the marker palette). The optical disks' brushes are materials that make
+the symbol pulse; the texture in them is the symbol. Which one a disk has is on its item row
+(`MarkerType`, `MarkerVariation`), so its pin looks as it does on the game's map. The three kinds of Milk Molar are told apart by the level extract, since an
 export can know them all as the first one. See the [contributor's reference
 materials](https://github.com/HYPExMon5ter/game-maps/issues/28#issuecomment-7729916150).
 
@@ -139,6 +152,18 @@ into the host's temporary flying state. The desktop waits for movement and
 two fresh nearby snapshots before recording the guest's Return location.
 The same confirmation applies to Subnautica 2 guests. This is evidence of
 observed movement. A later server correction can still move the character.
+
+A host moves another player with the same `K2_TeleportTo`, on that player's character
+(`MovePlayer` in the protocol): the server sends the new place to their game as a
+correction, so they don't need the app. Only where the host's game has ground loaded: the
+server would let them fall, and it can't hold them in the air. The app looks for them at
+the destination for a second before it says they've been moved.
+
+A guest's game can't move one other player, but `SurvivalPlayerCharacter.ServerTeleportPartyNear()`,
+which the released game still has, asks the server to move every other party member to a
+free spot near the caller (`GatherPlayers`). Its neighbor
+`ServerTeleportToPlayer(PlayerName)` only moves the caller. Both read from the machine code;
+neither move has been tested with a second player.
 
 ## Live
 

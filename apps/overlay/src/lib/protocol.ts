@@ -21,6 +21,10 @@ export interface Capabilities {
   resource_survey?: boolean
   /** The game's own waypoint can be set and cleared. */
   game_waypoint?: boolean
+  /** Who can have the game move another player. */
+  move_players?: 'nobody' | 'host' | 'anyone'
+  /** A player who joined can bring everyone else to them, all at once. */
+  gather_players?: boolean
 }
 
 export interface LocalPlayer {

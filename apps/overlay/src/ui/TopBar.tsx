@@ -9,7 +9,8 @@ import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { findMover, movers, moversCount } from '../lib/movers'
 import { groundDistance } from '../lib/projection'
-import { bringToMe, teleportPeers, useSyncStore } from '../lib/sync/sync'
+import { bringEveryone, wayToBringAll } from '../lib/moving'
+import { teleportPeers, useSyncStore } from '../lib/sync/sync'
 import { CONNECTION_LABELS, connectionOf, peerOf } from '../lib/together'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { selectViewLayer, useStore } from '../state/store'
@@ -95,14 +96,25 @@ function PlayersList({ onClose }: { onClose: () => void }) {
   const ids = useStore(useShallow((s) => movers(s.snapshot).map((m) => m.id)))
   const teleportOffered = useTeleportOffered()
   const canTeleport = useCanTeleport()
-  const group = useSyncStore((s) => teleportPeers(s).length > 1)
+  const peers = useSyncStore((s) => s.peers)
+  const way = useStore((s) => wayToBringAll(s, peers))
+  const asks = teleportPeers({ peers }).length > 0
   return (
     <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[310px] cursor-default overflow-y-auto rounded-xl p-1.5 touch:bg-panel-solid!">
       {ids.map((id) => (
         <PlayerRow key={id} id={id} onClose={onClose} />
       ))}
-      {teleportOffered && group && (
-        <Button className="mt-1 w-full" disabled={!canTeleport} onClick={() => bringToMe()} title={t('Teleports everyone connected to where you are, once they accept')}>
+      {teleportOffered && way && (
+        <Button
+          className="mt-1 w-full"
+          disabled={!canTeleport}
+          onClick={bringEveryone}
+          title={
+            way === 'each' && asks
+              ? t('Teleports everyone to where you are. Players with Game Maps are asked first.')
+              : t('Teleports everyone to where you are, right away')
+          }
+        >
           <Users className="size-4 shrink-0" /> {t('Bring everyone to me')}
         </Button>
       )}

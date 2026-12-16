@@ -14,7 +14,7 @@ import { terrainHeight } from './terrain'
 import type { Pin } from './game'
 import { LABEL_ZOOM } from '../map/style'
 import { pinById } from './lookup'
-import { findMover, liveDestination } from './movers'
+import { findMover, liveDestination, type Mover } from './movers'
 import { travelNotice, travelWarning } from './teleport'
 import { nearestUnfound } from './nearest'
 import { mapZoom, toLngLat, type LngLat, toWorld } from './projection'
@@ -41,17 +41,21 @@ async function aimsIntoShroud(at: Vec3 | undefined, layer: WorldLayer | undefine
 }
 
 function runTeleport(fn: () => Promise<TeleportNote | null>, what: string, at?: Vec3, layer?: WorldLayer) {
+  return onceWarned(useStore.getState().snapshot?.local?.position, at, () => performTeleport(fn, what, at, layer))
+}
+
+/** Goes ahead with `travel`, from `here` to `at`, once the player has confirmed a place the map warns about. */
+export function onceWarned(here: Vec3 | undefined, at: Vec3 | undefined, travel: () => Promise<void> | void) {
   const before = useStore.getState()
-  const { map, snapshot } = before
-  const prompt = travelWarning(map, snapshot?.local?.position, at)
-  if (!prompt) return performTeleport(fn, what, at, layer)
+  const prompt = travelWarning(before.map, here, at)
+  if (!prompt) return travel()
   const proceed = () => {
     const now = useStore.getState()
     if (now.map !== before.map || now.world.id !== before.world.id || now.status?.pid !== before.status?.pid) {
       now.notify(t('the map changed to another world'), 'error')
       return
     }
-    void performTeleport(fn, what, at, layer)
+    void travel()
   }
   useStore.setState({ travelPrompt: { ...prompt, proceed } })
 }
@@ -127,7 +131,57 @@ async function onPackGround(position: Vec3, below?: number): Promise<TeleportTar
   return { kind: 'position', position: { ...position, [p.up]: aim }, snap_to_ground: false, layer: 'surface' }
 }
 
-export function teleportToPin(pin: Pin) {
+/** Somewhere to teleport to. Where exactly is worked out on leaving: that can take the pack's ground. */
+export interface Destination {
+  name: string
+  position?: Vec3
+  layer?: WorldLayer
+  target: () => Promise<TeleportTarget>
+}
+
+export function travelTo({ name, position, layer, target }: Destination) {
+  return runTeleport(async () => backend.teleport(await inSameWorld(target())), name, position, layer)
+}
+
+/**
+ * Has the game move other players, who needn't have the app: to `to`, or to where this
+ * one is. One after another: the game takes one move at a time.
+ */
+export async function movePlayers(players: Pick<Mover, 'id' | 'name'>[], to?: Destination) {
+  const moved: string[] = []
+  const failed: string[] = []
+  // Their own game can still be taking them there.
+  let underway = false
+  for (const { id, name } of players) {
+    try {
+      const target = await inSameWorld(to ? to.target() : Promise.resolve(null))
+      underway = !(await backend.movePlayer(id, target)) || underway
+      moved.push(name)
+    } catch (e) {
+      failed.push(t('Could not teleport {{name}}: {{error}}', { name, error: errorText(e) }))
+    }
+  }
+  const name = moved.join(', ')
+  const { notify } = useStore.getState()
+  // One message shows at a time, and what went wrong matters more.
+  if (failed.length) notify(failed.join('\n'), 'error')
+  else if (to) notify(underway ? t('Teleporting {{name}} to {{target}}…', { name, target: to.name }) : t('Teleported {{name}} to {{target}}', { name, target: to.name }))
+  else notify(underway ? t('Teleporting {{name}} to you…', { name }) : t('Teleported {{name}} to you', { name }))
+}
+
+/** Has the game bring everyone else to the player at once (see `selectGathersPlayers`). */
+export async function gatherPlayers() {
+  const { notify } = useStore.getState()
+  try {
+    await inSameWorld(Promise.resolve())
+    await backend.gatherPlayers()
+    notify(t('Teleported everyone to you'))
+  } catch (e) {
+    notify(t('Could not teleport everyone: {{error}}', { error: errorText(e) }), 'error')
+  }
+}
+
+export function pinDestination(pin: Pin): Destination {
   const snap = pin.snapToGround === true
   const { game } = useStore.getState()
   const up = projection().up
@@ -136,21 +190,23 @@ export function teleportToPin(pin: Pin) {
   // A pin with a height (an item, or a pin made where the player stood) goes there; one
   // without (a map marker, a spot picked on the map) goes on the pack's ground if it has one.
   const target = async () => (snap && pin.layer !== 'caves' ? ((await onPackGround(pin.position, pin.custom ? undefined : pin.position[up])) ?? own) : own)
-  return runTeleport(async () => backend.teleport(await inSameWorld(target())), pinName(pin), pin.position, pin.layer)
+  return { name: pinName(pin), position: pin.position, layer: pin.layer, target }
 }
 
-export function teleportToMapPoint(ll: LngLat) {
-  const pos = toWorld(projection(), ll, 0)
-  const own: TeleportTarget = { kind: 'position', position: pos, snap_to_ground: true }
-  return runTeleport(async () => backend.teleport((await inSameWorld(onPackGround(pos))) ?? own), t('map location'), pos, 'surface')
+export const teleportToPin = (pin: Pin) => travelTo(pinDestination(pin))
+
+export function mapPointDestination(ll: LngLat): Destination {
+  const position = toWorld(projection(), ll, 0)
+  const own: TeleportTarget = { kind: 'position', position, snap_to_ground: true }
+  return { name: t('map location'), position, layer: 'surface', target: async () => (await onPackGround(position)) ?? own }
 }
 
-/** Teleports to an exact spot, height included (picked in the 3D view). */
-export function teleportToWorld(position: Vec3, layer: WorldLayer) {
+/** An exact spot, height included (picked in the 3D view). */
+export function worldDestination(position: Vec3, layer: WorldLayer): Destination {
   const { game } = useStore.getState()
   const up = projection().up
   const lifted = { ...position, [up]: position[up] + PIN_CLEARANCE_METERS * (game?.unitsPerMeter ?? 1) }
-  return runTeleport(() => backend.teleport({ kind: 'position', position: lifted, snap_to_ground: false, layer }), t('that spot'), position, layer)
+  return { name: t('that spot'), position, layer, target: async () => ({ kind: 'position', position: lifted, snap_to_ground: false, layer }) }
 }
 
 /**
@@ -175,14 +231,17 @@ export async function navigateTo(ll: LngLat, world: Vec3 | undefined, layer: Wor
   current.setTracked({ kind: 'point', name: 'Marked spot', position, layer })
 }
 
-/** Teleports next to a live entity (player, companion, golf cart, ...). */
-export function teleportToLive(id: string, name: string) {
-  return runTeleport(() => {
+/** Next to a live entity (player, companion, golf cart, ...), wherever it is by then. */
+export function moverDestination(id: string, name: string): Destination {
+  const target = async () => {
     const { snapshot, game, map } = useStore.getState()
     if (!game || !map) throw new Error('no map loaded')
-    return backend.teleport(liveDestination(snapshot, id, game.id, map.projection.up, game.unitsPerMeter))
-  }, name, findMover(useStore.getState().snapshot, id)?.position)
+    return liveDestination(snapshot, id, game.id, map.projection.up, game.unitsPerMeter)
+  }
+  return { name, position: findMover(useStore.getState().snapshot, id)?.position, target }
 }
+
+export const teleportToLive = (id: string, name: string) => travelTo(moverDestination(id, name))
 
 export function openGameMarker(id: string) {
   const { snapshot, selectLive, setQuery, notify } = useStore.getState()

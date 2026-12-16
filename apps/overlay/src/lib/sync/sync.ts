@@ -8,19 +8,20 @@ import { pinName } from '../../i18n/pins'
 import { emit, listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { findPin, teleportToLive, teleportToPin } from '../actions'
+import { findPin, movePlayers, moverDestination, pinDestination, travelTo, type Destination } from '../actions'
 import { backend } from '../backend'
 import { logUiError, logUiInfo } from '../errors'
 import type { Pin } from '../game'
-import type { Vec3, WorldLayer } from '../protocol'
+import type { RemotePlayer, Vec3, WorldLayer } from '../protocol'
 import { pinById } from '../lookup'
 import { travelWarning } from '../teleport'
+import { peerOf } from '../together'
 import { unlisten } from '../unlisten'
 import { IS_MAP_WINDOW } from '../view'
 import { gameSettings } from '../../settings/model'
 import { useGameSetting, useSettings } from '../../settings/store'
 import { currentFog, fogLoadedFor, mergeFriendFog, useFogStore } from '../../state/fog'
-import { selectAllPins, selectCanTeleport, selectInShownWorld, useStore } from '../../state/store'
+import { selectAllPins, selectCanTeleport, selectInShownWorld, selectMovesPlayers, useStore } from '../../state/store'
 import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type PeerFailure, type PeerProbe } from './connectionCheck'
 import { hostPins, sharedLocations } from '../worldExtras'
 import { friendPin, MAX_PINS, SYNC_VERSION, toSharedPin, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
@@ -39,6 +40,8 @@ export interface Peer {
   playerId?: string
   /** Can be asked to teleport. */
   teleports?: boolean
+  /** Their game lets them move other players. */
+  moves?: boolean
 }
 
 /** Something another player wants this one to do. */
@@ -143,6 +146,11 @@ function myName(): string | null {
   return useStore.getState().snapshot?.session?.player_name ?? null
 }
 
+function hello(): SyncMessage {
+  const state = useStore.getState()
+  return { type: 'hello', version: SYNC_VERSION, name: myName(), host: state.snapshot?.world?.kind === 'hosted', player: ownPlayerId(), teleports: true, moves: selectMovesPlayers(state) }
+}
+
 function mySharedPins(): SharedPin[] {
   return useStore
     .getState()
@@ -186,7 +194,7 @@ export const handlers: SyncHandlers = {
       peers: { ...s.peers, [peerId]: s.peers[peerId] ?? { id: peerId, name: null, ready: false } },
       failures: s.failures.filter((f) => f.peerId !== peerId),
     }))
-    room?.send({ type: 'hello', version: SYNC_VERSION, name: myName(), host: useStore.getState().snapshot?.world?.kind === 'hosted', player: ownPlayerId(), teleports: true }, peerId)
+    room?.send(hello(), peerId)
     room?.send({ type: 'pins', pins: mySharedPins() }, peerId)
     // None yet (the world's map is still being read) says nothing: they follow once known.
     const locations = locationsToShare()
@@ -212,7 +220,7 @@ export const handlers: SyncHandlers = {
     if (message.type === 'hello') {
       const ready = message.version === SYNC_VERSION
       logUiInfo(`play together: peer ${peerId} is ${message.name ?? 'unnamed'} on message version ${message.version} (ours ${SYNC_VERSION})`)
-      useSyncStore.setState((s) => ({ peers: { ...s.peers, [peerId]: { id: peerId, name: message.name, ready, host: message.host, playerId: message.player, teleports: message.teleports } } }))
+      useSyncStore.setState((s) => ({ peers: { ...s.peers, [peerId]: { id: peerId, name: message.name, ready, host: message.host, playerId: message.player, teleports: message.teleports, moves: message.moves } } }))
       updateFriendPins()
       // Only the first: a repeated hello doesn't need another round of everything.
       if (ready && !peer?.ready) {
@@ -236,6 +244,9 @@ export const handlers: SyncHandlers = {
         break
       case 'teleport':
         receiveTeleport(peer, message.target, message.toSender === true)
+        break
+      case 'move':
+        receiveMove(peer, message)
         break
       case 'ping':
         addPing({ id: ++seq, from: peerName(peerId), position: message.position, layer: message.layer, at: now })
@@ -298,6 +309,41 @@ function receiveTeleport(peer: Peer, target: SharedTarget, toSender: boolean) {
     if (now.session === session) acceptRequest(request.id)
     else dismissRequest(request.id)
   }, TELEPORT_COUNTDOWN_MS)
+}
+
+/**
+ * Another player wants someone who doesn't use the app moved, which only this one's game
+ * can do. Nobody is asked: the one to ask couldn't answer. The sender has been warned
+ * about the place, if the map warns about it.
+ */
+function receiveMove(peer: Peer, { players, target, toSender }: Extract<SyncMessage, { type: 'move' }>) {
+  const from = peerName(peer.id)
+  const state = useStore.getState()
+  const names = players.join(', ')
+  logUiInfo(`play together: ${from} asked for ${players.length} player(s) to be moved to ${toSender ? 'them' : target.name}`)
+  const asked = teleportPeers(useSyncStore.getState())
+  const found = players.map(onlyOther).filter((o): o is RemotePlayer => !!o && !peerOf(o, asked))
+  if (found.length < players.length || !useSettings.getState().ui.teleport || !selectCanTeleport(state) || !selectMovesPlayers(state)) {
+    announce(t("{{name}} wanted to teleport {{players}}, but that isn't possible right now", { name: from, players: names }), 'failed')
+    return
+  }
+  announce(t('{{name}} is teleporting {{players}}', { name: from, players: names }), 'friends')
+  void movePlayers(found, destinationOf(from, target, toSender))
+}
+
+/** The other player called `name`, unless two are. */
+function onlyOther(name: string): RemotePlayer | undefined {
+  const named = useStore.getState().snapshot?.others.filter((o) => o.name === name) ?? []
+  return named.length === 1 ? named[0] : undefined
+}
+
+/** Where another player's message leads: to `target`, or to them. */
+function destinationOf(from: string, target: SharedTarget, toSender?: boolean): Destination {
+  // Two players can have one name: then it's where the one who asked was.
+  const sender = toSender ? onlyOther(from) : undefined
+  if (sender) return moverDestination(sender.id, from)
+  const pin = target.pinId ? findPin(target.pinId) : undefined
+  return pinDestination(pin ?? { id: 'shared-target', category: 'custom', custom: true, name: sharedTargetName(target), position: target.position, layer: target.layer, snapToGround: target.snapToGround })
 }
 
 /** What a request asks for, in words. */
@@ -380,7 +426,7 @@ export function teleportPeers(s: Pick<SyncState, 'peers'>): Peer[] {
 }
 
 /** What the map window asks the overlay to do. */
-type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'teleport'; target: SharedTarget; toSender: boolean; peerId?: string } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
+type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'teleport'; target: SharedTarget; toSender: boolean; peerId?: string } | { kind: 'move'; peerId: string; players: string[]; target: SharedTarget | null } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
 
 const STATE_EVENT = 'sync-state'
 const STATE_WANTED_EVENT = 'sync-state-wanted'
@@ -421,11 +467,26 @@ export function shareTeleport(target: SharedTarget, { toSender = false, peerId }
 /** Whether there's anyone to teleport along. */
 export const useTeleportsTogether = () => useSyncStore((s) => teleportPeers(s).length > 0)
 
+/** Where this player is, as something to send. */
+function myTarget(): SharedTarget | null {
+  const local = useStore.getState().snapshot?.local
+  return local ? { name: myName() ?? t('A player'), position: local.position, layer: local.layer === 'caves' ? 'caves' : 'surface' } : null
+}
+
 /** Asks one player, or everyone, to come to where this one is. */
 export function bringToMe(peerId?: string) {
-  const local = useStore.getState().snapshot?.local
-  if (!local) return
-  shareTeleport({ name: myName() ?? t('A player'), position: local.position, layer: local.layer === 'caves' ? 'caves' : 'surface' }, { toSender: true, peerId })
+  const target = myTarget()
+  if (target) shareTeleport(target, { toSender: true, peerId })
+}
+
+/** Has `peerId`'s game move `players` (names) to `target`, or to this player (`null`). */
+export function shareMove(peerId: string, players: string[], target: SharedTarget | null) {
+  if (forwarded({ kind: 'move', peerId, players, target })) return
+  const to = target ?? myTarget()
+  if (!to) return
+  room?.send({ type: 'move', players, target: to, ...(!target && { toSender: true }) }, peerId)
+  logUiInfo(`play together: asked for ${players.length} player(s) to be moved to ${target ? target.name : 'this one'}`)
+  useStore.getState().notify(t("Teleporting {{name}} through {{peer}}'s game…", { name: players.join(', '), peer: peerName(peerId) }))
 }
 
 /** Measures what's between the player and their friends (see `connectionCheck`). */
@@ -503,13 +564,7 @@ function trackTarget(target: SharedTarget) {
 }
 
 function teleportTo({ from, target, toSender }: SyncRequest) {
-  const senders = toSender ? (useStore.getState().snapshot?.others.filter((o) => o.name === from) ?? []) : []
-  // Two players can have one name: then it's where the one who asked was.
-  if (senders.length === 1) void teleportToLive(senders[0].id, from)
-  else {
-    const pin = target.pinId ? findPin(target.pinId) : undefined
-    void teleportToPin(pin ?? { id: 'shared-target', category: 'custom', custom: true, name: sharedTargetName(target), position: target.position, layer: target.layer, snapToGround: target.snapToGround })
-  }
+  void travelTo(destinationOf(from, target, toSender))
   // Somewhere the map warns about: that's asked on the map.
   const { travelPrompt, mode } = useStore.getState()
   if (travelPrompt && mode !== 'open') announce(t('Open the map to confirm the teleport'), 'friends')
@@ -618,6 +673,8 @@ export function useSync() {
     let sentLocations: string | null = null
     const unsubscribe = useStore.subscribe((s, prev) => {
       if (s.world.id !== prev.world.id || s.snapshot?.world !== prev.snapshot?.world || s.gamePins !== prev.gamePins) takeHeldProgress()
+      // Whether the game lets this player move others can be known after friends have connected.
+      if (selectMovesPlayers(s) !== selectMovesPlayers(prev)) send(hello())
       if (s.user.customPins !== prev.user.customPins) send({ type: 'pins', pins: mySharedPins() })
       // A world's locations can be read after friends have connected.
       if (s.gamePins !== prev.gamePins && readyPeers(useSyncStore.getState()).length > 0) {
@@ -671,6 +728,7 @@ export function useSync() {
     const actions = listen<SyncAction>(ACTION_EVENT, ({ payload: a }) => {
       if (a.kind === 'track') shareTrack(a.target)
       else if (a.kind === 'teleport') shareTeleport(a.target, { toSender: a.toSender, peerId: a.peerId })
+      else if (a.kind === 'move') shareMove(a.peerId, a.players, a.target)
       else if (a.kind === 'ping') sendPing(a.position, a.layer)
       else if (a.kind === 'accept') acceptRequest(a.id)
       else if (a.kind === 'check') void runConnectionCheck()

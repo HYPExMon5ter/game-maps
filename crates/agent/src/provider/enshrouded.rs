@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
 use keen_runtime::{mem, Keen};
 
 use super::Provider;
@@ -634,7 +634,7 @@ impl Provider<KeenEngine> for Enshrouded {
 
     fn capabilities(&self) -> Capabilities {
         let teleport = self.requests.is_some() && self.markers.is_some();
-        Capabilities { live_location: self.live, teleport, other_players: self.live, hotkeys: true, game_map: false, resource_survey: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, live_location: self.live, teleport, other_players: self.live, hotkeys: true, game_map: false, resource_survey: false, game_pings: self.requests.is_some(), game_waypoint: self.requests.is_some() }
     }
 
     fn take_notes(&mut self) -> Vec<String> {

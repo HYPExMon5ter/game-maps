@@ -1,13 +1,12 @@
 // Actions on a live entity (player, companion, live marker), the same everywhere they
 // appear: Track, Follow, Teleport — the order pins use too (Track, Teleport, ...) — and, for
-// players with the app, bringing them here.
+// other players who can be brought here, doing that (see `lib/moving`).
 
 import { t } from '../i18n'
 import { Crosshair, Navigation, UserRoundPlus, Zap } from 'lucide-react'
 import { teleportToLive } from '../lib/actions'
 import type { Mover } from '../lib/movers'
-import { bringToMe, teleportPeers, useSyncStore } from '../lib/sync/sync'
-import { peerOf } from '../lib/together'
+import { bringPlayer, useWayToMove } from '../lib/moving'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { useStore } from '../state/store'
 import { Button } from './controls'
@@ -18,8 +17,7 @@ export function LiveActions({ entity, compact = false }: { entity: Pick<Mover, '
   const isFollowed = useStore((s) => s.followId === entity.id)
   const teleportOffered = useTeleportOffered()
   const canTeleport = useCanTeleport()
-  const peers = useSyncStore((s) => s.peers)
-  const peer = entity.kind === 'player' ? peerOf(entity, teleportPeers({ peers })) : undefined
+  const way = useWayToMove(entity.kind === 'player' ? entity.name : null)
   const { setTracked, setFollow } = useStore.getState()
   const size = compact ? 'size-3.5' : 'size-4'
   const button = compact ? '!px-2' : ''
@@ -59,13 +57,13 @@ export function LiveActions({ entity, compact = false }: { entity: Pick<Mover, '
           {label('Teleport')}
         </Button>
       )}
-      {teleportOffered && peer && (
+      {teleportOffered && way && (
         <Button
           className={button}
           disabled={!canTeleport}
-          title={t('Bring to me: teleports {{name}} to where you are, once they accept', { name: entity.name })}
+          title={way === 'ask' ? t('Bring to me: teleports {{name}} to where you are, once they accept', { name: entity.name }) : t('Bring to me: teleports {{name}} to where you are, right away', { name: entity.name })}
           aria-label={t('Bring {{name}} to me', { name: entity.name })}
-          onClick={() => bringToMe(peer.id)}
+          onClick={() => bringPlayer(entity.id)}
         >
           <UserRoundPlus className={size} />
           {label('Bring to me')}

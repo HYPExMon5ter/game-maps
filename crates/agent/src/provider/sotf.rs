@@ -29,7 +29,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, WorldKind, LocalPlayer, Marker, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, WorldKind, LocalPlayer, Marker, MovePlayers, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
 use unity_runtime::{read_string, Class, Color, Field, ListLayout, ManagedObject, Method, Runtime, Vector3, WeakRef};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -598,7 +598,7 @@ impl Provider for SonsOfTheForest {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { game_waypoint: false,
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, game_waypoint: false,
             live_location: true,
             teleport: self.local.teleport.is_some(),
             other_players: self.remote.is_some(),

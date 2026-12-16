@@ -46,7 +46,7 @@ On Linux, where the game runs in Wine, there's a helper between the agent and th
 | Map state | Tracking, selection, search, layer and view are saved per world with the user data and restored whenever that world's map loads. | The map is as it was left across restarts, reconnects and game sessions. |
 | Fog of war | A bitmap per world over the map's rectangle (8 m cells, ~31 KB for Sons of the Forest), revealed within a set distance of the player on the surface (100 m by default, 25–300 m), saved every 5 seconds to a file of its own per world (`src-tauri/src/fog.rs`, compressed (`GMFZ`; the uncompressed files of 0.8.0 and before still load, but those versions can't read these) and written whole or not at all, so pins and found items aren't rewritten with it; a save that failed is tried again for the world it was for, even after the map has moved on to another), drawn as one image layer of generated clouds that thin into wisps at the edge of what's explored (`lib/clouds.ts`, `lib/fogCanvas.ts`). The clouds are still: moving them would mean redrawing the whole image every frame, including on the mini-map while the game runs. By default it covers unexplored land and hides game pins there (on the map, in search and in progress lists; the pin filter refreshes every 2 s while exploring). Own, found and tracked pins and live markers always show. | No spoilers by default, each part can be turned off, and nothing runs per frame in the game. |
 | Map window | An ordinary window (`src-tauri/src/map_window.rs`) running the same UI in its "window" view on a monitor of the user's choice. The overlay stays in charge of recording (worlds, fog, found items) and multiplayer; the windows keep pins, found items, tracking and fog in step through events. | A second screen shows the map while playing without a second copy of anything that writes. |
-| Playing together | Copies of the app in the same multiplayer session connect peer to peer over WebRTC ([Trystero](https://github.com/dmotz/trystero)), finding each other through public Nostr relays. The room and its password come from the game session (e.g. the Steam lobby), so only players in it can join, and the relays see an opaque topic and encrypted offers. | Nothing to host or pay for, works for any game whose session can be read, and on by default without exposing anything outside the session. |
+| Playing together | Copies of the app in the same multiplayer session connect peer to peer over WebRTC ([Trystero](https://github.com/dmotz/trystero)), finding each other through public Nostr relays. On Linux the backend makes the connections, because WebKitGTK comes without WebRTC. The room and its password come from the game session (e.g. the Steam lobby), so only players in it can join, and the relays see an opaque topic and encrypted offers. | Nothing to host or pay for, works for any game whose session can be read, and on by default without exposing anything outside the session. |
 | Hotkeys | The agent watches for the configured keys (map: default **M**; zoom: **Num +/-** and **=/-**) only while the game is focused. While the app is connected, the game doesn't see the map hotkey through Unity's legacy `Input` API, so a game map on the same key stays closed; without the app it works as usual. While the full map is open it has focus and handles the same keys itself, and the game sees no keyboard or mouse input (`crates/agent/src/focus.rs`). | No global hook, no conflict when typing outside the game, and only one map opens. |
 
 ## Game model
@@ -268,12 +268,16 @@ session. The agent reports the session in each snapshot (`WorldSnapshot.session`
 while **Play together** is on, the app joins the room for `<game>/<session>`.
 Messages (`messages.ts`, validated on arrival) are:
 
-- `hello`: version, player name, an id the app made up for this person, and whether it
-  knows `teleport`. Peers on another version are ignored.
+- `hello`: version, player name, an id the app made up for this person, whether it knows
+  `teleport`, and whether their game lets them move other players. Peers on another version
+  are ignored.
 - `track`: "track this with me". The receiver gets a card to accept; it tracks the
   map pin when their map has it, else the spot.
 - `teleport`: "come here", to one player or everyone: to a spot, or (`toSender`) to the
   sender. The receiver's own app does the teleport, so their settings and limits apply.
+- `move`: "have your game move these players", to a spot or to the sender, for a friend
+  whose own game can't. Only players who don't use the app: the others get `teleport`. The
+  receiver is told, not asked.
 - `ping`: a spot shown on everyone's map for 30 seconds.
 - `pins`: the sender's shared custom pins, shown under **Friends' pins** while they're
   connected.
@@ -293,6 +297,11 @@ window may call those commands (`capabilities/rtc.json`), the connections close 
 page, and the library's own log is left out because it has other players' addresses in it.
 Messages wait at both ends: the backend takes more from the page only as the peer gets
 what it has, and reads on only while the page keeps up.
+
+A player who doesn't use the app can't be asked, so the game moves them right away where it
+can (`lib/moving.ts` picks the way). `Capabilities.move_players` says who may: `nobody`,
+`host` or `anyone`. `gather_players` is for games that let a guest bring everyone at once and
+nobody in particular.
 
 Peers behind strict NATs may fail to connect directly; there's no relay server for
 that case. The connection check (`lib/sync/connectionCheck.ts`) tells players which side

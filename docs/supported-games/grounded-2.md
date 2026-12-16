@@ -18,7 +18,7 @@ Park and the Abyss.**
 | | |
 |---|---|
 | **Map** | Both regions in their in-game orientation, with an optional 3D view of the park (about 31 MB) |
-| **Pins** | 10,758 locations, including 185 bismuth deposits and 103 pinecone nodes |
+| **Pins** | 10,809 locations, including 185 bismuth deposits and 103 pinecone nodes |
 | **Pictures** | 149 landmark photos covering 159 places, plus item and resource images |
 | **Live markers** | Your party, buggy, nearby bugs, trail flags, waypoints, objectives and collectibles |
 | **Teleport** | Map points, pins and live markers where the game can place you |
@@ -31,7 +31,9 @@ region. **Fit whole map** shows both. For north up, turn off **Match in-game
 orientation** in **Settings → Full map**. The mini-map can still turn with your view.
 
 Try searching for **Pinecone Piece**, **Bismuth** or **Stranger**. Click a result
-to center it, then click its picture for a larger view. The map uses the game's
+to center it, then click its picture for a larger view. Things inside something, like the
+ZIP.R on a dead scientist or the TURBO disk in a buried chest, say where they are and what
+else is there. The map uses the game's
 photo of a landmark or its picture of the item. An entry without a matching
 picture still has its marker and details. Close the picture with **Esc**.
 
@@ -88,6 +90,16 @@ share or ping it.
 your requests see a short countdown instead, and can go right away or cancel.
 
 <img src="../images/grounded-2/teleport-together.jpg" alt="A friend's teleport counting down at the top of the screen" width="900">
+
+You can also move players who don't use Game Maps. They aren't asked and it happens right
+away, so tell them first. This hasn't been tried with a second player yet.
+
+- **If you host**, or the host runs Game Maps too: **Bring to me**, next to their name,
+  brings them to you. Right-click the map for **Teleport … here**. The spot has to be
+  loaded in the host's game: for somewhere far off, go there yourself and then bring them.
+- **If you joined** and the host doesn't run Game Maps: **Bring everyone to me**, in the
+  players menu, brings the whole party at once, friends with Game Maps too. The game has no
+  way for a guest to pick one player. With only one other player, **Bring to me** does it.
 
 Hosts and guests can select a destination for themselves. A guest sends the move
 through the game. It needs no Game Maps install or confirmation on the host's PC.

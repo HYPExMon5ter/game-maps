@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Wind, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD,Capabilities, Creature, CreatureKind, Environment, GamePin, GameWorld, LocalPlayer, Marker, MarkerKind, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot};
+use game_maps_protocol::{Wind, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD,Capabilities, Creature, CreatureKind, Environment, GamePin, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot};
 use unity_runtime::{read_object_array, read_string, read_value_array, Class, Field, ListLayout, ManagedArray, ManagedObject, Method, Quaternion, Runtime, Vector3};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -143,6 +143,16 @@ struct PlayerInfoFields {
     position: Field,
 }
 
+/// `Chat.TeleportPlayer`: asks another player's game to teleport them, the way the game's
+/// `recall` command does. Anyone can send it, and any game takes it.
+struct SendPlayersMembers {
+    teleport_player: Method,
+    /// `PlayerInfo.m_characterID`, a `ZDOID`, whose user is the player's connection.
+    character: Field,
+    user_key: Field,
+    user_id: Method,
+}
+
 struct MinimapMembers {
     instance: Field,
     pins: Field,
@@ -225,6 +235,7 @@ pub struct Valheim {
     net: NetMembers,
     world_fields: WorldFields,
     player_info: Option<PlayerInfoFields>,
+    send_players: Option<SendPlayersMembers>,
     minimap: Option<MinimapMembers>,
     pin_fields: Option<PinFields>,
     zones: Option<ZoneMembers>,
@@ -326,6 +337,15 @@ impl Valheim {
         let player_info = rt.class("", "ZNet/PlayerInfo").ok().and_then(|c| {
             Some(PlayerInfoFields { name: rt.field(c, "m_name").ok()?, public_position: rt.field(c, "m_publicPosition").ok()?, position: rt.field(c, "m_position").ok()? })
         });
+        let send_players = (|| {
+            let id = rt.class("", "ZDOID").ok()?;
+            Some(SendPlayersMembers {
+                teleport_player: rt.method_with_params(rt.class("", "Chat").ok()?, "TeleportPlayer", &["System.Int64", "UnityEngine.Vector3", "UnityEngine.Quaternion", "System.Boolean"]).ok()?,
+                character: rt.field(rt.class("", "ZNet/PlayerInfo").ok()?, "m_characterID").ok()?,
+                user_key: rt.field_of(id, "<UserKey>k__BackingField", "UInt16").ok()?,
+                user_id: rt.method_with_params(id, "GetUserID", &["System.UInt16"]).ok()?,
+            })
+        })();
 
         let minimap = (|| {
             let map = rt.class("", "Minimap").ok()?;
@@ -404,7 +424,7 @@ impl Valheim {
 
         let scanner = scan::Scanner::resolve(rt, net);
         let notes = vec![format!(
-            "Valheim: players_list={} map={} pins={} game_pins={} ping={} locations={} ground={} creatures={} environment={} chat={} console={} text={} map_text={} names={} scanner={} bosses={} wishbone={} teleportable={}",
+            "Valheim: players_list={} map={} pins={} game_pins={} ping={} locations={} ground={} creatures={} environment={} chat={} console={} text={} map_text={} names={} scanner={} bosses={} wishbone={} teleportable={} send_players={}",
             player_info.is_some() && net_members.player_list.is_some(),
             minimap.is_some(),
             pin_fields.is_some(),
@@ -423,6 +443,7 @@ impl Valheim {
             zones.as_ref().is_some_and(|z| z.global_key.is_some()),
             players.utility_item.is_some(),
             players.is_teleportable.is_some(),
+            send_players.is_some(),
         )];
 
         Some(Self {
@@ -430,6 +451,7 @@ impl Valheim {
             net: net_members,
             world_fields,
             player_info,
+            send_players,
             minimap,
             pin_fields,
             zones,
@@ -638,6 +660,33 @@ impl Valheim {
 
     /// Everyone in the world who shares their position, from `ZNet`'s list of players.
     unsafe fn far_players(&mut self, cx: &Cx) -> Vec<(String, Vec3)> {
+        self.each_player(cx, |_, fields, info| {
+            let position = to_proto(fields.position.get_inline::<Vector3>(info));
+            if !fields.public_position.get_inline::<bool>(info) || position == Vec3::ZERO {
+                return None;
+            }
+            read_string(fields.name.get_inline(info)).filter(|name| !name.is_empty()).map(|name| (name, position))
+        })
+    }
+
+    /// The connection of the player called `name`, as the game's messages are addressed.
+    unsafe fn connection_of(&mut self, cx: &Cx, name: &str) -> Option<i64> {
+        self.each_player(cx, |p, fields, info| {
+            let m = p.send_players.as_ref()?;
+            if read_string(fields.name.get_inline(info)).as_deref() != Some(name) {
+                return None;
+            }
+            let mut key: u16 = m.user_key.get_inline(m.character.inline(info));
+            let mut args = [&mut key as *mut u16 as *mut c_void];
+            cx.rt.unbox::<i64>(cx.rt.invoke(&m.user_id, std::ptr::null_mut(), &mut args).ok()?).ok()
+        })
+        .into_iter()
+        // 0: no character at the moment.
+        .find(|&id| id != 0)
+    }
+
+    /// What `read` makes of everyone in the world, the player too.
+    unsafe fn each_player<T>(&mut self, cx: &Cx, read: impl Fn(&Self, &PlayerInfoFields, *const u8) -> Option<T>) -> Vec<T> {
         let (Some(fields), Some(method), Some(net)) = (&self.player_info, &self.net.player_list, self.net(cx)) else { return Vec::new() };
         let Some(list) = cx.rt.invoke(method, net, &mut []).ok().filter(|l| !l.is_null()) else { return Vec::new() };
         if self.player_list.is_none() {
@@ -650,16 +699,7 @@ impl Valheim {
         }
         let count = (size.get::<i32>(list).max(0) as usize).min(MAX_ENTITIES);
         let array = ManagedArray::of(cx.rt, array, count);
-        (0..array.len)
-            .filter_map(|i| {
-                let info = array.element(i);
-                let position = to_proto(fields.position.get_inline::<Vector3>(info));
-                if !fields.public_position.get_inline::<bool>(info) || position == Vec3::ZERO {
-                    return None;
-                }
-                read_string(fields.name.get_inline(info)).filter(|name| !name.is_empty()).map(|name| (name, position))
-            })
-            .collect()
+        (0..array.len).filter_map(|i| read(self, fields, array.element(i))).collect()
     }
 
     unsafe fn refresh_creatures(&mut self, cx: &Cx, around: Vector3) {
@@ -908,6 +948,30 @@ impl Valheim {
         !data.is_null() && read_string(name.get(data)).as_deref() == Some(WISHBONE)
     }
 
+    /// Where a teleport to `target` goes.
+    unsafe fn destination(&self, cx: &Cx, target: &TeleportTarget) -> Result<Vector3, String> {
+        let dest = match target {
+            TeleportTarget::Position { position, snap_to_ground, .. } => {
+                let mut p = to_unity(*position);
+                // Pins on the land are as high as the ground was when the world was made.
+                if *snap_to_ground || p.y < DUNGEON_HEIGHT {
+                    let ground = self.ground_height(cx, p.x, p.z)?;
+                    p.y = if *snap_to_ground { ground } else { p.y.max(ground) } + GROUND_CLEARANCE;
+                }
+                p
+            }
+            TeleportTarget::Player { id } => {
+                let position = self.others.iter().find(|o| &o.id == id).map(|o| o.position).or_else(|| self.markers.iter().find(|m| &m.id == id).map(|m| m.position)).ok_or("player not found")?;
+                beside(to_unity(position))
+            }
+        };
+        if dest.x.is_finite() && dest.y.is_finite() && dest.z.is_finite() {
+            Ok(dest)
+        } else {
+            Err("invalid destination".into())
+        }
+    }
+
     /// Height to stand at above `(x, z)`.
     unsafe fn ground_height(&self, cx: &Cx, x: f32, z: f32) -> Result<f32, String> {
         let g = self.ground.as_ref().ok_or("teleport is unavailable")?;
@@ -920,6 +984,11 @@ impl Valheim {
         let height: f32 = cx.rt.unbox(cx.rt.invoke(&g.height, generator, &mut args).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         Ok(height.max(SEA_LEVEL))
     }
+}
+
+/// Where someone joining a player at `at` is put: not inside them.
+fn beside(at: Vector3) -> Vector3 {
+    Vector3 { x: at.x + 1.0, y: at.y + GROUND_CLEARANCE, z: at.z }
 }
 
 /// `Minimap.AddPin(Vector3, PinType, string, bool, bool, long, PlatformUserID)`.
@@ -1018,7 +1087,8 @@ impl Provider for Valheim {
 
     fn capabilities(&self) -> Capabilities {
         let pins = self.minimap.as_ref().is_some_and(|m| m.add_pin.is_some() && m.remove_pin.is_some());
-        Capabilities { game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, resource_survey: false, game_pings: self.input.ping.is_some() }
+        let move_players = if self.send_players.is_some() { MovePlayers::Anyone } else { MovePlayers::Nobody };
+        Capabilities { move_players, gather_players: false, game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, resource_survey: false, game_pings: self.input.ping.is_some() }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
@@ -1191,28 +1261,7 @@ impl Provider for Valheim {
             return Err("you're carrying something that can't go through a portal".into());
         }
 
-        let mut dest = match target {
-            TeleportTarget::Position { position, snap_to_ground, .. } => {
-                let mut p = to_unity(*position);
-                // Pins on the land are as high as the ground was when the world was made.
-                if *snap_to_ground || p.y < DUNGEON_HEIGHT {
-                    let ground = self.ground_height(cx, p.x, p.z)?;
-                    p.y = if *snap_to_ground { ground } else { p.y.max(ground) } + GROUND_CLEARANCE;
-                }
-                p
-            }
-            TeleportTarget::Player { id } => {
-                let position = self.others.iter().find(|o| &o.id == id).map(|o| o.position).or_else(|| self.markers.iter().find(|m| &m.id == id).map(|m| m.position)).ok_or("player not found")?;
-                let mut p = to_unity(position);
-                p.x += 1.0;
-                p.y += GROUND_CLEARANCE;
-                p
-            }
-        };
-        if !(dest.x.is_finite() && dest.y.is_finite() && dest.z.is_finite()) {
-            return Err("invalid destination".into());
-        }
-
+        let mut dest = self.destination(cx, target)?;
         let transform = cx.unity.component_transform(cx.rt, player).map_err(|e| e.to_string())?;
         let mut rotation: Quaternion = cx.unity.rotation(cx.rt, transform).map_err(|e| e.to_string())?;
         let mut distant = true;
@@ -1224,6 +1273,34 @@ impl Provider for Valheim {
         } else {
             Err("wait a moment before teleporting again".into())
         }
+    }
+
+    unsafe fn move_other(&mut self, cx: &Cx, player: &str, to: Option<&TeleportTarget>) -> Result<(), String> {
+        let own = self.local_player(cx);
+        if own.is_null() {
+            return Err("not in a world".into());
+        }
+        let name = self.others.iter().find(|o| o.id == player).map(|o| o.name.clone()).ok_or("player not found")?;
+        let mut connection = self.connection_of(cx, &name).ok_or("player not found")?;
+        let transform = cx.unity.component_transform(cx.rt, own).map_err(|e| e.to_string())?;
+        let mut dest = match to {
+            Some(target) => self.destination(cx, target)?,
+            None => beside(cx.unity.position(cx.rt, transform).map_err(|e| e.to_string())?),
+        };
+        let mut rotation: Quaternion = cx.unity.rotation(cx.rt, transform).map_err(|e| e.to_string())?;
+        let mut distant = true;
+        let (Some((instance, _)), Some(m)) = (&self.input.chat, &self.send_players) else { return Err("moving other players is not supported for this game".into()) };
+        let chat: *mut ManagedObject = cx.rt.static_value(*instance);
+        if !cx.unity.is_alive(chat) {
+            return Err("not in a world".into());
+        }
+        let mut args = [
+            &mut connection as *mut i64 as *mut c_void,
+            &mut dest as *mut Vector3 as *mut c_void,
+            &mut rotation as *mut Quaternion as *mut c_void,
+            &mut distant as *mut bool as *mut c_void,
+        ];
+        cx.rt.invoke(&m.teleport_player, chat, &mut args).map(|_| ()).map_err(|e| e.to_string())
     }
 
     unsafe fn set_game_pins(&mut self, _cx: &Cx, pins: Vec<GamePin>) {
@@ -1417,7 +1494,7 @@ mod tests {
         let mut p = Valheim::detect(&rt).expect("provider detected");
         let notes = p.take_notes().join("\n");
         println!("{notes}");
-        for want in ["players_list=true", "map=true", "pins=true", "locations=true", "ground=true", "creatures=true", "environment=true", "game_pins=true", "ping=true", "scanner=true", "bosses=true", "wishbone=true", "teleportable=true", "chat=true", "console=true", "text=true", "map_text=true", "names=true"] {
+        for want in ["players_list=true", "map=true", "pins=true", "locations=true", "ground=true", "creatures=true", "environment=true", "game_pins=true", "ping=true", "scanner=true", "bosses=true", "wishbone=true", "teleportable=true", "send_players=true","chat=true", "console=true", "text=true", "map_text=true", "names=true"] {
             assert!(notes.contains(want), "missing {want} in:\n{notes}");
         }
         assert!(p.capabilities().teleport);

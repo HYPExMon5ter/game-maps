@@ -14,9 +14,12 @@ const RESTING_SPOT: u8 = 2;
 const MARKER_BUILDING: u8 = 3;
 const MISSION_OBJECTIVE: u8 = 4;
 const DROPPED_BACKPACK: u8 = 7;
+const OPTICAL_DISK: u8 = 16;
 const PLAYER_WAYPOINT: u8 = 20;
+const TURBO_DISK: u8 = 25;
 const UGC_MARKER: u8 = 34;
 const MOUNT_DROPPED_BACKPACK: u8 = 37;
+const AQUATIC_DISK: u8 = 40;
 
 /// Entries the game can put on its map. Other players, mounts and the local bag
 /// have dedicated layers. Ignore editor previews and unknown values on new builds.
@@ -35,7 +38,7 @@ fn marker_style(kind: u8) -> Option<(&'static str, &'static str, MarkerKind)> {
         12 => ("Theft in progress", "alert", Locator),
         14 => ("Needs repair", "wrench", Locator),
         15 => ("Tutorial", "book", Objective),
-        16 => ("Optical disk", "disc", Locator),
+        OPTICAL_DISK => ("Optical disk", "disc", Locator),
         17 => ("Under attack", "sword", Locator),
         18 => ("Fragile", "fragile", Locator),
         PLAYER_WAYPOINT => ("Waypoint", "flag", Locator),
@@ -43,7 +46,7 @@ fn marker_style(kind: u8) -> Option<(&'static str, &'static str, MarkerKind)> {
         22 => ("Power receiver", "plug", Locator),
         23 => ("Base under attack", "shield-alert", Objective),
         24 => ("Resource waypoint", "pickaxe", Locator),
-        25 => ("Super chip", "cpu", Locator),
+        TURBO_DISK => ("TURBO optical disk", "disc", Locator),
         26 => ("Party member", "person", Locator),
         27 => ("Conversation", "message", Objective),
         28 => ("Defense point", "shield", Objective),
@@ -56,7 +59,7 @@ fn marker_style(kind: u8) -> Option<(&'static str, &'static str, MarkerKind)> {
         37 => ("Buggy backpack", "backpack", Locator),
         38 => ("Haulable", "logs", Locator),
         39 => ("Surveyed resources", "scan", Locator),
-        40 => ("Aquatic disc", "waves", Locator),
+        AQUATIC_DISK => ("AQUATIC optical disk", "disc", Locator),
         _ => return None,
     })
 }
@@ -70,14 +73,17 @@ fn symbol_group(kind: u8) -> Option<&'static str> {
         MISSION_OBJECTIVE => "MissionObjective",
         9 => "RadarLocation",
         11 => "ObjectiveItem",
+        OPTICAL_DISK => "TechChip",
         17 => "UnderAttack",
         PLAYER_WAYPOINT => "PlayerWaypoint",
         23 => "BaseUnderAttack",
+        TURBO_DISK => "SuperTechChip",
         28 => "DefensePoint",
         UGC_MARKER => "UGCMarker",
         35 => "BurgleQuestFlag",
         MOUNT_DROPPED_BACKPACK => "MountDroppedBackpack",
         38 => "MarkedHaulable",
+        AQUATIC_DISK => "AquaticDisc",
         _ => return None,
     })
 }
@@ -446,6 +452,7 @@ mod tests {
         assert_eq!(symbol_group(3), Some("MarkerBuilding"));
         assert_eq!(symbol_group(34), Some("UGCMarker"));
         assert_eq!(symbol_group(PLAYER_WAYPOINT), Some("PlayerWaypoint"));
+        assert_eq!([OPTICAL_DISK, TURBO_DISK, AQUATIC_DISK].map(symbol_group), [Some("TechChip"), Some("SuperTechChip"), Some("AquaticDisc")]);
         assert_eq!(symbol_group(8), None);
         // The map's own purple for ranger outposts.
         assert_eq!(linear_rgb([0.428691, 0.205079, 0.783538, 1.0]), [0xaf, 0x7d, 0xe5]);

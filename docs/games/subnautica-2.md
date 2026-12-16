@@ -135,6 +135,10 @@ Joined to someone else's world, the teleport is the same local move; whether the
 lets it stand hasn't been seen (there's no server call for it: the cheat commands that
 move a player are off in release builds).
 
+The host moves another player with the same `K2_TeleportTo` on their pawn (`MovePlayer`).
+The app waits to see them there for a second before it says so, as their own game could put
+them back. A guest has no way to move anyone. Untested with a second player.
+
 ## Live
 
 - **Other players**: `GameStateBase.PlayerArray` → `PawnPrivate` (their body or their

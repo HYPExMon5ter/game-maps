@@ -6,7 +6,7 @@ mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, FString, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -243,6 +243,22 @@ impl Subnautica2 {
         cx.ue.get_obj(character, health).and_then(|h| cx.call_bool(h, is_alive)) == Some(false)
     }
 
+    /// Where a teleport to `target` goes, and what the player should know about it.
+    unsafe fn destination(&self, cx: &UeCx, target: &TeleportTarget) -> Result<(Vec3, Option<TeleportNote>), String> {
+        Ok(match target {
+            // A spot on the map with no depth: land that stands out of the sea there, or
+            // the surface, where there's air, rather than somewhere down a water column
+            // that could be a kilometer deep.
+            TeleportTarget::Position { position, snap_to_ground: true, .. } => {
+                let top = Vec3::new(position.x, (LAND_SEARCH_TOP + SEA_LEVEL) / 2.0, position.z);
+                let land = cx.ground_below(top, (LAND_SEARCH_TOP - SEA_LEVEL) / 2.0);
+                (Vec3::new(position.x, land.unwrap_or(SEA_LEVEL), position.z), land.is_none().then_some(TeleportNote::SeaSurface))
+            }
+            TeleportTarget::Position { position, .. } => (*position, None),
+            TeleportTarget::Player { id } => (beside(self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?), None),
+        })
+    }
+
     unsafe fn move_pawn(&self, cx: &UeCx, pawn: Obj, position: Vec3) -> Result<(), String> {
         if !position.is_finite() {
             return Err("invalid destination".into());
@@ -275,7 +291,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
             other_players: true,
             hotkeys: true,
             game_map: false,
-            resource_survey: false, game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
+            move_players: MovePlayers::Host, gather_players: false, resource_survey: false, game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
             game_waypoint: false,
         }
     }
@@ -356,21 +372,27 @@ impl Provider<UnrealEngine> for Subnautica2 {
     unsafe fn teleport(&mut self, cx: &UeCx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let local = cx.local().ok_or("not in a world")?;
         let pawn = local.pawn.ok_or("not in a world")?;
-        match target {
-            // A spot on the map with no depth: land that stands out of the sea there, or
-            // the surface, where there's air, rather than somewhere down a water column
-            // that could be a kilometer deep.
-            TeleportTarget::Position { position, snap_to_ground: true, .. } => {
-                let top = Vec3::new(position.x, (LAND_SEARCH_TOP + SEA_LEVEL) / 2.0, position.z);
-                let land = cx.ground_below(top, (LAND_SEARCH_TOP - SEA_LEVEL) / 2.0);
-                self.move_pawn(cx, pawn, Vec3::new(position.x, land.unwrap_or(SEA_LEVEL), position.z))?;
-                Ok(land.is_none().then_some(TeleportNote::SeaSurface))
-            }
-            TeleportTarget::Position { position, .. } => self.move_pawn(cx, pawn, *position).map(|()| None),
-            TeleportTarget::Player { id } => {
-                let p = self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?;
-                self.move_pawn(cx, pawn, Vec3::new(p.x + 1.5, p.y, p.z)).map(|()| None)
-            }
-        }
+        let (destination, note) = self.destination(cx, target)?;
+        self.move_pawn(cx, pawn, destination).map(|()| note)
     }
+
+    /// The game has no call that moves someone else, so this is the server placing their
+    /// body (or the vehicle they pilot) itself. The app checks that it lasts.
+    unsafe fn move_other(&mut self, cx: &UeCx, player: &str, to: Option<&TeleportTarget>) -> Result<(), String> {
+        let own = cx.local().and_then(|l| l.pawn).ok_or("not in a world")?;
+        if !cx.is_server(own).ok_or("the game could not determine the session role")? {
+            return Err("Only the host can move another player in this game".into());
+        }
+        let pawn = self.others.iter().zip(&self.other_pawns).find(|(o, _)| o.id == player).map(|(_, &p)| p).filter(|&p| cx.ue.alive(p)).ok_or("player not found")?;
+        let destination = match to {
+            Some(target) => self.destination(cx, target)?.0,
+            None => beside(cx.location(own).map(to_proto).ok_or("the player has no position")?),
+        };
+        self.move_pawn(cx, pawn, destination)
+    }
+}
+
+/// Where someone joining a player at `at` is put: not inside them.
+fn beside(at: Vec3) -> Vec3 {
+    Vec3::new(at.x + 1.5, at.y, at.z)
 }

@@ -148,6 +148,8 @@ fn command(message: AppMessage) -> Option<Command> {
         AppMessage::SetStreamRate { max_hz } => Command::SetStreamRate(max_hz),
         AppMessage::MapOpened => Command::MapOpened,
         AppMessage::Teleport { request_id, target } => Command::Teleport { request_id, target },
+        AppMessage::MovePlayer { request_id, player, to } => Command::MovePlayer { request_id, player, to },
+        AppMessage::GatherPlayers { request_id } => Command::GatherPlayers { request_id },
         AppMessage::ExportWorld { request_id } => Command::ExportWorld { request_id },
         AppMessage::FindPath { request_id, to } => Command::FindPath { request_id, to },
         AppMessage::CheckRoute { request_id, points } => Command::CheckRoute { request_id, points },

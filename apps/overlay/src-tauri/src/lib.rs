@@ -91,6 +91,19 @@ async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: Telep
     link.inner().clone().teleport(&app, target).await
 }
 
+/// Moves another player to `to`, or to the player without it, where the game lets us.
+/// Whether they're there already, or on their way.
+#[tauri::command]
+async fn move_player(link: State<'_, Arc<AgentLink>>, player: String, to: Option<TeleportTarget>) -> Result<bool, String> {
+    link.inner().clone().move_player(player, to).await
+}
+
+/// Brings everyone else in the world to the player.
+#[tauri::command]
+async fn gather_players(link: State<'_, Arc<AgentLink>>) -> Result<(), String> {
+    link.inner().clone().gather_players().await
+}
+
 /// A walking route from the player to `to` on the game's navigation mesh.
 #[tauri::command]
 async fn find_path(link: State<'_, Arc<AgentLink>>, to: Vec3) -> Result<PathInfo, String> {
@@ -802,6 +815,8 @@ pub fn run() {
             survey_resource,
             set_game_waypoint,
             teleport,
+            move_player,
+            gather_players,
             teleport_back,
             log_ui_error,
             log_ui_info,

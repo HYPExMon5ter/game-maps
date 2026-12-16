@@ -34,12 +34,14 @@ export interface SharedPin {
 }
 
 export type SyncMessage =
-  /** `player`: the same for this person in every session. `teleports`: understands `teleport`. */
-  | { type: 'hello'; version: number; name: string | null; host?: boolean; player?: string; teleports?: boolean }
+  /** `player`: the same for this person in every session. `teleports`: understands `teleport`. `moves`: their game lets them move others, and they understand `move`. */
+  | { type: 'hello'; version: number; name: string | null; host?: boolean; player?: string; teleports?: boolean; moves?: boolean }
   /** "Track this with me." */
   | { type: 'track'; target: SharedTarget }
   /** "Come here": to `target`, or with `toSender` to wherever the sender is by then. */
   | { type: 'teleport'; target: SharedTarget; toSender?: boolean }
+  /** "Have your game move them": players, by name, who don't use the app. To `target`, or with `toSender` to the sender. */
+  | { type: 'move'; players: string[]; target: SharedTarget; toSender?: boolean }
   /** A spot to look at, shown briefly. */
   | { type: 'ping'; position: Vec3; layer: WorldLayer }
   /** The sender's shared pins, all of them (replaces what was sent before). */
@@ -59,6 +61,8 @@ export const MAX_LOCATIONS = 20000
 
 const MAX_TEXT = 2000
 const MAX_PLAYER_ID = 64
+/** More than any of the games lets play together. */
+const MAX_PLAYERS = 64
 export const MAX_PINS = 500
 const MAX_FOUND = 5000
 /** Base64 of the largest fog bitmap (see `lib/fog`). */
@@ -78,6 +82,7 @@ export function parseMessage(data: unknown): SyncMessage | null {
             host: data.host === true,
             ...(isText(data.player) && data.player && data.player.length <= MAX_PLAYER_ID && { player: data.player }),
             ...(data.teleports === true && { teleports: true }),
+            ...(data.moves === true && { moves: true }),
           }
         : null
     case 'track': {
@@ -87,6 +92,12 @@ export function parseMessage(data: unknown): SyncMessage | null {
     case 'teleport': {
       const target = parseTarget(data.target)
       return target ? { type: 'teleport', target, ...(data.toSender === true && { toSender: true }) } : null
+    }
+    case 'move': {
+      const target = parseTarget(data.target)
+      const { players } = data
+      if (!target || !Array.isArray(players) || !players.length || players.length > MAX_PLAYERS || !players.every(isText)) return null
+      return { type: 'move', players, target, ...(data.toSender === true && { toSender: true }) }
     }
     case 'ping':
       return isVec3(data.position) && isLayer(data.layer) ? { type: 'ping', position: data.position, layer: data.layer } : null

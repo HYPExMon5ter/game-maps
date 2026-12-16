@@ -107,6 +107,9 @@ set: `MissionControllerBase` only ends a fight when it sees the player 80 m away
 arena's zone, so after a teleport the fight would never end. Tested into all three arenas,
 onto the carrier, onto islands, into open sea and over a wreck 15 m down.
 
+The other player can't be moved: each game decides where its own player is, and there's no
+message that asks another one to teleport.
+
 ## Time and weather
 
 `GameTime._hours` and `_minutes`; `GameCalendar._daysElapsed` is the days survived.

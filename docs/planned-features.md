@@ -74,6 +74,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Who's connected | Built | The players list shows who is connected through Game Maps, and who needs to update. |
 | Track requests over the game | Built | Requests and what friends share show over the game even with the mini-map off, and a key accepts them. |
 | Teleport together | Built | Teleport everyone to a pin or spot, or bring players to you. Others are asked, or get a 5-second countdown from people they always accept. Not tested with a second player yet. |
+| Moving players without the app | Built | Bring them to you or send them to a spot, without asking: anyone in Valheim, the host in Grounded 2 and Subnautica 2, or a guest through a host with Game Maps. Grounded 2 guests can also bring everyone at once. In Sons of the Forest, Sunkenland and Stranded Deep each game decides where its own player is, and Enshrouded's server gives no safe way. Not tested with a second player yet. |
 | Always accept someone | Built | A switch next to each player's name, instead of parties with leaders. |
 | Friends over the game | Built | Other players' names and distances over the game. Not tested with a second player yet. |
 | Map window on a second monitor | Built | Mirrors the overlay's connection: friends' pins, requests, pings and Share all work there. |
@@ -174,7 +175,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Feature | Status | Notes |
 |---|---|---|
 | Map | Built | Native orientation with a north-up option, park and Abyss shortcuts, landmark photos, extra close-up tiles and optional 3D terrain. |
-| Pins | Built | 10,758 locations from the level data and a world export, including bismuth, pinecones and the Masked Stranger’s gear. |
+| Pins | Built | 10,809 locations from the level data and a world export, including bismuth, pinecones and the Masked Stranger’s gear. |
 | Native resource tracking | Implemented | A free PEEP.R survey slot can follow a tracked resource. A live unlocked survey still needs confirmation. |
 | HUD markers | Built | Live mission markers, discs, chips, waypoints and trail markers with flag and color variants when available. |
 | World detection | Built | The save's playthrough id, which is also the session for playing together. |

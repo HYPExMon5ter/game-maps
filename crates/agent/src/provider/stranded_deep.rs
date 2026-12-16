@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Creature, CreatureKind, Environment, GameWorld, LocalPlayer, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD};
+use game_maps_protocol::{Capabilities, Creature, CreatureKind, Environment, GameWorld, LocalPlayer, MovePlayers, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD};
 use unity_runtime::{read_object_array, read_string, read_value_array, Class, Field, ListLayout, ManagedObject, Method, Runtime, Vector3, WeakRef};
 
 use super::{to_proto, to_unity, Cx, Provider};
@@ -970,7 +970,7 @@ impl Provider for StrandedDeep {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, resource_survey: false, game_pings: false }
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, resource_survey: false, game_pings: false }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
