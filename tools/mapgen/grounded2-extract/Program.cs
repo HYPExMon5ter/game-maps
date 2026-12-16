@@ -2,7 +2,7 @@
 //
 //   map.png    the in-game map's painting (4096 x 4096)
 //   data.json  the map's world bounds, points of interest with their names, the
-//              landmarks, resource nodes, chest contents, item and creature names
+//              landmarks, resource nodes, what fixed chests and bodies hold, item and creature names
 //   icons/     inventory and map symbols for the pin builder
 //   previews/  the inspection photos of the places in the level
 //   terrain/   raw landscape height grids for the optional 3D map
@@ -245,11 +245,53 @@ void ReadMolar(string spawn, JsonElement at)
     positions.Add([at.GetProperty("X").GetDouble(), at.GetProperty("Y").GetDouble(), at.GetProperty("Z").GetDouble()]);
 }
 
-// A few Stranger items only exist inside a chest. Follow each fixed chest's
-// single spawn template to its guaranteed inventory. Never turn chance loot
-// or a pool with several possible chests into a guaranteed item.
-var chests = new List<object>();
+// What's in the chests, on the bodies and under the ground that the level places once. Each
+// is followed from its spawn template to what it's sure to hold: never chance loot, and never
+// a template that picks one of several blueprints.
+const string FixedSpawns = "SG_Augusta_Once";
+var containers = new List<object>();
 JsonElement Package(string path) => Json(provider.LoadPackage("Augusta/Content/" + path["/Game/".Length..].Split('.')[0]).GetExports());
+var templateLoot = new Dictionary<string, SortedDictionary<string, int>>();
+SortedDictionary<string, int> TemplateLoot(string template)
+{
+    if (templateLoot.TryGetValue(template, out var known)) return known;
+    var loot = templateLoot[template] = new(StringComparer.Ordinal);
+    var settings = Package(template).EnumerateArray().Single(e => e.GetProperty("Name").GetString()!.StartsWith("Default__")).GetProperty("Properties");
+    if (settings.TryGetProperty("BlueprintPool", out var pool) && pool.GetArrayLength() == 1)
+        AddLoot(pool[0].GetProperty("AssetPathName").GetString()!, 1, loot, []);
+    return loot;
+}
+void AddLoot(string blueprint, int times, SortedDictionary<string, int> loot, HashSet<string> above)
+{
+    if (!blueprint.StartsWith("/Game/", StringComparison.Ordinal) || !above.Add(blueprint)) return;
+    foreach (var item in BlueprintLoot(blueprint))
+    {
+        var count = item.GetProperty("Count").GetInt32() * times;
+        if (item.GetProperty("DropChance").GetDouble() != 1 || count <= 0 || item.GetProperty("RequiredNewGamePlusTier").GetInt32() != 0
+            || item.GetProperty("bCheckConditionals").GetBoolean()) continue;
+        // Digging up a buried chest spawns the chest, which has loot of its own.
+        if (item.GetProperty("Type").GetString() == "ELootType::Actor")
+            AddLoot(item.GetProperty("ActorToSpawn").GetProperty("AssetPathName").GetString()!, count, loot, above);
+        else if (item.GetProperty("ItemData").GetProperty("RowName").GetString() is { } row && row != "None")
+            loot[row] = loot.GetValueOrDefault(row) + count;
+    }
+    above.Remove(blueprint);
+}
+// The items of a blueprint's loot component, or of the nearest parent's that has any.
+JsonElement[] BlueprintLoot(string blueprint)
+{
+    for (var path = blueprint; path.StartsWith("/Game/", StringComparison.Ordinal);)
+    {
+        var exports = Package(path).EnumerateArray().ToArray();
+        var items = exports.Where(e => e.GetProperty("Type").GetString() == "LootComponent")
+            .SelectMany(e => e.TryGetProperty("Properties", out var p) && p.TryGetProperty("Items", out var list) ? list.EnumerateArray() : []).ToArray();
+        if (items.Length > 0) return items;
+        var parent = exports.FirstOrDefault(e => e.GetProperty("Type").GetString() == "BlueprintGeneratedClass");
+        path = parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty("Super", out var super) && super.ValueKind == JsonValueKind.Object
+            ? super.GetProperty("ObjectPath").GetString()! : "";
+    }
+    return [];
+}
 void ReadSpawns(UObject spawner)
 {
     foreach (var group in Json(spawner).GetProperty("Properties").GetProperty("ItemSpawnGroups").EnumerateArray())
@@ -257,19 +299,11 @@ void ReadSpawns(UObject spawner)
     {
         if (!point.TryGetProperty("ItemSpawnData", out var data) || data.ValueKind != JsonValueKind.Object) continue;
         var path = data.GetProperty("ObjectPath").GetString()!;
-        ReadMolar(path, point.GetProperty("SpawnTransform").GetProperty("Translation"));
-        if (!path.Contains("/SD_Augusta_Ominent_Chest_V_")) continue;
-        var pool = Package(path).EnumerateArray().Single(e => e.GetProperty("Name").GetString()!.StartsWith("Default__"))
-            .GetProperty("Properties").GetProperty("BlueprintPool");
-        if (pool.GetArrayLength() != 1) continue;
-        var blueprint = Package(pool[0].GetProperty("AssetPathName").GetString()!);
-        var loot = blueprint.EnumerateArray().Where(e => e.GetProperty("Type").GetString() == "LootComponent")
-            .SelectMany(e => e.GetProperty("Properties").GetProperty("Items").EnumerateArray())
-            .Where(o => o.GetProperty("DropChance").GetDouble() == 1 && o.GetProperty("Count").GetInt32() > 0
-                && o.GetProperty("RequiredNewGamePlusTier").GetInt32() == 0 && !o.GetProperty("bCheckConditionals").GetBoolean())
-            .Select(o => o.GetProperty("ItemData").GetProperty("RowName").GetString()).ToArray();
         var at = point.GetProperty("SpawnTransform").GetProperty("Translation");
-        chests.Add(new { loot, x = at.GetProperty("X"), y = at.GetProperty("Y"), z = at.GetProperty("Z") });
+        ReadMolar(path, at);
+        if (!group.GetProperty("Key").GetString()!.Contains($"/{FixedSpawns}.", StringComparison.Ordinal) || TemplateLoot(path) is not { Count: > 0 } loot) continue;
+        var template = Path.GetFileName(path).Split('.')[0]["SD_Augusta_".Length..];
+        containers.Add(new { template, loot, x = at.GetProperty("X"), y = at.GetProperty("Y"), z = at.GetProperty("Z") });
     }
 }
 
@@ -321,6 +355,7 @@ foreach (var level in levels)
 
 var items = new SortedDictionary<string, object>();
 var icons = new Dictionary<string, string>();
+var itemMarkers = new Dictionary<string, (string Kind, int Variant)>();
 var savedTextures = new HashSet<string>();
 var places = new SortedDictionary<string, object>();
 Directory.CreateDirectory(Path.Combine(outDir, "previews"));
@@ -333,6 +368,17 @@ static string? TexturePath(JsonElement value, string property)
         || !field.TryGetProperty("AssetPathName", out var asset) || asset.GetString() is not { } path
         || !path.StartsWith("/Game/", StringComparison.Ordinal)) return null;
     return "Augusta/Content/" + path["/Game/".Length..].Split('.')[0];
+}
+
+// The texture a material instance sets for one of its parameters.
+string? TextureParameter(string material, string parameter)
+{
+    var set = Json(provider.LoadPackage(material).GetExports()).EnumerateArray()
+        .SelectMany(e => e.TryGetProperty("Properties", out var p) && p.TryGetProperty("TextureParameterValues", out var list) ? list.EnumerateArray() : [])
+        .FirstOrDefault(v => v.GetProperty("ParameterInfo").GetProperty("Name").GetString() == parameter);
+    return set.ValueKind == JsonValueKind.Object && set.GetProperty("ParameterValue") is { ValueKind: JsonValueKind.Object } value
+        && value.GetProperty("ObjectPath").GetString() is { } path && path.StartsWith("/Game/", StringComparison.Ordinal)
+        ? "Augusta/Content/" + path["/Game/".Length..].Split('.')[0] : null;
 }
 
 void PlaceArt(string row, JsonElement item)
@@ -353,6 +399,8 @@ var iconDir = Path.Combine(outDir, "icons");
 Directory.CreateDirectory(iconDir);
 void InventoryIcon(string row, string texture)
 {
+    // A trinket's is a material around the picture.
+    if (texture.Split('/').Last().StartsWith("MI_ICO_", StringComparison.Ordinal) && TextureParameter(texture, "Icon") is { } picture) texture = picture;
     var name = texture.Split('/').Last();
     if (!name.StartsWith("ICO_")) return;
     if (savedTextures.Add(name))
@@ -373,6 +421,8 @@ foreach (var table in provider.Files.Where(kv => kv.Key.Contains("/Table_Items",
             string? Tag(string prop) => row.Value.TryGetProperty(prop, out var t) && t.ValueKind == JsonValueKind.Object && t.TryGetProperty("TagName", out var n) ? n.GetString() : null;
             if (!row.Name.StartsWith("Bestiary") && TexturePath(row.Value, "Icon") is { } texture)
                 InventoryIcon(row.Name, texture);
+            if (row.Value.TryGetProperty("MarkerType", out var marker) && row.Value.TryGetProperty("MarkerVariation", out var variation))
+                itemMarkers[row.Name] = (marker.GetString()!.Split("::")[1], variation.GetInt32());
             items[row.Name] = new { name, type = row.Value.TryGetProperty("ItemType", out var it) ? it.GetString() : null, keyItem = Tag("KeyItemCategory"), rarity = Tag("RarityTag") };
         }
     }
@@ -381,8 +431,6 @@ foreach (var table in provider.Files.Where(kv => kv.Key.Contains("/Table_Items",
 foreach (var (row, icon) in new Dictionary<string, string> {
     ["Taming_EggAnt"] = "Hatchable_Ant_Red", ["Taming_EggBlackAnt"] = "Hatchable_Ant_Black",
     ["Taming_EggLadybug"] = "Hatchable_Laddybug", ["Taming_EggOrb"] = "Hatchable_Spider_OrbWeaver",
-    // These trinkets reference materials. Use the Icon texture parameter of each.
-    ["AccessoryQuartzShard"] = "Quartz_Phantom", ["AccessorySnake"] = "Snake_Scale",
 })
     InventoryIcon(row, "Augusta/Content/Blueprints/Items/Icons/ICO_" + icon);
 foreach (var row in harvestMeshes.Values)
@@ -418,9 +466,17 @@ string? MarkerIcon(JsonElement brush)
         || !resource.TryGetProperty("ObjectPath", out var obj) || obj.GetString() is not { } path
         || !path.StartsWith("/Game/", StringComparison.Ordinal)) return null;
     var texture = "Augusta/Content/" + path["/Game/".Length..].Split('.')[0];
-    var name = Path.GetFileName(texture);
-    if (!name.StartsWith("T_UI_", StringComparison.Ordinal)) return null; // animated materials
-    return MapSymbol(texture);
+    if (resource.GetProperty("ObjectName").GetString()!.StartsWith("Material'", StringComparison.Ordinal))
+    {
+        // The optical disks' symbols pulse: a material around one texture. Others are drawn by
+        // the material itself.
+        var textures = Package(path).EnumerateArray().First(e => e.GetProperty("Type").GetString() == "Material")
+            .GetProperty("CachedExpressionData").GetProperty("ReferencedTextures").EnumerateArray().ToArray();
+        if (textures is not [{ ValueKind: JsonValueKind.Object } only] || only.GetProperty("ObjectPath").GetString() is not { } inner
+            || !inner.StartsWith("/Game/", StringComparison.Ordinal)) return null;
+        texture = "Augusta/Content/" + inner["/Game/".Length..].Split('.')[0];
+    }
+    return Path.GetFileName(texture).StartsWith("T_UI_", StringComparison.Ordinal) ? MapSymbol(texture) : null;
 }
 var flags = globals.GetProperty("HUDMarkerBrushes").EnumerateArray()
     // The map draws a waypoint with the portrait of whoever placed it, like the compass.
@@ -428,6 +484,10 @@ var flags = globals.GetProperty("HUDMarkerBrushes").EnumerateArray()
     .Select(e => (e.Kind, Icons: e.Brushes.GetProperty(e.Kind == "PlayerWaypoint" ? "BrushList" : "MapBrushList").EnumerateArray().Select(MarkerIcon).ToArray()))
     .Where(e => e.Icons.Any(icon => icon is not null))
     .ToDictionary(e => e.Kind, e => e.Icons);
+// The symbol an item has on the game's map: each optical disk has its own.
+var itemSymbols = new SortedDictionary<string, string>();
+foreach (var (row, (kind, variant)) in itemMarkers)
+    if (flags.TryGetValue(kind, out var symbols) && variant < symbols.Length && symbols[variant] is { } symbol) itemSymbols[row] = symbol;
 // The symbols of the map's legend, by what they stand for.
 var legend = globals.GetProperty("LegendIconMap").EnumerateArray().ToDictionary(
     e => e.GetProperty("Key").GetString()!.Split("::")[1],
@@ -443,8 +503,8 @@ var markerArt = new { flags, palette };
 
 var characters = strings.TryGetValue("game/characters", out var chars) ? chars : new();
 
-File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, chests, icons, names }, new JsonSerializerOptions { WriteIndented = true }));
-Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {chests.Count} stashes, {molars.Values.Sum(m => m.Count)} Milk Molars, {creatureIcons.Count} creature cards");
+File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, containers, icons, itemSymbols, names }, new JsonSerializerOptions { WriteIndented = true }));
+Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {containers.Count} containers, {molars.Values.Sum(m => m.Count)} Milk Molars, {creatureIcons.Count} creature cards");
 return 0;
 
 // --- helpers ----------------------------------------------------------------------------

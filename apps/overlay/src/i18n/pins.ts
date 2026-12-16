@@ -20,12 +20,22 @@ export function pinDescription(pin: Pin): string {
   return text.split('\n').map(describe).join('\n')
 }
 
+/** A line that lists items, each with `×2` after it when there's more than one. */
+export const ITEM_LIST = /^(Drops |Contains: |Also there: |Teaches: )(.+)$/
+export const ITEM_COUNT = / ×\d+$/
+
+function itemCount(item: string): string {
+  const count = ITEM_COUNT.exec(item)?.[0] ?? ''
+  return t(item.slice(0, item.length - count.length)) + count
+}
+
 function describe(line: string): string {
-  const items = /^(Drops |Contains: |Teaches: )(.+)$/.exec(line)
+  const items = ITEM_LIST.exec(line)
   if (items) {
-    const names = items[2].split(', ').map((name) => t(name)).join(activeLocale() === 'zh-CN' ? '、' : ', ')
+    const names = items[2].split(', ').map(itemCount).join(activeLocale() === 'zh-CN' ? '、' : ', ')
     if (items[1] === 'Drops ') return t('Drops {{items}}', { items: names })
     if (items[1] === 'Contains: ') return t('Contains: {{items}}', { items: names })
+    if (items[1] === 'Also there: ') return t('Also there: {{items}}', { items: names })
     return t('Teaches: {{items}}', { items: names })
   }
   const level = /^Level (\d+)$/.exec(line)

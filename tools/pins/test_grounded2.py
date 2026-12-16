@@ -17,6 +17,7 @@ ITEMS = {
     "WarhammerSpicyUnique": {"name": "Boom Stick", "type": "EItemType::General"},
     "SlimeMold": {"name": "Slime Mold Stalk", "type": "EItemType::General"},
     "QuartzShard": {"name": "Quartzite", "type": "EItemType::General"},
+    "OminentRanger": {"name": "Ranger Token", "type": "EItemType::General"},
     "Web": {"name": "Spider Web", "type": "EItemType::General"},
 }
 
@@ -67,6 +68,7 @@ class Categories(unittest.TestCase):
             "UpgradeWeapon1": "upgrade",
             "ORCChip": "orc",
             "WarhammerSpicyUnique": "unique",
+            "OminentRanger": "unique",
             "Taming_EggAnt": "egg",
             "SlimeMold": None,
         }
@@ -185,13 +187,44 @@ class Placements(unittest.TestCase):
         self.assertEqual(pins.pins[0]["resourceRow"], "Web")
         self.assertEqual(pins.pins[0]["description"], "Drops Spider Web, Slime Mold Stalk")
 
-    def test_only_guaranteed_unique_gear_is_promoted_from_a_stash(self):
-        data = {"items": ITEMS, "chests": [{"x": 0, "y": 100, "z": 0,
-                "loot": ["WarhammerSpicyUnique", "ORCChip", "UpgradeWeapon1", "Web"]}]}
+
+class Containers(unittest.TestCase):
+    def build(self, *containers, bodies=(), **data):
         pins = grounded2.Pins()
-        grounded2.add_placements(pins, data)
-        self.assertEqual([p["name"] for p in pins.pins], ["Boom Stick"])
-        self.assertIn("stash", pins.pins[0]["description"])
+        data = {"items": ITEMS, "characters": {}, "containers": [
+            {"template": template, "loot": loot, "x": 0, "y": x * 100, "z": 0} for template, x, loot in containers], **data}
+        grounded2.add_export(pins, data, [lod("LootBagLODActor", x=x, lite="LD_BASE_OminentDeadBody") for x in bodies])
+        grounded2.add_containers(pins, data)
+        return pins.pins
+
+    def test_finds_in_a_chest_get_pins_that_say_what_else_is_there(self):
+        chest, gear = self.build(("Ominent_Chest_V_Burrow", 1, {"WarhammerSpicyUnique": 1, "UpgradeWeapon1": 2, "Web": 1}))
+        self.assertEqual((chest["category"], chest["name"]), ("cache", "Ominent Chest"))
+        self.assertEqual(chest["description"], "Contains: Boom Stick, Brittle Quartzite Shard ×2, Spider Web")
+        self.assertEqual((gear["category"], gear["name"]), ("unique", "Boom Stick"))
+        self.assertEqual(gear["description"], "Masked Stranger gear\nInside an Ominent chest\nAlso there: Brittle Quartzite Shard ×2, Spider Web")
+
+    def test_a_body_keeps_the_pin_it_has_and_its_finds_are_at_that_pin(self):
+        body, key = self.build(("DeadBody_IceCart", 10, {"KeyIceCart": 1, "Web": 2}), bodies=[11])
+        self.assertEqual(body["id"], grounded2.pin_id("body", "Ominent Scientist", {"x": 11, "y": 0, "z": 0}))
+        self.assertEqual(body["description"], "Contains: Frostbitten Key, Spider Web ×2")
+        self.assertEqual(key["position"], body["position"])
+        self.assertEqual(key["description"], "On a dead Ominent scientist\nAlso there: Spider Web ×2")
+
+    def test_a_body_the_export_lacks_is_an_error_rather_than_a_missing_find(self):
+        with self.assertRaises(ValueError):
+            self.build(("DeadBody_IceCart", 10, {"KeyIceCart": 1}), bodies=[90])
+
+    def test_a_buried_disk_shows_the_symbol_of_the_games_map(self):
+        chest, disk = self.build(("World_Buried_OminentChest_Floppy", 1, {"TechChip_Ominent_Hedge": 1}),
+                                 itemSymbols={"TechChip_Ominent_Hedge": "T_UI_BChip_D"}, icons={"TechChip_Ominent_Hedge": "ICO_Disk"})
+        self.assertEqual((chest["category"], chest["name"]), ("dig", "Buried Chest"))
+        self.assertEqual((disk["icon"], disk["description"]), ("game:T_UI_BChip_D", "Inside a buried chest"))
+
+    def test_gum_is_no_pin_of_its_own_and_other_spawns_are_left_to_the_export(self):
+        pins = self.build(("Gum_Node_Weapon", 1, {"WarhammerSpicyUnique": 1}), ("Spiderweb_Sticky_Base", 5, {"Web": 1}),
+                          ("World_Key", 9, {"KeyIceCart": 1}))
+        self.assertEqual([p["name"] for p in pins], ["Boom Stick"])
 
 
 class Level(unittest.TestCase):

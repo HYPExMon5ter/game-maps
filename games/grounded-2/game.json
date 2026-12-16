@@ -72,8 +72,9 @@
     { "id": "paint", "name": "Paint", "color": "#ec407a", "icon": "builtin:palette", "visible": true, "autoFound": true },
     { "id": "orc", "name": "O.R.C. Receivers", "color": "#c084fc", "icon": "builtin:cpu", "visible": true, "autoFound": true },
     { "id": "upgrade", "name": "Upgrade Shards", "color": "#b0bec5", "icon": "builtin:gem", "visible": true, "autoFound": true, "split": true },
-    { "id": "unique", "name": "Unique Gear", "color": "#ffa726", "icon": "builtin:sword", "shape": "shield", "visible": true, "autoFound": true, "split": true },
-    { "id": "cache", "name": "Loot Bags", "color": "#a1887f", "icon": "builtin:backpack", "size": "small", "visible": false },
+    { "id": "unique", "name": "Unique Gear", "color": "#ffa726", "icon": "builtin:sword", "shape": "shield", "visible": true, "autoFound": true, "split": true,
+      "mergeNames": { "Biomedical Token": "Ominent Tokens", "Eco Exploitation Token": "Ominent Tokens", "Myrmecologist Token": "Ominent Tokens", "Ranger Token": "Ominent Tokens", "Toxicology Token": "Ominent Tokens" } },
+    { "id": "cache", "name": "Loot Bags & Chests", "color": "#a1887f", "icon": "builtin:backpack", "size": "small", "visible": false },
     { "id": "body", "name": "Scientist Remains", "color": "#8d6e63", "icon": "builtin:skull", "size": "small", "visible": false },
     { "id": "resource", "name": "Resource Nodes", "color": "#9ccc65", "icon": "builtin:pickaxe", "size": "small", "visible": false, "split": true,
       "kindGroups": [

@@ -3,8 +3,8 @@
 Two sources, both from the user's own game:
 
 - `data.json` from `tools/mapgen/grounded2-extract`: points of interest and landmark
-  actors placed in the level, harvestable foliage, loot tables, names, and the game's own
-  inventory icons, map symbols and creature cards.
+  actors placed in the level, harvestable foliage, what fixed chests and bodies hold,
+  names, and the game's own inventory icons, map symbols and creature cards.
 - A world export from the overlay app (Settings -> Advanced -> Export world data) taken in
   a new game: Grounded 2 keeps every item, science pickup, cache and creature of the whole
   world as light "LOD actors" from the start, so one export lists them all.
@@ -54,6 +54,7 @@ LOD_KINDS = {
 
 # The map's legend entry with the symbol of each category.
 LEGEND = {
+    "disk": "ChipLocation",
     "milk": "CollectibleUpgrade",
     "paint": "CollectibleColor",
     "orc": "OrcReceiver",
@@ -72,6 +73,20 @@ LITE_KINDS = {
     "LD_BASE_OminentDeadBody": ("body", "Ominent Scientist"),
     "LD_LootBag": ("cache", "Loot Bag"),
 }
+
+# What's sure to be in a container, by how its spawn template's name starts: the container's
+# own category and name (None: it isn't worth a pin by itself), and where that puts an item.
+# The first that fits counts, and what's in none of them is found some other way.
+CONTAINERS = [
+    (r"(Dead|Ominent)[Bb]ody_", ("body", "Ominent Scientist"), "On a dead Ominent scientist"),
+    (r"Ominent_Chest_", ("cache", "Ominent Chest"), "Inside an Ominent chest"),
+    (r"World_Buried_.*Chest_", ("dig", "Buried Chest"), "Inside a buried chest"),
+    (r"Gum_Node_", None, "Inside a chunk of gum"),
+]
+# The finds in them that get a pin of their own. Upgrade materials are in many.
+TREASURE = {"disk", "note", "key", "recipe", "orc", "unique", "egg"}
+# How far (meters) a body in the export may be from the spot it was placed at.
+BODY_REACH = 5.0
 
 
 def to_agent(x: float, y: float, z: float) -> dict:
@@ -98,7 +113,8 @@ def item_category(row: str, item: dict | None) -> str | None:
         return "orc"
     if row.startswith("Taming_Egg"):
         return "egg"
-    if "Unique" in row or "Unqiue" in row or row.startswith("Accessory"):
+    # Trinkets are accessories, and the badges of Ominent's departments.
+    if "Unique" in row or "Unqiue" in row or row.startswith(("Accessory", "Ominent")):
         return "unique"
     if item and item.get("type") == "EItemType::PartyKeyItem":
         return "note" if item.get("keyItem") in ("KeyItem.Ominent", "KeyItem.Stranger") else "key"
@@ -170,15 +186,63 @@ def add_node(pins: Pins, data: dict, rows: list[str], pos: dict) -> None:
              resourceRow=row, **item_icon(data, row))
 
 
-def add_gear(pins: Pins, data: dict, row: str, pos: dict, *, chest: bool = False) -> None:
-    name = data["items"][row]["name"]
+def item_symbol(data: dict, row: str) -> dict:
+    """An item's symbol on the game's own map, if it has one: each optical disk does."""
+    symbol = data.get("itemSymbols", {}).get(row)
+    return {"icon": f"game:{symbol}"} if symbol else item_icon(data, row)
+
+
+def add_item(pins: Pins, data: dict, row: str, pos: dict, *where: str) -> None:
+    """A pin for an item worth one. `where`: lines that say what it's in."""
+    item = data["items"].get(row)
+    category = item_category(row, item)
+    if not category:
+        return
+    name = (item or {}).get("name") or (egg_name(row) if category == "egg" else row)
     # The Taz.T arm and trinkets are unique items of their own, not Stranger gear.
-    extra = item_icon(data, row)
-    if chest:
-        extra["description"] = "Masked Stranger gear inside a stash"
-    elif row.endswith("Unique"):
-        extra["description"] = "Masked Stranger gear"
-    pins.add("unique", name, pos, **extra)
+    lines = ["Masked Stranger gear", *where] if row.endswith("Unique") else where
+    extra = {"description": "\n".join(lines)} if lines else {}
+    # The map has a symbol for receivers, which the category shows.
+    pins.add(category, name, pos, **extra, **({} if category == "orc" else item_symbol(data, row)))
+
+
+def contents(loot: dict[str, int], items: dict, label: str) -> list[str]:
+    """`Contains: Mint Glob ×2, Torch`, or nothing."""
+    named = [(name, count) for row, count in loot.items() if (name := (items.get(row) or {}).get("name"))]
+    if not named:
+        return []
+    return [label + ", ".join(f"{name} ×{count}" if count > 1 else name for name, count in named)]
+
+
+def add_containers(pins: Pins, data: dict) -> None:
+    """What the fixed chests, bodies and buried chests hold: on their own pins, and as pins
+    for the finds worth one. Runs after the export, which has the bodies' pins."""
+    items = data["items"]
+    bodies = [pin for pin in pins.pins if pin["category"] == "body"]
+    for container in data.get("containers", []):
+        kind = next((kind for kind in CONTAINERS if re.match(kind[0], container["template"])), None)
+        if not kind:
+            continue
+        _, own, where = kind
+        loot = container["loot"]
+        pos = to_agent(container["x"], container["y"], container["z"])
+        inside = contents(loot, items, "Contains: ")
+        if own and own[0] == "body":
+            body = min(bodies, key=lambda pin: distance(pin["position"], pos), default=None)
+            if not body or distance(body["position"], pos) > BODY_REACH:
+                raise ValueError(f"no body in the export for {container['template']}")
+            body["description"] = "\n".join(inside)
+            pos = body["position"]
+        elif own:
+            pins.add(*own, pos, description="\n".join(inside))
+        for row in loot:
+            if item_category(row, items.get(row)) in TREASURE:
+                others = {other: count for other, count in loot.items() if other != row}
+                add_item(pins, data, row, pos, where, *contents(others, items, "Also there: "))
+
+
+def distance(a: dict, b: dict) -> float:
+    return math.dist((a["x"], a["y"], a["z"]), (b["x"], b["y"], b["z"]))
 
 
 def add_placements(pins: Pins, data: dict) -> None:
@@ -188,11 +252,6 @@ def add_placements(pins: Pins, data: dict) -> None:
             raise ValueError(f"resource {row} has no item name")
         for xyz in positions:
             add_node(pins, data, [row], to_agent(*xyz))
-    for chest in data.get("chests", []):
-        pos = to_agent(chest["x"], chest["y"], chest["z"])
-        for row in chest["loot"]:
-            if item_category(row, data["items"].get(row)) == "unique":
-                add_gear(pins, data, row, pos, chest=True)
 
 
 def add_level(pins: Pins, data: dict) -> None:
@@ -210,14 +269,11 @@ def add_level(pins: Pins, data: dict) -> None:
 
 def molar_kind(spawns: list[tuple[str, dict]], pos: dict) -> str:
     """Which kind of Milk Molar is at `pos`: that of the spawn it came from."""
-    def distance(at: dict) -> float:
-        return math.dist((at["x"], at["y"], at["z"]), (pos["x"], pos["y"], pos["z"]))
-    kind, at = min(spawns, key=lambda s: distance(s[1]), default=("Personal", pos))
-    return kind if distance(at) <= MOLAR_REACH else "Personal"
+    kind, at = min(spawns, key=lambda s: distance(s[1], pos), default=("Personal", pos))
+    return kind if distance(at, pos) <= MOLAR_REACH else "Personal"
 
 
 def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
-    items = data["items"]
     spawns = [(kind, to_agent(*xyz)) for kind, places in data.get("molars", {}).items() for xyz in places]
     characters = data["characters"]
     creatures: dict[tuple[str, str], list[dict]] = {}
@@ -238,14 +294,7 @@ def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
         elif lod == "HarvestNodeLODActor" and props.get("drops"):
             add_node(pins, data, props["drops"].split(","), pos)
         elif "item" in props:
-            row = props["item"]
-            category = item_category(row, items.get(row))
-            if category == "unique" and row in items:
-                add_gear(pins, data, row, pos)
-            elif category:
-                name = (items.get(row) or {}).get("name") or (egg_name(row) if category == "egg" else row)
-                # The map has a symbol for receivers, which the category shows.
-                pins.add(category, name, pos, **({} if category == "orc" else item_icon(data, row)))
+            add_item(pins, data, props["item"], pos)
         elif lod == "CreatureLODActor" and props.get("name_id"):
             name = characters.get(props["name_id"])
             if name:
@@ -324,6 +373,7 @@ def main() -> int:
     add_level(pins, data)
     add_export(pins, data, entries)
     add_placements(pins, data)
+    add_containers(pins, data)
     result = sorted(pins.pins, key=lambda p: (p["category"], p["name"], p["id"]))
     pack = pin_pack(result, data)
     copy_art(pack, data.get("creatureIcons", {}), os.path.dirname(args.data), args.out)

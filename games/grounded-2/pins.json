@@ -199,7 +199,8 @@
     "x": 139.4207,
     "y": 195.13257,
     "z": -1754.4158
-   }
+   },
+   "description": "Contains: Network Center Access Pass, Worker's Comp ×2"
   },
   {
    "id": "body-04189567e3",
@@ -209,7 +210,8 @@
     "x": -240.55334,
     "y": -33.8364,
     "z": -1244.9036
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Grumble's Granola Bar ×2, Omelant"
   },
   {
    "id": "body-04e9312d53",
@@ -219,7 +221,8 @@
     "x": 73.187416,
     "y": -246.48293,
     "z": -439.45724
-   }
+   },
+   "description": "Contains: Chrysalis Bandage ×2, Sunken Bone, Sticky Liquid Gills"
   },
   {
    "id": "body-0572f23a6d",
@@ -229,7 +232,8 @@
     "x": -238.73482,
     "y": -122.89762,
     "z": -584.1237
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Pond Moss ×4, Requisition Form"
   },
   {
    "id": "body-07ab3b98d1",
@@ -239,7 +243,8 @@
     "x": -412.93524,
     "y": -15.085233,
     "z": -626.18286
-   }
+   },
+   "description": "Contains: Cattail Fluff ×2, Dandelion Tuft, Grumble's Granola Bar ×3, Worn Pamphlet"
   },
   {
    "id": "body-0e3a1fe751",
@@ -249,7 +254,8 @@
     "x": -285.94598,
     "y": 122.61679,
     "z": -1795.6934
-   }
+   },
+   "description": "Contains: Algae ×4, Flare ×4, Slime Mold Stalk ×2"
   },
   {
    "id": "body-0fb736199a",
@@ -259,7 +265,8 @@
     "x": 39.778805,
     "y": 258.26813,
     "z": -1046.5508
-   }
+   },
+   "description": "Contains: Bee Stinger, Clay ×2, Grumble's Granola Bar ×2, Zipline Test Plan"
   },
   {
    "id": "body-131848a1e0",
@@ -269,7 +276,8 @@
     "x": -372.95554,
     "y": -17.926203,
     "z": -1672.9629
-   }
+   },
+   "description": "Contains: Acorn Bits ×4, Acorn Shell ×2, Fiber Bandage ×4"
   },
   {
    "id": "body-16d647daf5",
@@ -279,7 +287,8 @@
     "x": -109.71614,
     "y": -8.922399,
     "z": -2165.9895
-   }
+   },
+   "description": "Contains: Algae ×4, Earwig Head, Sour Lump ×3, Chunky Hedge Lord ×2"
   },
   {
    "id": "body-1a23e1e284",
@@ -289,7 +298,8 @@
     "x": 190.18869,
     "y": -2.3452725,
     "z": -2212.4194
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Mushroom Chunk ×4, Mushroom Slurry"
   },
   {
    "id": "body-1c840aef70",
@@ -299,7 +309,8 @@
     "x": 227.1869,
     "y": -29.65794,
     "z": -799.985
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Ranger Token, Fluid Flippers ×2"
   },
   {
    "id": "body-1fcca8ef73",
@@ -309,7 +320,8 @@
     "x": 37.200478,
     "y": 95.11582,
     "z": -1350.0988
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Grumble's Granola Bar ×2, Nectar ×2, Sturdy Marble Shard ×3"
   },
   {
    "id": "body-2dc96d5065",
@@ -319,7 +331,8 @@
     "x": 1531.4368,
     "y": 52.2397,
     "z": -2370.2957
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Rotten Food, Mushroom ×3"
   },
   {
    "id": "body-3041085683",
@@ -329,7 +342,8 @@
     "x": 492.684,
     "y": 202.42332,
     "z": -300.70065
-   }
+   },
+   "description": "Contains: Sour Lump ×3, Lint ×2, Chunky Hedge Lord ×2, Wooden Splinter ×4"
   },
   {
    "id": "body-32a9c8ad5a",
@@ -339,7 +353,8 @@
     "x": 1000.8977,
     "y": 3.4222386,
     "z": -2440.4526
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Grub Jerky ×2"
   },
   {
    "id": "body-341c7c0f59",
@@ -349,7 +364,8 @@
     "x": 462.4249,
     "y": -18.94272,
     "z": -2228.4202
-   }
+   },
+   "description": "Contains: Algae ×4, Rotten Food ×2, Slime Mold Stalk ×2"
   },
   {
    "id": "body-3a9d095ce3",
@@ -359,7 +375,8 @@
     "x": 560.53076,
     "y": 98.661095,
     "z": -978.7288
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Dandelion Tuft ×2, Crow Feather Piece ×2"
   },
   {
    "id": "body-406299ec01",
@@ -369,7 +386,8 @@
     "x": 2409.8958,
     "y": -136.74,
     "z": 2216.2173
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Evacuation Checklist, Grumble's Granola Bar ×2, Junk Room Access Pass"
   },
   {
    "id": "body-41a82c0a9a",
@@ -379,7 +397,8 @@
     "x": 185.08228,
     "y": 1.0313902,
     "z": -1118.961
-   }
+   },
+   "description": "Contains: Feather Arrow ×12, Blueberry Bandage ×2, Grumble's Granola Bar ×2, Spider Cider"
   },
   {
    "id": "body-427e64dd5c",
@@ -389,7 +408,8 @@
     "x": -52.957443,
     "y": -129.74669,
     "z": -502.72418
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Pond Jockey Jerky ×2, Grumble's Granola Bar"
   },
   {
    "id": "body-43f496219b",
@@ -399,7 +419,8 @@
     "x": 437.33286,
     "y": 15.00406,
     "z": -380.4526
-   }
+   },
+   "description": "Contains: Sour Arrow ×12, Cookie Sandwich Bits ×5, Gloom Chunk ×5, Chrysalis Hide ×3"
   },
   {
    "id": "body-47133e8bed",
@@ -409,7 +430,8 @@
     "x": -549.50616,
     "y": 17.643496,
     "z": -1460.1494
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Pumpkin Bits ×3"
   },
   {
    "id": "body-477e4c7060",
@@ -419,7 +441,8 @@
     "x": -134.05646,
     "y": 62.938072,
     "z": -2233.8853
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×3, Chrysalis Hide ×2, Chrysalis Leather ×3"
   },
   {
    "id": "body-485e7cdffb",
@@ -429,7 +452,8 @@
     "x": 572.25854,
     "y": 8.024461,
     "z": -1005.7167
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, EverChar Flare ×2, Milkweed Tuft"
   },
   {
    "id": "body-4b79bdac59",
@@ -439,7 +463,8 @@
     "x": 988.8838,
     "y": 9.391637,
     "z": -2280.1199
-   }
+   },
+   "description": "Contains: Apple Bits ×2, Mint Shard ×2"
   },
   {
    "id": "body-50cadc8c2a",
@@ -449,7 +474,8 @@
     "x": 1024.1417,
     "y": -0.2373849,
     "z": -2287.369
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Nectar ×2"
   },
   {
    "id": "body-562a4d12c3",
@@ -459,7 +485,8 @@
     "x": -485.06927,
     "y": 22.013823,
     "z": -2187.106
-   }
+   },
+   "description": "Contains: Pretzel Chunk ×2, Mintito, Unsent Message"
   },
   {
    "id": "body-5719c690c1",
@@ -469,7 +496,8 @@
     "x": 791.68604,
     "y": 40.2717,
     "z": -2459.8137
-   }
+   },
+   "description": "Contains: Bratburst ×2, Dandelion Tuft ×4, Finally Made It Out, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-59d30e2681",
@@ -479,7 +507,8 @@
     "x": -623.49005,
     "y": -25.787817,
     "z": -1963.1093
-   }
+   },
+   "description": "Contains: Sour Arrow ×9, Blueberry Bandage ×3, Mintito ×2"
   },
   {
    "id": "body-5a2bf84455",
@@ -489,7 +518,8 @@
     "x": 1333.4521,
     "y": -37.891174,
     "z": -1282.6008
-   }
+   },
+   "description": "Contains: Subterranean Subterfuge, New Omni-Tool Shovel Upgrade!"
   },
   {
    "id": "body-5a5d88a6fb",
@@ -499,7 +529,8 @@
     "x": -237.29451,
     "y": 73.92214,
     "z": -1635.5784
-   }
+   },
+   "description": "Contains: Flare ×2, Grumble's Granola Bar ×3, Sturdy Quartzite Shard ×3"
   },
   {
    "id": "body-5b0fb66bce",
@@ -509,7 +540,8 @@
     "x": -319.47955,
     "y": 118.625656,
     "z": -1432.2814
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Grumble's Granola Bar ×2"
   },
   {
    "id": "body-646a893d2a",
@@ -519,7 +551,8 @@
     "x": 1482.3634,
     "y": -90.170845,
     "z": 2355.4016
-   }
+   },
+   "description": "Contains: Spicy Shard ×2, Biomedical Token, Chunky Scorpidote ×2"
   },
   {
    "id": "body-660a76a84f",
@@ -529,7 +562,8 @@
     "x": 626.7077,
     "y": 18.679743,
     "z": -893.49146
-   }
+   },
+   "description": "Contains: EverChar Flare ×2, Spicy Shard, Scorpidote"
   },
   {
    "id": "body-6a3bf89c83",
@@ -539,7 +573,8 @@
     "x": 1103.6952,
     "y": -32.333645,
     "z": -1713.5834
-   }
+   },
+   "description": "Contains: Grumble's Granola Bar ×2"
   },
   {
    "id": "body-6b0bc5b542",
@@ -549,7 +584,8 @@
     "x": -510.9126,
     "y": 16.654066,
     "z": -1167.9558
-   }
+   },
+   "description": "Contains: Acorn Bits ×4, Acorn Shell ×2, Blueberry Bandage"
   },
   {
    "id": "body-6be5e08e40",
@@ -559,7 +595,8 @@
     "x": 268.525,
     "y": -110.35315,
     "z": -442.08844
-   }
+   },
+   "description": "Contains: Algae ×2, Blueberry Bandage ×2, Slime Glow Stick ×3"
   },
   {
    "id": "body-6f1a73ec34",
@@ -569,7 +606,8 @@
     "x": 521.1111,
     "y": 100.137856,
     "z": -290.637
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Bratburst ×2, Chocolate Chunk ×4"
   },
   {
    "id": "body-6fbae5dba3",
@@ -579,7 +617,8 @@
     "x": -171.32553,
     "y": -71.373856,
     "z": -1235.4489
-   }
+   },
+   "description": "Contains: Chrysalis Bandage ×3, Rotten Food ×2, Gloom Sap ×3, Sturdy Quartzite Shard ×2"
   },
   {
    "id": "body-728411f4d3",
@@ -589,7 +628,8 @@
     "x": -275.13538,
     "y": -41.522106,
     "z": -1639.1722
-   }
+   },
+   "description": "Contains: Cactus Petal ×3, Fertilizer ×4"
   },
   {
    "id": "body-7559211876",
@@ -599,7 +639,8 @@
     "x": -326.30463,
     "y": 68.65628,
     "z": -1632.7566
-   }
+   },
+   "description": "Contains: Fertilizer ×4, Flare ×3, Grass Seeds ×3"
   },
   {
    "id": "body-7a79d55d92",
@@ -609,7 +650,8 @@
     "x": 469.0272,
     "y": 12.404635,
     "z": -2468.662
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, A Failed Rescue, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-80333c5699",
@@ -619,7 +661,8 @@
     "x": 493.80884,
     "y": -1.9652772,
     "z": -299.77057
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Phantom Quartz Shard ×4, Chunky Blazin' Brew ×2"
   },
   {
    "id": "body-818ac3f3f0",
@@ -629,7 +672,8 @@
     "x": 117.35286,
     "y": -184.11194,
     "z": -578.1603
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Grumble's Granola Bar, Blazin' Brew ×2"
   },
   {
    "id": "body-820eb9a505",
@@ -639,7 +683,8 @@
     "x": 1552.6156,
     "y": 8.774697,
     "z": -771.0594
-   }
+   },
+   "description": "Contains: Acid Gland ×2, Fiber Bandage"
   },
   {
    "id": "body-8218fefc9c",
@@ -649,7 +694,8 @@
     "x": -344.67432,
     "y": 159.11603,
     "z": -2271.9321
-   }
+   },
+   "description": "Contains: Sour Arrow ×5, Lingonberry Bandage ×2, Rust ×2, Chunky Pumpkin Pie"
   },
   {
    "id": "body-83e9ce5f89",
@@ -659,7 +705,8 @@
     "x": -528.33484,
     "y": -43.643276,
     "z": -730.39813
-   }
+   },
+   "description": "Contains: Gnat Fuzz ×2, Grumble's Granola Bar ×3, Chrysalis Hide ×2, Mushroom Chunk ×3"
   },
   {
    "id": "body-86520812f7",
@@ -669,7 +716,8 @@
     "x": -443.19473,
     "y": 18.087934,
     "z": -2209.5078
-   }
+   },
+   "description": "Contains: Grumble's Granola Bar ×2"
   },
   {
    "id": "body-8725417cb8",
@@ -679,7 +727,8 @@
     "x": 603.2731,
     "y": -6.269699,
     "z": -2014.0614
-   }
+   },
+   "description": "Contains: Raw Aphid Meat, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-878b902557",
@@ -689,7 +738,8 @@
     "x": 451.18927,
     "y": 219.76543,
     "z": -335.6657
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Clay ×3, Phantom Quartz Shard ×2, Liquid Rage"
   },
   {
    "id": "body-8a0c17976e",
@@ -699,7 +749,8 @@
     "x": 1096.3158,
     "y": 12.192451,
     "z": -1902.9628
-   }
+   },
+   "description": "Contains: Flower Petal, Apple Bits ×2, Grumble's Granola Bar ×2"
   },
   {
    "id": "body-8e1483dc28",
@@ -709,7 +760,8 @@
     "x": -6.6116767,
     "y": -47.266376,
     "z": -618.1717
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Grumble's Granola Bar, Wax ×3, Soggy Journal"
   },
   {
    "id": "body-8fbae0312c",
@@ -719,7 +771,8 @@
     "x": -310.48886,
     "y": 118.53125,
     "z": -1438.5886
-   }
+   },
+   "description": "Contains: Gloom Sap ×3, Grumble's Granola Bar"
   },
   {
    "id": "body-90536b3ef2",
@@ -729,7 +782,8 @@
     "x": 100.09051,
     "y": -61.11631,
     "z": -451.21564
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Horsetail Stem ×2, Pond Moss, Rilkshake"
   },
   {
    "id": "body-9087bbc37d",
@@ -739,7 +793,8 @@
     "x": 874.38983,
     "y": -15.599485,
     "z": -866.3131
-   }
+   },
+   "description": "Contains: Caterpillar Jerky ×2, Grumble's Granola Bar ×2"
   },
   {
    "id": "body-9104d83ca5",
@@ -749,7 +804,8 @@
     "x": 636.6456,
     "y": -21.79148,
     "z": -2487.6562
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×3, Bratburst ×4, Dandelion Tuft ×5, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-913281f040",
@@ -759,7 +815,8 @@
     "x": -506.11633,
     "y": 16.996693,
     "z": -2280.704
-   }
+   },
+   "description": "Contains: Gum Nugget ×3, Pumpkin Pie ×2"
   },
   {
    "id": "body-9249869e8c",
@@ -769,7 +826,8 @@
     "x": 1074.2113,
     "y": -48.746254,
     "z": -1632.03
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×3, Weevil Nose"
   },
   {
    "id": "body-931d7a3732",
@@ -779,7 +837,8 @@
     "x": -139.05153,
     "y": 110.32459,
     "z": -1959.3065
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×3, Rust ×2, Chunky Boost Juice, Orb Weaver Fang ×2"
   },
   {
    "id": "body-9367da36c2",
@@ -789,7 +848,8 @@
     "x": 60.418274,
     "y": -6.6956367,
     "z": -2199.1897
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Sticky Worker's Comp ×2"
   },
   {
    "id": "body-9570432a4b",
@@ -799,7 +859,8 @@
     "x": 1206.4915,
     "y": -27.875332,
     "z": -1104.7832
-   }
+   },
+   "description": "Contains: Fiber Bandage, Crude Rope ×2, Rotten Food ×2"
   },
   {
    "id": "body-99bfb527b5",
@@ -809,7 +870,8 @@
     "x": 5.3752575,
     "y": 11.39223,
     "z": -1043.6532
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Caterpillar Goop ×3, Aphid Honeydew, Sturdy Quartzite Shard ×2"
   },
   {
    "id": "body-9d7bc2a678",
@@ -819,7 +881,8 @@
     "x": -210.54372,
     "y": 0.25112814,
     "z": -2138.2656
-   }
+   },
+   "description": "Contains: Black Ant Mandibles ×2, Sour Arrow ×5, Potato Bits ×3, Chunky Workers Comp"
   },
   {
    "id": "body-a0cf077a50",
@@ -829,7 +892,8 @@
     "x": 1182.928,
     "y": -24.578983,
     "z": -687.27527
-   }
+   },
+   "description": "Contains: Crude Rope ×2, Sap ×3, Pebblet ×2"
   },
   {
    "id": "body-a0dbb6277c",
@@ -839,7 +903,8 @@
     "x": -242.56522,
     "y": -6.257536,
     "z": -348.50116
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Rotten Food ×5"
   },
   {
    "id": "body-a1c6ab2b3f",
@@ -849,7 +914,8 @@
     "x": 449.08896,
     "y": -115.69982,
     "z": -2513.7554
-   }
+   },
+   "description": "Contains: Dandelion Tuft ×5, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-a3a5b4d655",
@@ -859,7 +925,8 @@
     "x": 770.1342,
     "y": 30.661818,
     "z": -2491.0723
-   }
+   },
+   "description": "Contains: Bratburst ×2, Dandelion Tuft ×3, Grumble's Granola Bar ×2"
   },
   {
    "id": "body-a7cbe1d1ab",
@@ -869,7 +936,8 @@
     "x": 659.86646,
     "y": -26.628199,
     "z": -1409.5637
-   }
+   },
+   "description": "Contains: Fiber Bandage, Crude Rope ×2, Gnatchos"
   },
   {
    "id": "body-a884a435c8",
@@ -879,7 +947,8 @@
     "x": -307.8583,
     "y": 120.81111,
     "z": -1429.6202
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Pumpin' Seed ×2"
   },
   {
    "id": "body-aa1b42289f",
@@ -889,7 +958,8 @@
     "x": 404.53622,
     "y": -1.4272391,
     "z": -1400.0476
-   }
+   },
+   "description": "Contains: Fiber Bandage ×2, Grumble's Granola Bar"
   },
   {
    "id": "body-ac74e88847",
@@ -899,7 +969,8 @@
     "x": -6.4470778,
     "y": -10.386103,
     "z": -2195.9734
-   }
+   },
+   "description": "Contains: Flare ×3, Grumble's Granola Bar ×2, Sturdy Marble Shard ×2"
   },
   {
    "id": "body-acf6fd6e2e",
@@ -909,7 +980,8 @@
     "x": 718.07056,
     "y": 66.66965,
     "z": -2324.241
-   }
+   },
+   "description": "Contains: Corn Hog Chunk ×3, Gnat Fuzz ×2, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-ae84dec4d3",
@@ -919,7 +991,8 @@
     "x": 1416.7139,
     "y": -12.0715885,
     "z": -1153.4742
-   }
+   },
+   "description": "Contains: Fiber Bandage, Grub Hide, Sap ×2"
   },
   {
    "id": "body-b5b0c8e63a",
@@ -929,7 +1002,8 @@
     "x": -194.64508,
     "y": 10.137865,
     "z": -1156.1228
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Pumpkin Pie ×2"
   },
   {
    "id": "body-bc10ff807f",
@@ -939,7 +1013,8 @@
     "x": -150.8934,
     "y": -23.342325,
     "z": -1687.1638
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Lint ×3, Repair Glue"
   },
   {
    "id": "body-bc9314ed7e",
@@ -949,7 +1024,8 @@
     "x": -276.6396,
     "y": 69.28064,
     "z": -1310.3461
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×2, Pumpkin Seed ×3"
   },
   {
    "id": "body-bc971eb87c",
@@ -959,7 +1035,8 @@
     "x": -170.53935,
     "y": 98.76811,
     "z": -2279.3323
-   }
+   },
+   "description": "Contains: Fertilizer ×4, Flower Petal ×6, Pinecone Piece ×3"
   },
   {
    "id": "body-bcf50c6922",
@@ -969,7 +1046,8 @@
     "x": 618.7617,
     "y": 103.575,
     "z": -440.07202
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Splatburst ×3, Chunky Gastro Goo ×2"
   },
   {
    "id": "body-c457ba0ea1",
@@ -979,7 +1057,8 @@
     "x": 1228.4545,
     "y": 84.10797,
     "z": -2099.9805
-   }
+   },
+   "description": "Contains: Grumble's Granola Bar, Torch"
   },
   {
    "id": "body-c4b11fcf59",
@@ -989,7 +1068,8 @@
     "x": 58.694138,
     "y": -44.919453,
     "z": -234.85747
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Gloom Sap ×2, Grumble's Granola Bar, Toxicology Token"
   },
   {
    "id": "body-c5ebf3bf17",
@@ -999,7 +1079,8 @@
     "x": -228.87144,
     "y": 136.94974,
     "z": -1037.0553
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Lingonberry Chunk ×5"
   },
   {
    "id": "body-c77967941b",
@@ -1009,7 +1090,8 @@
     "x": -275.03757,
     "y": -41.403664,
     "z": -1637.7716
-   }
+   },
+   "description": "Contains: Woolly Aphid Jerky ×3, Gloom Chunk ×3"
   },
   {
    "id": "body-c941122787",
@@ -1019,7 +1101,8 @@
     "x": 454.6107,
     "y": 171.08784,
     "z": -308.59805
-   }
+   },
+   "description": "Contains: Corn Hog Chunk ×5, Diving Bell Spider Chunk, Great Spicy Arrow ×12, Chunky Scorpidote ×2"
   },
   {
    "id": "body-cbfa11ca1f",
@@ -1029,7 +1112,8 @@
     "x": -15.036382,
     "y": 214.7976,
     "z": -1073.0841
-   }
+   },
+   "description": "Contains: Dandelion Tuft ×2, Flower Petal ×3, Grumble's Granola Bar, Silk Rope ×2"
   },
   {
    "id": "body-cc5911cb3e",
@@ -1039,7 +1123,8 @@
     "x": 610.4797,
     "y": 15.566851,
     "z": -272.3328
-   }
+   },
+   "description": "Contains: Donut Chunk ×4, An Invitation, Beefy Green Machine ×2, Chunky Human Food ×2"
   },
   {
    "id": "body-d0026020a8",
@@ -1049,7 +1134,8 @@
     "x": 1347.1359,
     "y": -6.7047305,
     "z": -1394.4935
-   }
+   },
+   "description": "Contains: Pollen Arrow ×7, Mite Fuzz ×2, Grumble's Granola Bar"
   },
   {
    "id": "body-d171fa1573",
@@ -1059,7 +1145,8 @@
     "x": -466.08493,
     "y": 25.579296,
     "z": -949.33234
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Koi Fish Scale"
   },
   {
    "id": "body-d1bade69cc",
@@ -1069,7 +1156,8 @@
     "x": 454.68942,
     "y": 36.94416,
     "z": -150.29227
-   }
+   },
+   "description": "Contains: Algae ×6, Lingonberry Bandage ×2, Stankwurst ×2, Great Sour Arrow ×10"
   },
   {
    "id": "body-d912ebb8e8",
@@ -1079,7 +1167,8 @@
     "x": -445.23145,
     "y": 17.99999,
     "z": -2211.7852
-   }
+   },
+   "description": "Contains: Grumble's Granola Bar ×2"
   },
   {
    "id": "body-d9b9439a7f",
@@ -1089,7 +1178,8 @@
     "x": -305.65677,
     "y": -10.499999,
     "z": -1305.6172
-   }
+   },
+   "description": "Contains: Grumble's Granola Bar ×2, Mint Glob ×2, Pumpin' Seed ×3"
   },
   {
    "id": "body-da20252a7e",
@@ -1099,7 +1189,8 @@
     "x": -452.69037,
     "y": 17.974695,
     "z": -2238.5222
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Chocolate Chunk ×3"
   },
   {
    "id": "body-dc1205e16c",
@@ -1109,7 +1200,8 @@
     "x": 627.60706,
     "y": 0.8622057,
     "z": -1949.6573
-   }
+   },
+   "description": "Contains: Clay ×3, Grumble's Granola Bar ×2"
   },
   {
    "id": "body-df0eb46f30",
@@ -1119,7 +1211,8 @@
     "x": 1055.7922,
     "y": -48.157803,
     "z": -1625.8033
-   }
+   },
+   "description": "Contains: Mushroom ×2, Mushroom Chunk, Human Food"
   },
   {
    "id": "body-e155ad52b9",
@@ -1129,7 +1222,8 @@
     "x": 702.4456,
     "y": 39.021854,
     "z": -1636.9023
-   }
+   },
+   "description": "Contains: Fiber Bandage ×2, Gum Nugget, Brittle Plating ×2"
   },
   {
    "id": "body-e1a2b373be",
@@ -1139,7 +1233,8 @@
     "x": 1226.5557,
     "y": 9.724344,
     "z": -2383.735
-   }
+   },
+   "description": "Contains: Clay ×3, Eco Exploitation Token, Brittle Quartzite Shard ×2"
   },
   {
    "id": "body-e378879aaa",
@@ -1149,7 +1244,8 @@
     "x": 579.2169,
     "y": 2.871101,
     "z": -314.3351
-   }
+   },
+   "description": "Contains: Mint Shard ×4, Rust ×6, Chunky Lady in Red ×2"
   },
   {
    "id": "body-e9770c2055",
@@ -1159,7 +1255,8 @@
     "x": 1231.7637,
     "y": 108.4,
     "z": -1962.7848
-   }
+   },
+   "description": "Contains: Canteen, Liquid Rage, Brittle Quartzite Shard ×3"
   },
   {
    "id": "body-ead0e39d29",
@@ -1169,7 +1266,8 @@
     "x": 1227.4001,
     "y": 15.644852,
     "z": -2491.817
-   }
+   },
+   "description": "Contains: Blueberry Bandage ×3, Sap ×2, Sticky Lady in Red, Brittle Marble Shard ×2"
   },
   {
    "id": "body-eadc82a188",
@@ -1179,7 +1277,8 @@
     "x": 2236.1255,
     "y": -137.01082,
     "z": 2210.2256
-   }
+   },
+   "description": "Contains: All This For What?, Pupa Bandage ×2, Tadpoloca Pudding, Gastro Goo ×2"
   },
   {
    "id": "body-eeb56fabb2",
@@ -1189,7 +1288,8 @@
     "x": -497.0201,
     "y": 36.060463,
     "z": -2055.7483
-   }
+   },
+   "description": "Contains: Sour Lump ×2, Mint Shard ×2, Chrysalis Hide ×2, Chunky Liquid Rage"
   },
   {
    "id": "body-f0225bbe11",
@@ -1199,7 +1299,8 @@
     "x": 507.95972,
     "y": 148.63644,
     "z": -2556.983
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×3, Grumble's Granola Bar"
   },
   {
    "id": "body-f49fabab9e",
@@ -1209,7 +1310,8 @@
     "x": 158.34738,
     "y": 304.15665,
     "z": -374.41293
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, ZIP.R, Spoiled Meat ×2, Torch"
   },
   {
    "id": "body-f619ef8c94",
@@ -1219,7 +1321,8 @@
     "x": 1098.6377,
     "y": -37.141216,
     "z": -1322.4341
-   }
+   },
+   "description": "Contains: Raw Aphid Meat ×2, Fiber Bandage"
   },
   {
    "id": "body-f8da9c65a0",
@@ -1229,7 +1332,8 @@
     "x": -476.1579,
     "y": -42.330814,
     "z": -241.99864
-   }
+   },
+   "description": "Contains: Lingonberry Bandage ×2, Grumble's Granola Bar ×3"
   },
   {
    "id": "body-f9cd16fa73",
@@ -1239,7 +1343,8 @@
     "x": -283.82077,
     "y": 6.41661,
     "z": -1511.4457
-   }
+   },
+   "description": "Contains: Blueberry Bandage, Mosquito Beak ×2, Mosquito Blood Sack ×2"
   },
   {
    "id": "boss-c7294feb92",
@@ -1969,6 +2074,259 @@
    }
   },
   {
+   "id": "cache-00a27de6a7",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 5.37,
+    "y": 44.5,
+    "z": -1575.85
+   },
+   "description": "Contains: Feather Arrow ×10, Gum Nugget ×2, Mac N Bees, Nectar ×3"
+  },
+  {
+   "id": "cache-19bff199a4",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 367.18,
+    "y": 30.0,
+    "z": -1940.11
+   },
+   "description": "Contains: Caterpillar Goop ×2, Larvagna, Sticky Mintito ×2, Brittle Marble Shard ×3"
+  },
+  {
+   "id": "cache-37f2acc083",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 130.74,
+    "y": 232.5,
+    "z": -1747.06
+   },
+   "description": "Contains: Blueberry Bandage ×4"
+  },
+  {
+   "id": "cache-42fdb5e057",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 2380.31,
+    "y": -166.5,
+    "z": 2213.58
+   },
+   "description": "Contains: Chrysalis Bandage ×4, Pond Jockey Jerky ×4, Lint Rope ×3, Pinecone Piece ×3, Purple Jelly Chunk ×3, Toenail ×3"
+  },
+  {
+   "id": "cache-4c97d66aea",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 568.79,
+    "y": -18.05,
+    "z": -1620.73
+   },
+   "description": "Contains: Healbasa ×3, O.R.C. Receiver, Scarlet Aegis, Brittle Plating ×4, Brittle Quartzite Shard ×2"
+  },
+  {
+   "id": "cache-602afc1610",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": -481.14,
+    "y": 15.0,
+    "z": -1518.27
+   },
+   "description": "Contains: Milkweed Chunk ×4, Sticky Mintito, Unstable Goo ×3, Brittle Whetstone ×3, Silk Rope ×2"
+  },
+  {
+   "id": "cache-6147a566b8",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": -232.26,
+    "y": -35.5,
+    "z": -1247.09
+   },
+   "description": "Contains: Cookie Sandwich Bits ×2, Gum Nugget ×5, Aphid Honeydew ×5, O.R.C. Receiver ×2, Sturdy Plating ×3"
+  },
+  {
+   "id": "cache-66fce52937",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 392.18,
+    "y": 23.23,
+    "z": -1750.86
+   },
+   "description": "Contains: Garden Snail Fragment ×2"
+  },
+  {
+   "id": "cache-684bd29571",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 1289.55,
+    "y": -45.47,
+    "z": -1503.42
+   },
+   "description": "Contains: Crude Rope ×3, Gnatchos, Sap ×2, Boost Juice ×2"
+  },
+  {
+   "id": "cache-791a2fae5b",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 162.1,
+    "y": 218.0,
+    "z": -1767.1
+   },
+   "description": "Contains: Blueberry Bandage ×2, Grumble's Granola Bar ×4, Garden Snail Fragment ×4"
+  },
+  {
+   "id": "cache-852e4a2cea",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 1943.22,
+    "y": -144.45,
+    "z": 1903.51
+   },
+   "description": "Contains: Slime Lantern, Chrysalis Leather ×3, Phantom Quartz Shard ×4, Sap ×5, Chunky Blazin' Brew ×3, Silk Rope ×4"
+  },
+  {
+   "id": "cache-9aa2111a5a",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 184.05,
+    "y": 233.0,
+    "z": -1760.88
+   },
+   "description": "Contains: Blueberry Bandage ×4, Dandelion Tuft ×8, Grumble's Granola Bar ×4"
+  },
+  {
+   "id": "cache-aa0a804d7d",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 852.52,
+    "y": 5.63,
+    "z": -2506.18
+   },
+   "description": "Contains: Milkweed Chunk ×4, Sticky Mintito, Unstable Goo ×3, Brittle Whetstone ×3, Silk Rope ×2"
+  },
+  {
+   "id": "cache-c77ecd24e9",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 1338.73,
+    "y": 1.5,
+    "z": -2115.85
+   },
+   "description": "Contains: Lingonberry Chunk, Pine Needle ×3, Sticky Liquid Rage ×3, Unstable Goo ×2"
+  },
+  {
+   "id": "cache-d681b75271",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 1182.7,
+    "y": -37.68,
+    "z": -1112.21
+   },
+   "description": "Contains: Green Machine ×3"
+  },
+  {
+   "id": "cache-d709d5bea9",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 2015.92,
+    "y": -110.0,
+    "z": 1866.88
+   },
+   "description": "Contains: Cattail Fluff ×6, Horsetail Stem ×4, Wax ×4, Slime Mold Stalk ×5, Sprig ×3"
+  },
+  {
+   "id": "cache-da971cbcd6",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 1731.33,
+    "y": -95.95,
+    "z": 1829.27
+   },
+   "description": "Contains: EverChar Coal Chunk ×4, Spicy Shard ×3, Quartz Glass ×3, Sticky Scorpidote ×2, Silk Rope ×6"
+  },
+  {
+   "id": "cache-de23ff7a6b",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 1570.33,
+    "y": 122.05,
+    "z": -2088.21
+   },
+   "description": "Contains: Bushwacker"
+  },
+  {
+   "id": "cache-de3b58a80b",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 372.11,
+    "y": 9.12,
+    "z": -1488.36
+   },
+   "description": "Contains: Garden Snail Fragment ×3"
+  },
+  {
+   "id": "cache-e5739ba448",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 130.1,
+    "y": 206.0,
+    "z": -1740.61
+   },
+   "description": "Contains: Blueberry Bandage ×2, Garden Snail Fragment ×4"
+  },
+  {
+   "id": "cache-e8dfc43c89",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 139.0,
+    "y": 171.0,
+    "z": -1731.6
+   },
+   "description": "Contains: Garden Snail Fragment ×4"
+  },
+  {
+   "id": "cache-ec4bc1aa23",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 718.21,
+    "y": -50.68,
+    "z": -1527.36
+   },
+   "description": "Contains: Acorn Bits ×3, Pollen Arrow ×10, Miteloaf"
+  },
+  {
+   "id": "cache-f51f181743",
+   "category": "cache",
+   "name": "Ominent Chest",
+   "position": {
+    "x": 739.74,
+    "y": -6.0,
+    "z": -861.01
+   },
+   "description": "Contains: Spicy Shard ×2, Milkweed Tuft ×2, Bug Rubber, Blazin' Brew ×2"
+  },
+  {
    "id": "comm-array-0981728ff7",
    "category": "comm-array",
    "name": "Comm Array",
@@ -2147,6 +2505,39 @@
     "y": -25.67,
     "z": -1692.85
    }
+  },
+  {
+   "id": "dig-a057e3a5c8",
+   "category": "dig",
+   "name": "Buried Chest",
+   "position": {
+    "x": 1336.39,
+    "y": -37.67,
+    "z": -1281.35
+   },
+   "description": "Contains: Myrmecologist Token, Snackbar TURBO Optical Disk"
+  },
+  {
+   "id": "dig-cfced9d72c",
+   "category": "dig",
+   "name": "Buried Chest",
+   "position": {
+    "x": 628.54,
+    "y": 35.27,
+    "z": -883.64
+   },
+   "description": "Contains: Mint Glob ×2"
+  },
+  {
+   "id": "dig-fe814c7f0b",
+   "category": "dig",
+   "name": "Buried Chest",
+   "position": {
+    "x": 1499.94,
+    "y": 55.18,
+    "z": -2216.22
+   },
+   "description": "Contains: Spicy Glob ×2"
   },
   {
    "id": "dig-000582aad2",
@@ -11887,7 +12278,7 @@
     "y": -15.076232,
     "z": -626.65375
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Aquatic"
+   "icon": "game:T_UI_BChip_Underwater_3"
   },
   {
    "id": "disk-150cc609d6",
@@ -11898,7 +12289,7 @@
     "y": 19.105568,
     "z": -2216.2249
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Super"
+   "icon": "game:T_UI_BChip_4"
   },
   {
    "id": "disk-e8dfc4b588",
@@ -11909,7 +12300,7 @@
     "y": 219.87357,
     "z": -336.0022
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Aquatic"
+   "icon": "game:T_UI_BChip_Underwater_2"
   },
   {
    "id": "disk-1dfb7e5640",
@@ -11920,7 +12311,7 @@
     "y": 122.72693,
     "z": -1797.4159
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Super"
+   "icon": "game:T_UI_BChip_5"
   },
   {
    "id": "disk-3eb6052ab0",
@@ -11931,7 +12322,7 @@
     "y": 148.64555,
     "z": -2556.19
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Regular"
+   "icon": "game:T_UI_BChip_D"
   },
   {
    "id": "disk-887eeda93e",
@@ -11942,7 +12333,7 @@
     "y": 18.609022,
     "z": -892.99396
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Regular"
+   "icon": "game:T_UI_BChip_C"
   },
   {
    "id": "disk-2a611626a3",
@@ -11953,7 +12344,7 @@
     "y": 234.0284,
     "z": -1755.1296
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Super"
+   "icon": "game:T_UI_BChip_3"
   },
   {
    "id": "disk-830e87f995",
@@ -11964,7 +12355,7 @@
     "y": 258.44775,
     "z": -1045.5132
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Regular"
+   "icon": "game:T_UI_BChip_E"
   },
   {
    "id": "disk-4fd39b7998",
@@ -11975,7 +12366,7 @@
     "y": -256.3866,
     "z": -479.2252
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Aquatic"
+   "icon": "game:T_UI_BChip_Underwater_1"
   },
   {
    "id": "disk-320da7016e",
@@ -11986,7 +12377,7 @@
     "y": 119.63663,
     "z": -1448.7802
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Regular"
+   "icon": "game:T_UI_BChip_E"
   },
   {
    "id": "disk-f6ae1eb479",
@@ -11997,7 +12388,19 @@
     "y": -34.392532,
     "z": -1247.6595
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Super"
+   "icon": "game:T_UI_BChip_6"
+  },
+  {
+   "id": "disk-959398b21b",
+   "category": "disk",
+   "name": "Snackbar TURBO Optical Disk",
+   "position": {
+    "x": 1336.39,
+    "y": -37.67,
+    "z": -1281.35
+   },
+   "description": "Inside a buried chest\nAlso there: Myrmecologist Token",
+   "icon": "game:T_UI_BChip_1"
   },
   {
    "id": "disk-3ad1ca866c",
@@ -12008,7 +12411,7 @@
     "y": 15.951161,
     "z": -2490.396
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Regular"
+   "icon": "game:T_UI_BChip_B"
   },
   {
    "id": "disk-3c869df3f7",
@@ -12019,7 +12422,7 @@
     "y": -45.29695,
     "z": -1499.8278
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Super"
+   "icon": "game:T_UI_BChip_2"
   },
   {
    "id": "disk-dbe129a615",
@@ -12030,7 +12433,7 @@
     "y": -48.673115,
     "z": -1631.9644
    },
-   "icon": "game:item-ICO_TechChip_Ominent_Regular"
+   "icon": "game:T_UI_BChip_A"
   },
   {
    "id": "egg-04e18a2846",
@@ -12484,6 +12887,30 @@
    "icon": "game:item-ICO_Key_Blue"
   },
   {
+   "id": "key-8aca26bf7d",
+   "category": "key",
+   "name": "Junk Room Access Pass",
+   "position": {
+    "x": 2409.8958,
+    "y": -136.74,
+    "z": 2216.2173
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Blueberry Bandage ×2, Evacuation Checklist, Grumble's Granola Bar ×2",
+   "icon": "game:item-ICO_Keycard_Abyss"
+  },
+  {
+   "id": "key-aa2b18fdba",
+   "category": "key",
+   "name": "Network Center Access Pass",
+   "position": {
+    "x": 139.4207,
+    "y": 195.13257,
+    "z": -1754.4158
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Worker's Comp ×2",
+   "icon": "game:item-ICO_Keycard_Asst_Manager"
+  },
+  {
    "id": "key-bb05df7ba8",
    "category": "key",
    "name": "Robot Body",
@@ -12504,6 +12931,18 @@
     "z": -1754.1036
    },
    "icon": "game:item-ICO_Key_Red"
+  },
+  {
+   "id": "key-78ca6e07f2",
+   "category": "key",
+   "name": "ZIP.R",
+   "position": {
+    "x": 158.34738,
+    "y": 304.15665,
+    "z": -374.41293
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Lingonberry Bandage ×2, Spoiled Meat ×2, Torch",
+   "icon": "game:item-ICO_Zipline_Ascender"
   },
   {
    "id": "lab-ab80781d33",
@@ -15900,6 +16339,18 @@
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
+   "id": "note-2f8a0ae7cf",
+   "category": "note",
+   "name": "A Failed Rescue",
+   "position": {
+    "x": 469.0272,
+    "y": 12.404635,
+    "z": -2468.662
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Blueberry Bandage ×2, Grumble's Granola Bar ×3",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "note-d2e9caf26d",
    "category": "note",
    "name": "A Fortuitous Beginning",
@@ -15922,6 +16373,18 @@
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
+   "id": "note-2d9875e56b",
+   "category": "note",
+   "name": "All This For What?",
+   "position": {
+    "x": 2236.1255,
+    "y": -137.01082,
+    "z": 2210.2256
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Pupa Bandage ×2, Tadpoloca Pudding, Gastro Goo ×2",
+   "icon": "game:item-ICO_Cassette_Tape_01"
+  },
+  {
    "id": "note-c713ae3fd3",
    "category": "note",
    "name": "Alliance Unlikely",
@@ -15930,6 +16393,18 @@
     "y": -27.91106,
     "z": -807.746
    },
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
+   "id": "note-e3aa0ee977",
+   "category": "note",
+   "name": "An Invitation",
+   "position": {
+    "x": 610.4797,
+    "y": 15.566851,
+    "z": -272.3328
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Donut Chunk ×4, Beefy Green Machine ×2, Chunky Human Food ×2",
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
@@ -16087,6 +16562,18 @@
    "icon": "game:item-ICO_Cassette_Tape_01"
   },
   {
+   "id": "note-88c013aff4",
+   "category": "note",
+   "name": "Evacuation Checklist",
+   "position": {
+    "x": 2409.8958,
+    "y": -136.74,
+    "z": 2216.2173
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Blueberry Bandage ×2, Grumble's Granola Bar ×2, Junk Room Access Pass",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "note-5e449c9ed0",
    "category": "note",
    "name": "Evacuation Order",
@@ -16117,6 +16604,18 @@
     "y": 2.511017,
     "z": -2114.2075
    },
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
+   "id": "note-02c6b37ce0",
+   "category": "note",
+   "name": "Finally Made It Out",
+   "position": {
+    "x": 791.68604,
+    "y": 40.2717,
+    "z": -2459.8137
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Bratburst ×2, Dandelion Tuft ×4, Grumble's Granola Bar ×3",
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
@@ -16230,6 +16729,18 @@
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
+   "id": "note-00a1330c44",
+   "category": "note",
+   "name": "New Omni-Tool Shovel Upgrade!",
+   "position": {
+    "x": 1333.4521,
+    "y": -37.891174,
+    "z": -1282.6008
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Subterranean Subterfuge",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "note-5e8debd386",
    "category": "note",
    "name": "Ominent Orientation: Field Archives",
@@ -16340,6 +16851,18 @@
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
+   "id": "note-82cbfa6007",
+   "category": "note",
+   "name": "Requisition Form",
+   "position": {
+    "x": -238.73482,
+    "y": -122.89762,
+    "z": -584.1237
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Lingonberry Bandage ×3, Pond Moss ×4",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "note-b9e1f1402c",
    "category": "note",
    "name": "Robot Interaction Guidelines",
@@ -16439,6 +16962,18 @@
    "icon": "game:item-ICO_Cassette_Tape_01"
   },
   {
+   "id": "note-4df0d78253",
+   "category": "note",
+   "name": "Soggy Journal",
+   "position": {
+    "x": -6.6116767,
+    "y": -47.266376,
+    "z": -618.1717
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Blueberry Bandage, Grumble's Granola Bar, Wax ×3",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "note-9ba2c961af",
    "category": "note",
    "name": "State of the Archive Door",
@@ -16470,6 +17005,18 @@
     "z": -1302.0653
    },
    "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
+   "id": "note-1cc04a028c",
+   "category": "note",
+   "name": "Subterranean Subterfuge",
+   "position": {
+    "x": 1333.4521,
+    "y": -37.891174,
+    "z": -1282.6008
+   },
+   "description": "On a dead Ominent scientist\nAlso there: New Omni-Tool Shovel Upgrade!",
+   "icon": "game:item-ICO_Cassette_Tape_01"
   },
   {
    "id": "note-22eca42633",
@@ -16549,6 +17096,18 @@
    "icon": "game:item-ICO_Cassette_Tape_01"
   },
   {
+   "id": "note-ae6a7b8426",
+   "category": "note",
+   "name": "Unsent Message",
+   "position": {
+    "x": -485.06927,
+    "y": 22.013823,
+    "z": -2187.106
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Pretzel Chunk ×2, Mintito",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "note-da0f439bac",
    "category": "note",
    "name": "Watch Out For Wheels",
@@ -16571,6 +17130,30 @@
    "icon": "game:item-ICO_ElectroFolder_A"
   },
   {
+   "id": "note-2d49d1cf88",
+   "category": "note",
+   "name": "Worn Pamphlet",
+   "position": {
+    "x": -412.93524,
+    "y": -15.085233,
+    "z": -626.18286
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Cattail Fluff ×2, Dandelion Tuft, Grumble's Granola Bar ×3",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
+   "id": "note-b16203b0ad",
+   "category": "note",
+   "name": "Zipline Test Plan",
+   "position": {
+    "x": 39.778805,
+    "y": 258.26813,
+    "z": -1046.5508
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Bee Stinger, Clay ×2, Grumble's Granola Bar ×2",
+   "icon": "game:item-ICO_ElectroFolder_A"
+  },
+  {
    "id": "orc-07dc82a9bb",
    "category": "orc",
    "name": "O.R.C. Receiver",
@@ -16589,6 +17172,28 @@
     "y": -16.326105,
     "z": -1619.8586
    }
+  },
+  {
+   "id": "orc-5018e51baa",
+   "category": "orc",
+   "name": "O.R.C. Receiver",
+   "position": {
+    "x": -232.26,
+    "y": -35.5,
+    "z": -1247.09
+   },
+   "description": "Inside an Ominent chest\nAlso there: Cookie Sandwich Bits ×2, Gum Nugget ×5, Aphid Honeydew ×5, Sturdy Plating ×3"
+  },
+  {
+   "id": "orc-56f34b50cd",
+   "category": "orc",
+   "name": "O.R.C. Receiver",
+   "position": {
+    "x": 568.79,
+    "y": -18.05,
+    "z": -1620.73
+   },
+   "description": "Inside an Ominent chest\nAlso there: Healbasa ×3, Scarlet Aegis, Brittle Plating ×4, Brittle Quartzite Shard ×2"
   },
   {
    "id": "orc-5fa98945d0",
@@ -133414,6 +134019,18 @@
    "icon": "game:item-ICO_Snake_Scale"
   },
   {
+   "id": "unique-604d936919",
+   "category": "unique",
+   "name": "Biomedical Token",
+   "position": {
+    "x": 1482.3634,
+    "y": -90.170845,
+    "z": 2355.4016
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Spicy Shard ×2, Chunky Scorpidote ×2",
+   "icon": "game:item-ICO_Ominent_Badge_A"
+  },
+  {
    "id": "unique-2ef9245ff8",
    "category": "unique",
    "name": "Boom Stick",
@@ -133422,8 +134039,8 @@
     "y": 12.107058,
     "z": -2234.1628
    },
-   "icon": "game:item-ICO_Hammer_Spicy_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Hammer_Spicy_SubjectV"
   },
   {
    "id": "unique-422d709c48",
@@ -133434,8 +134051,20 @@
     "y": 122.05,
     "z": -2088.21
    },
-   "icon": "game:item-ICO_Bow_Spider_Orb_Unique",
-   "description": "Masked Stranger gear inside a stash"
+   "description": "Masked Stranger gear\nInside an Ominent chest",
+   "icon": "game:item-ICO_Bow_Spider_Orb_Unique"
+  },
+  {
+   "id": "unique-de52eedc88",
+   "category": "unique",
+   "name": "Crimson Avenger",
+   "position": {
+    "x": 1264.11,
+    "y": -8.02,
+    "z": -2448.6
+   },
+   "description": "Masked Stranger gear\nInside a chunk of gum\nAlso there: Gum Nugget ×4",
+   "icon": "game:item-ICO_Sword_Ant_Red_Unique"
   },
   {
    "id": "unique-5f5349df0d",
@@ -133446,8 +134075,8 @@
     "y": 16.324629,
     "z": -1517.0874
    },
-   "icon": "game:item-ICO_Sickle_Earwig_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Sickle_Earwig_SubjectV"
   },
   {
    "id": "unique-a32bff4051",
@@ -133458,8 +134087,8 @@
     "y": -6.8971143,
     "z": -1581.8142
    },
-   "icon": "game:item-ICO_Sword_Toenail_Scimitar_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Sword_Toenail_Scimitar_SubjectV"
   },
   {
    "id": "unique-30b0aa0794",
@@ -133470,8 +134099,20 @@
     "y": 135.17711,
     "z": -1302.2809
    },
-   "icon": "game:item-ICO_Bow_Cricket_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Bow_Cricket_SubjectV"
+  },
+  {
+   "id": "unique-54ff7cbdb1",
+   "category": "unique",
+   "name": "Eco Exploitation Token",
+   "position": {
+    "x": 1226.5557,
+    "y": 9.724344,
+    "z": -2383.735
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Clay ×3, Brittle Quartzite Shard ×2",
+   "icon": "game:item-ICO_Ominent_Badge_A"
   },
   {
    "id": "unique-e27b93ad13",
@@ -133482,8 +134123,8 @@
     "y": -122.542816,
     "z": -583.6325
    },
-   "icon": "game:item-ICO_TickClub_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_TickClub_SubjectV"
   },
   {
    "id": "unique-b356d9fe1b",
@@ -133494,8 +134135,8 @@
     "y": -47.32624,
     "z": -1616.25
    },
-   "icon": "game:item-ICO_Spear_Larva_Unique",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Spear_Larva_Unique"
   },
   {
    "id": "unique-a90d55d72a",
@@ -133506,8 +134147,8 @@
     "y": -0.17910779,
     "z": -2286.0325
    },
-   "icon": "game:item-ICO_Staff_Spicy_Tier2_Unique",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Staff_Spicy_Tier2_Unique"
   },
   {
    "id": "unique-8ed7f8c3bd",
@@ -133518,8 +134159,20 @@
     "y": -18.09931,
     "z": -1696.5262
    },
-   "icon": "game:item-ICO_IceBreaker_Fist",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_IceBreaker_Fist"
+  },
+  {
+   "id": "unique-5c5fec1a76",
+   "category": "unique",
+   "name": "Myrmecologist Token",
+   "position": {
+    "x": 1336.39,
+    "y": -37.67,
+    "z": -1281.35
+   },
+   "description": "Inside a buried chest\nAlso there: Snackbar TURBO Optical Disk",
+   "icon": "game:item-ICO_Ominent_Badge_A"
   },
   {
    "id": "unique-7544257e4d",
@@ -133533,6 +134186,18 @@
    "icon": "game:item-ICO_Tazt_Arm_Unique"
   },
   {
+   "id": "unique-45d8883a5a",
+   "category": "unique",
+   "name": "Ranger Token",
+   "position": {
+    "x": 227.1869,
+    "y": -29.65794,
+    "z": -799.985
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Blueberry Bandage, Fluid Flippers ×2",
+   "icon": "game:item-ICO_Ominent_Badge_A"
+  },
+  {
    "id": "unique-d0a101beb2",
    "category": "unique",
    "name": "Rime Rend",
@@ -133541,8 +134206,8 @@
     "y": -50.16908,
     "z": -463.0491
    },
-   "icon": "game:item-ICO_Glacial_Sting_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Glacial_Sting_SubjectV"
   },
   {
    "id": "unique-ac576a0d5e",
@@ -133553,8 +134218,20 @@
     "y": -18.05,
     "z": -1620.73
    },
-   "icon": "game:item-ICO_Shield_Ladybug_Unique",
-   "description": "Masked Stranger gear inside a stash"
+   "description": "Masked Stranger gear\nInside an Ominent chest\nAlso there: Healbasa ×3, O.R.C. Receiver, Brittle Plating ×4, Brittle Quartzite Shard ×2",
+   "icon": "game:item-ICO_Shield_Ladybug_Unique"
+  },
+  {
+   "id": "unique-70c8e30d25",
+   "category": "unique",
+   "name": "Sticky Fingers",
+   "position": {
+    "x": 1966.3,
+    "y": -82.21,
+    "z": 1747.77
+   },
+   "description": "Inside a chunk of gum\nAlso there: Gum Nugget ×2",
+   "icon": "game:item-ICO_Gum"
   },
   {
    "id": "unique-614ce5ba94",
@@ -133568,6 +134245,18 @@
    "icon": "game:item-ICO_Quartz_Phantom"
   },
   {
+   "id": "unique-cff8141e65",
+   "category": "unique",
+   "name": "Toxicology Token",
+   "position": {
+    "x": 58.694138,
+    "y": -44.919453,
+    "z": -234.85747
+   },
+   "description": "On a dead Ominent scientist\nAlso there: Lingonberry Bandage ×3, Gloom Sap ×2, Grumble's Granola Bar",
+   "icon": "game:item-ICO_Ominent_Badge_A"
+  },
+  {
    "id": "unique-922685a646",
    "category": "unique",
    "name": "Wither Sting",
@@ -133576,8 +134265,8 @@
     "y": -23.584211,
     "z": -2366.2688
    },
-   "icon": "game:item-ICO_Sour_Staff_SubjectV",
-   "description": "Masked Stranger gear"
+   "description": "Masked Stranger gear",
+   "icon": "game:item-ICO_Sour_Staff_SubjectV"
   },
   {
    "id": "upgrade-0dcb1a72f0",
@@ -133829,8 +134518,25 @@
    "ObjectiveItem": [
     "T_UI_Map_Objective"
    ],
+   "TechChip": [
+    "T_UI_BChip_Blank",
+    "T_UI_BChip_1",
+    "T_UI_BChip_2",
+    "T_UI_BChip_3",
+    "T_UI_BChip_A",
+    "T_UI_BChip_Question",
+    "T_UI_BChip_4",
+    "T_UI_BChip_5",
+    "T_UI_BChip_B",
+    "T_UI_BChip_C",
+    "T_UI_BChip_D",
+    "T_UI_BChip_E"
+   ],
    "UnderAttack": [
     "T_UI_Payback_SwordMap"
+   ],
+   "Fragile": [
+    "T_UI_Storage_Bone"
    ],
    "PlayerWaypoint": [
     "T_UI_PlayerIcon_Max",
@@ -133840,6 +134546,16 @@
    ],
    "BaseUnderAttack": [
     "T_UI_Payback_IconMap"
+   ],
+   "SuperTechChip": [
+    "T_UI_BChip_1",
+    "T_UI_BChip_2",
+    "T_UI_BChip_3",
+    "T_UI_BChip_4",
+    "T_UI_BChip_5",
+    "T_UI_BChip_6",
+    "T_UI_BChip_7",
+    "T_UI_BChip_8"
    ],
    "DefensePoint": [
     "T_UI_PointDefense_Mixr",
@@ -133925,6 +134641,11 @@
     "T_UI_Flag_burgl",
     "T_UI_Flag_Map_Snackzone",
     "T_UI_Flag_Map_Mushroom"
+   ],
+   "AquaticDisc": [
+    "T_UI_BChip_Underwater_1",
+    "T_UI_BChip_Underwater_2",
+    "T_UI_BChip_Underwater_3"
    ]
   },
   "palette": [
@@ -133949,6 +134670,7 @@
   "Willow": "game:T_UI_PlayerIcon_Willow"
  },
  "categoryIcons": {
+  "disk": "game:T_UI_BChip_Generic",
   "lab": "game:T_UI_MapMarker_Lab",
   "landmark": "game:T_UI_MapMarker_POI",
   "milk": "game:T_UI_MapMarker_MilkMolar_Filter",
