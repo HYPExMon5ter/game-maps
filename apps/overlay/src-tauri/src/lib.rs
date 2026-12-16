@@ -7,15 +7,16 @@ mod checks;
 mod files;
 mod fog;
 mod games;
-mod injector;
 mod launcher;
 mod link;
 mod map_window;
 mod mappacks;
 mod overlay;
+mod platform;
 mod recovery;
 mod report;
 mod settings;
+mod staging;
 mod updates;
 mod watcher;
 mod worldmaps;
@@ -31,7 +32,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
-use tauri_plugin_opener::OpenerExt as _;
 use tokio::sync::Semaphore;
 
 use analytics::Analytics;
@@ -39,6 +39,7 @@ use games::{AssetRoots, GameEntry};
 use link::{AgentLink, LinkConfig, LinkStatus};
 use mappacks::{MapPacks, PackStatus};
 use overlay::{OverlayMode, OverlayState, PinConfig};
+use platform::{AgentFiles, AgentHost};
 use settings::{AppSettings, HookMode, SettingsState, ZoomKeys};
 use updates::{UpdateState, Updates};
 
@@ -207,25 +208,25 @@ async fn save_report(app: AppHandle, ui: String) -> Result<bool, String> {
 /// Opens the project's page for reporting a problem.
 #[tauri::command]
 fn open_issue_page(app: AppHandle) -> Result<(), String> {
-    app.opener().open_url(ISSUES_URL, None::<&str>).map_err(|e| e.to_string())
+    platform::open_url(&app, ISSUES_URL)
 }
 
 /// Opens the project's page.
 #[tauri::command]
 fn open_project_page(app: AppHandle) -> Result<(), String> {
-    app.opener().open_url(PROJECT_URL, None::<&str>).map_err(|e| e.to_string())
+    platform::open_url(&app, PROJECT_URL)
 }
 
 /// Opens the list of what the usage counts contain.
 #[tauri::command]
 fn open_privacy_page(app: AppHandle) -> Result<(), String> {
-    app.opener().open_url(PRIVACY_URL, None::<&str>).map_err(|e| e.to_string())
+    platform::open_url(&app, PRIVACY_URL)
 }
 
 /// Opens the site of the service that receives the usage counts.
 #[tauri::command]
 fn open_posthog_page(app: AppHandle) -> Result<(), String> {
-    app.opener().open_url(POSTHOG_URL, None::<&str>).map_err(|e| e.to_string())
+    platform::open_url(&app, POSTHOG_URL)
 }
 
 /// Puts the player's pins on the game's own map.
@@ -470,7 +471,7 @@ fn launch_game(app: AppHandle, registry: State<'_, Registry>, game_id: String) -
     let game = registry.0.iter().find(|g| g.id == game_id).ok_or("unknown game")?;
     let app_id = game.steam_app_id.ok_or("this game can't be started from Game Maps")?;
     mappacks::request(&app, &game_id);
-    app.opener().open_url(format!("steam://rungameid/{app_id}"), None::<&str>).map_err(|_| "Could not start Steam. Is it installed?".to_string())
+    platform::open_url(&app, &format!("steam://rungameid/{app_id}")).map_err(|_| "Could not start Steam. Is it installed?".to_string())
 }
 
 /// Asked every couple of seconds while a game runs, and it reads files: not on the main thread.
@@ -517,26 +518,30 @@ async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Result<(
 #[tauri::command]
 fn open_logs_folder(app: AppHandle) -> Result<(), String> {
     let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
-    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    platform::open_folder(&app, &dir)
 }
 
 // --- Setup ---------------------------------------------------------------------------
 
-fn resolve_paths(app: &AppHandle) -> (Paths, PathBuf) {
+fn resolve_paths(app: &AppHandle) -> (Paths, AgentFiles) {
     let data = app.path().app_local_data_dir().expect("app data dir");
     let user = data.join("user");
+    let staging_dir = data.join("agent");
     let (games, agent) = if cfg!(debug_assertions) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let agent = ["release", "debug"]
-            .iter()
-            .map(|p| root.join("target").join(p).join("game_maps_agent.dll"))
-            .filter(|p| p.exists())
-            .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
-            .unwrap_or_else(|| root.join("target/release/game_maps_agent.dll"));
-        (root.join("games"), agent)
+        let newest_build = |name: &str| {
+            ["release", "debug"]
+                .iter()
+                .map(|p| root.join("target").join(p).join(name))
+                .filter(|p| p.exists())
+                .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+                .unwrap_or_else(|| root.join("target/release").join(name))
+        };
+        (root.join("games"), AgentFiles { dll: newest_build("game_maps_agent.dll"), helper: newest_build("game-maps-helper.exe"), staging_dir })
     } else {
         let res = app.path().resource_dir().expect("resource dir");
-        (res.join("games"), res.join("agent").join("game_maps_agent.dll"))
+        let agent = res.join("agent");
+        (res.join("games"), AgentFiles { dll: agent.join("game_maps_agent.dll"), helper: agent.join("game-maps-helper.exe"), staging_dir })
     };
     (Paths { games, user, worlds: data.join("worlds"), fog: data.join("fog") }, agent)
 }
@@ -728,8 +733,8 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             recovery::protect_save_files(&handle);
-            let (paths, agent_dll) = resolve_paths(&handle);
-            log::info!("Game Maps {} - games: {}, agent: {}", env!("CARGO_PKG_VERSION"), paths.games.display(), agent_dll.display());
+            let (paths, agent) = resolve_paths(&handle);
+            log::info!("Game Maps {} - games: {}, agent: {}", env!("CARGO_PKG_VERSION"), paths.games.display(), agent.dll.display());
             let registry = games::load_registry(&paths.games);
             let data_dir = paths.user.parent().unwrap().to_owned();
             // Generated worlds use the same download path for a small icons-only pack.
@@ -740,7 +745,7 @@ pub fn run() {
             analytics::app_started(&handle);
             app.manage(paths);
 
-            let link = AgentLink::start(handle.clone(), LinkConfig { games: registry.clone(), agent_dll, staging_dir: data_dir.join("agent") });
+            let link = AgentLink::start(handle.clone(), LinkConfig { games: registry.clone(), agent: AgentHost::new(agent) });
             app.manage(link);
             app.manage(Registry(registry));
             build_tray(app)?;
@@ -751,6 +756,9 @@ pub fn run() {
             for config in handle.config().app.windows.iter().filter(|w| !w.create) {
                 let window = tauri::WebviewWindowBuilder::from_config(&handle, config)?.build()?;
                 recovery::watch_webview(&window);
+                if window.label() == overlay::WINDOW_LABEL {
+                    platform::prepare_overlay(&window);
+                }
             }
 
             watcher::start(handle.clone());

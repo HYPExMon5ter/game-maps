@@ -1324,11 +1324,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-maps-injector"
+version = "0.11.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows",
+]
+
+[[package]]
 name = "game-maps-overlay"
 version = "0.11.0"
 dependencies = [
  "bytes",
  "flate2",
+ "game-maps-injector",
  "game-maps-protocol",
  "image",
  "log",

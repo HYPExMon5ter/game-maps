@@ -6,29 +6,27 @@
 //! and keeps it out until the user connects again or the game restarts.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{
     PlaceInfo,
-    decode_line, encode_line_into, pipe_name, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, TeleportNote, TeleportTarget,
+    decode_line, encode_line_into, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, TeleportNote, TeleportTarget,
     GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::analytics::{self, Feature, HookFailure};
 use crate::games::{self, GameEntry};
-use crate::injector::{self, InjectError};
 use crate::lock;
 use crate::map_window;
 use crate::mappacks;
-use crate::overlay;
+use crate::overlay::{self, OverlayMode};
+use crate::platform::{self, AgentHost, LoadError, OpenError, Pipe};
 use crate::settings::{self, HookMode};
 use crate::worldmaps;
 
@@ -82,9 +80,6 @@ const NO_DATA_TIMEOUT: Duration = Duration::from_secs(120);
 /// `deliveries`), each of which listens for its own.
 const SNAPSHOT_EVENT: &str = "world-snapshot";
 const UPDATE_EVENT: &str = "world-update";
-
-const ERROR_FILE_NOT_FOUND: i32 = 2;
-const ERROR_PIPE_BUSY: i32 = 231;
 
 /// What one window has been sent of the world. Each window is told only what it shows: the
 /// overlay's page would otherwise keep up with every sample while the map is open on
@@ -311,12 +306,12 @@ enum ConnectError {
     Failed(String, Option<HookFailure>),
 }
 
-impl From<InjectError> for ConnectError {
-    fn from(e: InjectError) -> Self {
+impl From<LoadError> for ConnectError {
+    fn from(e: LoadError) -> Self {
         let failure = match e {
-            InjectError::MissingAgent(_) | InjectError::Stage(_) => HookFailure::AgentFiles,
-            InjectError::OpenProcess(_) => HookFailure::ProcessAccess,
-            InjectError::Win32(_) | InjectError::LoadFailed => HookFailure::Injection,
+            LoadError::Files(_) => HookFailure::AgentFiles,
+            LoadError::Access(_) => HookFailure::ProcessAccess,
+            LoadError::Injection(_) => HookFailure::Injection,
         };
         Self::Failed(e.to_string(), Some(failure))
     }
@@ -325,8 +320,6 @@ impl From<InjectError> for ConnectError {
 pub struct AgentLink {
     inner: Mutex<Inner>,
     control: Mutex<Control>,
-    /// The agent build staged for injecting.
-    staged: Mutex<Option<PathBuf>>,
     /// Wakes the link loop early (connect requests, hook mode changes).
     wake: Notify,
     started: Instant,
@@ -373,11 +366,9 @@ impl<T> Pending<T> {
     }
 }
 
-#[derive(Clone)]
 pub struct LinkConfig {
     pub games: Vec<GameEntry>,
-    pub agent_dll: PathBuf,
-    pub staging_dir: PathBuf,
+    pub agent: AgentHost,
 }
 
 impl AgentLink {
@@ -396,7 +387,6 @@ impl AgentLink {
                 route: None,
             }),
             control: Mutex::new(Control::default()),
-            staged: Mutex::new(None),
             wake: Notify::new(),
             started: Instant::now(),
             heard_at: AtomicU64::new(0),
@@ -483,6 +473,13 @@ impl AgentLink {
         let map_window = missed(|i| &mut i.map_window_feed, map_window::is_shown());
         // Sent before letting go of the lock: the next update builds on this.
         deliver(app, [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)], None, &snapshot);
+    }
+
+    /// Tells the agent whether the open map has the keyboard, where it can't see that itself.
+    pub fn map_in_front(&self, in_front: bool) {
+        if !platform::GAME_SEES_OTHER_WINDOWS {
+            let _ = self.send(AppMessage::MapInFront { in_front });
+        }
     }
 
     pub fn map_opened(&self) {
@@ -802,7 +799,7 @@ impl AgentLink {
         loop {
             let found = {
                 let names = names.clone();
-                blocking(move || injector::find_first(&names)).await.map(|(index, pid)| (&config.games[index], pid))
+                blocking(move || platform::find_first(&names)).await.map(|(index, pid)| (&config.games[index], pid))
             };
             let Some((game, pid)) = found else {
                 analytics::game_closed(&app);
@@ -817,7 +814,15 @@ impl AgentLink {
             };
             overlay::set_game_window(&app, pid);
             if protection.is_none_or(|(p, _)| p != pid) {
-                let found = blocking(move || injector::exe_path(pid).and_then(|exe| games::anti_cheat_for(&exe))).await;
+                let exe = blocking(move || platform::exe_path(pid)).await;
+                if exe.is_none() && platform::MUST_SEE_GAME_FILES {
+                    // Not knowing isn't the same as having none: look again, and stay out until then.
+                    let message = "Game Maps can't see this game's files to check for anti-cheat, so it won't connect. The map still works by itself.";
+                    self.set_status(&app, LinkStatus { state: LinkState::Ready, game_id: Some(game.id.clone()), pid: Some(pid), capabilities: None, message: Some(message.into()) });
+                    self.idle(GAME_SCAN_INTERVAL).await;
+                    continue;
+                }
+                let found = blocking(move || exe.and_then(|exe| games::anti_cheat_for(&exe))).await;
                 if let Some(product) = found {
                     log::warn!("{}: {product} found, not connecting", game.id);
                 }
@@ -910,22 +915,11 @@ impl AgentLink {
         }
     }
 
-    /// The agent build to inject, staged once: hashing it on every poll is wasted work.
-    fn staged_agent(&self, config: &LinkConfig) -> Result<PathBuf, InjectError> {
-        let mut staged = lock(&self.staged);
-        if let Some(dll) = staged.as_ref().filter(|p| p.exists()) {
-            return Ok(dll.clone());
-        }
-        let dll = injector::stage_agent(&config.agent_dll, &config.staging_dir)?;
-        *staged = Some(dll.clone());
-        Ok(dll)
-    }
-
     /// Whether the game has been up long enough to inject into. An agent injected the
     /// moment the process starts can hang the game before its window ever opens.
     fn game_settled(&self, pid: u32) -> bool {
         let mut control = lock(&self.control);
-        if injector::main_window(pid).is_none() {
+        if !platform::has_window(pid) {
             control.window_seen = None;
             return false;
         }
@@ -940,11 +934,10 @@ impl AgentLink {
 
     /// Connects to the agent in `pid`, injecting it first if allowed and needed. Also
     /// returns the file name of the current agent build, to detect outdated agents.
-    async fn connect(self: &Arc<Self>, pid: u32, config: &Arc<LinkConfig>, may_inject: bool) -> Result<(NamedPipeClient, String), ConnectError> {
-        let name = pipe_name(pid);
+    async fn connect(self: &Arc<Self>, pid: u32, config: &Arc<LinkConfig>, may_inject: bool) -> Result<(Pipe, String), ConnectError> {
         let dll = {
-            let (link, config) = (self.clone(), config.clone());
-            blocking(move || link.staged_agent(&config)).await?
+            let config = config.clone();
+            blocking(move || config.agent.stage(pid)).await?
         };
         let expected = dll.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut deadline = Instant::now() + Duration::from_secs(2);
@@ -953,10 +946,10 @@ impl AgentLink {
             if lock(&self.control).detached.contains(&pid) {
                 return Err(ConnectError::NotLoaded);
             }
-            match ClientOptions::new().open(&name) {
+            match config.agent.open(pid).await {
                 Ok(pipe) => return Ok((pipe, expected)),
-                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {}
-                Err(e) if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) => {
+                Err(OpenError::Busy) => {}
+                Err(OpenError::NoPipe) => {
                     if !may_inject {
                         return Err(ConnectError::NotLoaded);
                     }
@@ -972,22 +965,19 @@ impl AgentLink {
                         // A second load of a loaded DLL does nothing but keep it from ever
                         // unloading. It may be waiting for the game's runtime: give it time.
                         let module = expected.clone();
-                        if blocking(move || injector::module_loaded(pid, &module)).await == Some(true) {
+                        if blocking(move || platform::module_loaded(pid, &module)).await == Some(true) {
                             log::info!("the agent is already in pid {pid}; waiting for it");
                         } else {
-                            let dll = dll.clone();
                             log::info!("injecting {} into pid {pid}", dll.display());
-                            tokio::task::spawn_blocking(move || injector::inject(pid, &dll))
-                                .await
-                                .map_err(|e| ConnectError::Failed(e.to_string(), Some(HookFailure::Injection)))??;
+                            config.agent.inject(pid, &dll).await?;
                         }
                         deadline = Instant::now() + CONNECT_AFTER_INJECT;
                     }
                 }
-                Err(e) => return Err(ConnectError::Failed(format!("cannot open agent pipe: {e}"), Some(HookFailure::Pipe))),
+                Err(OpenError::Failed(e)) => return Err(ConnectError::Failed(format!("cannot open agent pipe: {e}"), Some(HookFailure::Pipe))),
             }
             // First: a game that closed while this waited isn't a failed agent.
-            if !injector::is_alive(pid) {
+            if !platform::is_alive(pid) {
                 return Err(ConnectError::GameExited);
             }
             if Instant::now() > deadline {
@@ -997,7 +987,7 @@ impl AgentLink {
         }
     }
 
-    async fn session(&self, app: &AppHandle, game: &GameEntry, pid: u32, pipe: NamedPipeClient, expected_module: &str) -> SessionEnd {
+    async fn session(&self, app: &AppHandle, game: &GameEntry, pid: u32, pipe: Pipe, expected_module: &str) -> SessionEnd {
         let (read_half, write_half) = tokio::io::split(pipe);
         let mut reader = BufReader::with_capacity(READ_BUFFER, read_half);
         // What's been read of the next message. Kept when something else comes up before the
@@ -1016,6 +1006,7 @@ impl AgentLink {
         }
         self.heard();
         lock(&self.inner).sender = Some(tx);
+        self.map_in_front(overlay::mode(app) == OverlayMode::Open);
 
         let mut end = SessionEnd::Disconnected;
         let mut replaced_module = None;
@@ -1100,10 +1091,10 @@ impl AgentLink {
             loop {
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 let gone = match replaced_module.clone() {
-                    Some(m) => blocking(move || injector::module_loaded(pid, &m)).await != Some(true),
+                    Some(m) => blocking(move || platform::module_loaded(pid, &m)).await != Some(true),
                     None => true,
                 };
-                if gone || Instant::now() > deadline || !injector::is_alive(pid) {
+                if gone || Instant::now() > deadline || !platform::is_alive(pid) {
                     if !gone {
                         log::warn!("outdated agent {replaced_module:?} did not unload in time");
                     }

@@ -6,13 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager};
-use windows::core::w;
-use windows::Wdk::System::SystemServices::RtlGetVersion;
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD};
-use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 use crate::link::AgentLink;
-use crate::{map_window, settings};
+use crate::{map_window, platform, settings};
 
 /// Lines of the app's log to include (a few sessions' worth).
 const APP_LOG_LINES: usize = 1500;
@@ -48,7 +44,7 @@ fn scrub(text: &str, home: &str, user: &str) -> String {
     if !home.is_empty() {
         // As written, with forward slashes, and escaped as in debug output.
         for form in [home.to_owned(), home.replace('\\', "/"), home.replace('\\', r"\\")] {
-            clean = clean.replace(&form, "%USERPROFILE%");
+            clean = clean.replace(&form, platform::HOME_PLACEHOLDER);
         }
     }
     if !user.is_empty() {
@@ -87,37 +83,16 @@ fn read_lossy(path: &Path) -> String {
     std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
-/// Windows' major, minor and build number. Unlike `GetVersionEx`, this tells every program
-/// the truth, also one whose manifest doesn't name the version.
-pub fn windows_version() -> Option<[u32; 3]> {
-    let mut info = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
-    unsafe { RtlGetVersion(&mut info) }.is_ok().then_some([info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber])
-}
-
-/// The number of the last monthly update, after the build in what Windows says its version is.
-fn windows_revision() -> Option<u32> {
-    let (mut revision, mut size) = (0u32, size_of::<u32>() as u32);
-    let key = w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-    let found = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, w!("UBR"), RRF_RT_REG_DWORD, None, Some((&raw mut revision).cast()), Some(&mut size)) };
-    found.is_ok().then_some(revision)
-}
-
-fn describe_windows() -> String {
-    let Some([major, minor, build]) = windows_version() else { return "unknown".into() };
-    let revision = windows_revision().map(|r| format!(".{r}")).unwrap_or_default();
-    format!("{major}.{minor}.{build}{revision}")
-}
-
 /// The report's text. `ui` is what the window asking for it knows.
 pub fn build(app: &AppHandle, ui: &str) -> String {
     let link = app.state::<Arc<AgentLink>>();
     let json = |value: serde_json::Result<String>| value.unwrap_or_else(|e| format!("unavailable: {e}"));
     let app_log = app.path().app_log_dir().map(|dir| newest_logs(&dir).iter().map(|p| read_lossy(p)).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-    let agent_log = read_lossy(&std::env::temp_dir().join("game-maps-agent.log"));
+    let agent_log = platform::agent_log(link.status().pid).map(|path| read_lossy(&path)).unwrap_or_default();
     let report = format!(
         "Game Maps problem report\n\
          Read through it before posting: it has player names from your sessions.\n\n\
-         App: {version}\nWindows: {windows}\nWebView2: {webview}\nLive data flowing: {live}\n\n\
+         App: {version}\n{system}: {system_version}\n{webview}: {webview_version}\nLive data flowing: {live}\n\n\
          --- Game connection ---\n{status}\n\n\
          --- Monitors ---\n{monitors}\n\n\
          --- Settings ---\n{settings}\n\n\
@@ -125,8 +100,10 @@ pub fn build(app: &AppHandle, ui: &str) -> String {
          --- App log ---\n{app_log}\n\n\
          --- Agent log ---\n{agent_log}\n",
         version = env!("CARGO_PKG_VERSION"),
-        windows = describe_windows(),
-        webview = tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
+        system = platform::NAME,
+        system_version = platform::describe(),
+        webview = platform::WEBVIEW_NAME,
+        webview_version = tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
         live = link.is_live(),
         status = json(serde_json::to_string_pretty(&link.status())),
         monitors = json(serde_json::to_string_pretty(&map_window::monitors(app))),
@@ -134,8 +111,7 @@ pub fn build(app: &AppHandle, ui: &str) -> String {
         app_log = tail(&app_log, APP_LOG_LINES),
         agent_log = tail(&agent_log, AGENT_LOG_LINES),
     );
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    scrub(&report, &home, &std::env::var("USERNAME").unwrap_or_default())
+    scrub(&report, &platform::home(), &platform::user_name())
 }
 
 #[cfg(test)]
@@ -164,13 +140,6 @@ mod tests {
     #[test]
     fn a_short_account_name_leaves_other_words_alone() {
         assert_eq!(scrub("final al alpha (al)", "", "al"), "final <user> alpha (<user>)");
-    }
-
-    #[test]
-    fn knows_which_windows_it_runs_on() {
-        let [major, _, build] = windows_version().unwrap();
-        assert!(major >= 10 && build > 10_000, "{major} build {build}");
-        assert!(describe_windows().starts_with(&format!("{major}.")));
     }
 
     #[test]

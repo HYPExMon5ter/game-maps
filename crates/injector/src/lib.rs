@@ -1,8 +1,9 @@
 //! Finding game processes and loading the agent DLL into them.
 //!
-//! Injection uses the standard `LoadLibraryW` remote-thread technique. The agent is
-//! first copied to a content-addressed path, so the original can be rebuilt or
-//! updated while a copy is loaded in a running game.
+//! Injection uses the standard `LoadLibraryW` remote-thread technique. The app does this
+//! itself on Windows; on Linux its helper does, beside the game in Wine.
+
+#![cfg(windows)]
 
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
@@ -28,10 +29,6 @@ use windows::core::BOOL;
 
 #[derive(Debug, thiserror::Error)]
 pub enum InjectError {
-    #[error("agent DLL not found at {0}")]
-    MissingAgent(PathBuf),
-    #[error("could not stage agent DLL: {0}")]
-    Stage(std::io::Error),
     #[error("cannot open the game process (is it running as administrator?): {0}")]
     OpenProcess(windows::core::Error),
     #[error("injection failed: {0}")]
@@ -162,34 +159,6 @@ pub fn main_window(pid: u32) -> Option<HWND> {
     search.best.map(|(h, _)| h)
 }
 
-/// Copies the agent to `<staging_dir>/game_maps_agent-<hash>.dll` and returns that path.
-pub fn stage_agent(agent: &Path, staging_dir: &Path) -> Result<PathBuf, InjectError> {
-    let bytes = std::fs::read(agent).map_err(|_| InjectError::MissingAgent(agent.to_owned()))?;
-    let hash = fnv1a64(&bytes);
-    std::fs::create_dir_all(staging_dir).map_err(InjectError::Stage)?;
-    let staged = staging_dir.join(format!("game_maps_agent-{hash:016x}.dll"));
-    if !staged.exists() {
-        let tmp = staged.with_extension("tmp");
-        std::fs::write(&tmp, &bytes).map_err(InjectError::Stage)?;
-        std::fs::rename(&tmp, &staged).map_err(InjectError::Stage)?;
-    }
-    remove_stale_agents(staging_dir, &staged);
-    Ok(staged)
-}
-
-/// Deletes older staged agents. Copies still loaded in a running game are locked by
-/// Windows and simply skipped until a later run.
-fn remove_stale_agents(staging_dir: &Path, keep: &Path) {
-    let Ok(entries) = std::fs::read_dir(staging_dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        if path != keep && name.starts_with("game_maps_agent-") && name.ends_with(".dll") {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
-}
-
 /// Loads `dll` into process `pid` and waits for `LoadLibraryW` to return.
 pub fn inject(pid: u32, dll: &Path) -> Result<(), InjectError> {
     let path: Vec<u16> = dll.as_os_str().encode_wide().chain([0]).collect();
@@ -248,10 +217,6 @@ impl Drop for HandleGuard {
     }
 }
 
-fn fnv1a64(data: &[u8]) -> u64 {
-    data.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,22 +247,5 @@ mod tests {
         let pid = std::process::id();
         assert_eq!(module_loaded(pid, "KERNEL32.DLL"), Some(true));
         assert_eq!(module_loaded(pid, "definitely-not-loaded.dll"), Some(false));
-    }
-
-    #[test]
-    fn staging_is_content_addressed_and_idempotent() {
-        let dir = std::env::temp_dir().join(format!("gm-stage-test-{}", std::process::id()));
-        let src = dir.join("agent.dll");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&src, b"abc").unwrap();
-        let a = stage_agent(&src, &dir.join("staged")).unwrap();
-        let b = stage_agent(&src, &dir.join("staged")).unwrap();
-        assert_eq!(a, b);
-        std::fs::write(&src, b"abcd").unwrap();
-        let c = stage_agent(&src, &dir.join("staged")).unwrap();
-        assert_ne!(a, c);
-        assert!(!a.exists(), "stale staged agent is cleaned up");
-        assert!(c.exists());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

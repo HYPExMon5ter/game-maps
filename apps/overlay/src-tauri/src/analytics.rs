@@ -212,7 +212,7 @@ fn app_started_properties(app: &AppHandle) -> Value {
     json!({
         "first_run": new,
         "at_login": std::env::args().any(|a| a == crate::BACKGROUND_ARG),
-        "windows_build": crate::report::windows_version().map(|[_, _, build]| build.to_string()),
+        "windows_build": crate::platform::windows_build().map(|build| build.to_string()),
         "language": sys_locale::get_locale().as_deref().map(language),
         "auto_update": settings.auto_update,
         "second_monitor": settings.map_window.is_some(),

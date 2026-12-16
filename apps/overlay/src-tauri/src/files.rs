@@ -5,13 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+use crate::platform;
 
 /// Whether another program has the file open for a moment (an antivirus scan, the map
 /// reading it), so trying again soon can work.
 fn in_use(e: &std::io::Error) -> bool {
-    let sharing = |code: i32| code == ERROR_SHARING_VIOLATION.0 as i32 || code == ERROR_LOCK_VIOLATION.0 as i32;
-    e.kind() == ErrorKind::PermissionDenied || e.raw_os_error().is_some_and(sharing)
+    e.kind() == ErrorKind::PermissionDenied || platform::is_in_use(e)
 }
 
 /// Writes `bytes` to `path`, whole or not at all: a crash or a full disk leaves what was
@@ -79,6 +78,8 @@ fn retry(tries: u32, wait: Duration, mut op: impl FnMut() -> std::io::Result<()>
 mod tests {
     use super::*;
 
+    /// Only Windows keeps others out of an open file.
+    #[cfg(windows)]
     #[test]
     fn waits_for_a_file_another_program_has_open() {
         use std::os::windows::fs::OpenOptionsExt;

@@ -18,10 +18,10 @@ use image::{ExtendedColorType, ImageBuffer, RgbImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
 use crate::files::{swap_into_place, write_atomic};
 use crate::link::{AgentLink, LoadedWorld};
+use crate::platform::{self, AgentFolder};
 use crate::{lock, Paths, Registry};
 
 /// Tells the windows a world's map files changed.
@@ -326,9 +326,11 @@ pub fn map_opened(app: &AppHandle) {
 async fn refresh(app: &AppHandle, dir: &Path, agent_world: &str) -> Result<bool, String> {
     let link = app.state::<Arc<AgentLink>>().inner().clone();
     let needs_terrain = !dir.join("tiles").join(DONE_FILE).is_file();
+    let pid = link.status().pid.ok_or("the game is not running")?;
+    let exchange = AgentFolder::new(pid, dir).map_err(|e| format!("no folder the game can write to: {e}"))?;
     let mut tries = 0;
     let map = loop {
-        match link.read_world_map(dir.to_string_lossy().into_owned(), agent_world.to_owned(), needs_terrain).await {
+        match link.read_world_map(exchange.for_agent(), agent_world.to_owned(), needs_terrain).await {
             Ok(map) => break map,
             // Anything else won't change by asking again: least of all another world loaded.
             Err(e) if e != WORLD_MAP_NOT_READY || tries + 1 >= READ_TRIES => return Err(e),
@@ -344,6 +346,7 @@ async fn refresh(app: &AppHandle, dir: &Path, agent_world: &str) -> Result<bool,
     }
     let dir = dir.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
+        exchange.collect().map_err(|e| format!("could not fetch the world map: {e}"))?;
         if let Some(pins) = &map.pins {
             let pins = serde_json::to_vec(&PinFile { version: 1, pins }).map_err(|e| e.to_string())?;
             write_atomic(&dir.join("pins.json"), &pins).map_err(|e| e.to_string())?;
@@ -380,9 +383,7 @@ fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
     // doesn't want them.
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)))
-        .start_handler(|_| unsafe {
-            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        })
+        .start_handler(|_| platform::lower_thread_priority())
         .build()
         .map_err(|e| e.to_string())?;
     pool.install(|| {

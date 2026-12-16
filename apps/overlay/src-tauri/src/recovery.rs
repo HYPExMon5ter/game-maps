@@ -2,8 +2,8 @@
 //! - panics are written to the log;
 //! - corrupt save files are moved aside and the last good copy restored, so a damaged
 //!   file can't stop the app from starting;
-//! - when a window's web view crashes it reloads, and when the whole WebView2 browser
-//!   process dies (every window goes black) the app restarts, a limited number of times.
+//! - when a window's web view crashes it reloads, and when all of them do at once (on
+//!   Windows, the browser process they share) the app restarts, a limited number of times.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,14 +11,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
-};
-use webview2_com::ProcessFailedEventHandler;
 
 use crate::analytics::{self, Problem};
 use crate::files::write_atomic;
+use crate::platform::{self, WebviewFailure};
 
 /// Save files the app can't start properly without.
 const SAVE_FILES: &[&str] = &["user-data.json", "app-settings.json"];
@@ -129,28 +125,10 @@ fn restart<R: Runtime>(app: &AppHandle<R>) {
 /// Watches a window's web view for crashes.
 pub fn watch_webview(window: &WebviewWindow) {
     let app = window.app_handle().clone();
-    let label = window.label().to_owned();
-    let result = window.with_webview(move |webview| unsafe {
-        let Ok(core) = webview.controller().CoreWebView2() else { return };
-        let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
-            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-            if let Some(args) = args {
-                let _ = args.ProcessFailedKind(&mut kind);
-            }
-            log::error!("web view process failed in {label}: kind {}", kind.0);
-            analytics::problem(&app, Problem::WebviewCrash);
-            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
-                restart(&app);
-            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
-                if let Some(view) = sender {
-                    let _ = view.Reload();
-                }
-            }
-            Ok(())
-        }));
-        let mut token = 0;
-        if let Err(e) = core.add_ProcessFailed(&handler, &mut token) {
-            log::warn!("cannot watch the web view: {e}");
+    let result = platform::watch_webview(window, move |failure| {
+        analytics::problem(&app, Problem::WebviewCrash);
+        if failure == WebviewFailure::All {
+            restart(&app);
         }
     });
     if let Err(e) = result {
