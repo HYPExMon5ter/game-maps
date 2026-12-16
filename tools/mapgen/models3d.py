@@ -7,11 +7,15 @@ the picture of the bare ground leaves it out. `Models.write` then has
 detail and pack them into `games/<id>/3d/objects.bin`, whose format is described there, and
 writes their textures as `3d/objects.webp`. `index.json` points at both:
 
-    "objects": {"file": "3d/objects.bin", "textures": {"file": "3d/objects.webp", "tile": 128,
-                "columns": 32, "count": 410}, "look": {...}}
+    "objects": {"file": "3d/objects.bin", "near": "3d/near.bin",
+                "textures": {"file": "3d/objects.webp", "tile": 64, "columns": 32, "count": 410,
+                             "sharp": {"file": "3d/sharp.webp", "tile": 256, "columns": 16, "count": 128}},
+                "look": {...}}
 
-`look` is how the app colours the models so they match the game's own map picture; see
-`ObjectsInfo` in `apps/overlay/src/lib/objects3d.ts`.
+`look` is how the app colours the models so they match the game's own map picture. `near` has
+the small ones, which only show close to the camera, and `sharp` larger pictures of the first
+textures, which are those most of what's in sight is covered with. App versions up to 0.11
+leave out those two. See `ObjectsInfo` in `apps/overlay/src/lib/objects3d.ts`.
 """
 from __future__ import annotations
 
@@ -32,6 +36,11 @@ OVERLAY = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__
 PACKER = os.path.join(OVERLAY, "scripts", "pack-models.ts")
 TEXTURE_TILE = 128
 TEXTURE_COLUMNS = 32
+# The most textures that are there in a larger size as well, and that size. Each takes 350 KB
+# of the graphics card's memory. In Grounded 2 this many cover 93% of what's in sight.
+SHARP = 128
+SHARP_TILE = 256
+SHARP_COLUMNS = 16
 NO_TILING = (1.0, 1.0, 0.0, 0.0)
 # Side of the ground's picture tiles (pixels): as large on the map as a tile of the terrain
 # MapLibre drapes them on. It matches every picture in view with every terrain tile, each frame.
@@ -48,26 +57,50 @@ def sizes(low: np.ndarray, high: np.ndarray, matrices: np.ndarray) -> np.ndarray
     return (np.linalg.norm(matrices[:, :, :3], axis=1) * (high - low)).max(axis=1)
 
 
-def small_texture(rgba: np.ndarray, side: int = TEXTURE_TILE, cut: bool = True) -> np.ndarray:
-    """A texture at the size the 3D view shows it. `cut`: its alpha says where it has gaps,
-    which keep no say in the colour of what's left. Otherwise alpha is something else, such
-    as how shiny it is, and goes."""
+def small_texture(rgba: np.ndarray, side: int = TEXTURE_TILE, clip: float = 0.0) -> np.ndarray:
+    """A texture at the size the 3D view shows it. `clip`: the alpha below which it's a gap.
+    Gaps have no say in the colour of what's left, and as much is left as there was: thin
+    things would otherwise vanish. Without it alpha is something else, such as how shiny it
+    is, and goes."""
     rgba = np.array(rgba)
-    if not cut:
+    if not clip:
         rgba[..., 3] = 255
     if rgba.shape[0] == side:
         return rgba
-    return np.asarray(Image.fromarray(rgba).convert("RGBa").resize((side, side), Image.BOX).convert("RGBA"))
+    there = float((rgba[..., 3] >= clip * 255).mean())
+    small = np.array(Image.fromarray(rgba).convert("RGBa").resize((side, side), Image.BOX).convert("RGBA"))
+    if clip and 0 < there < 1:
+        edge = float(np.quantile(small[..., 3], 1 - there))
+        small[..., 3] = np.minimum(np.ceil(small[..., 3] * (clip * 255 / max(edge, 1))), 255)
+    return small
+
+
+def _area(corners: np.ndarray, triangles: np.ndarray) -> float:
+    """How large the surface of some triangles is, in space or on a texture."""
+    a, b, c = np.asarray(corners, np.float64)[triangles].transpose(1, 0, 2)
+    b, c = b - a, c - a
+    squares = (b * b).sum(axis=1) * (c * c).sum(axis=1) - (b * c).sum(axis=1) ** 2
+    return float(np.sqrt(np.maximum(squares, 0)).sum() / 2)
+
+
+def pixels_per_metre(game_dir: str, map_id: str) -> float:
+    """How large a metre gets on a map where its zoom ends, as game.json has it."""
+    with open(os.path.join(game_dir, "game.json"), encoding="utf-8") as f:
+        game_map = next(m for m in json.load(f)["maps"] if m["id"] == map_id)
+    projection = game_map["projection"]
+    return 512 * 2 ** (game_map["tiles"]["maxZoom"] - projection["tileZoom"]) / (projection["maxEast"] - projection["minEast"])
 
 
 class Models:
     """Collects models on disk as they're read: all of a game's at full detail don't fit in
     memory. `smallest`: what's shorter than this (metres) stays painted on the ground.
-    `tile`: pixels a side of their textures."""
+    `tile`: pixels a side of their textures. `far`: what's shorter than this is only there
+    close to the camera."""
 
-    def __init__(self, smallest: float, tile: int = TEXTURE_TILE):
+    def __init__(self, smallest: float, tile: int = TEXTURE_TILE, far: float = 0.0):
         self.smallest = smallest
         self.tile = tile
+        self.far = far
         self.folder = tempfile.mkdtemp(prefix="game-maps-models-")
         self._file = open(os.path.join(self.folder, "models.bin"), "wb")
         self._models: dict[object, dict | None] = {}
@@ -110,9 +143,25 @@ class Models:
         at = 0
         for triangles, material in parts:
             count = triangles.size
-            out["parts"].append({"material": material, "indices": count, "offset": self._put(remapped[at:at + count], "<u4")})
+            out["parts"].append({"material": material, "indices": count, "offset": self._put(remapped[at:at + count], "<u4"),
+                                 "area": _area(positions, triangles), "pictured": 0.0 if uv is None else _area(uv, triangles)})
             at += count
-        return out
+        return {**out, "low": positions[used].min(axis=0), "high": positions[used].max(axis=0)}
+
+    def _sharpest(self, models: list[dict], closest: float) -> list[int]:
+        """The textures worth having in a larger size, most first: those that cover the most,
+        of which the map's closest zoom (`closest` pixels a metre) shows more than there is."""
+        materials = list(self._materials)
+        covered: dict[int, np.ndarray] = {}
+        for model in models:
+            squares = (np.linalg.norm(model["copies"][:, :3, :3], axis=1).max(axis=1).astype(np.float64) ** 2).sum()
+            for part in model["parts"]:
+                layer, *_, su, sv, _, _, _, _ = materials[part["material"]]
+                if layer >= 0:
+                    repeats = part["pictured"] * abs(su * sv) * len(model["copies"])
+                    covered[layer] = covered.get(layer, np.zeros(2)) + (part["area"] * squares, repeats)
+        blurred = {layer: area for layer, (area, repeats) in covered.items() if area > repeats * (self.tile * 1.5 / closest) ** 2}
+        return sorted(blurred, key=blurred.get, reverse=True)[:SHARP]
 
     def write(self, layers: list[np.ndarray], out: str, map_id: str, look: dict) -> None:
         """Packs everything collected into `out`'s `3d` folder. `layers` are the textures
@@ -124,30 +173,54 @@ class Models:
             for key, model in self._models.items():
                 if model is not None and key in self._copies:
                     copies = np.concatenate(self._copies[key])
-                    models.append({**model, "copies": len(copies), "matrices": self._put(copies, "<f4")})
-            self._file.close()
-            # Only the textures that something still uses.
-            kept: dict[int, int] = {}
-            materials = []
-            cut = {layer for layer, _, _, _, clip, *_ in self._materials if clip > 0}
-            for layer, *rest in self._materials:
-                r, g, b, clip, su, sv, ou, ov, share, solid = rest
+                    models.append({**model, "copies": copies.reshape(-1, 3, 4)})
+            # The ones there's a larger picture of first, and only those that something still uses.
+            sharp = self._sharpest(models, pixels_per_metre(out, map_id))
+            kept = {layer: slot for slot, layer in enumerate(sharp)}
+            materials, cut = [], {}
+            for layer, r, g, b, clip, su, sv, ou, ov, share, solid in self._materials:
+                # Many a shader that can cut things out has nothing to cut.
+                if clip and (layer < 0 or layers[layer][..., 3].min() >= clip * 255):
+                    clip = 0.0
                 if layer >= 0:
+                    cut[layer] = max(cut.get(layer, 0.0), clip)
                     layer = kept.setdefault(layer, len(kept))
                 materials.append({"layer": layer, "tint": [r, g, b], "clip": clip, "tiling": [su, sv, ou, ov], "share": share, "solid": solid})
-            with open(os.path.join(self.folder, "models.json"), "w") as f:
-                json.dump({"materials": materials, "models": models}, f)
-            textures = None
+
+            def pack(some: list[dict], file: str, near: bool) -> None:
+                with open(os.path.join(self.folder, "models.json"), "w") as f:
+                    json.dump({**({"near": self.far} if near else {}), "materials": materials, "models": some}, f)
+                subprocess.run(["bun", PACKER, self.folder, os.path.abspath(os.path.join(folder, file))], cwd=OVERLAY, check=True)
+
+            def sheet(some: list[int], side: int, columns: int, file: str) -> dict:
+                rows = -(-len(some) // columns)
+                pixels = np.zeros((rows * side, columns * side, 4), np.uint8)
+                for slot, layer in enumerate(some):
+                    y, x = slot // columns * side, slot % columns * side
+                    pixels[y:y + side, x:x + side] = small_texture(layers[layer], side, cut[layer])
+                Image.fromarray(pixels).save(os.path.join(folder, file), "WEBP", quality=82, method=6)
+                return {"file": f"3d/{file}", "tile": side, "columns": columns, "count": len(some)}
+
+            def placed(near: bool) -> list[dict]:
+                """The models with the copies that are only there close to the camera, or the others."""
+                out = []
+                for model in models:
+                    copies = model["copies"][(sizes(model["low"], model["high"], model["copies"]) < self.far) == near]
+                    if len(copies):
+                        out.append({**{k: model[k] for k in ("vertices", "positions", "uv", "parts")}, "copies": len(copies), "matrices": self._put(copies, "<f4")})
+                self._file.flush()
+                return out
+
+            info = {"file": "3d/objects.bin"}
+            pack(placed(False), "objects.bin", False)
+            if small := placed(True):
+                pack(small, "near.bin", True)
+                info["near"] = "3d/near.bin"
             if kept:
-                rows = -(-len(kept) // TEXTURE_COLUMNS)
-                sheet = np.zeros((rows * self.tile, TEXTURE_COLUMNS * self.tile, 4), np.uint8)
-                for layer, slot in kept.items():
-                    y, x = slot // TEXTURE_COLUMNS * self.tile, slot % TEXTURE_COLUMNS * self.tile
-                    sheet[y:y + self.tile, x:x + self.tile] = small_texture(layers[layer], self.tile, layer in cut)
-                Image.fromarray(sheet).save(os.path.join(folder, "objects.webp"), "WEBP", quality=82, method=6)
-                textures = {"file": "3d/objects.webp", "tile": self.tile, "columns": TEXTURE_COLUMNS, "count": len(kept)}
-            subprocess.run(["bun", PACKER, self.folder, os.path.abspath(os.path.join(folder, "objects.bin"))], cwd=OVERLAY, check=True)
-            mesh3d.update_index(out, map_id, objects={"file": "3d/objects.bin", **({"textures": textures} if textures else {}), "look": look})
+                info["textures"] = sheet(list(kept), self.tile, TEXTURE_COLUMNS, "objects.webp")
+                if sharp:
+                    info["textures"]["sharp"] = sheet(sharp, SHARP_TILE, SHARP_COLUMNS, "sharp.webp")
+            mesh3d.update_index(out, map_id, objects={**info, "look": look})
         finally:
             self.discard()
 
@@ -168,15 +241,16 @@ def cell_heights(heights: np.ndarray, side: int) -> np.ndarray:
 
 
 def write_ground(bare: Image.Image, full: Image.Image, heights: np.ndarray, level: float, span: float, out: str, map_id: str,
-                 tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int) -> None:
+                 tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int, bare_zooms: int = 1) -> None:
     """The ground the models stand on: its `heights` (row 0 north, over the map's `span`
-    metres; where they're NaN it eases to `level`), and the pictures laid over it. Close up
-    those are of the `bare` ground; further out, where the models are too small to be
-    drawn, they're the map's own (`full`). Where they're see-through, the ground has a hole."""
+    metres; where they're NaN it eases to `level`), and the pictures laid over it. In the
+    `bare_zooms` closest zooms those are of the `bare` ground; further out, where the models
+    are too small to be drawn, they're the map's own (`full`). Where they're see-through,
+    the ground has a hole."""
     grid = cell_heights(heights, mesh3d.DEM_TILE * 2 ** (max_zoom - tile_zoom))
     mesh3d.fill_margins(grid, span / grid.shape[0], level)
     terrain = mesh3d.write_terrain(grid, out, tile_zoom, tile_x, tile_y, max_zoom, folder="ground-dem")
     overview = full.resize((bare.width // 2, bare.height // 2), Image.LANCZOS)
-    lo, hi = tiles.write_tiles(overview, out, tile_zoom, tile_x, tile_y, "ground", detail=bare, folder="3d", gap=GROUND_GAP if bare.mode == "RGBA" else 0, side=GROUND_TILE)
+    lo, hi = tiles.write_tiles(overview, out, tile_zoom, tile_x, tile_y, "ground", detail=bare, detail_zooms=bare_zooms, folder="3d", gap=GROUND_GAP if bare.mode == "RGBA" else 0, side=GROUND_TILE)
     pictures = {"url": "3d/ground/{z}/{x}/{y}.webp", "tileSize": GROUND_TILE, "minNativeZoom": lo, "maxNativeZoom": hi}
     mesh3d.update_index(out, map_id, ground={"terrain": terrain, "pictures": pictures})
