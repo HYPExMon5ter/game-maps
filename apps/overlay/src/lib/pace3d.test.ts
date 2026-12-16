@@ -36,6 +36,24 @@ describe('Pace', () => {
     expect(turns(settled.map((f) => f.coarseness))).toBeLessThanOrEqual(2)
   })
 
+  it('finds it just as well coming from where there is little to draw', () => {
+    for (let before = 20; before < 60; before++) {
+      const pace = new Pace()
+      const slow = machine({ base: 6, rate: 90_000 })
+      move(pace, before, slow, inView(200_000))
+      const settled = move(pace, 1500, slow, inView(3_000_000)).slice(400)
+      expect(Math.max(...settled.map((f) => f.took))).toBeLessThan(24)
+    }
+  })
+
+  it('finds it when frames come in bursts, as they do with the graphics card behind', () => {
+    const slow = machine({ base: 6, rate: 90_000 })
+    let n = 0
+    const bursts = (triangles: number) => (slow(triangles) > 1000 / 60 ? (n++ % 8 ? 8 : slow(triangles) * 8 - 56) : 1000 / 60)
+    const settled = move(new Pace(), 2000, bursts, inView(3_000_000)).slice(600)
+    expect(settled.reduce((sum, f) => sum + f.took, 0) / settled.length).toBeLessThan(24)
+  })
+
   it('never changes by more than a little from one frame to the next', () => {
     const frames = move(new Pace(), 800, machine({ base: 6, rate: 60_000 }), inView(12_000_000))
     frames.slice(1).forEach((f, i) => expect(Math.max(f.coarseness / frames[i].coarseness, frames[i].coarseness / f.coarseness)).toBeLessThanOrEqual(1.2501))
@@ -52,6 +70,9 @@ describe('Pace', () => {
     const frames = move(new Pace(), 600, machine({ screen: 25 }), inView(3_500_000))
     expect(frames.at(-1)!.coarseness).toBe(1)
     expect(frames.filter((f) => f.coarseness > 1).length).toBeLessThan(120)
+    // It tries again now and then, but less and less often.
+    const later = move(new Pace(), 12_000, machine({ screen: 25 }), inView(3_500_000)).slice(4000)
+    expect(later.filter((f) => f.coarseness > 1).length / later.length).toBeLessThan(0.02)
   })
 
   it('goes back to all the detail at rest, a step at a time', () => {

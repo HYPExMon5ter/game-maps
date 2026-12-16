@@ -18,12 +18,21 @@ const FINER = 1.05
  * are about a screen that shows 60 a second. A faster one only leaves more room. */
 const LATE = 21
 const EASY = 17.5
-/** Frames until a change shows in the average, and what share of it each frame is. */
-const SETTLE = 20
-const SHARE = 0.15
-/** Frames between two steps back up, and until what didn't work is tried again. */
+/** Frames until a change shows, and how many are then timed together. Both last so many
+ * milliseconds at least, as a graphics card that's behind has several frames waiting and
+ * hands them out in bursts. */
+const SETTLE = 8
+const SETTLE_FOR = 300
+const TIMED = 20
+const TIMED_FOR = 700
+/** Longer frames count as this long. */
+const LONGEST = 400
+/** Frames between two steps back up, and for how long a budget that was too much is. */
 const CALM = 60
-const PATIENCE = 1800
+const CAREFUL = 1800
+/** Frames until a cut that didn't help is tried again: longer each time. */
+const PATIENCE = 120
+const MOST_PATIENCE = 7200
 
 export class Pace {
   /** How many times as far off as at rest a surface may be. */
@@ -31,14 +40,21 @@ export class Pace {
 
   #budget = BUDGET
   #drawn = 0
-  #average = EASY
-  /** Frames since the budget last changed. */
+  /** Frames since the budget last changed, and how long they took. */
   #since = 0
-  /** The budget, what was drawn and the average before a cut that has yet to show that it helps. */
-  #trial: { budget: number; drawn: number; average: number } | null = null
-  /** Frames left in which no cut is made, as the last one didn't help, and in which the
-   * budget stays under `#ceiling`, as it was too much. */
+  #sinceTime = 0
+  /** The frames being timed together: how many, how long they took and what they drew. */
+  #timed = { frames: 0, time: 0, drawn: 0 }
+  /** The frames timed before these were late too. */
+  #late = false
+  /** The budget, what was drawn and the time a frame took before a cut that has yet to show
+   * that it helps. */
+  #trial: { budget: number; drawn: number; time: number } | null = null
+  /** Frames left in which no cut is made, as the last one didn't help, and how many there are
+   * if the next one doesn't either. */
   #patience = 0
+  #nextPatience = PATIENCE
+  /** Frames left in which the budget stays under `#ceiling`, as it was too much. */
   #careful = 0
   #ceiling = Infinity
 
@@ -54,29 +70,50 @@ export class Pace {
 
   /** It took this long (milliseconds) until the next one could be drawn. */
   took(time: number) {
-    this.#average += (Math.min(time, 100) - this.#average) * SHARE
-    this.#since++
     this.#patience = Math.max(0, this.#patience - 1)
     this.#careful = Math.max(0, this.#careful - 1)
-    if (this.#since < SETTLE) return
-    if (this.#trial) {
-      // Frames can be late for other reasons: a slow screen, or a game that takes it all.
-      const { budget, drawn, average } = this.#trial
-      if (this.#average > average * 0.93) {
-        this.#change(budget)
-        this.#patience = PATIENCE
-      } else {
-        this.#ceiling = drawn * 0.9
-        this.#careful = PATIENCE
-      }
-      this.#trial = null
-    } else if (this.#average > LATE && !this.#patience && this.#budget > LEAST) {
-      const drawn = Math.min(this.#budget, this.#drawn)
-      this.#trial = { budget: this.#budget, drawn, average: this.#average }
-      this.#change(Math.max(LEAST, drawn * 0.7))
-    } else if (this.#average < EASY && this.coarseness > 1 && this.#since >= CALM) {
+    const settled = this.#since >= SETTLE && this.#sinceTime >= SETTLE_FOR
+    this.#since++
+    this.#sinceTime += time
+    if (!settled) return
+    const timed = this.#timed
+    timed.time += Math.min(time, LONGEST)
+    timed.drawn += this.#drawn
+    timed.frames++
+    if (timed.frames < TIMED || timed.time < TIMED_FOR) return
+    this.#timed = { frames: 0, time: 0, drawn: 0 }
+    this.#timedAll(timed.time / timed.frames, timed.drawn / timed.frames)
+  }
+
+  /** The last frames took this long and had this many triangles, on average. */
+  #timedAll(time: number, drawn: number) {
+    const wasLate = this.#late
+    this.#late = time > LATE
+    if (this.#trial) this.#judge(this.#trial, time, drawn)
+    // Once can be a hiccup, or the start of a heavier view: nothing to compare a cut with.
+    else if (this.#late && wasLate && !this.#patience && this.#budget > LEAST && this.coarseness < COARSEST) {
+      const within = Math.min(this.#budget, drawn)
+      this.#trial = { budget: this.#budget, drawn, time }
+      this.#change(Math.max(LEAST, within * Math.min(0.7, Math.max(0.5, EASY / time))))
+    } else if (time < EASY && this.coarseness > 1 && this.#since >= CALM) {
       this.#change(Math.min(this.#budget * 1.15, this.#careful ? Math.max(this.#ceiling, this.#budget) : Infinity))
     }
+  }
+
+  /** Whether a cut helped. Frames can be late for other reasons: a slow screen, or a game that
+   * takes it all. */
+  #judge(before: { budget: number; drawn: number; time: number }, time: number, drawn: number) {
+    this.#trial = null
+    if (time < before.time * 0.93) {
+      this.#ceiling = before.drawn * 0.9
+      this.#careful = CAREFUL
+      this.#nextPatience = PATIENCE
+    } else if (drawn < before.drawn * 0.85) {
+      this.#change(before.budget)
+      this.#patience = this.#nextPatience
+      this.#nextPatience = Math.min(MOST_PATIENCE, this.#nextPatience * 4)
+    }
+    // Otherwise the view has become heavier meanwhile, which says nothing.
   }
 
   /** The camera is still: takes a step towards all the detail there is. Says whether there
@@ -88,6 +125,7 @@ export class Pace {
 
   #change(budget: number) {
     this.#budget = budget
-    this.#since = 0
+    this.#since = this.#sinceTime = 0
+    this.#timed = { frames: 0, time: 0, drawn: 0 }
   }
 }
