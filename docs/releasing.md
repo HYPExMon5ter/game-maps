@@ -165,14 +165,35 @@ the release and in the app's update prompt.
 The [Release workflow](../.github/workflows/release.yml) then:
 
 1. runs the [CI checks](../.github/workflows/ci.yml) and, at the same time, sets the
-   version (`tools/version.py`) and builds and signs the installer into a draft release
-   with `latest.json`, which the app's updater reads,
-2. once both succeed, commits the version to `master`, tags it, and publishes the
+   version (`tools/version.py`) and builds and signs the Windows installer into a draft
+   release with `latest.json`, which the app's updater reads,
+2. adds the Linux AppImage to the same draft and to its `latest.json` (see
+   [The Linux build](#the-linux-build)),
+3. once all of it succeeds, commits the version to `master`, tags it, and publishes the
    release as the latest. If anything fails, the draft is deleted and nothing is
    published.
 
-It takes about 15 minutes. The workflow only runs on `master`, and two releases never
+It takes about 20 minutes. The workflow only runs on `master`, and two releases never
 run at once.
+
+### The Linux build
+
+Linux gets one file, an AppImage for x86_64. It needs no installation, so it also works on
+SteamOS, whose system folders are read-only, and it can replace itself with an update
+without a password. A `.deb` or `.rpm` can't: each update would ask for one.
+
+- It brings the agent and `game-maps-helper.exe`, both Windows programs, built by the
+  release's Windows job. The agent is the very file that goes into the Windows installer.
+- It also brings its own WebKitGTK, GTK and most libraries they need, from the system it's
+  built on. The graphics driver (Mesa) and glibc are the player's, and glibc has to be as new
+  as the build system's. That's why it's built on Ubuntu 24.04 and not on a newer one: it
+  needs glibc 2.39, so SteamOS 3.6, Fedora 40, Debian 13, or newer. Ubuntu 22.04 would reach
+  older systems, but has had no new WebKitGTK since January 2026.
+- The Linux job starts after the Windows one. Both change the draft's `latest.json`, and two
+  at once would lose an entry. Before publishing, the workflow checks that both are there.
+
+Updating replaces the file the player downloaded and keeps its name, so the version in the
+name can be older than the app.
 
 ## Signing key
 
@@ -199,8 +220,11 @@ With the two variables above set in your environment:
 
 ```sh
 cd apps/overlay
-bun run app:build    # output: target/release/bundle/nsis/
+bun run app:build    # output: target/release/bundle/nsis/, on Linux bundle/appimage/
 ```
+
+On Linux, build the Windows files first (see
+[Development](development.md#on-linux)).
 
 To try a build on your own machine, skip the update files and you don't need the key:
 

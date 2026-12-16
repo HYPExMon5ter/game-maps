@@ -1,11 +1,12 @@
 # Publishes a new app version. Start it with `python -I tools/release.py`, or from the
 # Actions tab: Release -> Run workflow.
 #
-# The checks (the CI workflow) and the signed installer build run in parallel. The
-# installer goes to a draft release, which only becomes public once the checks pass:
-# then the version bump is committed and tagged on master and the release is
-# published as the latest. Installed apps find it within 30 minutes and update (or
-# ask, if automatic updates are off). If anything fails, the draft is deleted.
+# The checks (the CI workflow) and the signed builds run in parallel: first the Windows
+# installer, then the Linux AppImage. Both go to one draft release, which only becomes
+# public once the checks pass: then the version bump is committed and tagged on master
+# and the release is published as the latest. Installed apps find it within 30 minutes
+# and update (or ask, if automatic updates are off). If anything fails, the draft is
+# deleted.
 name: Release
 
 on:
@@ -39,6 +40,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.installer.outputs.releaseId }}
     steps:
       - name: Check signing secrets
         shell: bash
@@ -88,6 +90,7 @@ jobs:
           retention-days: 1
 
       - name: Build installer into a draft release
+        id: installer
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -104,8 +107,69 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
 
+      # The games are Windows programs on Linux too, so the Linux app brings the same agent,
+      # and a helper that loads it.
+      - name: Build the helper for the Linux app
+        run: cargo build --release -p game-maps-helper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-files
+          path: |
+            target/release/game_maps_agent.dll
+            target/release/game-maps-helper.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  # After the Windows build, not beside it: both add their part to the draft's latest.json,
+  # and each replaces the whole file.
+  linux:
+    needs: build
+    # Its libraries go into the AppImage, which runs on anything with the same glibc (2.39)
+    # or newer: SteamOS 3.6, Fedora 40, Debian 13. It's the oldest Ubuntu that still gets new
+    # versions of WebKitGTK.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('apps/overlay/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-files
+          path: target/release
+
+      - name: Install frontend dependencies
+        working-directory: apps/overlay
+        run: bun install --frozen-lockfile
+
+      - name: Set version
+        run: python3 -I tools/version.py "${{ needs.build.outputs.version }}"
+
+      - name: Build AppImage into the draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/overlay
+          tauriScript: bun run tauri
+          releaseId: ${{ needs.build.outputs.release }}
+          tagName: v${{ needs.build.outputs.version }}
+          releaseBody: ${{ inputs.notes }}
+          includeUpdaterJson: true
+
   publish:
-    needs: [checks, build]
+    needs: [checks, build, linux]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.build.outputs.version }}
@@ -115,6 +179,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: version-patch
+
+      # A build without its signature is left out of latest.json with no more than a warning.
+      - name: Check that every system gets the update
+        run: |
+          gh release download "v$VERSION" --pattern latest.json
+          jq --exit-status --arg version "$VERSION" \
+            '.version == $version and (.platforms | has("windows-x86_64") and has("linux-x86_64"))' latest.json
 
       - name: Commit and tag the version
         run: |
@@ -131,7 +202,7 @@ jobs:
         run: gh release edit "v$VERSION" --draft=false --latest
 
   discard:
-    needs: [checks, build, publish]
+    needs: [checks, build, linux, publish]
     if: failure() && needs.build.outputs.version != ''
     runs-on: ubuntu-latest
     steps:

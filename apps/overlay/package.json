@@ -11,6 +11,7 @@
     "check": "bun run lint && bun run build && bun run test",
     "tauri": "tauri",
     "agent:build": "cargo build --release -p game-maps-agent",
+    "agent:build:linux": "cargo build --release --target x86_64-pc-windows-gnu -p game-maps-agent -p game-maps-helper && mkdir -p ../../target/release && cp ../../target/x86_64-pc-windows-gnu/release/game_maps_agent.dll ../../target/x86_64-pc-windows-gnu/release/game-maps-helper.exe ../../target/release/",
     "app:dev": "bun run agent:build && tauri dev",
     "app:build": "tauri build"
   },
