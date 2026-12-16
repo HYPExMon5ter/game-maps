@@ -199,6 +199,9 @@ mod tests {
         assert_eq!(resolve_asset("games/sotf/pins.json", &local), vec![g.join("sotf/pins.json"), p.join("sotf/pins.json")]);
         assert!(resolve_asset("games/../secret", &roots).is_empty());
         assert!(resolve_asset("other/x", &roots).is_empty());
+        assert!(resolve_asset("games//x/../../y", &roots).is_empty());
+        // Elsewhere that's a folder's name.
+        #[cfg(windows)]
         assert!(resolve_asset("games/C:/x", &roots).is_empty());
     }
 

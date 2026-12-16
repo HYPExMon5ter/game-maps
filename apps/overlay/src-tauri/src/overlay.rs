@@ -258,7 +258,7 @@ fn place_over_game(app: &AppHandle, win: &WebviewWindow, mode: OverlayMode) {
         // The full map takes input, so only where it can be reached: on the game's monitor.
         OverlayMode::Open => place(app, win, mode, visible_part(area, (mx, my, mw as i32, mh as i32))),
         // Waypoints: cover the game, so they line up with it; the HUD then places itself.
-        OverlayMode::Pinned if pin.fullscreen => place(app, win, mode, area),
+        OverlayMode::Pinned if pin.fullscreen || platform::hud_must_cover_game() => place(app, win, mode, area),
         OverlayMode::Pinned => place(app, win, mode, hud_rect(&pin, area, scale)),
     }
 }
@@ -306,7 +306,8 @@ fn apply(app: &AppHandle, next: OverlayMode) {
 /// where it was last.
 fn place_and_show(app: &AppHandle, win: &WebviewWindow, mode: OverlayMode) {
     place_over_game(app, win, mode);
-    platform::show_overlay(win, game_pid(app).is_some());
+    let over_game = game_pid(app).is_some_and(|pid| matches!(front(pid), Front::Game | Front::App));
+    platform::show_overlay(win, over_game);
     // Showing it can shift it (see `place`).
     let handle = app.clone();
     let _ = win.run_on_main_thread(move || enforce_placement(&handle));
@@ -430,8 +431,7 @@ pub fn set_pin_config(app: &AppHandle, config: PinConfig) {
     }
 }
 
-/// How soon to look again while something can't be told by an event: no window is in front
-/// for a moment, or the map key is being followed.
+/// How soon to look again while no window is in front, which no event tells the end of.
 const FOCUS_POLL: Duration = Duration::from_millis(150);
 /// How often the game is looked at while it runs, whatever the events say: one can be
 /// missed.
@@ -558,7 +558,9 @@ pub fn sync_with_game(app: &AppHandle) -> Option<Duration> {
         (OverlayMode::Pinned, Front::Game | Front::App) => suspend(app, false),
         _ => {}
     }
-    Some(if polling || in_front == Front::Unknown {
+    Some(if polling {
+        platform::KEY_POLL
+    } else if in_front == Front::Unknown {
         FOCUS_POLL
     } else if game_window(app).is_none() {
         WINDOW_SEARCH_INTERVAL

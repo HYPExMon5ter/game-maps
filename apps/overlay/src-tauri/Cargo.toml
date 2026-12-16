@@ -38,6 +38,15 @@ uuid = { version = "1", features = ["v4"] }
 sys-locale = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The versions Tauri uses: the app works on the windows and web views Tauri made.
+gdkx11 = "0.18"
+gtk = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_20"] }
+rustix = { version = "1", features = ["event", "param", "process", "system", "thread"] }
+tokio = { version = "1", features = ["process"] }
+x11rb = { version = "0.13", features = ["res"] }
+
 [target.'cfg(windows)'.dependencies]
 game-maps-injector.workspace = true
 webview2-com = "0.39"

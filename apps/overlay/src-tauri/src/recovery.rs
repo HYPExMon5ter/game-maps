@@ -167,6 +167,7 @@ mod tests {
         assert!(!is_backed_up(&file, &backup));
         protect_file(&file);
         assert_eq!(std::fs::read(&backup).unwrap(), br#"{"a":2}"#);
+        std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&file, br#"{"a":1}"#).unwrap();
         protect_file(&file);
 

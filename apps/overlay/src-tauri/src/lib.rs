@@ -43,8 +43,8 @@ use platform::{AgentFiles, AgentHost};
 use settings::{AppSettings, HookMode, SettingsState, ZoomKeys};
 use updates::{UpdateState, Updates};
 
-/// Passed when started by Windows at login: stay in the tray.
-const BACKGROUND_ARG: &str = "--background";
+/// Passed when nobody asked to see the app, as when it's started at login: stay in the tray.
+pub(crate) const BACKGROUND_ARG: &str = "--background";
 const PROJECT_URL: &str = "https://github.com/HYPExMon5ter/game-maps";
 const PRIVACY_URL: &str = "https://github.com/HYPExMon5ter/game-maps#privacy";
 const POSTHOG_URL: &str = "https://posthog.com";
@@ -693,8 +693,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     recovery::log_panics();
+    platform::before_start();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| launcher::show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|a| a == BACKGROUND_ARG) {
+                launcher::show(app);
+            }
+        }))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -764,6 +769,7 @@ pub fn run() {
             watcher::start(handle.clone());
             mappacks::start_background(handle.clone());
             updates::start_background(handle.clone());
+            platform::quit_with_game(&handle);
 
             map_window::restore(&handle);
             if !std::env::args().any(|a| a == BACKGROUND_ARG) {

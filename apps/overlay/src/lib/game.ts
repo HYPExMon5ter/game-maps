@@ -4,11 +4,12 @@
 import type { ChecklistEntry } from './checklist'
 import { withKindIcons, packPicture } from './kindIcons'
 import { glyphUrl } from './glyphs'
+import { ON_LINUX } from './platform'
 import type { Projection, WorldBounds } from './projection'
 import type { Hotkey, Vec3, WorldLayer } from './protocol'
 
-/** Base URL of the app's asset protocol (Windows WebView2 form). */
-export const ASSET_BASE = 'http://gamemaps.localhost'
+/** Base URL of the app's asset protocol. WebView2 only takes it as a web address. */
+export const ASSET_BASE = ON_LINUX ? 'gamemaps://localhost' : 'http://gamemaps.localhost'
 
 export interface TileSource {
   url: string

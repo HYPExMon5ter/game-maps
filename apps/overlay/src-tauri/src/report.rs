@@ -42,8 +42,8 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
 fn scrub(text: &str, home: &str, user: &str) -> String {
     let mut clean = text.to_owned();
     if !home.is_empty() {
-        // As written, with forward slashes, and escaped as in debug output.
-        for form in [home.to_owned(), home.replace('\\', "/"), home.replace('\\', r"\\")] {
+        // As written, with either kind of slashes, and escaped as in debug output.
+        for form in [home.to_owned(), home.replace('\\', "/"), home.replace('/', r"\"), home.replace(['\\', '/'], r"\\")] {
             clean = clean.replace(&form, platform::HOME_PLACEHOLDER);
         }
     }
@@ -117,11 +117,15 @@ pub fn build(app: &AppHandle, ui: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::HOME_PLACEHOLDER;
 
     #[test]
     fn scrub_removes_the_home_folder_and_account_name() {
         let text = r"loaded C:\Users\sam\game and C:/Users/sam/maps as sam";
-        assert_eq!(scrub(text, r"C:\Users\sam", "sam"), "loaded %USERPROFILE%\\game and %USERPROFILE%/maps as <user>");
+        assert_eq!(scrub(text, r"C:\Users\sam", "sam"), format!("loaded {HOME_PLACEHOLDER}\\game and {HOME_PLACEHOLDER}/maps as <user>"));
+        // A Linux home folder, as the agent in Wine sees it too.
+        let text = r"loaded /home/sam/maps into Z:\home\sam\game";
+        assert_eq!(scrub(text, "/home/sam", "sam"), format!("loaded {HOME_PLACEHOLDER}/maps into Z:{HOME_PLACEHOLDER}\\game"));
     }
 
     #[test]
@@ -134,7 +138,7 @@ mod tests {
 
     #[test]
     fn scrub_finds_paths_escaped_in_debug_output() {
-        assert_eq!(scrub(r#"path "C:\\Users\\sam\\x""#, r"C:\Users\sam", ""), r#"path "%USERPROFILE%\\x""#);
+        assert_eq!(scrub(r#"path "C:\\Users\\sam\\x""#, r"C:\Users\sam", ""), format!(r#"path "{HOME_PLACEHOLDER}\\x""#));
     }
 
     #[test]

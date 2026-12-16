@@ -1,0 +1,114 @@
+//! The X display the app is on. On Wayland that's XWayland, where Wine's windows are too:
+//! Wayland itself lets no program see or cover another one's windows.
+//!
+//! In Steam's Game mode the display belongs to gamescope, which shows one game at a time and
+//! is told what to do by properties on windows.
+
+use std::sync::LazyLock;
+
+use x11rb::connection::{Connection as _, RequestConnection as _};
+use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, PropMode, Window};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+use crate::platform::Rect;
+
+x11rb::atom_manager! {
+    pub Atoms: AtomsCookie {
+        _NET_ACTIVE_WINDOW,
+        _NET_CLIENT_LIST,
+        _NET_SUPPORTED,
+        _NET_WM_STATE,
+        _NET_WM_STATE_HIDDEN,
+        GAMESCOPE_XWAYLAND_SERVER_ID,
+        GAMESCOPE_FOCUSED_APP,
+        GAMESCOPE_FOCUSABLE_APPS,
+        GAMESCOPE_EXTERNAL_OVERLAY,
+        STEAM_OVERLAY,
+        STEAM_INPUT_FOCUS,
+    }
+}
+
+pub struct Display {
+    pub connection: RustConnection,
+    pub root: Window,
+    pub atoms: Atoms,
+    screen: usize,
+    /// Which of gamescope's displays this is, if it's one: it has one for Steam, the first,
+    /// and others for games.
+    pub gamescope: Option<u32>,
+}
+
+/// The app's connection for asking about windows. Any thread can use it.
+pub fn display() -> Option<&'static Display> {
+    static DISPLAY: LazyLock<Option<Display>> = LazyLock::new(|| Display::connect(None).inspect_err(|e| log::warn!("no X display: {e}")).ok());
+    DISPLAY.as_ref()
+}
+
+impl Display {
+    /// Connects to the display with this name, or the one in `DISPLAY`.
+    pub fn connect(name: Option<&str>) -> Result<Self, Box<dyn std::error::Error>> {
+        let (connection, screen) = RustConnection::connect(name)?;
+        let root = connection.setup().roots[screen].root;
+        let atoms = Atoms::new(&connection)?.reply()?;
+        let mut display = Self { connection, root, atoms, screen, gamescope: None };
+        display.gamescope = display.numbers(root, display.atoms.GAMESCOPE_XWAYLAND_SERVER_ID).first().copied();
+        Ok(display)
+    }
+
+    /// The numbers in a property: window ids, atoms or plain values. None if it isn't there.
+    pub fn numbers(&self, window: Window, property: u32) -> Vec<u32> {
+        let reply = self.connection.get_property(false, window, property, AtomEnum::ANY, 0, 4096).ok().and_then(|cookie| cookie.reply().ok());
+        reply.and_then(|reply| reply.value32().map(Iterator::collect)).unwrap_or_default()
+    }
+
+    pub fn set_number(&self, window: Window, property: u32, value: u32) {
+        let _ = self.connection.change_property32(PropMode::REPLACE, window, property, AtomEnum::CARDINAL, &[value]);
+        let _ = self.connection.flush();
+    }
+
+    /// The process a window belongs to, as the X server knows it. (What a window says itself
+    /// in `_NET_WM_PID` is wrong for a game in a container.)
+    pub fn owner(&self, window: Window) -> Option<u32> {
+        let spec = ClientIdSpec { client: window, mask: ClientIdMask::LOCAL_CLIENT_PID };
+        let reply = self.connection.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
+        reply.ids.first()?.value.first().copied()
+    }
+
+    /// The application windows there are. With a window manager, that has a list of them.
+    pub fn windows(&self) -> Vec<Window> {
+        let listed = self.numbers(self.root, self.atoms._NET_CLIENT_LIST);
+        if !listed.is_empty() {
+            return listed;
+        }
+        let tree = self.connection.query_tree(self.root).ok().and_then(|cookie| cookie.reply().ok());
+        tree.map(|tree| tree.children).unwrap_or_default().into_iter().filter(|&w| self.is_shown(w)).collect()
+    }
+
+    pub fn exists(&self, window: Window) -> bool {
+        self.connection.get_window_attributes(window).is_ok_and(|cookie| cookie.reply().is_ok())
+    }
+
+    pub fn is_shown(&self, window: Window) -> bool {
+        self.connection.get_window_attributes(window).ok().and_then(|cookie| cookie.reply().ok()).is_some_and(|a| a.map_state == MapState::VIEWABLE)
+    }
+
+    /// Where a window's contents are on the screen.
+    pub fn rect(&self, window: Window) -> Option<Rect> {
+        let size = self.connection.get_geometry(window).ok()?.reply().ok()?;
+        let at = self.connection.translate_coordinates(window, self.root, 0, 0).ok()?.reply().ok()?;
+        Some((at.dst_x.into(), at.dst_y.into(), size.width.into(), size.height.into()))
+    }
+
+    /// Whether see-through windows are drawn see-through. XWayland only exists inside a
+    /// program that does.
+    pub fn is_composited(&self) -> bool {
+        let is_xwayland = || self.connection.extension_information("XWAYLAND").is_ok_and(|found| found.is_some());
+        let has_compositor = || {
+            let selection = self.connection.intern_atom(false, format!("_NET_WM_CM_S{}", self.screen).as_bytes()).ok()?.reply().ok()?.atom;
+            Some(self.connection.get_selection_owner(selection).ok()?.reply().ok()?.owner != x11rb::NONE)
+        };
+        is_xwayland() || has_compositor().unwrap_or(false)
+    }
+}

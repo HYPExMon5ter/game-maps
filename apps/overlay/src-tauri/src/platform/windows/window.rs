@@ -1,5 +1,7 @@
 //! The game's window, the overlay's own, and the keyboard.
 
+use std::time::Duration;
+
 use game_maps_protocol::Hotkey;
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -100,6 +102,11 @@ pub fn can_show_hud() -> bool {
     true
 }
 
+/// Whether the HUD's window has to be as large as the game, however small the HUD is.
+pub fn hud_must_cover_game() -> bool {
+    false
+}
+
 pub fn show_overlay(win: &WebviewWindow, _over_game: bool) {
     let _ = win.show();
 }
@@ -116,6 +123,9 @@ pub fn set_click_through(win: &WebviewWindow, through: bool) {
 pub fn focus_overlay(win: &WebviewWindow) {
     let _ = win.set_focus();
 }
+
+/// How often to look at a key that's being followed. A tap in between isn't missed.
+pub const KEY_POLL: Duration = Duration::from_millis(150);
 
 /// Whether the key is down, or was pressed since the last time this was asked.
 pub fn key_pressed(vk: u16) -> (bool, bool) {

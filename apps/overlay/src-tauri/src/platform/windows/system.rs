@@ -26,6 +26,12 @@ pub const GAME_SEES_OTHER_WINDOWS: bool = true;
 /// that won't say where it is can't be loaded into either.
 pub const MUST_SEE_GAME_FILES: bool = false;
 
+/// Called first thing, before the app starts. Nothing to do here.
+pub fn before_start() {}
+
+/// Quits the app when the game it was started with does. Steam doesn't start it here.
+pub fn quit_with_game(_app: &AppHandle) {}
+
 /// The player's home folder, as it's written in paths.
 pub fn home() -> String {
     std::env::var("USERPROFILE").unwrap_or_default()
