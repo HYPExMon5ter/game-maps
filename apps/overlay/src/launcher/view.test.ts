@@ -33,6 +33,11 @@ describe('gameView', () => {
   it('explains a user disconnect', () => {
     expect(gameView(game, status({ state: 'ready', message: 'Disconnected' }), 'auto').text).toBe('Running, disconnected')
   })
+
+  it('says why it stays out of a game, without offering to connect', () => {
+    const message = "EasyAntiCheat found, so Game Maps won't connect to this game. The map still works by itself."
+    expect(gameView(game, status({ state: 'ready', message }), 'auto')).toMatchObject({ running: true, text: message, canConnect: false })
+  })
 })
 
 describe('packView', () => {

@@ -47,10 +47,11 @@ pub fn find_first<S: AsRef<str>>(exe_names: &[S]) -> Option<(usize, u32)> {
         .min()
 }
 
-/// Whether the game runs as its Linux version, without a Windows process to load into.
-pub fn runs_linux_build(process: &str) -> bool {
-    let name = format!("{}.x86_64", process.trim_end_matches(".exe"));
-    pids().filter_map(program).any(|exe| exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&name)))
+/// Finds one of these games running as its Linux version, without a Windows process to load
+/// into. Returns its place in the list.
+pub fn find_linux_build(exe_names: &[&str]) -> Option<usize> {
+    let builds: Vec<String> = exe_names.iter().map(|exe| format!("{}.x86_64", exe.trim_end_matches(".exe"))).collect();
+    pids().filter_map(program).find_map(|exe| builds.iter().position(|name| is_named(&exe, name)))
 }
 
 /// Whether the process still runs: one that ended but wasn't waited for has no program.

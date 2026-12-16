@@ -79,9 +79,9 @@ pub fn needs_admin(pid: u32) -> bool {
     !*SELF_ELEVATED && is_elevated(pid).unwrap_or(false)
 }
 
-/// Whether the game runs as its Linux version, without a Windows process to load into.
-pub fn runs_linux_build(_process: &str) -> bool {
-    false
+/// Finds one of these games running as its Linux version, which only Linux has.
+pub fn find_linux_build(_exe_names: &[&str]) -> Option<usize> {
+    None
 }
 
 fn is_elevated(pid: u32) -> Option<bool> {

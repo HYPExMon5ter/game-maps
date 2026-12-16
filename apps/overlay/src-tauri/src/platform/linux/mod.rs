@@ -10,7 +10,7 @@ mod wine;
 
 pub use agent_host::{AgentFolder, AgentHost, Pipe};
 pub use events::{wake, Events};
-pub use process::{exe_path, find_first, is_alive, module_loaded, runs_linux_build};
+pub use process::{exe_path, find_first, find_linux_build, is_alive, module_loaded};
 pub use startup::{before_start, quit_with_game};
 pub use system::*;
 pub use webview::watch_webview;
