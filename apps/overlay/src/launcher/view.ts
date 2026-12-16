@@ -28,11 +28,10 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
   const running = { ...base, running: true }
   switch (status.state) {
     case 'ready':
-      return {
-        ...running,
-        text: status.message === 'Disconnected' ? t('Running, disconnected') : t('Running, not connected'),
-        canConnect: true,
-      }
+      if (status.message === 'Disconnected') return { ...running, text: t('Running, disconnected'), canConnect: true }
+      // Any other message is why Game Maps stays out of this game.
+      if (status.message) return { ...running, text: t(status.message) }
+      return { ...running, text: t('Running, not connected'), canConnect: true }
     case 'connecting':
       return { ...running, tone: 'busy', text: t('Connecting…'), hint: t('This can take a minute while the game loads.'), canDisconnect: true }
     case 'connected':

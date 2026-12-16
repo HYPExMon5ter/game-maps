@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, PropMode, Window};
+use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState, PropMode, Window};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -21,6 +21,8 @@ x11rb::atom_manager! {
         _NET_SUPPORTED,
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
+        WM_PROTOCOLS,
+        WM_TAKE_FOCUS,
         GAMESCOPE_XWAYLAND_SERVER_ID,
         GAMESCOPE_FOCUSED_APP,
         GAMESCOPE_FOCUSABLE_APPS,
@@ -65,6 +67,29 @@ impl Display {
 
     pub fn set_number(&self, window: Window, property: u32, value: u32) {
         let _ = self.connection.change_property32(PropMode::REPLACE, window, property, AtomEnum::CARDINAL, &[value]);
+        let _ = self.connection.flush();
+    }
+
+    /// The window that's in front, as far as the desktop knows.
+    pub fn active_window(&self) -> Option<Window> {
+        self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW).first().copied()
+    }
+
+    /// Says which window is in front. That's for the window manager to say, except about a
+    /// window it doesn't look after.
+    pub fn set_active_window(&self, window: Window) {
+        let _ = self.connection.change_property32(PropMode::REPLACE, self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW, &[window]);
+        let _ = self.connection.flush();
+    }
+
+    /// Gives the keyboard to a window the way a window manager does.
+    pub fn give_keyboard(&self, window: Window) {
+        let _ = self.connection.set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME);
+        // Wine only believes it when it's told, too.
+        if self.numbers(window, self.atoms.WM_PROTOCOLS).contains(&self.atoms.WM_TAKE_FOCUS) {
+            let message = ClientMessageEvent::new(32, window, self.atoms.WM_PROTOCOLS, [self.atoms.WM_TAKE_FOCUS, x11rb::CURRENT_TIME, 0, 0, 0]);
+            let _ = self.connection.send_event(false, window, EventMask::NO_EVENT, message);
+        }
         let _ = self.connection.flush();
     }
 
