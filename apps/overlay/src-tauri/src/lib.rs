@@ -759,7 +759,10 @@ pub fn run() {
             let link = AgentLink::start(handle.clone(), LinkConfig { games: registry.clone(), agent: AgentHost::new(agent) });
             app.manage(link);
             app.manage(Registry(registry));
-            build_tray(app)?;
+            // The launcher and the map key do all the tray does, so it isn't worth stopping for.
+            if let Err(e) = build_tray(app) {
+                log::error!("no tray icon: {e}");
+            }
 
             // A cached webview can invoke commands before setup runs. Both windows
             // use create=false so even the first request sees the restored stores,
