@@ -133,6 +133,8 @@ export interface Settings {
   fogRadius: number
   /** Friends whose track requests and teleports go ahead without asking (see `lib/sync/trust`). */
   trustedPlayers: TrustedPlayer[]
+  /** Game ids at the top of the launcher's list, in the player's order. */
+  pinnedGames: string[]
   hud: HudSettings
   /** Per game, by game id; missing values use `DEFAULT_GAME_SETTINGS`. */
   games: Record<string, Partial<GameSettings>>
@@ -192,6 +194,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fogHidePins: true,
   fogRadius: 100,
   trustedPlayers: [],
+  pinnedGames: [],
   hud: { minimap: false, anchor: { x: 1, y: 0 }, width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
 }

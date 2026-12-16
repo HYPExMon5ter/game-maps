@@ -57,6 +57,24 @@ export function filterGames(games: GameEntry[], query: string, filter: GameFilte
   )
 }
 
+/** The pinned games in the player's order, and the others in their own. */
+export function splitPinned(games: GameEntry[], pinnedIds: string[]): { pinned: GameEntry[]; others: GameEntry[] } {
+  return {
+    pinned: pinnedIds.flatMap((id) => games.find((g) => g.id === id) ?? []),
+    others: games.filter((g) => !pinnedIds.includes(g.id)),
+  }
+}
+
+/**
+ * The pinned ids after moving one of the `shown` ones to another place among them. The ones a
+ * search or filter leaves out keep their places.
+ */
+export function movePinned(pinnedIds: string[], shown: string[], from: number, to: number): string[] {
+  const moved = shown.toSpliced(from, 1).toSpliced(to, 0, shown[from])
+  let next = 0
+  return pinnedIds.map((id) => (shown.includes(id) ? moved[next++] : id))
+}
+
 export interface PackView {
   tone: 'idle' | 'error'
   text: string

@@ -255,6 +255,8 @@ On each game:
 - **Play:** start the game through Steam. **Connect** attaches to it when it's running.
 - **Map** (map icon): open that game's map without the game, to plan or look something
   up. While a game is running, its own map is the one that opens.
+- **Pin** (pin icon): keep the games you play most at the top. With more than one pinned,
+  drag them by the dots on their left to change the order.
 - The **arrow** shows whether the map is downloaded and up to date, and opens that
   game's settings.
 

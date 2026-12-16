@@ -2,7 +2,7 @@
 // details on demand), updates, and the settings. The map itself is the overlay.
 
 import { getVersion } from '@tauri-apps/api/app'
-import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIcon, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIcon, Pin, PinOff, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, X, Zap } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events, type GameEntry, type PackStatus, type SetupChecks, type UpdateState } from '../lib/backend'
@@ -18,7 +18,8 @@ import { startSettings } from '../settings/sync'
 import { useBackendState, useMapPacks } from '../state/backendState'
 import { Button, IconButton, Segmented } from '../ui/controls'
 import { AnalyticsChoice, StarPrompt, Welcome } from '../ui/Onboarding'
-import { filterGames, gameView, packView, updateView, type GameFilter } from './view'
+import { DragCard, DragGrip, DragOrder } from './DragOrder'
+import { filterGames, gameView, movePinned, packView, splitPinned, updateView, type GameFilter } from './view'
 
 const SettingsView = lazy(() => import('../settings/SettingsView').then((m) => ({ default: m.SettingsView })))
 
@@ -90,11 +91,11 @@ export function Launcher() {
   const [settings, setSettings] = useState<{ gameId: string | null } | null>(null)
   const onSettingsError = useCallback((message: string) => setError(message), [setError])
   // A window among others on a desktop; on a touch screen it's as hard to read as the map.
-  const touch = useTouch()
   const uiScale = useUiScale()
+  const zoom = useTouch() ? uiScale : 1
 
   return (
-    <div className={`mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3 ${data.starting ? 'invisible' : ''}`} style={{ zoom: touch ? uiScale : undefined }}>
+    <div className={`mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3 ${data.starting ? 'invisible' : ''}`} style={{ zoom }}>
       <header className="flex items-center gap-2.5">
         <img src="/logo.svg" alt="" className="size-7" />
         <h1 className="font-display text-[16px] font-semibold">Game Maps</h1>
@@ -127,7 +128,7 @@ export function Launcher() {
           </Suspense>
         </div>
       ) : (
-        <GameList data={data} onAction={run} onSettings={(gameId) => setSettings({ gameId })} />
+        <GameList data={data} zoom={zoom} onAction={run} onSettings={(gameId) => setSettings({ gameId })} />
       )}
       <StarPrompt gameRunning={!!data.status?.game_id} className="fixed bottom-3 right-3 z-40" />
       <Welcome />
@@ -138,10 +139,12 @@ export function Launcher() {
 
 function GameList({
   data,
+  zoom,
   onAction,
   onSettings,
 }: {
   data: ReturnType<typeof useLauncherData>
+  zoom: number
   onAction: (a: () => Promise<unknown>) => void
   onSettings: (gameId: string) => void
 }) {
@@ -149,6 +152,28 @@ function GameList({
   const [filter, setFilter] = useState<GameFilter>('all')
   const games = filterGames(data.games, query, filter)
   const checks = useSetupChecks(data.status?.game_id ?? null)
+  const pinnedIds = useSettings((s) => s.ui.pinnedGames)
+  const { setUi } = useSettings.getState()
+  const { pinned, others } = splitPinned(games, pinnedIds)
+
+  const onMove = (from: number, to: number) => setUi({ pinnedGames: movePinned(pinnedIds, pinned.map((g) => g.id), from, to) })
+  const row = (game: GameEntry, place: number | null) => (
+    <DragCard key={game.id} zoom={zoom}>
+      {(card) => (
+        <GameRow
+          game={game}
+          pinned={place !== null}
+          grip={card && place !== null && pinned.length > 1 && <DragGrip id={game.id} name={game.name} place={place} total={pinned.length} card={card} />}
+          status={data.status}
+          pack={data.packs.find((p) => p.game_id === game.id) ?? null}
+          checks={checks}
+          onPin={() => setUi({ pinnedGames: place === null ? [...pinnedIds, game.id] : pinnedIds.filter((id) => id !== game.id) })}
+          onSettings={() => onSettings(game.id)}
+          onAction={onAction}
+        />
+      )}
+    </DragCard>
+  )
 
   return (
     <>
@@ -188,17 +213,15 @@ function GameList({
       </div>
 
       <div className="scroll-thin -mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1">
-        {games.map((game) => (
-          <GameRow
-            key={game.id}
-            game={game}
-            status={data.status}
-            pack={data.packs.find((p) => p.game_id === game.id) ?? null}
-            checks={checks}
-            onSettings={() => onSettings(game.id)}
-            onAction={onAction}
-          />
-        ))}
+        <DragOrder onMove={onMove}>
+          {/* One list, so a game stays open when it's pinned. */}
+          {[
+            pinned.length > 0 && <SectionLabel key="pinned">{t('Pinned')}</SectionLabel>,
+            ...pinned.map((game, place) => row(game, place)),
+            pinned.length > 0 && others.length > 0 && <SectionLabel key="others">{t('Other games')}</SectionLabel>,
+            ...others.map((game) => row(game, null)),
+          ]}
+        </DragOrder>
         {data.games.length > 0 && games.length === 0 && <p className="py-6 text-center text-[13px] text-ink-faint">{t('No games match.')}</p>}
       </div>
 
@@ -246,17 +269,25 @@ function UpdateBanner({
 /** One game: status and main actions on one line; options expand below. */
 function GameRow({
   game,
+  pinned,
+  grip,
   status,
   pack,
   checks: allChecks,
+  onPin,
   onSettings,
   onAction,
 }: {
   game: GameEntry
+  pinned: boolean
+  /** Moves it among the pinned games, where it can be. */
+  grip: ReactNode
   status: LinkStatus | null
   pack: PackStatus | null
   /** Of the game that runs, which may be another one. */
   checks: SetupChecks | null
+  /** Pins the game, or unpins it. */
+  onPin: () => void
   /** Opens the settings on this game. */
   onSettings: () => void
   onAction: (a: () => Promise<unknown>) => void
@@ -277,12 +308,16 @@ function GameRow({
   }
 
   return (
-    <section className="cursor-pointer rounded-xl border border-line bg-panel-raised transition-colors hover:bg-white/[0.08]" onClick={onCardClick}>
+    <section
+      className="cursor-pointer rounded-xl border border-line bg-panel-raised transition-colors hover:bg-white/[0.08] in-data-dnd-dragging:border-accent in-data-dnd-dragging:bg-panel-solid in-data-dnd-dragging:shadow-xl"
+      onClick={onCardClick}
+    >
       <div className="flex items-center gap-1.5 py-2 pl-3.5 pr-2">
+        {grip}
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className={`size-2 shrink-0 rounded-full ${TONES[view.tone]}`} aria-hidden />
           <span className="min-w-0">
-            <span className="flex items-center gap-1.5">
+            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <span className="min-w-0 break-words font-display text-[14.5px] font-semibold leading-tight">{game.name}</span>
               {game.liveFeatures && (
                 <span
@@ -312,6 +347,10 @@ function GameRow({
             <Unplug className="size-4" />
           </IconButton>
         )}
+        <IconButton label={pinned ? t('Unpin') : t('Pin to the top')} className="group" onClick={onPin}>
+          <Pin className={`size-4 ${pinned ? 'fill-accent text-accent group-hover:hidden' : ''}`} />
+          {pinned && <PinOff className="hidden size-4 group-hover:block" />}
+        </IconButton>
         <IconButton label={t('Open the map')} onClick={() => onAction(() => backend.openMap(game.id))}>
           <MapIcon className="size-4" />
         </IconButton>

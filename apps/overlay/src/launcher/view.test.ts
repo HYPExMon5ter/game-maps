@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameEntry, PackStatus } from '../lib/backend'
 import type { LinkStatus } from '../lib/protocol'
-import { filterGames, formatSize, gameView, packView, updateView } from './view'
+import { filterGames, formatSize, gameView, movePinned, packView, splitPinned, updateView } from './view'
 
 const game: GameEntry = { id: 'sotf', name: 'Sons of the Forest', process: 'x.exe', steamAppId: 1, defaultHotkeys: [], liveFeatures: true }
 const status = (s: Partial<LinkStatus>): LinkStatus => ({
@@ -99,5 +99,25 @@ describe('filterGames', () => {
   it('searches names, ignoring case and spaces around the query', () => {
     expect(ids(' FOREST ', 'all')).toEqual(['sotf'])
     expect(ids('island', 'live')).toEqual([])
+  })
+})
+
+describe('pinned games', () => {
+  const games = ['a', 'b', 'c', 'd'].map((id): GameEntry => ({ ...game, id }))
+
+  it('come first in the player’s order, without ones the app no longer has', () => {
+    const { pinned, others } = splitPinned(games, ['c', 'gone', 'a'])
+    expect(pinned.map((g) => g.id)).toEqual(['c', 'a'])
+    expect(others.map((g) => g.id)).toEqual(['b', 'd'])
+  })
+
+  it('move up and down', () => {
+    const all = ['a', 'b', 'c']
+    expect(movePinned(all, all, 0, 2)).toEqual(['b', 'c', 'a'])
+    expect(movePinned(all, all, 2, 0)).toEqual(['c', 'a', 'b'])
+  })
+
+  it('move among the ones shown while the rest keep their places', () => {
+    expect(movePinned(['a', 'b', 'c', 'd'], ['a', 'c', 'd'], 2, 0)).toEqual(['d', 'b', 'a', 'c'])
   })
 })

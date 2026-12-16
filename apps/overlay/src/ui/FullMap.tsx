@@ -157,7 +157,7 @@ function ContextMenu({
       {teleportOffered &&
         movable.map((o) => (
           <button key={o.id} className={item} disabled={!canTeleport} title={t('Teleports {{name}} right away', { name: o.name })} onClick={() => send(o)}>
-            <UserRoundPlus className="size-4 shrink-0" /> <span className="min-w-0 truncate">{t('Teleport {{name}} here', { name: o.name })}</span>
+            <UserRoundPlus className="size-4 shrink-0" /> <span className="min-w-0 break-words">{t('Teleport {{name}} here', { name: o.name })}</span>
           </button>
         ))}
       {world &&
