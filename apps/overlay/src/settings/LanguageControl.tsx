@@ -57,14 +57,14 @@ export function LanguageControl({ label, hint, ctx }: ControlProps) {
           value={choice === 'custom' && !pack ? 'en' : (choice ?? 'en')}
           onChange={(e) => change(e.target.value as Language)}
           disabled={busy}
-          className="min-w-0 max-w-full rounded-lg border border-line bg-panel-solid px-2 py-1.5 text-ink outline-accent"
+          className="min-w-0 max-w-full rounded-lg border border-line bg-panel-solid px-2 py-1.5 touch:py-2 text-ink outline-accent"
         >
           {LANGUAGE_IDS.map((id) => <option key={id} lang={id} value={id}>{LANGUAGES[id]}</option>)}
           {pack && <option value="custom">{pack.name}</option>}
         </select>
       </label>
       <details className="text-[12px]">
-        <summary className="cursor-pointer text-accent">{t('Custom translations')}</summary>
+        <summary className="cursor-pointer touch:py-2 text-accent">{t('Custom translations')}</summary>
         <p className="my-2 text-ink-dim">{hint}</p>
         <div className="flex flex-wrap gap-1.5">
           <Button onClick={() => void save().catch((e: unknown) => ctx.onError(errorText(e)))}><Download className="size-3.5 shrink-0" />{t('Save template')}</Button>

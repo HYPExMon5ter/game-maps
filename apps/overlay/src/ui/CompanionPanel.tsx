@@ -30,7 +30,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const [open, setOpen] = useState(false)
   return (
     <div>
-      <button className="flex w-full items-center justify-between py-1 text-[12px] text-ink-dim hover:text-ink" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="flex w-full items-center justify-between py-1 touch:py-2.5 text-[12px] text-ink-dim hover:text-ink" aria-expanded={open} onClick={() => setOpen(!open)}>
         {title}
         <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>

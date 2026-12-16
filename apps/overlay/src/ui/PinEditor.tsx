@@ -3,6 +3,7 @@ import { ImagePlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
 import { ASSET_BASE, type Pin } from '../lib/game'
+import { isTouch } from '../lib/touch'
 import { useStore } from '../state/store'
 import { Button, CloseButton, Toggle } from './controls'
 import { CategoryIcon } from './Sidebar'
@@ -75,7 +76,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         <label className="mb-3 block">
           <span className="mb-1 block text-[12px] text-ink-dim">{t('Name')}</span>
           <input
-            autoFocus
+            autoFocus={!isTouch()}
             value={draft.name}
             onFocus={(e) => e.target.select()}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -112,7 +113,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
           <span className="mb-1.5 block text-[12px] text-ink-dim">{t('Color')}</span>
           <div className="flex flex-wrap gap-1.5">
             <button
-              className={`h-6 rounded-full px-2 text-[11px] ring-1 ${!draft.color ? 'ring-accent' : 'ring-line'}`}
+              className={`h-6 touch:h-9 rounded-full px-2 touch:px-3 text-[11px] ring-1 ${!draft.color ? 'ring-accent' : 'ring-line'}`}
               onClick={() => setDraft({ ...draft, color: undefined })}
             >
               {t('Category')}
@@ -121,13 +122,13 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
               <button
                 key={c}
                 aria-label={t('Color {{color}}', { color: c })}
-                className={`size-6 rounded-full ring-2 ${draft.color === c ? 'ring-accent' : 'ring-transparent'}`}
+                className={`size-6 touch:size-9 rounded-full ring-2 ${draft.color === c ? 'ring-accent' : 'ring-transparent'}`}
                 style={{ background: c }}
                 onClick={() => setDraft({ ...draft, color: c })}
               />
             ))}
             <label
-              className="relative size-6 cursor-pointer overflow-hidden rounded-full ring-1 ring-line transition-transform hover:scale-105"
+              className="relative size-6 touch:size-9 cursor-pointer overflow-hidden rounded-full ring-1 ring-line transition-transform hover:scale-105"
               title={t('Custom color')}
               style={{ background: draft.color ?? category?.color ?? '#ffffff' }}
             >
@@ -153,10 +154,10 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
 
         <div className="mb-5">
           <span className="mb-1.5 block text-[12px] text-ink-dim">{t('Icon')}</span>
-          <div className="scroll-thin grid max-h-[132px] grid-cols-9 gap-1.5 overflow-y-auto p-0.5">
+          <div className="scroll-thin grid max-h-[132px] grid-cols-9 touch:grid-cols-8 gap-1.5 overflow-y-auto p-0.5">
             <button
               title={t('Category icon')}
-              className={`grid aspect-square place-items-center rounded-lg text-[10px] ring-1 ${!draft.icon ? 'ring-accent' : 'ring-line'}`}
+              className={`grid aspect-square touch:col-span-2 touch:aspect-auto place-items-center rounded-lg text-[10px] touch:text-[11px] ring-1 ${!draft.icon ? 'ring-accent' : 'ring-line'}`}
               onClick={() => setDraft({ ...draft, icon: undefined })}
             >
               {t('Auto')}

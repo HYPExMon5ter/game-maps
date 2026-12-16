@@ -21,7 +21,7 @@ import { ScreenMarker, type Placement } from './ScreenMarker'
 /** How far above a player's feet their marker sits. */
 const FRIEND_HEAD_METERS = 2
 /** The other players' and pings' labels. */
-const LABEL = 'max-w-[180px] px-2 text-[11.5px]'
+const LABEL = 'max-w-[180px] px-2 text-[11.5px] touch:text-[14px]'
 
 type State = ReturnType<typeof useStore.getState>
 
@@ -178,7 +178,7 @@ export function DangerAlert() {
   })
   return (
     <>
-      <div ref={label} className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-red-600/90 px-3 py-0.5 text-[12.5px] font-semibold text-white shadow-lg" />
+      <div ref={label} className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-red-600/90 px-3 py-0.5 text-[12.5px] touch:text-[15px] font-semibold text-white shadow-lg" />
       {Array.from({ length: MAX_THREATS }, (_, i) => (
         <div key={i}>
           <span

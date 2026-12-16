@@ -97,7 +97,7 @@ function HudPanel({ tracking, active }: { tracking: boolean; active: boolean }) 
           )}
           <WindArrow active={active} />
           {hud.clock && environment && (
-            <div className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-3.5 py-0.5 text-center text-[11px] font-medium tabular-nums text-white">{environment}</div>
+            <div className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-3.5 py-0.5 text-center text-[11px] touch:text-[13px] font-medium tabular-nums text-white">{environment}</div>
           )}
         </div>
       )}

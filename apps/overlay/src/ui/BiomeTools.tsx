@@ -88,7 +88,7 @@ export function BiomeTools() {
       </div>
       <div className="flex flex-wrap gap-1">
         {game.biomes.map((b) => (
-          <button key={b.id} className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-panel-raised px-1.5 py-0.5 text-[11.5px] transition-colors hover:bg-white/10" onClick={() => find(b.id, b.name)}>
+          <button key={b.id} className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-panel-raised px-1.5 py-0.5 touch:px-2.5 touch:py-2 text-[11.5px] transition-colors hover:bg-white/10" onClick={() => find(b.id, b.name)}>
             <Compass className="size-3 text-ink-faint" /> {t(b.name)}
           </button>
         ))}

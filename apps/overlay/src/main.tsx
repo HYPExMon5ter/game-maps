@@ -4,11 +4,13 @@ import App from './App.tsx'
 import './index.css'
 import { startErrorLogging } from './lib/errors'
 import { markPlatform } from './lib/platform'
+import { markTouch } from './lib/touch'
 import { blockWindowMenu } from './lib/windowMenu'
 
 startErrorLogging()
 blockWindowMenu()
 markPlatform()
+markTouch()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

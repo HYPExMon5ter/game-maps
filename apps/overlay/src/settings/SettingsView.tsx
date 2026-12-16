@@ -4,6 +4,7 @@
 import { t, useLanguage } from '../i18n'
 import { Search, X } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent } from 'react'
+import { isTouch } from '../lib/touch'
 import { CloseButton } from '../ui/controls'
 import { applicableSettings, CATEGORIES, categoryOf, GameIcon, type CategoryId, type SettingDef, type SettingsContext } from './registry'
 import { matchesQuery, queryWords } from './search'
@@ -52,7 +53,7 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
           <Search className="size-3.5 shrink-0 text-ink-faint" />
           <input
             type="search"
-            autoFocus
+            autoFocus={!isTouch()}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('Search settings')}
@@ -62,7 +63,7 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
           {query && (
             <button
               type="button"
-              className="shrink-0 cursor-pointer text-ink-faint hover:text-ink"
+              className="shrink-0 touch:-m-2.5 cursor-pointer touch:p-2.5 text-ink-faint hover:text-ink"
               onClick={() => setQuery('')}
               aria-label={t('Clear search')}
               title={t('Clear search')}
@@ -79,7 +80,7 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
           aria-label={t('Settings categories')}
           value={category}
           onChange={(e) => setCategory(e.target.value as CategoryId)}
-          className="mx-3 mt-2 shrink-0 rounded-lg border border-line bg-panel-solid px-2 py-1.5 text-[13px] font-semibold outline-accent @[450px]:hidden"
+          className="mx-3 mt-2 shrink-0 rounded-lg border border-line bg-panel-solid px-2 py-1.5 touch:py-2 text-[13px] font-semibold outline-accent @[450px]:hidden"
         >
           {CATEGORIES.filter((c) => counts(c.id) > 0).map((c) => <option key={c.id} value={c.id}>{t(c.title)}</option>)}
         </select>
@@ -99,7 +100,7 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
                   setQuery('')
                   setCategory(c.id)
                 }}
-                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition-colors ${
+                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 touch:py-2.5 text-left text-[12.5px] transition-colors ${
                   active ? 'bg-accent/20 text-ink' : 'text-ink-dim hover:bg-panel-raised hover:text-ink'
                 } ${searching && n === 0 ? 'opacity-40 hover:opacity-100' : ''}`}
               >
@@ -176,7 +177,7 @@ function GamePicker({ value, games, onChange }: { value: string | null; games: {
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value)}
         aria-label={t('Game for per-game settings')}
-        className="min-w-[10rem] flex-1 rounded-md bg-black/30 px-1.5 py-0.5 text-[12px] font-semibold text-ink outline-none"
+        className="min-w-[10rem] flex-1 rounded-md bg-black/30 px-1.5 py-0.5 touch:py-2 text-[12px] font-semibold text-ink outline-none"
       >
         {games.map((g) => (
           <option key={g.id} value={g.id} className="bg-panel-solid">

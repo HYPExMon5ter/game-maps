@@ -18,6 +18,14 @@
   --color-danger: #f87171;
 }
 
+/* Where the interface is made for fingers (see `lib/touch.ts`). */
+@custom-variant touch (html[data-touch] &);
+
+/* The map zooms with two fingers, the page around it doesn't. */
+html {
+  touch-action: pan-x pan-y;
+}
+
 /* The window is transparent: only panels paint. */
 html,
 body,
@@ -121,6 +129,21 @@ input[type='range']:hover::-webkit-slider-thumb {
   filter: brightness(1.12);
 }
 
+/* Thumbs a finger can hold. */
+html[data-touch] input[type='range'] {
+  height: 36px;
+}
+
+html[data-touch] input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+}
+
+html[data-touch] input[type='range']::-webkit-slider-thumb {
+  margin-top: -10px;
+  width: 26px;
+  height: 26px;
+}
+
 /* Subtle entrance for popovers, cards and modals (skipped under prefers-reduced-motion). */
 @keyframes surface-in {
   from {
@@ -194,6 +217,13 @@ input[type='range']:hover::-webkit-slider-thumb {
 .player-remote-clickable {
   pointer-events: auto;
   cursor: pointer;
+}
+
+/* The dot is smaller than a fingertip. */
+html[data-touch] .player-remote-clickable::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
 }
 
 /* Never on a marker itself: MapLibre places it with its transform, with every snapshot. */

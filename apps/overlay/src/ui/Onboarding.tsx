@@ -92,7 +92,7 @@ export function AnalyticsChoice() {
   const open = (page: Promise<void>) => {
     void page.catch((e: unknown) => logUiError(`could not open the page: ${String(e)}`))
   }
-  const link = 'text-accent underline underline-offset-2'
+  const link = 'touch:py-2 text-accent underline underline-offset-2'
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="analytics-title">
       <div className="glass surface-in max-h-full w-full max-w-md overflow-y-auto rounded-2xl p-5">

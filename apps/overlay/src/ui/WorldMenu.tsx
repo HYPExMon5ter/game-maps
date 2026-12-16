@@ -31,10 +31,10 @@ export function WorldMenu() {
   const locked = inGame !== null
 
   return (
-    <div ref={root} className="relative min-w-0 shrink">
+    <div ref={root} className="relative min-w-[30px] max-w-[260px] shrink">
       <button
         type="button"
-        className="flex max-w-[260px] cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
+        className="flex max-w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg px-2 py-1 touch:py-2.5 text-[12px] text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
         title={locked ? t('The world loaded in the game') : t('Show another world')}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
@@ -59,7 +59,7 @@ export function WorldMenu() {
                 key={w.id}
                 type="button"
                 disabled={locked && !current}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 touch:py-2 text-left hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
                 onClick={() => {
                   setOpen(false)
                   if (!current) pickWorld(w.id)
