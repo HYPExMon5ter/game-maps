@@ -6,6 +6,7 @@ import { startErrorLogging } from './lib/errors'
 import { markPlatform } from './lib/platform'
 import { markTouch } from './lib/touch'
 import { blockWindowMenu } from './lib/windowMenu'
+import { LongPress } from './ui/LongPress'
 
 startErrorLogging()
 blockWindowMenu()
@@ -15,5 +16,6 @@ markTouch()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <LongPress />
   </StrictMode>,
 )

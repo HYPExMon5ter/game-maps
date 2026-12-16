@@ -44,6 +44,8 @@ import { mapZoom } from '../lib/projection'
 import { gameAssetUrl, trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
 import { heightMap } from '../lib/terrain'
 import { START_PITCH, use3DMode, useMap3D } from '../state/view3d'
+import { TOUCH_SLOP } from '../lib/longPress'
+import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { useGameSetting, useSettings } from '../settings/store'
 
@@ -158,6 +160,8 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       pitchWithRotate: full,
       touchPitch: full,
       maxPitch: MAX_PITCH,
+      // How far a click or long press may stray. MapLibre's own is meant for a mouse.
+      ...(isTouch() && { clickTolerance: TOUCH_SLOP }),
       // A fade keeps the map redrawing for its whole length after every move: at walking
       // pace the mini-map would never stop. Without one it draws only when asked to.
       fadeDuration: 0,
@@ -215,12 +219,23 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       const interactiveLayers = ['selected-pin', 'focus-markers', 'pins', ...dots, 'markers']
       const hitAt = (point: Parameters<typeof m.queryRenderedFeatures>[0]) =>
         m.queryRenderedFeatures(point, { layers: interactiveLayers.filter((id) => m.getLayer(id)) })[0]
+      const tappedAt = (point: { x: number; y: number }) => {
+        for (const spot of tapPoints(point.x, point.y)) {
+          const hit = hitAt(spot)
+          if (hit) return hit
+        }
+      }
       m.on('click', (e) => {
+        if (isTouch()) {
+          // A finger doesn't stay over what it tapped, so neither does its name.
+          cancelAnimationFrame(hoverFrame)
+          hideTip()
+        }
         if (e.defaultPrevented || (e.originalEvent.target as HTMLElement | null)?.closest('.player-remote')) return
-        const hit = hitAt(e.point)
+        const hit = tappedAt(e.point)
         const id = hit?.properties?.id as string | undefined
         if (!id) return
-        if (hit.source === 'markers') useStore.getState().selectLive(id)
+        if (hit?.source === 'markers') useStore.getState().selectLive(id)
         else useStore.getState().selectPin(id)
         e.preventDefault()
       })
@@ -274,7 +289,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       })
       m.on('contextmenu', (e) => {
         hideTip()
-        const hit = hitAt(e.point)
+        const hit = tappedAt(e.point)
         const id = hit?.properties?.id as string | undefined
         const entity = hit?.source === 'markers' ? { liveId: id } : { pinId: id }
         contextMenuRef.current?.({ lngLat: e.lngLat, x: e.point.x, y: e.point.y, ...entity })
