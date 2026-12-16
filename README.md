@@ -9,7 +9,7 @@ other players, and teleport. Press a key and it's there.**
 
 [![Latest release](https://img.shields.io/github/v/release/HYPExMon5ter/game-maps?label=download&color=ffd166)](https://github.com/HYPExMon5ter/game-maps/releases/latest)
 [![CI](https://github.com/HYPExMon5ter/game-maps/actions/workflows/ci.yml/badge.svg)](https://github.com/HYPExMon5ter/game-maps/actions/workflows/ci.yml)
-![Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)
+![Windows 10/11 and Linux](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Linux-0078d4)
 [![License: GPL-3.0](https://img.shields.io/github/license/HYPExMon5ter/game-maps)](LICENSE)
 
 <a href="https://youtu.be/pidK20TMtgQ"><img src="docs/images/showcase.png" alt="Watch the showcase on YouTube: the Game Maps overlay in Sons of the Forest" width="900"></a>
@@ -184,6 +184,10 @@ More games can be added; see [Adding a game](docs/development.md#adding-a-game).
 
 ## Install
 
+Game Maps runs on Windows 10 and 11, and on [Linux and the Steam Deck](#linux-and-steam-deck).
+
+### Windows
+
 1. Download **`Game.Maps_x.y.z_x64-setup.exe`** from the
    [latest release](https://github.com/HYPExMon5ter/game-maps/releases/latest) and run it.
    No administrator rights are needed.
@@ -194,12 +198,46 @@ That's it. Game Maps downloads a game's map the first time you need it and keeps
 the app and your maps up to date. To run it from source instead, see
 [Development](docs/development.md#run-the-app).
 
+### Linux and Steam Deck
+
+> Linux support is new. It has been tested in Proton with a stand-in for a game, not yet with
+> the games themselves or on a Steam Deck. [Tell us](https://github.com/HYPExMon5ter/game-maps/issues/new/choose)
+> how it goes.
+
+You need SteamOS 3.6, Ubuntu 24.04 or another system at least as new (glibc 2.39), and the
+game has to run through Proton. Valheim and Stranded Deep also have Linux versions, which
+Game Maps can't connect to: in Steam, open the game's **Properties → Compatibility** and
+choose a Proton version.
+
+1. Download **`Game.Maps_x.y.z_amd64.AppImage`** from the
+   [latest release](https://github.com/HYPExMon5ter/game-maps/releases/latest). On a Steam
+   Deck, do this in Desktop mode.
+2. Put it in a folder where it can stay, such as `Applications` in your home folder. It
+   updates itself and keeps its name, so you can also rename it to `GameMaps.AppImage`.
+3. Make it executable: right-click it, then **Properties → Permissions**, or run
+   `chmod +x GameMaps.AppImage`.
+4. Start it once and choose your settings.
+
+**In Desktop mode** and on other desktops, use it as described below.
+
+**In Game mode**, let Steam start it together with the game. Open the game's **Properties**
+and set its launch options to this, with the folder you chose:
+
+```
+"/home/deck/Applications/GameMaps.AppImage" --with-game %command%
+```
+
+To open the map with a button, edit the game's controller layout in Steam and give a button,
+such as one on the back, the **M** key.
+
+[Linux and Steam Deck](docs/linux.md) has what works differently there, and help.
+
 ## Quick start
 
 1. In the game's display settings, set the display mode to **Fullscreen Window**
    (borderless) or a regular window. The map is drawn over the game and can't appear
    over exclusive fullscreen.
-2. Open **Game Maps**. On first launch it uses your Windows language when supported.
+2. Open **Game Maps**. On first launch it uses your system's language when supported.
    Otherwise choose a language from the list. You can change it in **Settings → General**.
 3. Choose how you want to play. **Discover as I play** keeps unexplored locations hidden.
    You can also reveal the whole map, with or without teleport.
@@ -226,7 +264,8 @@ connects to it, the key that opens its map, and nearby creatures; the rest apply
 every game.
 
 Closing the window keeps Game Maps running in the system tray. Quit it from the tray
-icon.
+icon. Not every Linux desktop has a tray, so there the window has a **Quit** button too, and
+starting Game Maps again brings the window back.
 
 <br clear="right">
 
@@ -425,7 +464,7 @@ Your pins, found items, explored areas and settings stay through updates. Pins, 
 items and settings are in `%APPDATA%\com.gamemaps.overlay`, with a backup of each file
 from the last start. Explored areas (the `fog` folder, a file per world), map data, logs
 and exports are in `%LOCALAPPDATA%\com.gamemaps.overlay`. To back up or move everything,
-copy both folders.
+copy both folders. On Linux it's all in `~/.local/share/com.gamemaps.overlay`.
 
 Publishing new map data, after a game update moves things, is covered in
 [Map data](docs/development.md#map-data) and [Releasing](docs/releasing.md#map-updates).
@@ -436,7 +475,8 @@ Publishing new map data, after a game update moves things, is covered in
 <summary><b>It says Easy Anti-Cheat or BattlEye was found</b></summary>
 
 Game Maps won't connect to a game with anti-cheat, because that could get you banned. The
-map still opens by itself. This can also happen if a game adds anti-cheat in an update.
+map still opens by itself. This can also happen if a game adds anti-cheat in an update. On
+Linux it also stays out of a game whose folder it can't read, since it can't check it.
 
 </details>
 
@@ -526,9 +566,10 @@ Game Maps asks the first time you open it whether to send anonymous usage counts
 breaks. Nothing is sent unless you choose **Share**. To change your answer, use **Share
 anonymous usage counts** under Settings → General.
 
-- **When the app starts:** whether this is its first run, whether it started with
-  Windows, your Windows build number, your language (`en`, without the country), and
-  whether automatic updates and the second-monitor map are on.
+- **When the app starts:** whether this is its first run, whether it started on its own
+  (with your system or a game), your Windows build number (nothing on Linux), your language
+  (`en`, without the country), and whether automatic updates and the second-monitor map are
+  on.
 - **When a game connects:** which game, the map data version, and whether it connects
   automatically.
 - **When the game closes:** how many minutes you played, how many times you opened the
