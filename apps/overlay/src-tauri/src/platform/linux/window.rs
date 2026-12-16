@@ -149,9 +149,17 @@ pub fn foreground_pid() -> Option<u32> {
 
 fn front_in_gamescope(display: &Display) -> Option<u32> {
     let (game, app) = (*lock(&FOLLOWED))?;
-    let front = display.numbers(display.root, display.atoms.GAMESCOPE_FOCUSED_APP).first().copied()?;
+    // The one says which app has the input, and the map isn't an app to gamescope. The other
+    // says which is on screen, whatever is open over it.
+    let map_open = MAP_HAS_INPUT.load(Ordering::Relaxed);
+    if map_open && display.steam_menu_open() {
+        // Gamescope gives the input to either of the two, so the map has to make way.
+        return Some(SOMEONE_ELSE);
+    }
+    let front = if map_open { display.atoms.GAMESCOPE_FOCUSED_APP_GFX } else { display.atoms.GAMESCOPE_FOCUSED_APP };
+    let front = display.numbers(display.root, front).first().copied()?;
     Some(match Some(front) == app {
-        true if MAP_HAS_INPUT.load(Ordering::Relaxed) => std::process::id(),
+        true if map_open => std::process::id(),
         true => game,
         false => SOMEONE_ELSE,
     })
@@ -225,6 +233,7 @@ pub fn show_overlay(win: &WebviewWindow, over_game: bool) {
             } else {
                 window.fullscreen();
             }
+            tell_gamescope(window, true);
             window.show_all();
         }
     });
@@ -237,16 +246,19 @@ pub fn hide_overlay(win: &WebviewWindow) {
         if let Some(display) = display() {
             step_back(display);
         }
-        // Gamescope would go on sending it the input.
-        take_gamescope_input(window, false);
+        tell_gamescope(window, false);
     });
 }
 
-/// In Game mode: has the overlay take input, or not. Elsewhere nothing happens.
-fn take_gamescope_input(window: &gtk::ApplicationWindow, take: bool) {
+/// In Game mode, says what the overlay's window is. What's only looked at is one kind of
+/// overlay, what takes input is another: Steam's. While it's hidden it must be neither, or
+/// gamescope goes on drawing its last picture and sending it the input.
+fn tell_gamescope(window: &gtk::ApplicationWindow, shown: bool) {
     let Some((display, id)) = display().filter(|d| d.gamescope.is_some()).zip(x_id(window)) else { return };
-    display.set_number(id, display.atoms.STEAM_OVERLAY, take.into());
-    display.set_number(id, display.atoms.STEAM_INPUT_FOCUS, take.into());
+    let map_open = MAP_HAS_INPUT.load(Ordering::Relaxed);
+    display.set_number(id, display.atoms.GAMESCOPE_EXTERNAL_OVERLAY, (shown && !map_open).into());
+    display.set_number(id, display.atoms.STEAM_OVERLAY, (shown && map_open).into());
+    display.set_number(id, display.atoms.STEAM_INPUT_FOCUS, (shown && map_open).into());
 }
 
 /// Whether clicks go through the overlay to what's under it.
@@ -254,11 +266,7 @@ pub fn set_click_through(win: &WebviewWindow, through: bool) {
     MAP_HAS_INPUT.store(!through, Ordering::Relaxed);
     on_window(win, move |window| {
         window.input_shape_combine_region(through.then(Region::create).as_ref());
-        // What's only looked at is one kind of overlay, what takes input is another: Steam's.
-        if let Some((display, id)) = display().filter(|d| d.gamescope.is_some()).zip(x_id(window)) {
-            display.set_number(id, display.atoms.GAMESCOPE_EXTERNAL_OVERLAY, through.into());
-        }
-        take_gamescope_input(window, !through);
+        tell_gamescope(window, window.is_visible());
     });
 }
 

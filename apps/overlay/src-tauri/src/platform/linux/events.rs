@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::process::{pidfd_open, Pid, PidfdFlags};
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
+use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask, Window};
 use x11rb::protocol::Event;
 
 use super::display::Display;
@@ -116,8 +116,11 @@ impl Events {
         loop {
             match display.connection.poll_for_event() {
                 Ok(Some(Event::PropertyNotify(changed))) => {
-                    happened.front_changed |= [display.atoms._NET_ACTIVE_WINDOW, display.atoms.GAMESCOPE_FOCUSED_APP].contains(&changed.atom);
+                    let atoms = &display.atoms;
+                    let who_is_in_front = [atoms._NET_ACTIVE_WINDOW, atoms.GAMESCOPE_FOCUSED_APP, atoms.GAMESCOPE_FOCUSED_APP_GFX, atoms.STEAM_INPUT_FOCUS];
+                    happened.front_changed |= who_is_in_front.contains(&changed.atom);
                 }
+                Ok(Some(Event::CreateNotify(created))) if display.gamescope.is_some() => listen_to_steam(display, created.window),
                 // Whose window it was can't be told: the window manager puts each in a frame.
                 Ok(Some(Event::ConfigureNotify(_) | Event::MapNotify(_) | Event::UnmapNotify(_))) => happened.game_moved = self.game.is_some(),
                 Ok(Some(_)) => {}
@@ -135,7 +138,19 @@ impl Events {
 /// Asks for what happens to the windows on the screen, and to what the window manager says.
 fn listen_to_root(display: &Display) -> bool {
     let wanted = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE);
-    display.connection.change_window_attributes(display.root, &wanted).is_ok_and(|request| request.check().is_ok())
+    let listening = display.connection.change_window_attributes(display.root, &wanted).is_ok_and(|request| request.check().is_ok());
+    if display.gamescope.is_some() {
+        display.top_windows().into_iter().for_each(|w| listen_to_steam(display, w));
+    }
+    listening
+}
+
+/// In Game mode, what Steam says on its own window is the only sign of its menu opening.
+/// Any window can be Steam's: it makes new ones.
+fn listen_to_steam(display: &Display, window: Window) {
+    let wanted = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+    let _ = display.connection.change_window_attributes(window, &wanted);
+    let _ = display.connection.flush();
 }
 
 #[cfg(test)]

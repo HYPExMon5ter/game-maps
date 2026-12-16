@@ -25,6 +25,7 @@ x11rb::atom_manager! {
         WM_TAKE_FOCUS,
         GAMESCOPE_XWAYLAND_SERVER_ID,
         GAMESCOPE_FOCUSED_APP,
+        GAMESCOPE_FOCUSED_APP_GFX,
         GAMESCOPE_FOCUSABLE_APPS,
         GAMESCOPE_EXTERNAL_OVERLAY,
         STEAM_OVERLAY,
@@ -107,8 +108,20 @@ impl Display {
         if !listed.is_empty() {
             return listed;
         }
+        self.top_windows().into_iter().filter(|&w| self.is_shown(w)).collect()
+    }
+
+    /// Every window directly on the screen, also the hidden ones.
+    pub fn top_windows(&self) -> Vec<Window> {
         let tree = self.connection.query_tree(self.root).ok().and_then(|cookie| cookie.reply().ok());
-        tree.map(|tree| tree.children).unwrap_or_default().into_iter().filter(|&w| self.is_shown(w)).collect()
+        tree.map(|tree| tree.children).unwrap_or_default()
+    }
+
+    /// In Game mode: whether one of Steam's menus is open and takes the input.
+    pub fn steam_menu_open(&self) -> bool {
+        // Its keyboard asks for the mouse only, with a 2.
+        let takes_input = |w| self.numbers(w, self.atoms.STEAM_INPUT_FOCUS) == [1] && self.numbers(w, self.atoms.STEAM_OVERLAY) == [1];
+        self.top_windows().into_iter().any(|w| takes_input(w) && self.owner(w) != Some(std::process::id()))
     }
 
     pub fn exists(&self, window: Window) -> bool {
