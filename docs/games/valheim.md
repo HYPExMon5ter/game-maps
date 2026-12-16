@@ -17,7 +17,8 @@ running game the first time it's loaded (`crates/agent/src/provider/valheim.rs`,
 - `Minimap.m_mapTexture` is the biome colors, `m_forestMaskTexture` a mask (red: forest,
   blue: Ashlands lava and sea), `m_heightTexture` the height (16-bit floats). Row 0 is the
   south. They exist once `m_hasGenerated` is set. `provider/valheim/terrain.rs` turns them
-  into a picture: the game does this in a shader we don't use.
+  into a picture at 3 m a pixel: the game does this in a shader we don't use. Height and
+  light change smoothly between the textures' pixels; biomes and forest keep clean borders.
 - Sea level is 30 m. Swamps sit around it, so swamp a little under it is still drawn as
   swamp, or it comes out as speckles.
 - `m_explored` and `m_exploredOthers` are `BitArray`s of a bit per texture pixel, the same
@@ -129,6 +130,11 @@ chickens, seals, gem goblins and young animals are in monster factions. They all
 `AnimalAI`, which only runs away, so `Character.m_baseAI` being one is what makes an animal
 (`creature_kind`). Boars and necks have `MonsterAI` and do attack, so they count as hostile,
 and so do hens and Asksvin hatchlings for now, though most players' hens are tamed.
+
+A creature's `species` is `Character.m_name` without its `$` (`enemy_greyling`), which is the
+same in every language. `VALHEIM_CREATURES` in `tools/mapgen/world_icons.py` gives each one
+its trophy as a picture. One with no trophy of its own takes its kind's (a young boar, a
+starred variant); one with none at all shows as a dot.
 
 ## Portals
 

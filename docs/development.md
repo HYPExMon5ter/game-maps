@@ -98,7 +98,7 @@ change.
 python -m venv .venv
 .venv/Scripts/pip install -r tools/mapgen/requirements.txt
 
-# Tiles and icons from the game files
+# Tiles and icons from the game files (drawn on the GPU, about 15 minutes)
 .venv/Scripts/python -I tools/mapgen/sotf.py --game "D:/SteamLibrary/steamapps/common/Sons Of The Forest" --out games/sons-of-the-forest
 # 3D view terrain, and the caves' collision, water, ropes and ziplines (build/, about 2 minutes)
 .venv/Scripts/python -I tools/mapgen/sotf_3d.py --game "D:/SteamLibrary/steamapps/common/Sons Of The Forest" --out games/sons-of-the-forest
@@ -107,6 +107,17 @@ python -m venv .venv
 A game's 3D data lives in `games/<id>/3d/` (format in `tools/mapgen/mesh3d.py`). Any game
 can add it: `tools/mappack/publish.py` publishes `3d/` as a separate pack, and the app
 offers the 3D view (and downloads it when the player picks it) once one is published.
+
+The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
+
+- `tools/mapgen/models3d.py` collects them while a generator reads the level, and runs
+  `apps/overlay/scripts/pack-models.ts`, which simplifies them into levels of detail and
+  writes `3d/objects.bin` and their textures, `3d/objects.webp`. That needs Bun and the app's
+  packages: run `bun install` in `apps/overlay` once before a map with models.
+- The ground is `3d/ground-dem` (heights) and `3d/ground` (pictures). Where a picture is
+  see-through, the 3D view has a hole (`src/map/terrainHoles.ts`).
+- `3d/dem`, the height of whatever is on top, is for teleporting, the cave view and app
+  versions before 0.11. A map without models is drawn from it.
 
 Pins and cave layouts come from an in-game export. Start a **new** game (so nothing
 has been picked up yet), open **Settings → Advanced → Export world data** (about 30 seconds; it scans every cave), then:
@@ -122,7 +133,7 @@ Re-run these after a game update that moves things, then publish the map.
 ### Sunkenland
 
 Everything comes from the game files; no in-game step. The map is drawn on the GPU
-(moderngl, any OpenGL 4.3 GPU) and takes a few minutes.
+(moderngl, any OpenGL 4.3 GPU) and takes about 20 minutes.
 
 ```sh
 .venv/Scripts/python -I tools/mapgen/sunkenland.py --game "D:/SteamLibrary/steamapps/common/Sunkenland" --export-world world.json
@@ -150,8 +161,13 @@ hotfix added. The packages are Oodle-compressed; point `--oodle` at any game's
 
 ```sh
 dotnet run -c Release --project tools/mapgen/grounded2-extract -- --game "D:/SteamLibrary/steamapps/common/Grounded2" --mappings "%TEMP%/game-maps-unreal.usmap" --oodle <oo2core_9_win64.dll> --out <data dir>
-.venv/Scripts/python -I tools/mapgen/grounded2.py --data <data dir> --out games/grounded-2
+.venv/Scripts/python -I tools/mapgen/grounded2.py --data <data dir> --out games/grounded-2 --upscaler <realesrgan-ncnn-vulkan.exe>
 ```
+
+`--upscaler` is
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0)
+(`realesrgan-ncnn-vulkan-20220424-windows.zip`, runs on the GPU, about two minutes). Always
+pass it for a map you publish: without it the park is blurred close up.
 
 Most pins come from an in-game export: start a **new** game, wait for the first scene to
 end, then **Settings → Advanced → Export world data** (a couple of seconds with a release

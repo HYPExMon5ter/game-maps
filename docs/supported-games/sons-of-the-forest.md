@@ -48,7 +48,7 @@ choose a pin to see its picture when the game has one. Tracked and selected
 pins stand out, and a height cut hides pins above it along with the geometry.
 
 The **2D / 3D** switch in the top bar turns the map 3D. The first time, Game Maps asks
-before downloading the 3D map (about 14 MB, on top of the regular map), shows its
+before downloading the 3D map (about 57 MB, on top of the regular map), shows its
 progress, and opens it as soon as it's there; it stays up to date from then on. Without
 it, nothing extra is downloaded. On the surface the island tilts so you
 can see its hills and valleys. Underground, every cave and bunker is shown as open-topped
@@ -58,7 +58,7 @@ where they climb or drop. Everything you can reach from inside a cave is part of
 ropes, ziplines and underwater passages included. You, other players, pins and your
 walking route are shown at their real heights.
 
-<img src="../images/sons-of-the-forest/surface-3d.png" alt="The island tilted in 3D, the snowy mountain in the middle" width="900">
+<img src="../images/sons-of-the-forest/surface-3d.jpg" alt="The island in 3D, the snowy mountain in the middle" width="900">
 
 <img src="../images/sons-of-the-forest/cave-3d.png" alt="Cave D in 3D, with a route that climbs two ropes to the tunnel above" width="900">
 
@@ -115,8 +115,8 @@ tracking it leads you to your gear, and it goes away when you pick the bag up.
 ## Live markers
 
 What the game puts on its GPS shows on the map: Kelvin, placed GPS locators and flags, and
-vehicles you've moved. Nearby cannibals, mutants and animals show on the map and mini-map,
-and the danger alert points toward hostiles close by.
+vehicles you've moved. Nearby cannibals, mutants and animals show on the map and mini-map
+with their pictures, as do Kelvin and Virginia, and the danger alert points toward hostiles close by.
 
 ## Fog of war
 

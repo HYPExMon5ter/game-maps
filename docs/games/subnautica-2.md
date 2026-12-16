@@ -57,8 +57,8 @@ The clock is `SN2GameState.TimeOfDayComponent` (`GetTimeOfDay`, an hour and a mi
 ## Map
 
 The game has no map, so `tools/mapgen/subnautica2.py` draws one: a chart of the seabed
-from above, coloured by depth, shaded as relief, with depth contours every 25 m (every
-100 m stronger).
+from above at 0.2 m per pixel, coloured by depth, lit by a low sun, with depth contours
+every 25 m (every 100 m stronger).
 
 What a diver sees as terrain is mostly not the seabed: the level's Landscape actors (618
 pieces) are the sand, and on them stand 196,000 copies of 3,300 static meshes, of which
@@ -86,7 +86,11 @@ that's a new region after an update, and it needs a name, a colour and a biome i
 the data: the areas players tell apart in it (Great Jaw Farms, Tar Flats, Tar Trenches, …)
 aren't zones of their own, so the map can't outline them.
 
-**3D.** The same heights are the 3D view's terrain (`3d/dem`, up to zoom 7 at about 0.83 m per pixel).
+**3D.** The ground is the Landscape alone, and the rocks, spires, coral and wrecks stand on it
+as models, coloured by depth like the chart. The Landscape is several sheets laid over each
+other, which one grid of heights would join with walls that aren't there. Where a sheet ends
+(`sheet_ends`) and past the world's edge, the ground's pictures are see-through, and the app
+leaves a hole.
 
 ## Pins
 
@@ -161,7 +165,8 @@ move a player are off in release builds).
   world's (the menu's scene) can come first in the game's objects. A creature is a `UWEAIPawn`, named by its archetype's tag (`AI.Archetype.Houndgar`), within
   120 m, the nearest 48. One whose AI has decided to go after a player
   (`GetDecisionTarget`) is hostile, for the danger alert; that's only known where the
-  world runs.
+  world runs. Their pictures are the game's own
+  (`IconBaker_Creatures`), matched in `CREATURES` in `tools/mapgen/subnautica2.py`.
 
 Not built yet: vehicles' own state, and marking blueprint fragments found from what the
 player has scanned (`UWEScannedActorsComponent`).

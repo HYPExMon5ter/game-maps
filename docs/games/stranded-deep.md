@@ -18,7 +18,7 @@ carrier; the rest are generated islands. Between zones the sea has no floor.
 250 m with a 257-sample heightmap, positioned 100 m below the sea and 150 m tall, and every
 zone's heights are applied when the world loads, visited or not. The agent reads them all
 with `TerrainData.GetHeights` (about 10 ms for the whole world, once) and
-`provider/stranded_deep/terrain.rs` draws 4096 pixels per side from them, with hillshade:
+`provider/stranded_deep/terrain.rs` draws 8192 pixels per side from them, with hillshade:
 sand at the shore, then grass, forest and bare rock on cliffs and rocky islands, and
 shallow water lighter over reefs. Where there's no floor, the sea darkens with distance
 from the nearest island's drop-off, over a soft swell, so it reads as ocean rather than
@@ -87,6 +87,9 @@ so they come from what the game keeps:
 That's about 45 µs a read. Whales, marlin and land crabs are animals, sea creatures that
 can't attack are too, and with the world's wildlife set to `Passive` (`Peer._wildlife`)
 everything but bosses is.
+
+Bosses show their trophy. The game has no picture of its other animals, so
+`tools/mapgen/world_icons.py` draws their models.
 
 Objects found once and kept (the world, the time, the boss, the spawners) are held as weak
 GC handles (`unity_runtime::WeakRef`). A raw pointer kept across frames outlived a spawner

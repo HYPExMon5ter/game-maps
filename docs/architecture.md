@@ -74,7 +74,9 @@ in the folder is generated and published as a map pack.
   underground), `linksByName` (portals that pair up by name), `placeInfo` (the game has
   details on the place), `autoFound` (marked found by walking up to it), `visitInside`
   (marked found by going inside, or when the game counts the place as discovered),
-  `remembered` (pins the agent adds as the player passes them), `shape` (its badge).
+  `remembered` (pins the agent adds as the player passes them), `shape` (its badge),
+  `size` (`small`, `normal` or `large`: how big its badge is, and which stays where badges
+  overlap), `kindGroups` (headings for a `split` category's kinds in the sidebar).
 - `engine`: the game's engine, for whoever reads the file. The agent works that out from
   the process itself.
 
@@ -94,6 +96,13 @@ The UI translates built-in strings and pack labels at display time. Search index
 both languages. Stable IDs, filter keys, notes, shared names and saved positions
 stay independent of the display language. A validated custom JSON dictionary
 overrides its selected base language. See [Languages](languages.md).
+
+`icons/creatures.json` names the picture of each creature the agent reports, by
+`Creature.species` or, without one, `Creature.name`. It works the same in every game and
+arrives with the rest of the pack's art. A creature that isn't in it shows as a dot.
+`tools/mapgen/icons.py` writes it (`write_creature_icons`). Games with their own art for
+creatures (bestiary cards, trophies, scans) use that; for the others
+`tools/mapgen/portraits.py` draws the game's model.
 
 Pins may reference a location photo in `previews/` or reuse a matching item picture
 from the pack. The detail card loads a location photo on selection. The map's icon
@@ -199,12 +208,21 @@ session. The agent reports the session in each snapshot (`WorldSnapshot.session`
 while **Play together** is on, the app joins the room for `<game>/<session>`.
 Messages (`messages.ts`, validated on arrival) are:
 
-- `hello`: version and player name. Peers on another version are ignored.
+- `hello`: version, player name, an id the app made up for this person, and whether it
+  knows `teleport`. Peers on another version are ignored.
 - `track`: "track this with me". The receiver gets a card to accept; it tracks the
   map pin when their map has it, else the spot.
+- `teleport`: "come here", to one player or everyone: to a spot, or (`toSender`) to the
+  sender. The receiver's own app does the teleport, so their settings and limits apply.
 - `ping`: a spot shown on everyone's map for 30 seconds.
 - `pins`: the sender's shared custom pins, shown under **Friends' pins** while they're
   connected.
+
+A player can always accept someone's requests (`lib/sync/trust.ts`, kept by that person's id:
+names aren't unique). Track requests then go ahead at once, and teleports after 5 seconds
+the receiver can skip or cancel. Teleports into an area with a `travelWarning` are always
+asked about. The id only tells friends apart and isn't proof: someone in the same session
+could copy it, which is why a teleport can always be cancelled.
 
 Peers behind strict NATs may fail to connect directly; there's no relay server for
 that case. The connection check (`lib/sync/connectionCheck.ts`) tells players which side

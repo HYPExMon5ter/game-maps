@@ -43,9 +43,10 @@ other players, and teleport. Press a key and it's there.**
 - **Walking routes** to what you track, on the surface and through caves, checked
   against the world as it is (blocked passages are avoided).
 - **Nearby creatures**: enemies, companions and animals around you on the map and
-  mini-map, including enemy ships in Sunkenland.
+  mini-map, each with its own picture from the game, and enemy ships in Sunkenland.
 - **Play together**: everyone on your server running Game Maps can ask each other to
-  track something, ping spots on the map, and share custom pins. See friends' names and
+  track something, teleport together, ping spots on the map, and share custom pins. Choose
+  whose requests are always accepted. See friends' names and
   distances over the game, and optionally share found items and explored areas. Peer to
   peer, no account or server.
 - **Order companions from the map**: see how Kelvin is doing in Sons of the Forest, send
@@ -106,7 +107,7 @@ other players, and teleport. Press a key and it's there.**
 </tr>
 <tr>
 <td><img src="docs/images/sons-of-the-forest/cave-3d.png" alt="Cave D in 3D, with a route that climbs two ropes to the tunnel above"><br><sub>Caves in 3D; routes swim, dive, climb ropes and ride ziplines</sub></td>
-<td><img src="docs/images/sons-of-the-forest/surface-3d.png" alt="The island tilted in 3D"><br><sub>Tilt the island to see its hills and valleys</sub></td>
+<td><img src="docs/images/sons-of-the-forest/surface-3d.jpg" alt="The island in 3D"><br><sub>Tilt the island to see its hills and valleys</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/sons-of-the-forest/hud.png" alt="An in-world marker, mini-map and walking route over the game"><br><sub>A marker in the world, and the route on your mini-map</sub></td>
@@ -172,7 +173,7 @@ except where the table says otherwise. What's different:
 | Your pings on the game's own map | | | ✓ | | ✓ | ✓ | ✓ |
 | What you track as the game's waypoint | | | | | | ✓ | |
 | Wind arrow on the mini-map | | ✓ | ✓ | | | | |
-| Time and weather on the mini-map | ✓ | | ✓ | ✓ | Time | | Time |
+| Time and weather on the mini-map | ✓ | Time | ✓ | ✓ | Time | | Time |
 | Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | Exact in your own world, unlocked fast travel as a guest | To a pin or the surface over a spot |
 | Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet | ✓ |
 
@@ -241,7 +242,8 @@ icon.
 | Track, edit or delete a pin, or mark it found | Right-click the pin, on the map or in a list |
 | Drop a pin where you stand | **F6** while playing |
 | Track the nearest thing you haven't found | **F7** while playing |
-| Accept a friend's request | **F8** while playing |
+| Accept a friend's request, or teleport now | **F8** while playing |
+| Turn down a friend's request, or cancel their teleport | **F9** while playing |
 | Switch between surface and caves | **Surface / Underground** in the top bar (follows you automatically) |
 | Find other players and companions | **Players** in the top bar |
 | Mini-map while playing | **Picture-in-picture** in the top bar |
@@ -385,7 +387,17 @@ your position. Enshrouded guests use unlocked fast travel. Other game restrictio
 apply.
 
 Right-click to ping a spot, share custom pins (they appear under **Friends' pins**), and
-ask each other to track something. **Friends over the game** shows other players' names
+ask each other to track something.
+
+To move as a group, **Teleport everyone** (on a pin, or right-click the map) takes you and
+asks the others to come along. **Bring to me**, next to a player's name, asks them to come
+to you. Going to someone yourself is instant. They're asked first, unless they turned on
+**Always accept requests** next to your name: then they get a 5-second countdown, with
+**Teleport now** and **Cancel**. Places the map warns about, like the Abyss, are always
+asked about. Everyone needs a version of Game Maps that has this and a game that supports
+teleport. Settings → Multiplayer lists who you always accept.
+
+**Friends over the game** shows other players' names
 and distances, and **Share progress** merges found items and explored areas with friends
 who also turned it on. In Valheim your pins also go on the game's own map, where a
 cartography table can share them, and your pings use the game's ping, so players without

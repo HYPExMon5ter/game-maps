@@ -110,7 +110,7 @@ the straight line.
 
 The **mini-map** replaces the game's own while Game Maps is connected:
 
-- Nearby deer, boars and other creatures, with names
+- Nearby deer, boars and other creatures, with names and their trophies as pictures
 - A **wind arrow** in its corner, for sailing
 - The day, time and weather
 - What you're tracking, below it

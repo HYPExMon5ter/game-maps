@@ -39,7 +39,12 @@ Places you discover in the game are marked found by themselves.
 
 Click a location to see an overhead view of the site, even with the game closed.
 Click the picture to enlarge it. Resource and supply pins can also show the
-matching item image. Choose **3D** to see the terrain and seabed in relief.
+matching item image.
+
+Choose **3D** to see the islands, their buildings and what's sunk between them, from the
+game's own models (about 34 MB).
+
+<img src="../images/sunkenland/surface-3d.jpg" alt="The islands in 3D, with the drowned city under water" width="900">
 
 Click a location's pin while connected for its level, how much of it you've scavenged, and
 the loot, plants and minerals the game lists there. Key finds are crossed off as they're
@@ -61,8 +66,11 @@ You get a notice when one is hurt or going hungry.
 ## While you play
 
 Track a pin, player or companion and a waypoint shows in the world, with a compass. The
-mini-map shows nearby enemies and enemy ships, and has a **wind arrow** in its corner for
-sailing. The danger alert points toward hostiles close by.
+mini-map shows enemy ships, and nearby enemies, sharks and animals with their pictures.
+It has the day and time, and a **wind arrow** in its corner for sailing. The danger alert points toward hostiles
+close by.
+
+<img src="../images/sunkenland/creatures.jpg" alt="Pirates on their hideout's tower, in 3D" width="700">
 
 ## Your pins as map marks
 

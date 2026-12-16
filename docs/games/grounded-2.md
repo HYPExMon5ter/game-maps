@@ -50,10 +50,31 @@ Abyss without changing layers. The last zoom level samples the source paintings
 again at higher resolution. In particular, the smaller Abyss has more real
 image detail than a scaled copy of the overview.
 
-The optional 3D surface comes from Unreal landscape height maps. Match each
+The park's painting has 1.2 pixels a metre, fewer than the closest zoom shows.
+`tools/mapgen/upscale.py` enlarges it with Real-ESRGAN, and keeps the painting's own colours
+and part of its texture, which that changes. The Abyss stays as it is: its painting has 3.3
+pixels a metre, and its fine-grained rock comes out smeared.
+
+The park's painting covers a bit more than the rectangle the game gives it, off centre, so
+pins used to be up to 70 m from what they mark. `PARK_PAINTED` is where it really lies,
+measured by laying the level's models over the painting.
+
+The ground of the optional 3D view comes from Unreal landscape height maps. Match each
 section's sampled heights to its own bounding box. The largest connected park
 and Abyss grids form the surface. Leave overlapping underground grids out.
 Keep this visual terrain separate from collision, travel and resource surveying.
+
+On it stand the level's own models, read by `grounded2-extract/Models.cs`
+(`--models-only yes` writes just those):
+
+- What's shorter than 8 m stays painted on the ground (a blade of grass is ten metres tall
+  here), and so does what's under the ground or hangs from the Abyss's roof.
+- Many materials are layers of other materials mixed by masks. `LayeredPaint.cs` paints
+  them per pixel, going by the shader's parameters; one colour for all of it was far off.
+- A material's `TwoSided` flag says which surfaces have a back (leaves, paper, tarps). The
+  app leaves the backs of all others out, so a camera inside a rock sees past it.
+- What glows is many times brighter than white, like the pools of Raw Science in the Abyss.
+  `lit` washes it out towards white, as the game's painting of them does.
 
 Places under the park (the facility under the cooler, the labs under the outposts) share
 the park's painting: there's no separate underground layer yet.
@@ -97,7 +118,11 @@ pinecones and the Masked Stranger's gear.
 Follow each point of interest's reward into the matching inspection picture and
 marker brush. Pack photos in `previews/` and small game icons in `icons/game/`.
 Multiple locations can share a picture. Where the game supplies no picture,
-leave it absent. See the [contributor's reference
+leave it absent. The pack also names the game's own art for things the agent reports:
+`icons/creatures.json` (bestiary cards by the creature's name id, which is the same in
+every language), and in `pins.json` `playerIcons` (portraits by character) and `markerArt`
+(marker brushes and the marker palette). The three kinds of Milk Molar are told apart by the level extract, since an
+export can know them all as the first one. See the [contributor's reference
 materials](https://github.com/HYPExMon5ter/game-maps/issues/28#issuecomment-7729916150).
 
 ## Teleport
@@ -135,7 +160,12 @@ observed movement. A later server correction can still move the character.
 - `HUDMarkerManagerComponent` supplies replicated and local markers. Deduplicate
   entries by object. The map handles objectives, storage, trail flags, waypoints,
   discs and chips. Player labels stay literal. Flag and color variants resolve
-  against the pack's game brushes and palette.
+  against the pack's game brushes and palette. A marker without a color of its own takes
+  one from the active SCA.B theme, as the game's map does; a waypoint takes its player's.
+  Each of these is a call into the game, so they're kept by marker: signs, map markers and
+  waypoints are asked again every 1.5 s, the theme every 2 s and the rest every 10 s.
+- **Characters**: `CharacterIdentity` gives the portrait, and the game instance's
+  `PlayerColors` the color.
 - A tracked resource can use one free native survey slot. Resolve its row
   from the game's surveyable items. Keep a claim only after observing the
   requested row and give it up when the player removes it. A manual selection
@@ -159,7 +189,8 @@ objects.
 
 Measured walking in the park with a release agent: a tick takes 0.04 ms at the median,
 0.6 ms at the 95th percentile and about 1.6 ms at the 99th (snapshots at 30 Hz, the slow
-reads every half second).
+reads every half second). Since then the slow reads are made in two halves, creatures and
+markers, which never share a frame except on arriving in a world.
 
 ## Testing
 

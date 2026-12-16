@@ -83,8 +83,8 @@ and hovering the map tells you what's under the cursor.
 
 ## While you play
 
-- **The mini-map** shows the islands around you, nearby creatures, the day, time and
-  weather.
+- **The mini-map** shows the islands around you, nearby creatures with their pictures,
+  the day, time and weather.
 - **Danger alert**: sharks, giant crabs, boars, snakes and bosses close by are marked over
   the game, with arrows at the screen edge for those out of view. With wildlife set to
   **Passive**, animals don't count as a danger, since they never attack; bosses still do.

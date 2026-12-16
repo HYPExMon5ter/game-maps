@@ -20,7 +20,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Maps on demand | Built | A game's map downloads only when it's needed: Play, Connect, opening its map, a Download button, or the first run of a game set to connect automatically. |
 | Completion tracker | Built | Progress per collectible category with what's left, per world. |
 | Map on a second monitor | Built | An always-on, interactive map window on a chosen monitor that follows you live while you play on the main screen. |
-| 3D map | Built | Optional surface terrain for Grounded 2, Sunkenland, Sons of the Forest, Enshrouded and Subnautica 2. Sons of the Forest also includes explorable cave and bunker models. The mini-map stays 2D. |
+| 3D map | Built | Optional. The ground of Grounded 2, Sunkenland, Sons of the Forest and Subnautica 2 with the game's own models on it, and Enshrouded's heights. Sons of the Forest also includes explorable cave and bunker models. The mini-map stays 2D. |
 | Path history | Built | A trail of where you walked since the app started, on the map and mini-map. |
 | Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim and Enshrouded it marks your grave, in Grounded 2 your backpack, in Subnautica 2 your black box (not seen in play yet). Death detection is per game (every game with live features has it; Sunkenland's is the newest and least tested); the pin is shared code. |
 | Pin menu | Built | Right-click a pin, on the map or in a list, to track, edit or delete it, or mark it found. |
@@ -73,6 +73,8 @@ yet), **Deferred** (wanted, waiting on something).
 | Shared fog of war and found items | Built | Optionally merge friends' explored areas and found collectibles in the same world. Not tested with a second player yet. |
 | Who's connected | Built | The players list shows who is connected through Game Maps, and who needs to update. |
 | Track requests over the game | Built | Requests and what friends share show over the game even with the mini-map off, and a key accepts them. |
+| Teleport together | Built | Teleport everyone to a pin or spot, or bring players to you. Others are asked, or get a 5-second countdown from people they always accept. Not tested with a second player yet. |
+| Always accept someone | Built | A switch next to each player's name, instead of parties with leaders. |
 | Friends over the game | Built | Other players' names and distances over the game. Not tested with a second player yet. |
 | Map window on a second monitor | Built | Mirrors the overlay's connection: friends' pins, requests, pings and Share all work there. |
 | Connection check | Built | Tests the servers that find friends and your network type, says how each friend is connected, and who isn't and why. Connections stay direct: there's no relay, so two strict networks can't link. |
@@ -138,9 +140,10 @@ yet), **Deferred** (wanted, waiting on something).
 | Feature | Status | Notes |
 |---|---|---|
 | World detection | Built | `Mainframe.SaveManager.CurrentWorldGuid` / `CurrentWorldName`; clients use the world identifier from the session. |
-| Creature tracking | Built | Nearby enemies, enemy ships, sharks, animals and bosses on the map, with the danger alert. Ordinary enemies show as "Enemy": their faction's name is localized and not read yet. |
+| Creature tracking | Built | Nearby enemies, enemy ships, sharks, animals and bosses on the map, with the danger alert. Enemies are named by their kind (Marauder, Pirate, Slaver). |
 | Playing together | Built | Sessions come from Photon Fusion; not tested with a second player yet. |
 | Boat and base markers | Built | Your boats, helicopters and flags on the map. |
+| Day and time | Built | On the mini-map and the map's top bar, as the game's HUD shows them. |
 | Depth and oxygen | Deferred | Left out for little gain: the game already shows both while diving. |
 | Cleared areas | Built | A location's pin shows how much of it is scavenged, and "Cleared" at 100%, from the game's own figure. |
 | Fragment and research tracker | Built | The Progress tab counts the Research and Map Fragments pins. |

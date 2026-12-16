@@ -21,7 +21,7 @@ cargo run --release --manifest-path tools/mapgen/enshrouded-extract/Cargo.toml -
 python -I tools/pins/enshrouded.py --out games/enshrouded <data dir>/world.json
 ```
 
-About 20 s for the export, 2 minutes for the tiles. `--preview-only` writes a 2048 px
+About 20 s for the export, 3 minutes for the tiles. `--preview-only` writes a 2048 px
 `preview.png` in seconds. The tool's `types`, `texts` and `dump <type> [limit]` commands
 list the archive's resource types, print the English text table, and print any resource as
 JSON, which is how everything below was found.
@@ -45,9 +45,10 @@ world scene, 8 m cells, values of the `keen::Biome` enum) and the water grid (a 
 32 x 32) have row 0 at the south.
 
 `enshrouded.py` doesn't copy the game's colouring (dark, and it only reads with the game's
-own fog and labels on top). It draws, at 1.25 m per pixel:
+own fog and labels on top). It draws, at 0.625 m per pixel (finer than the relief, for the
+outlines: shores, contours and the Shroud's edge):
 
-- a hypsometric tint from the height (valley greens, highland tans, rock, snow);
+- a tint from the height, lighter higher up, in the colour of the region's ground;
 - the game's relief shading multiplied in;
 - contour lines every 20 m, stronger every 100 m, antialiased by the slope;
 - water from the water grid, softened so shores aren't 8 m stairs;
@@ -69,7 +70,7 @@ light tint, a dashed border and the name) under the fog and the pins, on by defa
 
 The names are the game's own text. The enum's names are internal (`Grassland`,
 `Deepforest`...), so each biome takes the region name (from a short list of the game's region
-names, `REGION_NAMES`) that most of the labelled map markers standing in it carry: Springlands,
+names, `REGION_COLORS`) that most of the labelled map markers standing in it carry: Springlands,
 Kindlewastes, Veilwater Basin, Nomad Highlands, Revelwood, Albaneve Summits, Blackmire and
 Cinder's Cradle. The generator stops if a biome that got an outline gets no name, which is
 what a renamed region looks like.

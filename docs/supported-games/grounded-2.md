@@ -17,7 +17,7 @@ Park and the Abyss.**
 
 | | |
 |---|---|
-| **Map** | Both regions in their in-game orientation, with an optional 3D terrain download |
+| **Map** | Both regions in their in-game orientation, with an optional 3D view of the park (about 31 MB) |
 | **Pins** | 10,758 locations, including 185 bismuth deposits and 103 pinecone nodes |
 | **Pictures** | 149 landmark photos covering 159 places, plus item and resource images |
 | **Live markers** | Your party, buggy, nearby bugs, trail flags, waypoints, objectives and collectibles |
@@ -53,6 +53,13 @@ selection. If surveying is locked, full or unavailable, you can still follow the
 pin on the overlay. To keep pings and use only the overlay for resources, turn off
 **Track resources in PEEP.R** on a resource card or in **Settings → Multiplayer**.
 
+## 3D view
+
+Pick **3D** at the top of the map to see the park built from the game's own models: the
+picnic table, the ice cream cart, lamp posts, roots and the rest, at their real size.
+
+<img src="../images/grounded-2/surface-3d.jpg" alt="The park in 3D, with the ice cream cart on its side" width="900">
+
 ## While you play
 
 - The mini-map, your trail, the in-game time, and a marker over the game for whatever you
@@ -62,10 +69,13 @@ pin on the overlay. To keep pings and use only the overlay for resources, turn o
 - Your buggy's health, and orders from the map: call it over, have it follow you or roam,
   or send it home.
 - Where you died, and your backpack if you dropped one.
-- Your arrow and party markers use the game's player colors when available.
+- You and your party show as your characters' portraits, in the game's player colors.
+- Creatures and bosses show their own bestiary picture.
 - Live trail markers with the game's flag and color when available. Visible objectives
   and the target you're tracking stay prominent as you zoom out.
 - Hotkeys stay quiet while you're typing in chat.
+
+<img src="../images/grounded-2/pin-details.jpg" alt="A landmark's photo and its actions" width="900">
 
 ## Playing together
 
@@ -73,6 +83,11 @@ Players using Game Maps can share custom pins and ask one another to track a
 target. **Ping in game** moves your single shared Grounded 2 waypoint. Friends
 can see it without the app. A private custom pin stays on your map until you
 share or ping it.
+
+**Teleport everyone** on a pin asks your friends to come along. Those who always accept
+your requests see a short countdown instead, and can go right away or cancel.
+
+<img src="../images/grounded-2/teleport-together.jpg" alt="A friend's teleport counting down at the top of the screen" width="900">
 
 Hosts and guests can select a destination for themselves. A guest sends the move
 through the game. It needs no Game Maps install or confirmation on the host's PC.
@@ -82,8 +97,8 @@ landed before trying again.
 
 **Check your gear before entering the Abyss.** Depth pressure can kill an
 unprepared character in seconds. When entering from outside, the map asks
-before sending the move. Cancel or press **Esc** to stay put. The 3D terrain is a
-guide to elevation and doesn't show every structure, tunnel or safe landing.
+before sending the move. Cancel or press **Esc** to stay put. The 3D view
+shows the surface, not tunnels or safe landings.
 
 ## Before you start
 

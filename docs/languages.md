@@ -48,5 +48,12 @@ Player names, custom pins, notes and text received from a game or another player
 keep their original wording. If a map update adds unfamiliar names, those names
 can appear in English until the corresponding translations arrive.
 
+## For contributors
+
+The built-in translations are in `apps/overlay/src/i18n`, one JSON file a language with the
+English text as the key. Names of places, items and creatures are the ones each game uses in
+that language, not translations of our own: look them up in the game's files. Where one
+English word is a different thing in two games, `terms.json` holds the game's own.
+
 Thanks to [XAHTEP-BNA](https://github.com/HYPExMon5ter/game-maps/issues/28#issuecomment-7729916150)
 for the Russian terminology, screenshots and Grounded 2 map references.

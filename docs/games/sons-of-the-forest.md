@@ -26,8 +26,13 @@ Unity 2022.2, IL2CPP (metadata v29), no anti-cheat. Steam app 1326470.
   set (`items_assets_gpslocatoritem_*.bundle`), the cave icon (`uishared_assets_all_*`),
   and every inventory item icon (`<Item>Icon` textures in `resources.assets`, named by
   each item's `ItemUiData._icon`).
-- Generator: `tools/mapgen/sotf.py` (`--icons-only` for icons). Tiles go in XYZ tiles
-  z3–8, with the island on tile (3,3) at z3 (see `projection` in `game.json`). An
+- The island is drawn from above on the GPU with the game's own ground textures and every
+  tree, plant, rock and building it places (`tools/mapgen/sotf_scene.py`). The plants are
+  the `WorldObjectGroupCache` in `sharedassets7.assets`; the buildings and camps are in
+  scenes `level11` and `level12`.
+- Generator: `tools/mapgen/sotf.py` (`--icons-only` for icons, `--preview-only` for a quick
+  look). The picture is 16384 px (0.24 m per pixel), in XYZ tiles
+  z3–9, with the island on tile (3,3) at z3 (see `projection` in `game.json`). An
   eighth of the world wide, so 32:9 screens can still center the island.
 
 ## Agent members (looked up by name at runtime)
@@ -44,7 +49,7 @@ Unity 2022.2, IL2CPP (metadata v29), no anti-cheat. Steam app 1326470.
 | Ground height for teleports | `UnityEngine.Terrain.activeTerrain.SampleHeight(Vector3)` |
 | Cave systems (teleports, export) | `Sons.Areas.CaveSystem`: `IsInsideExtents(Vector3)`, `DoForcedEnter`, `DoForcedExit`, `GetAreaMask`, `_areaId`; `CaveEntranceManager.get_CurrentAreaMask` |
 | Live GPS markers, Kelvin | `Sons.Gameplay.GPS.GPSLocator._activeLocators` (static `List`), `Position()`, `get_IconData()._icon`; Kelvin's tracker has the `RobbyLogo` icon |
-| Nearby creatures | `Sons.Ai.Vail.VailActorManager._instance._activeActors` (`List<VailActor>`), `get_TypeId()` / `get_ClassId()` (enum names: Cannibal and Creepy are hostile, Animal is wildlife), `IsDead()`. Kelvin (`Robby`) is left out: his GPS tracker already shows him. Friendly ones (Virginia) are companions in the app: listed with the players, selectable, trackable, and teleport targets |
+| Nearby creatures | `Sons.Ai.Vail.VailActorManager._instance._activeActors` (`List<VailActor>`), `get_TypeId()` / `get_ClassId()` (enum names: Cannibal and Creepy are hostile, Animal is wildlife), `IsDead()`. Kelvin (`Robby`) is left out: his GPS tracker already shows him. Friendly ones (Virginia) are companions in the app: listed with the players, selectable, trackable, and teleport targets. Pictures are drawn from the models (`CREATURES` in `tools/mapgen/sotf.py`) |
 | Loaded save | `Sons.Gameplay.GameSetup.GameSetupManager.GetSelectedSaveId()` (a `UInt32`, 0 for a new game until it's saved) and `GetSaveGameType()` (`SinglePlayer`, `Multiplayer` when hosting, `MultiplayerClient`; `Default` for an unsaved new game) |
 | Multiplayer session | `Sons.Multiplayer.CoopLobbyManager.GetActiveInstance()` → `CoopLobby.get_LobbyId()` (a `CSteamID`), else `GameServerManager.ServerId` on dedicated servers; the player's name from `Steamworks.SteamFriends.GetPersonaName()` |
 | Kelvin's condition and orders | `VailActor.GetRobbyCallbacks()` is his `Sons.Gameplay.Robby`: `IsAlive()`, `_injuredState`, `_activeOrder`, `_followTransform`, and the order lists in `_orderData`. Orders go through `ServerGiveOrders(OrderType, Int32, Int32, Transform)` on the host and `ClientSendOrders(OrderType, Int32, Int32)` on clients; the first number is the index in the order's list, the second the `DropLocationType` for fetching. `LocalPlayerHelpUp()` helps him up (it walks the player to him) |
@@ -244,10 +249,14 @@ Cave GA reported the player indoors and marked the cave found.
 
 ## 3D view
 
-- The closest surface tiles add path and grass detail from the terrain's detail
-  layers. Contours follow heights in metres. The optional terrain reaches zoom 7
-  (about 0.98 m per pixel). Coarser terrain tiles are reused at the overview.
-
+- The surface is the terrain's own heights, up to zoom 7 (about 0.98 m per pixel), with the
+  game's trees, rocks and buildings on it as models. What's shorter than 3 m stays painted
+  on the ground.
+- A plant's outline is in its material's `_Alpha` picture. The alpha of its colour picture is
+  how shiny it is.
+- Leaves are drawn greener than their pictures (`LEAF_TINT`): the game lights them through
+  as well as from above. Its ready-made pictures of far trees (`...CustomBillboard`) have the
+  same plain colours as the leaves, to compare with.
 - The cave and bunker models are drawn from the routing grids (`tools/mapgen/cave_model.py`,
   run by `sotf_caves.py`), not from the rock: the floors you can stand on as one smooth
   surface, a 1.4 m wall where the cave ends, the face of each step between floors, and no
@@ -263,7 +272,7 @@ Cave GA reported the player indoors and marked the cave found.
 - Walls face into the cave only. The viewer draws front faces only, so the walls between
   the camera and a passage aren't drawn and never hide it.
 - Sizes: about 22 MB for all 14 (Cave D 7.3 MB, 359k triangles). With the terrain tiles
-  they're the map's 3D pack, about 18.8 MB zipped, which the app downloads only when the
+  and the surface models they're the map's 3D pack, about 57 MB zipped, which the app downloads only when the
   player first picks 3D (`tools/mappack/publish.py`, `EXTRAS` in `mappacks.rs`).
   They're not simplified: quadric simplification moved the outlines away from the walls.
 - Some caves are still several pieces routes can't join (see "Filling the cave scans

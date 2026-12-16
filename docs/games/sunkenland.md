@@ -28,15 +28,17 @@ Fusion multiplayer, no anti-cheat. Steam app 2080690.
   `Scene/AirDropPos` (LOD 0 only), the streamed location prefabs, the terrains and their
   trees and kelp, each with its own base color texture. A renderer in a static batch
   contributes only its own submeshes, transformed by the batch root. This keeps the
-  same geometry from appearing on multiple islands. Shallow water shows the seabed
+  same geometry from appearing on multiple islands. The ground uses the game's sand,
+  vegetation and rock textures, chosen by height and slope: the terrains' splat maps are
+  shared between terrains and don't match their shapes. Shallow water shows the seabed
   and fades to deep blue with depth.
 - The map square is x -4200..1800, z -4300..1700 (6 km), on tile (3, 3) at z3; the base
-  image is 16384 px (0.37 m per pixel, native zoom z3–z9).
+  image is 32768 px (0.18 m per pixel, native zoom z3–z10).
 - Location markers use `Location.locationIcon`. The location export supplies the
   centers for 800 × 500 overhead views. Item pictures come from the inventory.
-- The optional terrain uses the depth of the visible geometry, including underwater
-  features. At zoom 7 the grid samples roughly every 1.46 m. Buildings or overhangs
-  can cover the ground, so this surface is only for display.
+- The optional 3D view's ground is the terrains alone, sampled roughly every 1.46 m at zoom
+  7. The buildings, wrecks, trees and kelp on it are the game's models; what's shorter than
+  1.2 m stays painted on the ground.
 
 ## Pins
 
@@ -71,9 +73,11 @@ companions. Pins below sea level note their depth.
 | Other players | `WorldScene.code.allPlayerDummies` (includes the local player's `PlayerCharacter.playerDummy`), `PlayerDummy.myTransform`, `get_CharacterName()` / `cache_CharacterName` |
 | Companions | `WorldScene.code.Assistants`, `Assistant.TransformPosition`, `AssistantName` (Fusion `NetworkString`) / `DefaultName` |
 | Loaded world | `Mainframe.code.get_SaveManager()`: `get_IsCurrentWorldValid()`, `get_CurrentWorldGuid()`, `get_CurrentWorldName()`; when joining, `Mainframe.code.get_WorldManager()`: `get_WorldIdentifier()`, `get_WorldName()` |
-| Nearby creatures | `WorldScene.code.AllCharactersList` (`Character`; players and companions are other classes): `myTransform`, `get_IsDead()`, `Faction.IsFriendly`. `EnemyType` only names animals, sharks, mutants and bosses; ordinary enemies are `None`, often with no `Faction`, so anything alive and not friendly counts as hostile. Only characters near the player are spawned |
+| Nearby creatures | `WorldScene.code.AllCharactersList` (`Character`; players and companions are other classes): `myTransform`, `get_IsDead()`, `Faction.IsFriendly`. `EnemyType` only names animals, sharks, mutants and bosses; ordinary enemies are `None`, often with no `Faction`, so anything alive and not friendly counts as hostile. Their names come from the prefab's (`Marauder …`, `Pirate …`), which is the same in every language. Only characters near the player are spawned |
+| Sharks, fish, turtles | `FishAIManager.Fish`: they aren't in `AllCharactersList` |
+| Boars, giant rats | None of the game's lists holds them: `Fusion.NetworkRunner.GetAllBehaviours(Type)`, the first of each class's linked list (`SimulationBehaviour.Next`). Searching the scene took 100 ms |
 | Enemy ships | `WorldScene.code.EnemyBoatComponents` (`Boat`): `TransformPosition`, `Destroied` |
-| Placed flags | `Buoy` objects (`FindObjectsOfType`, every 10 s; if the search is slow, about 57 ms in a late-game world, only when the full map opens and hourly; no list holds them): `get_IsAI()` (the game's own), `get_BuoyName()`, `transformPosition`, `M_MarkerType` |
+| Placed flags | `Buoy` objects, every 10 s and as the full map opens, from Fusion's lists like the boars: `get_IsAI()` (the game's own), `get_BuoyName()`, `transformPosition`, `M_MarkerType` |
 | Map marks | `Global.code.uiCompass.get_MapMarks()`, a Fusion `NetworkDictionary`, walked through its enumerator |
 | Multiplayer session | `Fusion.NetworkRunner.get_Instances()`: the running runner's `get_IsSinglePlayer()`, `get_IsClient()`, `get_SessionInfo().get_Name()`; the player's name from `Steamworks.SteamFriends.GetPersonaName()` |
 | Boats, helicopters | `WorldScene.code.PlayerBoatComponents` (`TransformPosition`, `DisplayName`, `Destroied`), `Global.code.HelicopterControllers` |
@@ -111,6 +115,7 @@ The agent's Mono backend (`crates/unity-runtime/src/mono.rs`) uses the embedding
 | Map marks | `GlobalData.RPC_RequestAddNewMapMark(long, MapMarkNetworkStruct)`, `RPC_RequestRemoveMapMark(long)`. Shared with the world; `UIMap.MaxMapMarksAmount` is the limit, and names are `NetworkString<_8>`. There's no ping |
 | App's marks | Keys start at `0x7A00_0000_0000_0000`, so they're left out of the marks read back, and removing a pin removes only its own |
 | Discovered places | `WorldScene.locationsList`, `Location.IsDiscovered`, every 10 s |
+| Day and time | `Mainframe.code.GlobalData`: `get_GameTime()` (the day, from 1), `get_GlobalHour()`, `get_GlobalMinute()`. The host keeps them up to date for everyone |
 | Wind | `WorldScene.Wind`, a transform: its forward is the direction. No speed exists |
 | Island details | `Location.InitLootInfo`, `ScavengedPercentageString`, `SpecialLoots`, `ScarceLootItemIDs`, `VegetationLootItemIDs`, `MineLootItemIDs`, names from `RM.TryGetItemByID`. Read when a pin opens |
 
