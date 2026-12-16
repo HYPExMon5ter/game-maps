@@ -67,8 +67,17 @@ Keep this visual terrain separate from collision, travel and resource surveying.
 On it stand the level's own models, read by `grounded2-extract/Models.cs`
 (`--models-only yes` writes just those):
 
-- What's shorter than 8 m stays painted on the ground (a blade of grass is ten metres tall
-  here), and so does what's under the ground or hangs from the Abyss's roof.
+- What's shorter than 4 m stays painted on the ground (a blade of grass is ten metres tall
+  here), and so does what's under the ground or hangs from the Abyss's roof. What's shorter
+  than 8 m is only there close up.
+- The painting is blurred where a model stands on what it shows, and as painted elsewhere.
+- Cables, roots and lily stems are `SplineMeshComponent`s: one mesh, bent along a curve.
+  Each stretch of them is its own model.
+- Some textures cover several repeats of their coordinates, with a picture for each (UDIM).
+  A mesh is split by which one its triangles are in.
+- A texture's alpha is often not how opaque it is. It's 0 all over in the park's metal, so
+  nothing may weigh colours by it. Where a gap begins is up to the material
+  (`OpacityMaskClipValue`): 0.8 for dandelion puffs, a third for most.
 - Many materials are layers of other materials mixed by masks. `LayeredPaint.cs` paints
   them per pixel, going by the shader's parameters; one colour for all of it was far off.
 - A material's `TwoSided` flag says which surfaces have a back (leaves, paper, tarps). The

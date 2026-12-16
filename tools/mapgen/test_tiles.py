@@ -26,6 +26,15 @@ class DetailTilesTest(unittest.TestCase):
             with Image.open(level / "12/12.webp") as tile:
                 self.assertGreater(tile.getpixel((128, 128))[0], 200)
 
+    def test_close_up_can_cover_more_than_the_closest_zoom(self):
+        overview = Image.new("RGB", (512, 512), (0, 120, 0))
+        detail = Image.new("RGB", (1024, 1024), (220, 0, 0))
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(write_tiles(overview, out, 3, 3, 3, detail=detail, detail_zooms=2), (3, 5))
+            for name, channel in (("3/3/3.webp", 1), ("4/6/6.webp", 0)):
+                with Image.open(Path(out) / "tiles/surface" / name) as tile:
+                    self.assertGreater(tile.getpixel((125, 55))[channel], 110)
+
     def test_native_resolution_detail_leaves_lower_zooms_alone(self):
         overview = Image.new("RGB", (512, 512), (0, 120, 0))
         detail = Image.new("RGB", overview.size, (220, 0, 0))

@@ -147,7 +147,13 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
 - `tools/mapgen/models3d.py` collects them while a generator reads the level, and runs
   `apps/overlay/scripts/pack-models.ts`, which simplifies them into levels of detail and
   writes `3d/objects.bin` and their textures, `3d/objects.webp`. That needs Bun and the app's
-  packages: run `bun install` in `apps/overlay` once before a map with models.
+  packages: run `bun install` in `apps/overlay` once before a map with models. It also reads
+  how close the map zooms from `game.json` in the output folder.
+- Two more files are for close up, and app versions before 0.12 don't know them: `3d/near.bin`
+  has the models too small to see from further away, and `3d/sharp.webp` larger pictures of
+  the textures that close views stretch the most.
+- `src/lib/cull3d.ts` picks what to draw, by how many pixels a coarser model is off.
+  `src/lib/pace3d.ts` coarsens that while the camera moves if frames take too long.
 - The ground is `3d/ground-dem` (heights) and `3d/ground` (pictures). Where a picture is
   see-through, the 3D view has a hole (`src/map/terrainHoles.ts`).
 - `3d/dem`, the height of whatever is on top, is for teleporting, the cave view and app

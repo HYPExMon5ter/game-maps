@@ -1163,6 +1163,9 @@ const MAX_PITCH = 72
 const EXAGGERATION_SLACK = 0.1
 /** Source and layer with the pictures of the bare ground. */
 const GROUND = 'ground'
+/** Pixels the 3D view is drawn in at most, as many as an ultrawide screen has: every one costs
+ * the game's graphics card time, and more of them on a small sharp screen hardly show. */
+const MOST_PIXELS = 3440 * 1440
 
 /** The 3D surface view, once it's there. */
 interface Relief {
@@ -1282,6 +1285,19 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null 
   useEffect(() => relief?.raise(), [relief])
 
   const flat = !surface || !terrain
+  useEffect(() => {
+    if (!map) return
+    const fit = () => {
+      const { clientWidth, clientHeight } = map.getContainer()
+      const most = flat ? Infinity : Math.sqrt(MOST_PIXELS / (clientWidth * clientHeight || 1))
+      // Not below the page's own: pins and names are in the same picture.
+      const ratio = Math.min(devicePixelRatio, Math.max(1, most))
+      if (ratio !== map.getPixelRatio()) map.setPixelRatio(ratio)
+    }
+    fit()
+    map.on('resize', fit)
+    return () => void map.off('resize', fit)
+  }, [map, flat])
   useEffect(() => {
     if (!map || !gameMap || !flat) return
     map.dragRotate.disable()
