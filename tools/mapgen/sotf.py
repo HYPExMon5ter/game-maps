@@ -344,13 +344,12 @@ def render(scene: Scene, water: TopDownRenderer, t: dict, size: int, bare: Image
             cut = west + margin * per_pixel, top + margin * per_pixel, block * SPAN / size, block * SUPERSAMPLE
             ground = heights.block(*cut)
             around = surface[inner, inner], ground, ocean.block(*cut, Image.BILINEAR), trails.block(*cut), open_sea(*cut), per_pixel
-            for i, (rgb, height, shade) in enumerate(pictures):
+            for picture, (rgb, height, shade) in zip((out, bare), pictures):
                 height = height[inner, inner]
                 height = np.where(np.isnan(height), ground, height)
                 color = paint(rgb[inner, inner], height, shade[inner, inner], *around)
-                by = SUPERSAMPLE * (i + 1)
-                small = color.reshape(block * SUPERSAMPLE // by, by, block * SUPERSAMPLE // by, by, 3).mean(axis=(1, 3))
-                (bare if i else out).paste(Image.fromarray(np.clip(small + 0.5, 0, 255).astype(np.uint8)), (column // (i + 1), row // (i + 1)))
+                small = color.reshape(block, SUPERSAMPLE, block, SUPERSAMPLE, 3).mean(axis=(1, 3))
+                picture.paste(Image.fromarray(np.clip(small + 0.5, 0, 255).astype(np.uint8)), (column, row))
     return out
 
 
@@ -500,12 +499,12 @@ def main():
     else:
         models = Models(SMALLEST_MODEL)
         scene = Scene(data_dir, t, models, lambda layers: models.write(layers, args.out, MAP_ID, look()))
-        bare = Image.new("RGB", (args.size // 2, args.size // 2))
+        bare = Image.new("RGB", (args.size, args.size))
     print(f"read the island in {time.time() - started:.0f} s")
     img = render(scene, water, t, 4096 if args.preview_only else args.size, bare)
     if bare is not None:
         table = water_table(t, water, mesh3d.DEM_TILE * 2 ** (DEM_MAX_ZOOM - MAP_TILE_ZOOM))
-        write_ground(bare, img, table, SEA_LEVEL, SPAN, args.out, MAP_ID, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, DEM_MAX_ZOOM)
+        write_ground(bare, img, table, SEA_LEVEL, SPAN, args.out, MAP_ID, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, DEM_MAX_ZOOM, bare_zooms=2)
     scene.release()
     water.release()
     print(f"drew it after {time.time() - started:.0f} s")
