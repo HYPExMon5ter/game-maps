@@ -15,9 +15,10 @@ Every texture covers the world square (0, 0) to (10240, 10240) metres in x and z
 game's map textures have row 0 at the north (high z) edge, with their tiles numbered
 from the south; the biome and water grids have row 0 at the south edge.
 
-The map is coloured by height (hypsometric tint), shaded with the game's relief, with
-contour lines every 20 m (every 100 m drawn stronger), so the large height differences
-read at every zoom. The Shroud is tinted purple, water blue.
+The map is coloured by height (hypsometric tint) and by region (a desert is sandy, a
+forest green), shaded with the game's relief, with contour lines every 20 m (every 100 m
+drawn stronger), so the large height differences read at every zoom. The Shroud is tinted
+purple, water blue.
 
 Biomes go to `biomes.bin` (a byte per 8 m cell, row 0 south, as generated worlds have
 it) and `biomes.json` (smoothed outlines and a label spot per biome, in world metres).
@@ -45,14 +46,19 @@ from scipy import ndimage
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
 from icons import trim_icon, write_icon_index  # noqa: E402
+from raster import upscaled  # noqa: E402
 from tiles import write_tiles, write_tiles_meta  # noqa: E402
 
 # The map's id in game.json, which the 3D index is keyed by.
 MAP_ID = "embervale"
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
 WORLD = 10240.0
-# 1.25 m per pixel: the relief is 1 m, so finer would only blur it.
-CANVAS = 8192
+# 0.625 m per pixel: the relief is 1 m, and shores, the Shroud's edge and contours are
+# outlines, which stay sharp at any scale.
+CANVAS = 16384
+BLOCK = 2048  # pixels drawn at a time
+# Rounds of `smooth_stairs`: enough for the 1 m steps of the relief at that scale.
+STAIR_STEPS = 12
 HEIGHT_STEP = 1 / 16
 # Fog zone value for "outside the world".
 OUTSIDE = 16
@@ -75,22 +81,26 @@ TINT = [
     (1600, (226, 226, 230)),
     (2200, (250, 250, 252)),
 ]
+TINT_BRIGHTNESS = 140.0  # of a middling height
 OUTSIDE_COLOR = (30, 24, 40)
 WATER_COLOR = (64, 118, 168)
 SHROUD_COLOR = (110, 60, 150)
 
 # Region names the game gives its biomes, as its English text has them. Which biome each
-# one is comes from the markers labelled with it (see `biome_names`).
-REGION_NAMES = (
-    "Springlands",
-    "Revelwood",
-    "Nomad Highlands",
-    "Kindlewastes",
-    "Albaneve Summits",
-    "Veilwater Basin",
-    "Blackmire",
-    "Cinder's Cradle",
-)
+# one is comes from the markers labelled with it (see `biome_names`). With each, what the
+# ground looks like there, mixed into the tint by height.
+REGION_COLORS = {
+    "Springlands": (126, 152, 84),
+    "Revelwood": (92, 128, 78),
+    "Nomad Highlands": (172, 152, 96),
+    "Kindlewastes": (212, 176, 118),
+    "Albaneve Summits": (222, 228, 236),
+    "Veilwater Basin": (106, 148, 124),
+    "Blackmire": (104, 108, 82),
+    "Cinder's Cradle": (134, 96, 80),
+}
+REGION_SHARE = 0.55
+REGION_SMOOTHING = 3.0  # cells the colour takes to change at a border
 # Biome outlines: smoothing (cells) and the smallest piece worth an outline (cells).
 BIOME_SMOOTHING = 1.5
 MIN_BIOME_PIECE = 400
@@ -187,11 +197,6 @@ def contour_alpha(height: np.ndarray, interval: float, width: float, slope: np.n
     return np.clip(1.0 - distance / width, 0.0, 1.0) * (slope > 0.002)
 
 
-def upsample(a: np.ndarray, size: int, order: int = 3) -> np.ndarray:
-    """A north-up grid resampled to `size` pixels, cell centres kept in place."""
-    return ndimage.zoom(a.astype(np.float32, copy=False), size / a.shape[0], order=order, mode="nearest", grid_mode=True).astype(np.float32, copy=False)
-
-
 def blend(base: np.ndarray, color, alpha: np.ndarray) -> np.ndarray:
     c = np.asarray(color, dtype=np.float32)
     a = np.asarray(alpha, dtype=np.float32)
@@ -200,36 +205,100 @@ def blend(base: np.ndarray, color, alpha: np.ndarray) -> np.ndarray:
     return base
 
 
-def render(d: dict, size: int = CANVAS) -> Image.Image:
-    """The map image, north up, `size` pixels for the world square."""
-    height = upsample(d["height"], size)
-    relief = np.asarray(Image.fromarray(d["relief"]).resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
-    fog_src = d["fog"]
-    idx = (np.arange(size, dtype=np.int64) * fog_src.shape[0]) // size
-    zone = fog_src[idx[:, None], idx[None, :], 1]
-    inside = fog_src[idx[:, None], idx[None, :], 0].astype(np.float32) / 255.0
-    outside = zone == OUTSIDE
+def region_ground(d: dict) -> np.ndarray:
+    """The ground colour of each biome cell, north up, changing softly at borders. Cells of
+    no named region take the nearest one's."""
+    biome = d["biome"]
+    names = biome_names(d["world"], biome[::-1], float(d["world"]["biomeMap"]["cell"]))
+    known = np.isin(biome, list(names))
+    if not known.any():
+        return np.full((*biome.shape, 3), TINT_BRIGHTNESS, np.float32)
+    nearest = ndimage.distance_transform_edt(~known, return_distances=False, return_indices=True)
+    palette = np.zeros((256, 3), np.float32)
+    for biome_id, name in names.items():
+        palette[biome_id] = REGION_COLORS[name]
+    return np.stack([ndimage.gaussian_filter(channel, REGION_SMOOTHING) for channel in np.moveaxis(palette[biome[tuple(nearest)]], -1, 0)], axis=-1)
 
+
+def smooth_stairs(a: np.ndarray, steps: int = STAIR_STEPS) -> np.ndarray:
+    """Straightens the pixel steps along edges without blurring across them: every line of
+    equal value is pulled tight (mean curvature flow), so a stair turns into a slope and a
+    straight edge stays as sharp as it was."""
+    a = a.astype(np.float32, copy=True)
+    for _ in range(steps):
+        p = np.pad(a, 1, mode="edge")
+        north, south, west, east = p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]
+        dx, dy = (east - west) * 0.5, (south - north) * 0.5
+        dxx, dyy = east + west - 2 * a, south + north - 2 * a
+        dxy = (p[2:, 2:] + p[:-2, :-2] - p[2:, :-2] - p[:-2, 2:]) * 0.25
+        a += 0.2 * (dxx * dy * dy - 2 * dx * dy * dxy + dyy * dx * dx) / (dx * dx + dy * dy + 1e-6)
+    return a
+
+
+def region_edge(amount: np.ndarray, threshold: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
+    """A region and its outline, from how much of each pixel's surroundings it fills: both 0
+    to 1, with an edge one pixel soft at any scale."""
+    gy, gx = np.gradient(amount)
+    distance = (amount - threshold) / (np.hypot(gx, gy) + 1e-3)
+    return np.clip(distance + 0.5, 0, 1), np.clip(2.0 - np.abs(distance), 0, 1)
+
+
+def render_block(d: dict, size: int, left: int, top: int, px: int) -> np.ndarray:
+    """`px` pixels square of the map image from (left, top), as float RGB."""
+    def read(grid, resample=Image.BICUBIC):
+        scale = grid.shape[0] / size
+        return upscaled(grid, left * scale, top * scale, px * scale, px, resample)
+
+    height = read(d["height"])
     img = tint(height)
+    # Keeps the lighter-with-height steps and moves the hue towards the region's.
+    brightness = img.mean(axis=2, keepdims=True) / TINT_BRIGHTNESS
+    ground = np.stack([read(d["regions"][..., i], Image.BILINEAR) for i in range(3)], axis=-1)
+    img += (ground * (0.45 + 0.55 * brightness) - img) * REGION_SHARE
     # The game's relief: 0.5 is flat; lighter faces the light.
-    shade = np.clip(0.55 + (relief - 0.5) * 1.9 + 0.45, 0.35, 1.45)
-    for ch in range(3):
-        img[..., ch] *= shade
-    del relief, shade
+    relief = smooth_stairs(read(d["relief"])) / 255.0
+    img *= np.clip(1.0 + (relief - 0.5) * 2.2, 0.35, 1.45)[..., None]
+    # Contours are pixels wide: the same on the ground whatever the picture's size.
+    scale = max(1.0, size / 8192)
     gy, gx = np.gradient(height)
     slope = np.hypot(gx, gy) + 1e-6
-    del gx, gy
-    img = blend(img, (40, 34, 30), 0.22 * contour_alpha(height, CONTOUR, 0.9, slope))
-    img = blend(img, (40, 34, 30), 0.45 * contour_alpha(height, INDEX_CONTOUR, 1.3, slope))
-    del slope
-    # Water cells are 8 m: softened a little so shores aren't stairs.
-    water = np.clip(upsample(ndimage.gaussian_filter(d["water"].astype(np.float32), 0.7), size, order=1), 0, 1)
-    img = blend(img, WATER_COLOR, 0.8 * np.clip((water - 0.25) * 2.0, 0, 1))
-    del water
-    shroud = (zone > 0) & (zone < OUTSIDE)
-    img = blend(img, SHROUD_COLOR, 0.35 * shroud * np.clip(inside * 1.5, 0.3, 1.0))
-    img[outside] = OUTSIDE_COLOR
-    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+    img = blend(img, (40, 34, 30), 0.22 * contour_alpha(height, CONTOUR, 0.9 * scale, slope))
+    img = blend(img, (40, 34, 30), 0.45 * contour_alpha(height, INDEX_CONTOUR, 1.3 * scale, slope))
+    # Water cells are 8 m: rounded off first, so shores aren't stairs.
+    water, shore = region_edge(read(d["shores"]), 0.4)
+    img = blend(img, WATER_COLOR, 0.82 * water)
+    img = blend(img, (30, 62, 98), 0.45 * shore * (water > 0))
+    zone = d["fog"][..., 1]
+    inside = read(d["fog"][..., 0]) / 255.0
+    shroud, rim = region_edge(smooth_stairs(read(d["shroud"])))
+    img = blend(img, SHROUD_COLOR, 0.4 * shroud * np.clip(inside * 1.5, 0.45, 1.0))
+    img = blend(img, (70, 30, 104), 0.4 * rim * (shroud > 0))
+    img[read(zone, Image.NEAREST) == OUTSIDE] = OUTSIDE_COLOR
+    return img
+
+
+def render(d: dict, size: int = CANVAS) -> Image.Image:
+    """The map image, north up, `size` pixels for the world square."""
+    zone = d["fog"][..., 1]
+    d = {
+        **d,
+        "regions": region_ground(d),
+        "shores": ndimage.gaussian_filter(d["water"].astype(np.float32), 0.7),
+        "shroud": ((zone > 0) & (zone < OUTSIDE)).astype(np.float32),
+    }
+    out = Image.new("RGB", (size, size))
+    block = min(BLOCK, size)
+    edge = STAIR_STEPS + 2  # pixels around a block that its filters look at
+    corners = [(left, top) for top in range(0, size, block) for left in range(0, size, block)]
+
+    def draw(corner):
+        img = render_block(d, size, corner[0] - edge, corner[1] - edge, block + 2 * edge)
+        return Image.fromarray(np.clip(img[edge:-edge, edge:-edge] + 0.5, 0, 255).astype(np.uint8))
+
+    with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, 8)) as pool:
+        for corner, picture in zip(corners, pool.map(draw, corners)):
+            out.paste(picture, corner)
+    return out
 
 
 def land_mask(d: dict) -> np.ndarray:
@@ -249,7 +318,7 @@ def biome_names(world: dict, biome: np.ndarray, cell: float) -> dict[int, str]:
     placements = world["placements"]
     for guid, marker in world["markerTemplates"].items():
         text = f"{marker.get('label') or ''} {marker.get('text') or ''}"
-        for name in REGION_NAMES:
+        for name in REGION_COLORS:
             if name not in text:
                 continue
             for x, _, z in placements.get(guid, []):
@@ -310,7 +379,7 @@ def write_biomes(d: dict, out: str) -> list[dict]:
     outlines = biome_outlines(biome, land, cell)
     missing = sorted(set(outlines) - set(names))
     if missing:
-        raise SystemExit(f"no region name found for biomes {missing}: check REGION_NAMES against the game's text")
+        raise SystemExit(f"no region name found for biomes {missing}: check REGION_COLORS against the game's text")
     with open(os.path.join(out, "biomes.json"), "w") as f:
         json.dump({"version": 1, "cell": cell, "biomes": {str(k): {"name": names[k], **v} for k, v in outlines.items()}}, f, separators=(",", ":"))
     return [{"id": k, "name": names[k]} for k in sorted(outlines)]
@@ -388,7 +457,7 @@ def main() -> None:
         render(d, 2048).save(os.path.join(args.out, "preview.png"))
         return
     img = render(d)
-    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y, relief=True)
+    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y)
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
     biomes = write_biomes(d, args.out)
     ground = write_ground(d, args.out)

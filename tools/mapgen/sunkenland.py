@@ -9,7 +9,7 @@ composited with the sea: seabed seen through water that darkens with depth.
 
 Usage:
     python -I tools/mapgen/sunkenland.py --game "D:/SteamLibrary/steamapps/common/Sunkenland" \
-        --out games/sunkenland [--locations world.json] [--size 16384] [--preview-only | --icons-only]
+        --out games/sunkenland [--locations world.json] [--size 32768] [--preview-only | --icons-only]
     python -I tools/mapgen/sunkenland.py --game ... --export-world world.json
 
 `--export-world` writes every point of interest in the world scene (locations, traders,
@@ -30,6 +30,7 @@ import os
 import re
 import sys
 import time
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
@@ -38,8 +39,10 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
 import tiles  # noqa: E402
-from icons import trim_icon, write_icon_index  # noqa: E402
-from topdown import TEX_SIZE, TopDownRenderer  # noqa: E402
+from icons import trim_icon, write_creature_icons, write_icon_index  # noqa: E402
+from models3d import Models, write_ground  # noqa: E402
+from portraits import BUST, WHOLE, View, portrait  # noqa: E402
+from topdown import SHADOW_REACH, TopDownRenderer  # noqa: E402
 from unity_world import (  # noqa: E402
     Assets,
     Hierarchy,
@@ -101,17 +104,66 @@ ITEM_TEXTURES = {
     "Food Container": "food-garbage", "Wooden Chest": "supply-crate-wood",
 }
 
-TERRAIN_STEP = 1  # heightmap samples per terrain mesh vertex
 CHUNK = 2048  # output pixels per GPU render
+TEXTURE_SIZE = 512  # many textures are sheets shared by a whole set of buildings
 
 # Terrain colors (sRGB), curated for readability at map scale.
 SEABED = np.array([194, 178, 140], dtype=np.float32)
 SAND = np.array([214, 196, 150], dtype=np.float32)
 GREEN = np.array([92, 112, 62], dtype=np.float32)
 ROCK = np.array([118, 112, 104], dtype=np.float32)
+# Each ground's colour, and part of the name of the game's texture that gives it its grain.
+GROUND = ((SEABED, "sand"), (SAND, "sand"), (GREEN, "heather"), (ROCK, "rock"))
+GROUND_REPEAT = 5.0  # metres a ground texture spans
 DEEP_WATER = np.array([22, 58, 92], dtype=np.float32)
 SHALLOW_WATER = np.array([48, 150, 160], dtype=np.float32)
 EMPTY_DEPTH = 300.0  # treated as open ocean where nothing was drawn
+DEEPEST = 70.0  # metres down to the deepest colour of the water
+CLEAR = 10.0  # metres of water that leave about a third of what's under it to see
+UNDER_WATER = 0.85  # the most that's ever seen through it
+
+MAP_ID = "world"
+SMALLEST_MODEL = 1.2  # metres; what's smaller stays painted on the 3D view's ground
+
+
+# The prefab that shows each creature the agent reports (`provider/sunkenland/creatures.rs`).
+CREATURES = {
+    "Marauder": "Marauder Crossbow_2_1",
+    "Pirate": "Pirate5 Variant Crossbow",
+    "Slaver": "Slaver5 Variant Iron Sword",
+    "Hunter": "Hunter4 Variant SMG",
+    "Warhead": "Warheads1 Variant LW59",
+    "Atomic Clan": "Atomic Clan 3 Variant STG44",
+    "Salvation Clan": "Salvation Clan1 Machete_4_1",
+    "New Atlantis": "New Atlantis3 Variant LW59",
+    "Oceanic": "Oceanic1 Crossbow",
+    "Settler": "Settler21 Variant",
+    "Zion": "Zion Civ1",
+    "Mutant": "Mutant Male",
+    "Strong mutant": "Strong Mutant Iron Spear",
+    "Halloween monster": "Halloween_Monster Melee",
+    "PirateKing": "Boss",
+    "SlaveOwner": "Boss 1",
+    "Warlord": "Boss 2",
+    "Boar": "Boar",
+    "Giant rat": "Giant Rat",
+    "Shark": "Shark",
+    "Hammerhead shark": "Shark Hammerhead",
+    "Sea snake": "Seasnake",
+    "Marlin": "Marlin",
+    "Turtle": "Turtle",
+    # Companions.
+    "Freya": "Freya",
+    "Leia": "Leia",
+    "Ronan": "Ronan",
+}
+# Pins show these too (`tools/pins/sunkenland.py`).
+PIN_CREATURES = ("Tigerfish",)
+CREATURE_VIEWS = {name: WHOLE for name in ("Boar", "Giant Rat", "Shark", "Shark Hammerhead", "Marlin", "Turtle", "Tigerfish")} | {
+    "Seasnake": View(yaw=55.0, front=0.5),
+    "Halloween_Monster Melee": View(yaw=25.0, pitch=4.0, top=0.35),
+}
+CREATURE_FILE = "resources.assets"
 
 
 @functools.cache
@@ -132,17 +184,19 @@ def load_assets(game: str) -> tuple[Assets, str]:
 
 
 class Collector:
-    """Turns renderers into GPU geometry, caching meshes, materials and textures."""
+    """Turns renderers into GPU geometry, caching meshes, materials and textures. What's big
+    enough to stand in the 3D view goes to `models` too."""
 
-    def __init__(self, assets: Assets, renderer: TopDownRenderer):
-        self.assets, self.r = assets, renderer
+    def __init__(self, assets: Assets, renderer: TopDownRenderer, models: Models | None = None):
+        self.assets, self.r, self.models = assets, renderer, models
         self.meshes: dict = {}
         self.materials: dict = {}
+        self.parts: dict = {}
         self.triangles = 0
 
     def material(self, ref):
         if ref is None:
-            return (-1, (0.55, 0.55, 0.55, 1.0), None, (1.0, 1.0, 0.0, 0.0))
+            return (-1, (0.55, 0.55, 0.55, 1.0), None, (1.0, 1.0, 0.0, 0.0), False)
         if ref not in self.materials:
             m = read_material(self.assets, ref)
             if m.transparent:
@@ -150,8 +204,8 @@ class Collector:
             else:
                 layer = -1
                 if m.texture:
-                    layer = self.r.texture_layer(m.texture, read_texture_rgba(self.assets, m.texture, TEX_SIZE))
-                self.materials[ref] = (layer, m.color, m.alpha_clip, m.tiling)
+                    layer = self.r.texture_layer(m.texture, read_texture_rgba(self.assets, m.texture, self.r.tex_size))
+                self.materials[ref] = (layer, m.color, m.alpha_clip, m.tiling, not m.two_sided)
         return self.materials[ref]
 
     def add(self, renderers):
@@ -165,15 +219,31 @@ class Collector:
             md = self.meshes[rd.mesh]
             if md is None:
                 continue
-            pos, parts = rd.geometry(md)
-            for i, tri in enumerate(parts):
-                mat = self.material(rd.materials[min(i, len(rd.materials) - 1)] if rd.materials else None)
-                if mat is None or not len(tri):
-                    continue
-                layer, tint, clip, (sx, sy, ox, oy) = mat
+            key = (rd.mesh, rd.parts.start, rd.parts.stop, tuple(rd.materials))
+            if key not in self.parts:
+                self.parts[key] = self.drawn(md, rd)
+            parts, low, high = self.parts[key]
+            if not parts:
+                continue
+            pos, _ = rd.geometry(md)
+            matrix = np.asarray(rd.matrix, np.float32)[None, :3]
+            stands = self.models is not None and bool(self.models.standing(low, high, matrix)[0])
+            for tri, (layer, tint, clip, (sx, sy, ox, oy), _) in parts:
                 uv = md.uv * np.array([sx, sy], np.float32) + np.array([ox, oy], np.float32) if md.uv is not None else None
-                self.r.add(pos, uv, tri, layer, tint, clip)
+                self.r.add(pos, uv, tri, layer, tint, clip, stands)
                 self.triangles += len(tri)
+            if stands:
+                self.models.add(key, matrix, lambda md=md, parts=parts: (md.positions, md.uv, [(tri, self.models.material(*mat)) for tri, mat in parts]))
+
+    def drawn(self, md, rd):
+        """The triangles and material of each part of a mesh that shows, and their bounds."""
+        parts = []
+        for i, tri in enumerate(md.submeshes[rd.parts]):
+            mat = self.material(rd.materials[min(i, len(rd.materials) - 1)] if rd.materials else None)
+            if mat is not None and len(tri):
+                parts.append((tri, mat))
+        used = md.positions[np.unique(np.concatenate([tri.reshape(-1) for tri, _ in parts]))] if parts else np.zeros((1, 3))
+        return parts, used.min(axis=0), used.max(axis=0)
 
 
 def find_path(h: Hierarchy, path: str) -> int | None:
@@ -210,21 +280,32 @@ def location_visuals(assets: Assets, scene: Hierarchy, visuals_key: str, catalog
     return out, prefabs
 
 
-def terrain_color(height: np.ndarray, cell: float, sea: float) -> np.ndarray:
-    """RGBA color map (row 0 = south) from height above the sea and slope: seabed and
-    beach sand, vegetation inland, rock on steep slopes. The terrains' splat maps are
-    shared between terrains and don't match their shapes, so they aren't used."""
+def ground_weights(height: np.ndarray, cell: float, sea: float) -> np.ndarray:
+    """How much of each `GROUND` a terrain shows, uint8 [1, n, n, 4] (row 0 = south), from
+    height above the sea and slope: seabed and beach sand, vegetation inland, rock on steep
+    slopes. The terrains' splat maps are shared between terrains and don't match their
+    shapes, so they aren't used."""
     gz, gx = np.gradient(height, cell)
-    slope = np.clip((np.hypot(gx, gz) - 0.45) / 0.5, 0, 1)[..., None]
-    above = (height - sea)[..., None]
-    beach = np.clip(1 - (above - 1.5) / 2.5, 0, 1)
-    color = GREEN * (1 - beach) + SAND * beach
-    color = color * (1 - slope) + ROCK * slope
-    color = np.where(above < 0, SEABED, color)
-    out = np.empty(height.shape + (4,), np.uint8)
-    out[..., :3] = np.clip(color, 0, 255)
-    out[..., 3] = 255
-    return out
+    rock = np.clip((np.hypot(gx, gz) - 0.45) / 0.5, 0, 1)
+    above = height - sea
+    dry = np.clip(above / 0.5, 0, 1)
+    green = np.clip((above - 1.5) / 2.5, 0, 1)
+    shares = np.stack([1 - dry, dry - green, green, np.zeros_like(rock)], -1) * (1 - rock[..., None])
+    shares[..., 3] = rock
+    return np.round(shares * 255).astype(np.uint8)[None]
+
+
+def ground_textures(assets: Assets, owner: str, layers: list) -> tuple[np.ndarray, np.ndarray]:
+    """The game's textures for `GROUND`, uint8 [4, side, side, 3], and what turns each one's
+    average into its map colour. Without the texture looked for, the first one lends its grain."""
+    found = []
+    for ref in layers:
+        (file, _), layer = assets.deref(owner, ref)
+        texture = assets.resolve(file, layer["m_DiffuseTexture"])
+        found.append((assets.obj(texture).peek_name().lower(), texture))
+    textures = [read_texture_rgba(assets, next((t for name, t in found if part in name), found[0][1]), TEXTURE_SIZE)[..., :3] for _, part in GROUND]
+    tones = [color / np.maximum(t.reshape(-1, 3).mean(axis=0), 1) for (color, _), t in zip(GROUND, textures)]
+    return np.stack(textures), np.stack(tones)
 
 
 def add_terrains(assets: Assets, scene: Hierarchy, collector: Collector, renderer: TopDownRenderer, sea: float) -> int:
@@ -237,19 +318,12 @@ def add_terrains(assets: Assets, scene: Hierarchy, collector: Collector, rendere
         hm = td["m_Heightmap"]
         res, scale = hm["m_Resolution"], hm["m_Scale"]
         origin = scene.world(tid)[:3, 3]
-        full = origin[1] + np.asarray(hm["m_Heights"], dtype=np.float32).reshape(res, res) / UNITY_MAX_HEIGHT * scale["y"]
-        heights = full[::TERRAIN_STEP, ::TERRAIN_STEP]
-        n = heights.shape[0]
-        size_x, size_z = (res - 1) * scale["x"], (res - 1) * scale["z"]
-        gz, gx = np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 1, n), indexing="ij")
-        pos = np.stack([origin[0] + gx * size_x, heights, origin[2] + gz * size_z], -1).reshape(-1, 3).astype(np.float32)
-        uv = np.stack([gx, gz], -1).reshape(-1, 2).astype(np.float32)
-        i = np.arange(n * n, dtype=np.uint32).reshape(n, n)
-        a, b, c, d = i[:-1, :-1], i[:-1, 1:], i[1:, :-1], i[1:, 1:]
-        tris = np.concatenate([np.stack([a, c, b], -1).reshape(-1, 3), np.stack([b, c, d], -1).reshape(-1, 3)])
-        renderer.add_textured(pos, uv, tris, terrain_color(full, scale["x"], sea))
+        heights = origin[1] + np.asarray(hm["m_Heights"], dtype=np.float32).reshape(res, res) / UNITY_MAX_HEIGHT * scale["y"]
+        cell = scale["x"]
+        textures, tones = ground_textures(assets, owner, td["m_SplatDatabase"]["m_TerrainLayers"])
+        renderer.add_ground(heights, (origin[0], origin[2]), cell, ground_weights(heights, cell, sea), textures, tones, GROUND_REPEAT)
         count += 1
-        add_trees(assets, owner, td, origin, (size_x, scale["y"], size_z), collector)
+        add_trees(assets, owner, td, origin, ((res - 1) * cell, scale["y"], (res - 1) * scale["z"]), collector)
     return count
 
 
@@ -293,15 +367,23 @@ def sea_level(assets: Assets, scene: Hierarchy) -> float:
     raise RuntimeError("WorldScene.oceanObject not found")
 
 
-def build_scene(game: str) -> tuple[TopDownRenderer, float]:
+def look(sea: float) -> dict:
+    """How the 3D view colours the models, so they match `composite`."""
+    return {"gain": 1.2, "gamma": 0.8, "water": {"level": sea, "shallow": SHALLOW_WATER.tolist(), "deep": DEEP_WATER.tolist(), "deepest": DEEPEST, "clear": CLEAR, "most": UNDER_WATER}}
+
+
+def build_scene(game: str, out: str | None = None) -> tuple[TopDownRenderer, float]:
+    """The whole world on the GPU, and the sea's height. With `out`, the 3D view's models
+    are written there on the way."""
     t0 = time.time()
     assets, visuals_key = load_assets(game)
     print(f"loaded game files in {time.time() - t0:.0f} s")
     scene = Hierarchy(assets, SCENE)
     sea = sea_level(assets, scene)
     print(f"sea level: y = {sea:.2f}")
-    renderer = TopDownRenderer(height_range=(-600.0, 600.0))
-    collector = Collector(assets, renderer)
+    renderer = TopDownRenderer(height_range=(-600.0, 600.0), tex_size=TEXTURE_SIZE)
+    models = Models(SMALLEST_MODEL) if out else None
+    collector = Collector(assets, renderer, models)
 
     for path in WORLD_ROOTS:
         tid = find_path(scene, path)
@@ -321,6 +403,9 @@ def build_scene(game: str) -> tuple[TopDownRenderer, float]:
 
     terrains = add_terrains(assets, scene, collector, renderer, sea)
     print(f"+ {terrains} terrains and their trees: {collector.triangles:,} triangles, {len(renderer.layers)} textures")
+    if models is not None:
+        models.write(renderer.layers, out, MAP_ID, look(sea))
+        print(f"packed the 3D view's models in {time.time() - t0:.0f} s")
     renderer.build()
     print(f"built GPU scene in {time.time() - t0:.0f} s")
     return renderer, sea
@@ -329,19 +414,24 @@ def build_scene(game: str) -> tuple[TopDownRenderer, float]:
 _GAMMA_LUT = (np.clip((np.arange(256, dtype=np.float32) / 255.0) ** 0.8 * 1.12, 0.0, 1.0) * 255.0).astype(np.float32)
 
 
-def composite(rgb: np.ndarray, h: np.ndarray, sea: float) -> np.ndarray:
+def composite(rgb: np.ndarray, h: np.ndarray, sea: float, shade: np.ndarray | None = None) -> np.ndarray:
     """Sea over the rendered world: the seabed shows through shallow water and fades
-    into deep blue with depth; a light rim marks the shoreline."""
+    into deep blue with depth; a light rim marks the shoreline. `shade` is the world's light
+    (`TopDownRenderer.shade`)."""
     h = np.where(np.isnan(h), sea - EMPTY_DEPTH, h)
     lit = _GAMMA_LUT[rgb]
+    if shade is not None:
+        sun, sky = shade[..., 0] / np.float32(255), shade[..., 1] / np.float32(255)
+        lit *= ((0.6 + 0.4 * sun) * (0.5 + 0.5 * sky) * 1.1)[..., None]
     depth = np.clip(sea - h, 0, None)[..., None]
-    water = SHALLOW_WATER + (DEEP_WATER - SHALLOW_WATER) * np.clip(depth / 70.0, 0, 1)
-    visible = np.exp(-depth / 10.0)
-    under = lit * visible * 0.85 + water * (1 - visible * 0.85)
+    water = SHALLOW_WATER + (DEEP_WATER - SHALLOW_WATER) * np.clip(depth / DEEPEST, 0, 1)
+    visible = np.exp(-depth / CLEAR) * UNDER_WATER
+    under = lit * visible + water * (1 - visible)
     wet = (h < sea)[..., None]
     out = np.where(wet, under, lit)
-    rim = ((depth[..., 0] > 0) & (depth[..., 0] < 0.6))[..., None]
-    out = np.where(rim, out * 0.6 + 255 * 0.4, out)
+    # Fading out with depth keeps it a line along the shore instead of a patch over a sandbank.
+    rim = np.where(depth > 0, 0.45 * np.clip(1 - depth / 0.7, 0, 1) ** 2, 0)
+    out += (255 - out) * rim
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
@@ -358,25 +448,50 @@ def elevation_samples(h: np.ndarray, side: int) -> np.ndarray:
     return np.divide(total, count, out=np.full_like(total, np.nan), where=count > 0)
 
 
+class Bare(NamedTuple):
+    """The ground with nothing on it, for the 3D view."""
+
+    image: Image.Image  # at half the map's size
+    heights: np.ndarray
+
+
 def render_map(renderer: TopDownRenderer, sea: float, size: int, supersample: int, *,
-               elevation: np.ndarray | None = None) -> Image.Image:
-    image = np.empty((size, size, 3), np.uint8)
-    mpp = SPAN / size
+               elevation: np.ndarray | None = None, bare: Bare | None = None) -> Image.Image:
+    """The map, `size` pixels a side. Fills in `elevation`, the heights of its topmost
+    surface, and `bare` on the way."""
+    image = Image.new("RGB", (size, size))
     chunk = min(CHUNK, size)
-    max_north = MIN_NORTH + SPAN
+    inner = chunk * supersample
+    mpp = SPAN / size / supersample
+    # What stands just outside a chunk still casts its shadow into it.
+    margin = math.ceil(SHADOW_REACH / mpp)
+    px = inner + 2 * margin
+    crop = slice(margin, margin + inner)
     block = elevation.shape[0] * chunk // size if elevation is not None else 0
     for cy in range(size // chunk):
         for cx in range(size // chunk):
-            px = chunk * supersample
-            rgb, h = renderer.render(MIN_EAST + cx * chunk * mpp, max_north - (cy + 1) * chunk * mpp, chunk * mpp, chunk * mpp, px, px)
+            west = MIN_EAST + (cx * inner - margin) * mpp
+            south = MIN_NORTH + SPAN - ((cy + 1) * inner + margin) * mpp
+            view = west, south, px * mpp, px * mpp, px, px
+            ground = renderer.render(*view, bare=True) if bare is not None else None
+            rgb, h = renderer.render(*view)
+            shade = renderer.shade()[crop, crop]
+            here = slice(cy * block, (cy + 1) * block), slice(cx * block, (cx + 1) * block)
+            if bare is not None:
+                ground_shade = renderer.shade(ground[1])[crop, crop]
+                ground_rgb, ground_h = ground[0][crop, crop], ground[1][crop, crop]
+                picture = Image.fromarray(composite(ground_rgb, ground_h, sea, ground_shade))
+                bare.image.paste(picture.resize((chunk // 2, chunk // 2), Image.BOX), (cx * chunk // 2, cy * chunk // 2))
+                bare.heights[here] = elevation_samples(ground_h, block)
+            rgb, h = rgb[crop, crop], h[crop, crop]
             if elevation is not None:
-                elevation[cy * block:(cy + 1) * block, cx * block:(cx + 1) * block] = elevation_samples(h, block)
-            tile = composite(rgb, h, sea)
+                elevation[here] = elevation_samples(h, block)
+            tile = Image.fromarray(composite(rgb, h, sea, shade))
             if supersample > 1:
-                tile = np.asarray(Image.fromarray(tile).resize((chunk, chunk), Image.LANCZOS))
-            image[cy * chunk : (cy + 1) * chunk, cx * chunk : (cx + 1) * chunk] = tile
+                tile = tile.resize((chunk, chunk), Image.LANCZOS)
+            image.paste(tile, (cx * chunk, cy * chunk))
         print(f"  rendered row {cy + 1}/{size // chunk}")
-    return Image.fromarray(image)
+    return image
 
 
 # The map locator is always the camera target. Match the field of view to the
@@ -389,13 +504,13 @@ VIEW_WIDTH = {
     "Small Rock Island": 134, "The Castaway Island": 150, "Bridge Trading Post": 164,
     "Big Bucket Fortress": 200, "Green Isle": 184, "The Eden Isle": 192,
     "The Cliffton Outpost": 190, "Zion Atoll": 224, "Machine Factory": 188,
-    "Amuzement Park": 224, "The Mansion": 128, "ShipGraveyard": 246,
-    "Neptune": 214, "Apartments": 210, "Airport": 236,
+    "Amuzement Park": 300, "The Mansion": 128, "ShipGraveyard": 246,
+    "Neptune": 214, "Apartments": 230, "Airport": 340, "Refinery": 250,
     "Radio Island": 276, "Loner Base": 282, "Metal Mine": 282,
     "Halloween Island": 284, "Dreadville": 292, "Warehouse": 310, "Military Port": 322,
-    "Prison Island": 326, "Power Plant": 330, "The Ruins Island": 360,
+    "Prison Island": 326, "Power Plant": 370, "The Ruins Island": 360,
     "Rolling Stone Fortress": 394, "Abandoned Town": 396,
-    "Underground Fortress": 675, "Winding Mountain Fortress": 636,
+    "Underground Fortress": 760, "Winding Mountain Fortress": 800,
 }
 
 
@@ -589,7 +704,8 @@ def export_world(game: str) -> dict:
 
 
 def export_icons(game: str, out_dir: str) -> int:
-    """Exports location map icons and the game's UI glyphs as PNGs, plus an index."""
+    """Exports location map icons, the game's UI glyphs and its creatures' portraits as PNGs,
+    plus an index."""
     assets, _ = load_assets(game)
     scene = Hierarchy(assets, SCENE)
     wanted: dict = {}
@@ -628,6 +744,11 @@ def export_icons(game: str, out_dir: str) -> int:
             icon.thumbnail((128, 128), Image.LANCZOS)
             icon.save(os.path.join(icons_dir, f"item-{slug}.png"))
             count += 1
+    prefabs = Hierarchy(assets, CREATURE_FILE)
+    by_name = {prefabs.nodes[tid].name: tid for tid in prefabs.roots()}
+    pictures = {prefab.replace(" ", "-"): portrait(assets, prefabs, by_name[prefab], CREATURE_VIEWS.get(prefab, BUST)) for prefab in (*CREATURES.values(), *PIN_CREATURES)}
+    write_creature_icons(out_dir, pictures, {name: prefab.replace(" ", "-") for name, prefab in CREATURES.items()})
+    count += len(pictures)
     write_icon_index(icons_dir)
     return count
 
@@ -636,7 +757,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--game", required=True, help="Sunkenland install directory")
     ap.add_argument("--out", help="games/sunkenland directory (not needed for --export-world)")
-    ap.add_argument("--size", type=int, default=16384, help="base image size in pixels (power of two)")
+    ap.add_argument("--size", type=int, default=32768, help="base image size in pixels (power of two)")
     ap.add_argument("--supersample", type=int, default=2)
     ap.add_argument("--preview-only", action="store_true")
     ap.add_argument("--icons-only", action="store_true", help="only export icons")
@@ -657,7 +778,8 @@ def main():
     if args.icons_only:
         return
 
-    renderer, sea = build_scene(args.game)
+    os.makedirs(args.out, exist_ok=True)
+    renderer, sea = build_scene(args.game, None if args.preview_only else args.out)
     size = 2048 if args.preview_only else args.size
     try:
         if args.locations and not args.preview_only:
@@ -666,20 +788,22 @@ def main():
             print(f"rendered {render_locations(renderer, sea, entries, args.out)} location previews")
         dem_size = min(size, 4096)
         elevation = None if args.preview_only else np.full((dem_size, dem_size), np.nan, dtype=np.float32)
-        img = render_map(renderer, sea, size, args.supersample, elevation=elevation)
+        bare = None if args.preview_only else Bare(Image.new("RGB", (size // 2, size // 2)), np.full_like(elevation, np.nan))
+        img = render_map(renderer, sea, size, args.supersample, elevation=elevation, bare=bare)
     finally:
         renderer.release()
-    os.makedirs(args.out, exist_ok=True)
     img.resize((1024, 1024), Image.LANCZOS).save(os.path.join(args.out, "preview.png"))
     if args.preview_only:
         print("wrote preview.png")
         return
     # Open ocean beyond the rendered world slopes down to the deepest seabed.
-    mesh3d.fill_margins(elevation, SPAN / dem_size, float(np.nanmin(elevation)))
+    floor = float(np.nanmin(elevation))
     max_zoom = MAP_TILE_ZOOM + (dem_size // mesh3d.DEM_TILE).bit_length() - 1
+    write_ground(bare.image, img, bare.heights, floor, SPAN, args.out, MAP_ID, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, max_zoom)
+    mesh3d.fill_margins(elevation, SPAN / dem_size, floor)
     terrain = mesh3d.write_terrain(elevation, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, max_zoom)
-    mesh3d.update_index(args.out, "world", terrain=terrain)
-    lo, hi = tiles.write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, relief=True)
+    mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
+    lo, hi = tiles.write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y)
     tiles.write_tiles_meta(args.out, {"surface": (lo, hi)}, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y)
     print(f"wrote tiles z{lo}..{hi}")
 

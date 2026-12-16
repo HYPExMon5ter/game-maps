@@ -43,11 +43,11 @@ class PlacePictures(unittest.TestCase):
             for asset in ("icons/T_UI_MapMarker_Lab.png", "previews/POI_Lab.webp"):
                 (source / asset).parent.mkdir()
                 (source / asset).write_bytes(b"test")
-            grounded2.copy_art(out.pins, str(source), str(pack))
+            grounded2.copy_art(grounded2.pin_pack(out.pins, data), {}, str(source), str(pack))
             self.assertEqual([p.name for p in (pack / "previews").iterdir()], ["POI_Lab.webp"])
             self.assertEqual(json.loads((pack / "icons/game/index.json").read_text()), ["T_UI_MapMarker_Lab"])
             with self.assertRaises(ValueError):
-                grounded2.copy_art([{"photo": "../escape"}], str(source), str(pack))
+                grounded2.copy_art({"pins": [{"photo": "../escape"}]}, {}, str(source), str(pack))
 
 
 class Coordinates(unittest.TestCase):
@@ -108,6 +108,44 @@ class Export(unittest.TestCase):
             lod("CreatureLODActor", x=90, name_id="3"),
         ], characters)
         self.assertEqual([(p["category"], p["name"]) for p in pins], [("boss", "Papa Toe Biter")])
+
+    def test_milk_molars_are_of_the_kind_that_spawns_there(self):
+        data = {
+            "items": ITEMS, "characters": {},
+            # Unreal centimeters: X forward, Y right, Z up.
+            "molars": {"Personal": [[0, 0, 0]], "Party": [[0, 1000, 0]], "Buggies": [[0, 2000, 0]]},
+            "molarIcons": {"Party": "T_UI_MapMarker_MilkMolar_Gold"},
+        }
+        pins = grounded2.Pins()
+        grounded2.add_export(pins, data, [
+            # The export may tell the kinds apart, or know them all as the first one.
+            lod("HarvestNodeLODActor", x=0.2, lite="LD_Milk_Nugget_Personal"),
+            lod("HarvestNodeLODActor", x=10.5, y=-2.0, lite="LD_Milk_Nugget_Personal"),
+            lod("HarvestNodeLODActor", x=20.0, lite="LD_Milk_Nugget_Buggies"),
+            lod("HarvestNodeLODActor", x=900.0, lite="LD_Milk_Nugget_Personal"),
+        ])
+        self.assertEqual([p["name"] for p in pins.pins], ["Milk Molar", "Mega Milk Molar", "Moldy Milk Molar", "Milk Molar"])
+        self.assertEqual(pins.pins[1]["icon"], "game:T_UI_MapMarker_MilkMolar_Gold")
+        # What players marked as found goes by the id it had under its first name.
+        self.assertEqual(pins.pins[1]["id"], grounded2.pin_id("milk", "Milk Nugget", pins.pins[1]["position"]))
+
+    def test_bosses_and_creatures_show_their_bestiary_card(self):
+        data = {"items": ITEMS, "characters": {"1": "Papa Toe Biter"}, "creatureIcons": {"1": "card-Papa", "7": "card-Aphid"}}
+        pins = grounded2.Pins()
+        grounded2.add_export(pins, data, [lod("CreatureLODActor", name_id="1")])
+        self.assertEqual(pins.pins[0]["icon"], "game:card-Papa")
+        with TemporaryDirectory() as root:
+            source, out = Path(root) / "source", Path(root) / "out"
+            (source / "icons").mkdir(parents=True)
+            for card in ("card-Papa", "card-Aphid"):
+                (source / "icons" / f"{card}.png").write_bytes(b"png")
+            grounded2.copy_art({"pins": []}, data["creatureIcons"], str(source), str(out))
+            self.assertEqual(json.loads((out / "icons" / "creatures.json").read_text()), {"1": "game:card-Papa", "7": "game:card-Aphid"})
+            self.assertTrue((out / "icons" / "game" / "card-Aphid.png").is_file())
+
+    def test_players_show_their_characters_portrait(self):
+        art = {"flags": {"PlayerWaypoint": ["T_UI_PlayerIcon_Max", "T_UI_PlayerIcon_Willow", None]}, "colors": []}
+        self.assertEqual(grounded2.pin_pack([], {"markerArt": art})["playerIcons"], {"Max": "game:T_UI_PlayerIcon_Max", "Willow": "game:T_UI_PlayerIcon_Willow"})
 
     def test_the_same_object_from_two_exports_is_one_pin(self):
         pins = self.build([lod("ScienceCollectableLODActor", x=1.0), lod("ScienceCollectableLODActor", x=1.1)])

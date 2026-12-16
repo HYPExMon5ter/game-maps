@@ -30,7 +30,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
-from sotf import MAP_TILE_X, MAP_TILE_Y, MAP_TILE_ZOOM, TERRAIN_ORIGIN, load_terrain  # noqa: E402
+from sotf import DEM_MAX_ZOOM, MAP_ID, MAP_TILE_X, MAP_TILE_Y, MAP_TILE_ZOOM, TERRAIN_ORIGIN, load_terrain  # noqa: E402
 from unity_world import Assets, Hierarchy, bundle_files, read_mesh  # noqa: E402
 
 # Static environment collision.
@@ -45,9 +45,6 @@ WATER_LAYER = 4
 LOWER_LOD = re.compile(r"LOD[1-9]")
 # Triangles facing up at least this much are the surface (not a lake's sides).
 SURFACE_NORMAL_Y = 0.7
-# Keep the 4097 native elevation samples across the island for close views.
-# The smaller levels are identical at the overview and intermediate zooms.
-DEM_MAX_ZOOM = MAP_TILE_ZOOM + 4
 # The water volumes: where the player swims (trigger colliders on the Water layer). Lava
 # pools are on that layer too.
 WATER_VOLUME = re.compile(r"^(_Lake\w*Zone_|WaterZone|SwimVolume)")
@@ -390,7 +387,7 @@ def main():
 
     if not args.skip_terrain:
         terrain = write_terrain(terrain_data, args.out)
-        mesh3d.update_index(args.out, "surface", terrain=terrain)
+        mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
         print(f"terrain tiles z{terrain['minNativeZoom']}..{terrain['maxNativeZoom']}")
     print(f"done in {time.time() - t0:.0f}s")
 

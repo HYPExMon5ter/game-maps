@@ -3,7 +3,8 @@
 Two sources, both from the user's own game:
 
 - `data.json` from `tools/mapgen/grounded2-extract`: points of interest and landmark
-  actors placed in the level, harvestable foliage, loot tables, inventory icons and names.
+  actors placed in the level, harvestable foliage, loot tables, names, and the game's own
+  inventory icons, map symbols and creature cards.
 - A world export from the overlay app (Settings -> Advanced -> Export world data) taken in
   a new game: Grounded 2 keeps every item, science pickup, cache and creature of the whole
   world as light "LOD actors" from the start, so one export lists them all.
@@ -19,6 +20,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -50,9 +52,22 @@ LOD_KINDS = {
     "ColorCollectibleLODActor": ("paint", "Paint"),
 }
 
+# The map's legend entry with the symbol of each category.
+LEGEND = {
+    "milk": "CollectibleUpgrade",
+    "paint": "CollectibleColor",
+    "orc": "OrcReceiver",
+}
+
+# Every Milk Molar's lite data is (a kind of) this one.
+MOLAR = "LD_Milk_Nugget"
+# By kind of spawn: each player finds their own, the party shares one, or it's for buggies.
+MOLARS = {"Personal": "Milk Molar", "Party": "Mega Milk Molar", "Buggies": "Moldy Milk Molar"}
+# How far (meters) a molar may have moved from its spawn: they fall to the ground.
+MOLAR_REACH = 5.0
+
 # Lite data (what a LOD actor stands for) worth a pin of its own.
 LITE_KINDS = {
-    "LD_Milk_Nugget_Personal": ("milk", "Milk Nugget"),
     "LD_World_BASE_Buried_Item": ("dig", "Buried Item"),
     "LD_BASE_OminentDeadBody": ("body", "Ominent Scientist"),
     "LD_LootBag": ("cache", "Loot Bag"),
@@ -118,7 +133,8 @@ class Pins:
         # Spatial grid by (category, name, cell_x, cell_z) for O(1) duplicate checks.
         self.grid: dict[tuple[str, str, int, int], list[dict]] = {}
 
-    def add(self, category: str, name: str, pos: dict, **extra) -> None:
+    def add(self, category: str, name: str, pos: dict, known_as: str | None = None, **extra) -> None:
+        """`known_as`: the name the pin's id was made from before it had this one."""
         gx = int(pos["x"] // DUPLICATE_RADIUS)
         gz = int(pos["z"] // DUPLICATE_RADIUS)
         for dx in (-1, 0, 1):
@@ -130,7 +146,7 @@ class Pins:
         # Ids are by the meter, duplicates by the half meter: two of a kind within a meter
         # of each other are two pins, and each needs an id of its own (found state and
         # selection go by it). The first keeps the plain id, so marks made on it stand.
-        base = pin_id(category, name, pos)
+        base = pin_id(category, known_as or name, pos)
         unique, n = base, 2
         while unique in self.ids:
             unique = f"{base}#{n}"
@@ -192,10 +208,19 @@ def add_level(pins: Pins, data: dict) -> None:
             pins.add(category, name, to_agent(actor["x"], actor["y"], actor["z"]))
 
 
+def molar_kind(spawns: list[tuple[str, dict]], pos: dict) -> str:
+    """Which kind of Milk Molar is at `pos`: that of the spawn it came from."""
+    def distance(at: dict) -> float:
+        return math.dist((at["x"], at["y"], at["z"]), (pos["x"], pos["y"], pos["z"]))
+    kind, at = min(spawns, key=lambda s: distance(s[1]), default=("Personal", pos))
+    return kind if distance(at) <= MOLAR_REACH else "Personal"
+
+
 def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
     items = data["items"]
+    spawns = [(kind, to_agent(*xyz)) for kind, places in data.get("molars", {}).items() for xyz in places]
     characters = data["characters"]
-    creatures: dict[str, list[dict]] = {}
+    creatures: dict[tuple[str, str], list[dict]] = {}
     for e in entries:
         props = e.get("props", {})
         lod = props.get("lod")
@@ -203,6 +228,10 @@ def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
         if lod in LOD_KINDS:
             category, name = LOD_KINDS[lod]
             pins.add(category, name, pos)
+        elif props.get("lite", "").startswith(MOLAR):
+            kind = molar_kind(spawns, pos)
+            icon = data.get("molarIcons", {}).get(kind)
+            pins.add("milk", MOLARS[kind], pos, known_as="Milk Nugget", **({"icon": f"game:{icon}"} if icon else {}))
         elif props.get("lite") in LITE_KINDS:
             category, name = LITE_KINDS[props["lite"]]
             pins.add(category, name, pos)
@@ -215,16 +244,18 @@ def add_export(pins: Pins, data: dict, entries: list[dict]) -> None:
                 add_gear(pins, data, row, pos)
             elif category:
                 name = (items.get(row) or {}).get("name") or (egg_name(row) if category == "egg" else row)
-                pins.add(category, name, pos, **item_icon(data, row))
+                # The map has a symbol for receivers, which the category shows.
+                pins.add(category, name, pos, **({} if category == "orc" else item_icon(data, row)))
         elif lod == "CreatureLODActor" and props.get("name_id"):
             name = characters.get(props["name_id"])
             if name:
-                creatures.setdefault(name.strip(), []).append(pos)
+                creatures.setdefault((name.strip(), props["name_id"]), []).append(pos)
     # Bosses and named creatures: the ones there's only one of, other than the elite
     # (O.R.C.) versions of common bugs.
-    for name, places in creatures.items():
+    cards = data.get("creatureIcons", {})
+    for (name, name_id), places in creatures.items():
         if len(places) == 1 and not name.startswith("O.R.C."):
-            pins.add("boss", name, places[0])
+            pins.add("boss", name, places[0], **({"icon": f"game:{cards[name_id]}"} if name_id in cards else {}))
 
 
 def pin_pack(pins: list[dict], data: dict) -> dict:
@@ -232,21 +263,30 @@ def pin_pack(pins: list[dict], data: dict) -> dict:
     pack = {"version": 1, "pins": pins}
     if art := data.get("markerArt"):
         pack["markerArt"] = art
+        portraits = [brush for brush in art["flags"].get("PlayerWaypoint", []) if brush]
+        if portraits:
+            pack["playerIcons"] = {brush.rpartition("_")[2]: f"game:{brush}" for brush in portraits}
     symbols: dict[str, Counter] = {}
     for pin in pins:
         if pin.get("photo") and pin.get("icon"):
             symbols.setdefault(pin["category"], Counter())[pin["icon"]] += 1
-    if symbols:
-        pack["categoryIcons"] = {key: options.most_common(1)[0][0] for key, options in sorted(symbols.items())}
+    icons = {key: options.most_common(1)[0][0] for key, options in symbols.items()}
+    legend = data.get("legend", {})
+    icons.update({key: f"game:{legend[entry]}" for key, entry in LEGEND.items() if entry in legend})
+    if icons:
+        pack["categoryIcons"] = dict(sorted(icons.items()))
     return pack
 
 
-def copy_art(pins: list[dict], source: str, output: str, art: dict | None = None) -> None:
-    """Keep the location photos out of the custom marker picker and icon atlas."""
+def copy_art(pack: dict, cards: dict[str, str], source: str, output: str) -> None:
+    """Keep the location photos out of the custom marker picker and icon atlas. `cards`: the
+    bestiary card of each creature by its name's id, for `icons/creatures.json`."""
+    pins = pack["pins"]
     photos = {p["photo"] for p in pins if p.get("photo")}
-    brushes = {p["icon"][5:] for p in pins if p.get("icon", "").startswith("game:T_UI_MapMarker_")}
-    if art:
-        brushes.update(brush for variants in art["flags"].values() for brush in variants if brush)
+    icons = {p["icon"] for p in pins if p.get("icon")} | {*pack.get("categoryIcons", {}).values()}
+    brushes = {icon.removeprefix("game:") for icon in icons if not icon.startswith("game:item-")}
+    brushes.update(cards.values())
+    brushes.update(brush for variants in pack.get("markerArt", {}).get("flags", {}).values() for brush in variants if brush)
     for name in photos | brushes:
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             raise ValueError(f"invalid place artwork: {name}")
@@ -256,6 +296,10 @@ def copy_art(pins: list[dict], source: str, output: str, art: dict | None = None
         for photo in sorted(photos):
             shutil.copyfile(os.path.join(source, "previews", photo + ".webp"), os.path.join(folder, photo + ".webp"))
     copy_item_icons(pins, os.path.join(source, "icons"), output, brushes)
+    if cards:
+        with open(os.path.join(output, "icons", "creatures.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump({name_id: f"game:{card}" for name_id, card in cards.items()}, f, indent=2)
+            f.write("\n")
 
 
 def main() -> int:
@@ -280,10 +324,11 @@ def main() -> int:
     add_level(pins, data)
     add_export(pins, data, entries)
     add_placements(pins, data)
-    copy_art(pins.pins, os.path.dirname(args.data), args.out, data.get("markerArt"))
     result = sorted(pins.pins, key=lambda p: (p["category"], p["name"], p["id"]))
+    pack = pin_pack(result, data)
+    copy_art(pack, data.get("creatureIcons", {}), os.path.dirname(args.data), args.out)
     with open(os.path.join(args.out, "pins.json"), "w", encoding="utf-8") as f:
-        json.dump(pin_pack(result, data), f, indent=1, ensure_ascii=False)
+        json.dump(pack, f, indent=1, ensure_ascii=False)
         f.write("\n")
     counts: dict[str, int] = {}
     for p in result:

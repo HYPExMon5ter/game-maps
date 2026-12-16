@@ -56,6 +56,8 @@ STEAM_FULLY_INSTALLED = "4"
 # How each game's map data is made from the installed game, step by step: {python} is the
 # map tools' Python, {install} the game's folder, {data} a scratch folder, {out} the map
 # folder that gets published, {mappings} the game's type mappings, {oodle} an Oodle library.
+# The 3D view's models are packed by a script of the app's, which needs its packages.
+PACKER = ("model packer", ["bun", "install", "--frozen-lockfile", "--cwd", "apps/overlay"])
 RECIPES: dict[str, list[tuple[str, list[str]]]] = {
     "valheim": [
         ("icons", ["{python}", "-I", "tools/mapgen/world_icons.py", "valheim", "--game", "{install}", "--out", "{out}"]),
@@ -64,6 +66,7 @@ RECIPES: dict[str, list[tuple[str, list[str]]]] = {
         ("icons", ["{python}", "-I", "tools/mapgen/world_icons.py", "stranded-deep", "--game", "{install}", "--out", "{out}"]),
     ],
     "sunkenland": [
+        PACKER,
         ("world export", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--export-world", "{data}/world.json"]),
         ("map", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--out", "{out}", "--locations", "{data}/world.json"]),
         ("pins", ["{python}", "-I", "tools/pins/sunkenland.py", "--out", "{out}", "{data}/world.json"]),
@@ -74,6 +77,7 @@ RECIPES: dict[str, list[tuple[str, list[str]]]] = {
         ("pins", ["{python}", "-I", "tools/pins/enshrouded.py", "--out", "{out}", "{data}/world.json"]),
     ],
     "subnautica-2": [
+        PACKER,
         ("extract", ["dotnet", "run", "-c", "Release", "--project", "tools/mapgen/subnautica2-extract", "--", "--game", "{install}", "--mappings", "{mappings}", "--oodle", "{oodle}", "--out", "{data}"]),
         ("map", ["{python}", "-I", "tools/mapgen/subnautica2.py", "--data", "{data}", "--out", "{out}"]),
         ("pins", ["{python}", "-I", "tools/pins/subnautica2.py", "--out", "{out}", "{data}/world.json"]),

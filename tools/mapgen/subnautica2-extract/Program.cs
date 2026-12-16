@@ -8,9 +8,10 @@
 //                                   what's in those classes and data assets; and the named
 //                                   places of the developers' "go to" list
 //   icons/*.png                     the picture of each kind of signal on the game's HUD
+//   creatures/*.png                 the game's pictures of its creatures
 //
 // Usage:
-//   dotnet run -c Release -- --game <Subnautica2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir> [--engine GAME_Subnautica2]
+//   dotnet run -c Release -- --game <Subnautica2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir> [--engine GAME_Subnautica2] [--icons-only true]
 //
 // The game saves its packages without property names, so reading them needs type
 // mappings: a development build of the agent writes them to %TEMP%\game-maps-unreal.usmap
@@ -130,14 +131,27 @@ foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(ItemFolder, St
     if (!provider.TryLoadPackageObject<UTexture2D>("Subnautica2/Content/" + asset["/Game/".Length..], out var texture)
         || TextureDecoder.Decode(texture) is not { } decoded) continue;
     using var bitmap = decoded.ToSkBitmap();
-    var scale = Math.Min(1.0, 128.0 / Math.Max(bitmap.Width, bitmap.Height));
-    using var icon = bitmap.Resize(new SkiaSharp.SKImageInfo((int)Math.Round(bitmap.Width * scale), (int)Math.Round(bitmap.Height * scale)), SkiaSharp.SKFilterQuality.High);
-    using var png = icon.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-    File.WriteAllBytes(Path.Combine(inventoryDir, id + ".png"), png.ToArray());
+    if (ItemIcon.Png(bitmap) is not { } icon) continue;
+    File.WriteAllBytes(Path.Combine(inventoryDir, id + ".png"), icon);
     inventory[label] = id;
 }
 WriteJson("inventory.json", inventory);
 Console.Error.WriteLine($"{inventory.Count} inventory icons");
+
+// The game's own pictures of its creatures, by the texture's name.
+const string CreatureFolder = "Subnautica2/Content/Utility/Editor/IconBaker/IconTextures/IconBaker_Creatures/";
+var creatureDir = Path.Combine(outDir, "creatures");
+Directory.CreateDirectory(creatureDir);
+var creatures = 0;
+foreach (var file in provider.Files.Where(kv => kv.Key.StartsWith(CreatureFolder, StringComparison.OrdinalIgnoreCase) && kv.Key.EndsWith(".uasset")).Select(kv => kv.Value))
+{
+    if (provider.LoadPackage(file).GetExports().OfType<UTexture2D>().FirstOrDefault() is not { } texture || TextureDecoder.Decode(texture) is not { } decoded) continue;
+    using var bitmap = decoded.ToSkBitmap();
+    if (ItemIcon.Png(bitmap) is not { } icon) continue;
+    File.WriteAllBytes(Path.Combine(creatureDir, texture.Name + ".png"), icon);
+    creatures++;
+}
+Console.Error.WriteLine($"{creatures} creature pictures");
 if (opts.ContainsKey("icons-only")) return 0;
 
 var levels = provider.Files

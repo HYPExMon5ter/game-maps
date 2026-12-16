@@ -5,6 +5,7 @@ in that absolute scheme, matching `projection` in each game's game.json.
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import math
@@ -12,22 +13,22 @@ import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 TILE = 256
+# The most a tile may differ from the one above it, of 255, and still be left out. WebP at the
+# quality used here changes colours by about as much.
+INVISIBLE = 4
 # Base images can be far larger than PIL's decompression-bomb default.
 Image.MAX_IMAGE_PIXELS = None
 _WORKERS = min(os.cpu_count() or 4, 16)
-_BLANK_RGBA_WEBP: bytes | None = None
 
 
-def _blank_rgba_webp() -> bytes:
-    global _BLANK_RGBA_WEBP
-    if _BLANK_RGBA_WEBP is None:
-        buf = io.BytesIO()
-        Image.new("RGBA", (TILE, TILE), (0, 0, 0, 0)).save(buf, "WEBP", quality=88, method=4)
-        _BLANK_RGBA_WEBP = buf.getvalue()
-    return _BLANK_RGBA_WEBP
+@functools.cache
+def _blank_rgba_webp(tile: int) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGBA", (tile, tile), (0, 0, 0, 0)).save(buf, "WEBP", quality=88, method=4)
+    return buf.getvalue()
 
 
 def resize(img: Image.Image, side: int) -> Image.Image:
@@ -37,61 +38,72 @@ def resize(img: Image.Image, side: int) -> Image.Image:
     return img.resize((side, side), Image.LANCZOS)
 
 
-def match_tile_edges(level: Image.Image) -> None:
+def match_tile_edges(level: Image.Image, side: int = TILE) -> None:
     """MapLibre clamps the texture at a tile's edge. At high magnification the
     two facing pixel centers can become a hard line. Give them their shared
     midpoint, including at four-way crossings. Work in premultiplied color."""
     width, height = level.size
-    for x in range(TILE, width, TILE):
+    for x in range(side, width, side):
         edge = Image.blend(level.crop((x - 1, 0, x, height)), level.crop((x, 0, x + 1, height)), 0.5)
         level.paste(edge, (x - 1, 0))
         level.paste(edge, (x, 0))
-    for y in range(TILE, height, TILE):
+    for y in range(side, height, side):
         edge = Image.blend(level.crop((0, y - 1, width, y)), level.crop((0, y, width, y + 1)), 0.5)
         level.paste(edge, (0, y - 1))
         level.paste(edge, (0, y))
 
 
-def enhance_relief(img: Image.Image) -> Image.Image:
-    """Bring out shaded slopes and fine outlines in an opaque surface painting.
-    Process the whole image before splitting it so no filter stops at a tile edge."""
-    if img.mode != "RGB":
-        raise ValueError("relief requires an opaque surface image")
-    slopes = img.filter(ImageFilter.UnsharpMask(radius=7, percent=24, threshold=3))
-    return slopes.filter(ImageFilter.UnsharpMask(radius=1.1, percent=36, threshold=3))
+def widened(img: Image.Image, pixels: int) -> Image.Image:
+    """An RGBA picture whose gaps reach this much further on every side."""
+    out = img.convert("RGBA")
+    out.putalpha(out.getchannel("A").filter(ImageFilter.MinFilter(2 * pixels + 1)))
+    return out
+
+
+def adds_detail(tile: Image.Image, above: Image.Image) -> bool:
+    """Whether a tile shows anything that its quarter of the tile above it, enlarged the way
+    the app enlarges it, doesn't."""
+    difference = ImageChops.difference(tile, above.resize(tile.size, Image.BILINEAR))
+    return any(high > INVISIBLE for _, high in difference.getextrema())
 
 
 def write_tiles(
     img: Image.Image, out_dir: str, tile_zoom: int, tile_x: int, tile_y: int, layer: str = "surface",
-    *, detail: Image.Image | None = None, relief: bool = False,
+    *, detail: Image.Image | None = None, folder: str = "tiles", gap: int = 0, side: int = TILE,
 ) -> tuple[int, int]:
-    """Write a pyramid for `tiles/<layer>` (RGB or RGBA), optionally with a separate
-    close-up at the same or double resolution. Keep the lower zooms unchanged."""
-    if detail is not None and relief:
-        raise ValueError("provide the close-up or enhance the native image, not both")
+    """Write a pyramid for `<folder>/<layer>` (RGB or RGBA), optionally with a separate
+    close-up at the same or double resolution. Keep the lower zooms unchanged.
+
+    Takes `img` over: a large map doesn't fit in memory twice, so its tile seams are matched
+    in place. A close-up tile that shows no more than the one above it isn't written
+    (`adds_detail`): the app enlarges that one, so open sea costs nothing to download.
+
+    `gap` (pixels) keeps the gaps of an RGBA picture from closing further out, where they'd
+    be smaller than that: from the second level on they reach this much further.
+
+    `side` is a tile's, in pixels."""
     if detail is not None and (detail.mode != img.mode or detail.size not in (img.size, (img.width * 2, img.height * 2))):
         raise ValueError("detail must have the same mode and one or two times the dimensions of the overview")
-    enhanced = relief or (detail is not None and detail.size == img.size)
+    enhanced = detail is not None and detail.size == img.size
     size = detail.width if detail is not None else img.width
-    max_zoom = int(math.log2(size // TILE))
-    tiles_dir = os.path.join(out_dir, "tiles", layer)
+    max_zoom = int(math.log2(size // side))
+    tiles_dir = os.path.join(out_dir, folder, layer)
     staging_dir = f"{tiles_dir}.staging"
     if os.path.isdir(staging_dir):
         shutil.rmtree(staging_dir)
     os.makedirs(staging_dir, exist_ok=True)
     is_rgba = img.mode == "RGBA"
-    blank = _blank_rgba_webp() if is_rgba else None
+    blank = _blank_rgba_webp(side) if is_rgba else None
     # Keep RGBA images premultiplied (RGBa) across pyramid reductions so each zoom level
     # doesn't pay an extra premultiply + unpremultiply pass over the full canvas.
     level = img.convert("RGBa") if is_rgba else img
+    overview = level
     if detail is not None:
         level = detail.convert("RGBa") if is_rgba else detail.copy()
-    elif relief:
-        level = enhance_relief(img)
-    if detail is not None or relief:
-        match_tile_edges(level)
 
-    def save_tile(tile: Image.Image, path: str, quality: int) -> None:
+    def save_tile(tile: Image.Image, path: str, quality: int, above: Image.Image | None) -> None:
+        if above is not None and not adds_detail(tile, above):
+            return
         if blank is not None and tile.getextrema()[3][1] == 0:
             with open(path, "wb") as f:
                 f.write(blank)
@@ -104,10 +116,16 @@ def write_tiles(
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
             for z in range(max_zoom, -1, -1):
                 n = 2**z
-                if (detail is not None or relief) and z == max_zoom - 1:
-                    level = img.convert("RGBa") if is_rgba else img
-                if level.width != n * TILE:
-                    level = level.resize((n * TILE, n * TILE), Image.LANCZOS)
+                if level.width != n * side:
+                    level = level.resize((n * side, n * side), Image.LANCZOS)
+                smaller = level
+                if z == max_zoom:
+                    # Only the closest level is ever enlarged. The next one starts from the
+                    # untouched overview.
+                    width = max(n // 2, 1) * side
+                    smaller = overview if overview.width == width else overview.resize((width, width), Image.LANCZOS)
+                    match_tile_edges(level, side)
+                shown = widened(level, gap).convert("RGBa") if gap and z < max_zoom else level
                 abs_z = z + tile_zoom
                 quality = 92 if enhanced and z == max_zoom else 88
                 futures = []
@@ -115,10 +133,17 @@ def write_tiles(
                     col = os.path.join(staging_dir, str(abs_z), str(tile_x * n + x))
                     os.makedirs(col, exist_ok=True)
                     for y in range(n):
-                        tile = level.crop((x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE))
-                        futures.append(pool.submit(save_tile, tile, os.path.join(col, f"{tile_y * n + y}.webp"), quality))
+                        tile = shown.crop((x * side, y * side, (x + 1) * side, (y + 1) * side))
+                        path = os.path.join(col, f"{tile_y * n + y}.webp")
+                        half = side // 2
+                        above = smaller.crop((x * half, y * half, (x + 1) * half, (y + 1) * half)) if z == max_zoom and z > 0 else None
+                        futures.append(pool.submit(save_tile, tile, path, quality, above))
+                    # Tiles are cut faster than they are compressed: don't hold them all.
+                    while len(futures) > 4096:
+                        futures.pop(0).result()
                 for fut in futures:
                     fut.result()
+                level = smaller
         if os.path.isdir(tiles_dir):
             shutil.rmtree(tiles_dir)
         os.replace(staging_dir, tiles_dir)

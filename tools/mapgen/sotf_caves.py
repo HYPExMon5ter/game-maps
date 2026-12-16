@@ -31,6 +31,7 @@ import argparse
 import base64
 import glob
 import json
+import math
 import os
 import sys
 
@@ -40,7 +41,8 @@ from PIL import Image
 # Shares the map layout and tile writer with the surface generator (`python -I` leaves
 # the script's directory off the import path).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sotf import TERRAIN_ORIGIN, hillshade, write_tiles  # noqa: E402
+from sotf import MAP_TILE_X, MAP_TILE_Y, MAP_TILE_ZOOM, TERRAIN_ORIGIN  # noqa: E402
+from tiles import write_tiles  # noqa: E402
 import cave_model  # noqa: E402
 import mesh3d  # noqa: E402
 
@@ -152,6 +154,18 @@ def compose(scans: list[dict]) -> tuple[np.ndarray, np.ndarray]:
         world[r, c] = np.where(higher, v, current)
         relative[r, c] = np.where(higher, rel[inside], relative[r, c])
     return world, relative
+
+
+def hillshade(h: np.ndarray, cell: float) -> np.ndarray:
+    """Multi-directional hillshade in [0, 1]."""
+    gy, gx = np.gradient(h, cell)
+    slope = np.arctan(np.hypot(gx, gy) * 1.6)
+    aspect = np.arctan2(-gx, gy)
+    out = np.zeros_like(h)
+    for az, alt, w in ((315, 45, 0.5), (270, 50, 0.2), (0, 55, 0.2), (225, 60, 0.1)):
+        a, b = math.radians(az), math.radians(alt)
+        out += w * (np.sin(b) * np.cos(slope) + np.cos(b) * np.sin(slope) * np.cos(a - aspect))
+    return np.clip(out, 0, 1)
 
 
 def render(world: np.ndarray, relative: np.ndarray, water: np.ndarray | None = None) -> Image.Image:
@@ -620,7 +634,7 @@ def main() -> int:
         print("no cave names (build/groups.json): run sotf_3d.py first", file=sys.stderr)
     write_models(caves, args.out, groups)
     img.resize((1024, 1024), Image.BILINEAR).save(os.path.join(args.out, "preview-caves.png"))
-    min_zoom, max_zoom = write_tiles(img, args.out, "caves")
+    min_zoom, max_zoom = write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, "caves")
     print(f"rendered {len(scans)} caves ({int((~np.isnan(world)).sum())} m2 of floor), tiles z{min_zoom}..{max_zoom}")
     return 0
 

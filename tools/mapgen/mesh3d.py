@@ -13,6 +13,11 @@ elevation tiles (for tilting the surface map) and the meshes (caves, bunkers, ..
 
 `water` (optional) is the area's water surfaces, in the same mesh format.
 
+A map whose models the app draws (`models3d.py`) also has `ground`, the bare ground's own
+elevation tiles (`terrain`, as above) and the pictures on it (`pictures`, as a tile source),
+and `objects`, the models: their `file` (format in `apps/overlay/scripts/pack-models.ts`),
+their `textures` (a sheet of tiles) and their `look`, which is how they're coloured.
+
 Paths are relative to the game folder. Positions are game world units (Unity: x east,
 y up, z north).
 
@@ -518,18 +523,41 @@ def fill_margins(grid: np.ndarray, cell: float, level: float) -> None:
     grid[missing] = level + (edge - level) * taper * taper * (3 - 2 * taper)
 
 
+def bridge_gaps(grid: np.ndarray) -> np.ndarray:
+    """The grid with its gaps (NaN) filled from everything around them, as a smooth sheet:
+    each level of a pyramid fills what the finer one has nothing near to fill from."""
+    missing = np.isnan(grid)
+    if not missing.any() or missing.all():
+        return grid
+    rows, cols = grid.shape
+    even = np.pad(grid, ((0, rows % 2), (0, cols % 2)), mode="edge")
+    cells = even.reshape(even.shape[0] // 2, 2, even.shape[1] // 2, 2)
+    known = ~np.isnan(cells)
+    count = known.sum(axis=(1, 3))
+    half = np.full(count.shape, np.nan, np.float32)
+    np.divide(cells.sum(axis=(1, 3), where=known), count, out=half, where=count > 0)
+    half = np.pad(bridge_gaps(half), 1, mode="edge")
+    # Between cell middles: each fine sample is 3 parts its own cell, 1 part the next one.
+    wide = np.repeat(half, 2, axis=0)
+    tall = 0.75 * wide[2:-2] + 0.25 * np.where(np.arange(len(wide) - 4)[:, None] % 2, wide[4:], wide[:-4])
+    wide = np.repeat(tall, 2, axis=1)
+    smooth = 0.75 * wide[:, 2:-2] + 0.25 * np.where(np.arange(wide.shape[1] - 4)[None] % 2, wide[:, 4:], wide[:, :-4])
+    return np.where(missing, smooth[:rows, :cols], grid).astype(np.float32)
+
+
 def write_terrain(heights: np.ndarray, game_dir: str, tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int,
-                  *, overview: np.ndarray | None = None) -> dict:
-    """Save a north-up height grid and describe exactly the tiles the app can request."""
+                  *, overview: np.ndarray | None = None, folder: str = "dem") -> dict:
+    """Save a north-up height grid as `3d/<folder>` and describe exactly the tiles the app
+    can request."""
     for grid in (heights, overview):
         if grid is not None and (grid.ndim != 2 or not grid.size or grid.shape[0] != grid.shape[1] or not np.isfinite(grid).all()):
             raise ValueError("terrain requires a square grid of finite heights")
     if max_zoom < tile_zoom:
         raise ValueError("terrain max zoom must include the base tile")
-    lo, hi = write_dem_tiles(heights, os.path.join(game_dir, "3d", "dem"), tile_zoom, tile_x, tile_y, max_zoom,
+    lo, hi = write_dem_tiles(heights, os.path.join(game_dir, "3d", folder), tile_zoom, tile_x, tile_y, max_zoom,
                              overview=overview)
     return {
-        "url": "3d/dem/{z}/{x}/{y}.webp",
+        "url": f"3d/{folder}/{{z}}/{{x}}/{{y}}.webp",
         "tileSize": DEM_TILE,
         "minNativeZoom": lo,
         "maxNativeZoom": hi,

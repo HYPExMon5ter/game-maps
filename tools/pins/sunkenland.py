@@ -29,6 +29,9 @@ VALUABLE_CONTAINERS = {"Safe", "Military Container", "Large Container", "Stash",
 # Mineable nodes: export name (without "Mine " / " New") -> display name.
 ORE_NAMES = {"Iron": "Iron ore", "Copper": "Copper ore", "Sulfur": "Sulfur", "Anatase clusters": "Anatase (titanium)"}
 
+# The pictures of pins that are a creature or a person (`tools/mapgen/sunkenland.py`).
+CREATURE_ICONS = {"Marlins": "Marlin", "Sharks": "Shark", "Sea Turtle": "Turtle", "Ornamental fish": "Tigerfish", "Freya": "Freya", "Leia": "Leia", "Ronan": "Ronan"}
+
 
 def words(name: str) -> str:
     """`GunTrader2` -> `Gun Trader`, `SolarPanel` -> `Solar Panel`, `RedAlgae` -> `Red Algae`."""
@@ -182,7 +185,8 @@ def main() -> int:
             known = set(json.load(f))
         for pin in result:
             # The ore and its vein share a filter and inventory picture.
-            icon = "item-" + slug(pin["name"].removesuffix(" vein"))
+            creature = CREATURE_ICONS.get(pin["name"])
+            icon = f"creature-{creature}" if creature else "item-" + slug(pin["name"].removesuffix(" vein"))
             if icon in known and not pin.get("icon"):
                 pin["icon"] = f"game:{icon}"
         missing = sorted({p["icon"][5:] for p in result if p.get("icon", "").startswith("game:")} - known)

@@ -12,7 +12,7 @@ turns ImageCanvas and MarkerCanvas 90 degrees clockwise. The viewer reproduces t
 a 180 degree bearing. Coordinates and saved pins stay in the same north-up projection.
 
 Usage:
-    .venv/Scripts/python -I tools/mapgen/grounded2.py --data <extract out dir> --out games/grounded-2
+    .venv/Scripts/python -I tools/mapgen/grounded2.py --data <extract out dir> --out games/grounded-2 --upscaler <realesrgan-ncnn-vulkan.exe>
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import sys
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -27,6 +28,8 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
+import upscale  # noqa: E402
+from models3d import Models, sizes, write_ground  # noqa: E402
 from tiles import write_tiles, write_tiles_meta  # noqa: E402
 
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
@@ -34,6 +37,41 @@ CM = 100.0
 # The overview fits the park. At twice the resolution the smaller Abyss gets 3,798
 # pixels across, close to the original painting's 4,096.
 CANVAS = 8192
+# The park's painting shows a bit more than the bounds the game gives it, off centre: pins
+# would be up to 70 metres from what they mark. Measured by laying the level's models over
+# the painting (119 places, 1 metre apart from the fit on average).
+PARK_BOUNDS = {"minX": -254749, "minY": -135000, "maxX": 76250, "maxY": 195999}
+PARK_PAINTED = {"minX": -261567, "minY": -137481, "maxX": 73517, "maxY": 197603}
+# The 3D view's models. Players are ants here: a blade of grass is ten metres tall, and
+# what's shorter than most of them (metres) stays in the painting.
+SMALLEST_MODEL = 8.0
+TEXTURE_SIDE = 64
+# What doesn't come this far (metres) out of the ground is under it.
+BURIED = 1.0
+# What starts this far (metres) above the Abyss's floor hangs from its roof.
+ROOF = 20.0
+# How far past the edge of its painting (metres) a thing may reach.
+OVERHANG = 100.0
+# How far outside what's painted (metres) things still belong to it, like the park's fence.
+# A tree taller than TREE may stand half its height further: its branches are over the map.
+NEXT_TO = 40.0
+TREE = 300.0
+# The ground's picture: how far its colours run into each other close up, and the width of
+# the rim along the edge of the map (metres).
+GROUND_BLUR = 3.0
+RIM = 40.0
+# The alpha below which a cut-out picture has a gap.
+CUT_OUT = 0.33
+# What stands this far (metres) over the ground hides it in the painting, when it's part of
+# a thing at least this big, which is there from far away too.
+HIDES, HIDES_SIZE = 15.0, 60.0
+# The light (red, green, blue) the game's map was painted in: a low autumn sun in the park,
+# lamps in the Abyss. Measured by what it makes of the models' own colours.
+SUNLIGHT = (3.2, 2.4, 1.5)
+CAVE_LIGHT = (1.4, 1.2, 1.4)
+# How many times brighter than white a glow is when it has mostly turned white itself.
+GLOW = 10.0
+LOOK = {"gain": 1.0, "gamma": 1.0}
 
 
 def union(bounds: list[dict]) -> dict:
@@ -73,13 +111,31 @@ def placement(square: dict, bounds: dict, size: int) -> tuple[int, int, int, int
     )
 
 
-def compose(paintings: list[tuple[Image.Image, dict]], size: int) -> Image.Image:
-    """All paintings on one transparent canvas, turned north-up."""
-    square = union([b for _, b in paintings])
+def world(data: dict) -> dict:
+    """The square the map covers."""
+    return union([data["mapBounds"], data["abyssBounds"]])
+
+
+def paintings(folder: str, data: dict, upscaler: str | None = None) -> list[tuple[Image.Image, dict]]:
+    """The paintings, and the rectangle (Unreal centimeters) each one shows. `upscaler`: the
+    program to enlarge the park's with (see upscale.py). The Abyss is all rock and fine grain,
+    which that would smooth away, and its painting is 2.6 times as detailed to begin with."""
+    if data["mapBounds"] != PARK_BOUNDS:
+        sys.exit(f"the park's map has new bounds, {data['mapBounds']}: measure what its painting covers again (see PARK_PAINTED)")
+    park = Image.open(os.path.join(folder, "map.png"))
+    return [
+        (upscale.enlarge(park, upscaler) if upscaler else park, PARK_PAINTED),
+        (Image.open(os.path.join(folder, "abyss.png")), data["abyssBounds"]),
+    ]
+
+
+def compose(paintings: list[tuple[Image.Image, dict]], square: dict, size: int) -> Image.Image:
+    """All paintings on one transparent canvas of `square`, turned north-up."""
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     for image, bounds in paintings:
         left, top, width, height = placement(square, bounds, size)
-        canvas.alpha_composite(image.convert("RGBA").resize((width, height), Image.LANCZOS), (left, top))
+        scaled = image.convert("RGBA").resize((width, height), Image.LANCZOS)
+        canvas.alpha_composite(scaled, (max(left, 0), max(top, 0)), (max(-left, 0), max(-top, 0)))
     return canvas.rotate(90, expand=True)
 
 
@@ -120,11 +176,11 @@ def terrain_grid(folder: str, data: dict, size: int) -> np.ndarray:
     surface = {surface_landscape(data["terrain"], b) for b in bounds}
     if len(surface) != len(bounds):
         raise ValueError("park and Abyss must have separate surface landscapes")
-    world = union(bounds)
-    cell = (world["maxX"] - world["minX"]) / CM / size
+    square = world(data)
+    cell = (square["maxX"] - square["minX"]) / CM / size
     centers = (np.arange(size) + 0.5) * cell
-    north = world["maxX"] / CM - centers
-    east = world["minY"] / CM + centers
+    north = square["maxX"] / CM - centers
+    east = square["minY"] / CM + centers
     grid = np.full((size, size), np.nan, dtype=np.float32)
     for i, section in enumerate(data["terrain"]):
         if section["landscape"] not in surface:
@@ -144,6 +200,203 @@ def terrain_grid(folder: str, data: dict, size: int) -> np.ndarray:
     return grid
 
 
+def map_matrices(rows: np.ndarray) -> np.ndarray:
+    """Unreal transforms ([n, 4, 3]: the X, Y and Z axes with their scale, then the position,
+    as Unreal multiplies row vectors) as [n, 3, 4] matrices that take a mesh's own vertex
+    (centimetres) to the map's (east, up, north), metres."""
+    columns = np.asarray(rows, dtype=np.float64).transpose(0, 2, 1)
+    return (columns[:, [1, 2, 0]] / CM).astype(np.float32)
+
+
+def boxes(low: np.ndarray, high: np.ndarray, matrices: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The lowest and highest corner of each copy ([n, 3] each): `low` and `high` are the
+    bounds of its model."""
+    middle = matrices[:, :, :3] @ ((low + high) / 2) + matrices[:, :, 3]
+    reach = np.abs(matrices[:, :, :3]) @ ((high - low) / 2)
+    return middle - reach, middle + reach
+
+
+class Place(NamedTuple):
+    """What the models stand on: north-up grids over the whole map."""
+    ground: np.ndarray  # its height
+    outside: np.ndarray  # how far it is from what the game's map shows, 0 in it
+    world: dict
+    park: dict
+    abyss: dict
+
+    def cells(self, east: np.ndarray, north: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The row and column of points, kept on the grid."""
+        side = self.ground.shape[0]
+        cell = (self.world["maxX"] - self.world["minX"]) / CM / side
+        row = np.clip(np.floor((self.world["maxX"] / CM - north) / cell), 0, side - 1)
+        return row.astype(int), np.clip(np.floor((east - self.world["minY"] / CM) / cell), 0, side - 1).astype(int)
+
+    def in_sight(self, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+        """Which copies, by their boxes, stand where the map shows them. The sky and the
+        houses around the park reach far past it, anthills and labs run under it, and the
+        Abyss is a cave: what hangs from its roof would hide it."""
+        def over(b: dict) -> np.ndarray:
+            corner = np.array([b["minY"], b["minX"]]) / CM - OVERHANG, np.array([b["maxY"], b["maxX"]]) / CM + OVERHANG
+            return (low[:, [0, 2]] > corner[0]).all(axis=1) & (high[:, [0, 2]] < corner[1]).all(axis=1)
+
+        at = self.cells((low[:, 0] + high[:, 0]) / 2, (low[:, 2] + high[:, 2]) / 2)
+        level = self.ground[at]
+        height = high[:, 1] - low[:, 1]
+        near = self.outside[at] <= NEXT_TO + np.where(height > TREE, height / 2, 0)
+        return near & (high[:, 1] > level + BURIED) & (over(self.park) | (over(self.abyss) & (low[:, 1] < level + ROOF)))
+
+
+def outside_paintings(image: Image.Image, side: int, cell: float) -> np.ndarray:
+    """How far (metres) each cell of a grid is from what the composed paintings show."""
+    blank = np.asarray(image.getchannel("A").resize((side, side), Image.BOX)) < 128
+    return ndimage.distance_transform_edt(blank) * cell
+
+
+def srgb(color) -> np.ndarray:
+    """A colour of a material, which the game keeps linear, as pictures have it."""
+    c = np.clip(np.asarray(color, dtype=np.float64), 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def linear(color) -> np.ndarray:
+    """The other way round."""
+    c = np.asarray(color, dtype=np.float64)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def lit(color, light) -> np.ndarray:
+    """What a (linear) colour looks like in a light, with the brightest parts held back like
+    a camera does. What glows, brighter than white, washes out: the paintings have the
+    Abyss's pools of purple nearly white."""
+    color = np.asarray(color, dtype=np.float64)
+    washed = 1 - np.exp(-np.maximum(color.max(axis=-1, keepdims=True) - 1, 0) / GLOW)
+    seen = 1 - np.exp(-color * light)
+    return srgb(seen + (1 - seen) * washed)
+
+
+def dyed(texture: np.ndarray, material: dict, mask: np.ndarray | None, light) -> np.ndarray:
+    """A texture ([h, w, 4], bytes) in the colours of a material (see Models.cs)."""
+    tint = np.broadcast_to(np.asarray(material["color"]), (*texture.shape[:2], 3))
+    if mask is not None:
+        for channel, color in enumerate(material["masked"]):
+            tint = tint + (np.asarray(color) - tint) * (mask[..., channel, None] / 255.0)
+    out = texture.copy()
+    out[..., :3] = np.round(lit(linear(texture[..., :3] / 255.0) * tint, light) * 255)
+    return out
+
+
+def scattered(vertices: np.ndarray, triangles: np.ndarray, matrix: np.ndarray, spacing: float) -> np.ndarray:
+    """Points ([n, 3]) all over a copy of a model, about `spacing` metres apart."""
+    corners = (vertices @ matrix[:, :3].T + matrix[:, 3])[triangles]
+    sides = corners[:, 1:] - corners[:, :1]
+    areas = np.linalg.norm(np.cross(sides[:, 0], sides[:, 1]), axis=1) / 2
+    counts = np.ceil(areas / spacing ** 2).astype(int)
+    which = np.repeat(np.arange(len(triangles)), counts)
+    # An even sequence over the unit square, folded into each triangle.
+    along = np.modf(np.arange(len(which))[:, None] * (0.7548776662, 0.5698402910))[0]
+    along = np.where(along.sum(axis=1, keepdims=True) > 1, 1 - along, along)
+    return corners[which, 0] + (sides[which] * along[:, :, None]).sum(axis=1)
+
+
+def stand_models(folder: str, place: Place) -> tuple[Models, list[np.ndarray], np.ndarray, np.ndarray]:
+    """The models on the ground, the textures their materials name, the ground with the water
+    on it, and where the park's painting shows a tall thing rather than the ground."""
+    with open(os.path.join(folder, "meshes.json"), encoding="utf-8") as f:
+        listed = json.load(f)
+    copies = np.fromfile(os.path.join(folder, "instances.bin"), dtype=np.dtype([("mesh", "<i4"), ("matrix", "<f4", (4, 3))]))
+    copies = copies[np.argsort(copies["mesh"], kind="stable")]
+    ends = np.searchsorted(copies["mesh"], np.arange(len(listed["meshes"])), side="right")
+    blob = np.memmap(os.path.join(folder, "meshes.bin"), dtype=np.uint8, mode="r")
+    models = Models(SMALLEST_MODEL, TEXTURE_SIDE)
+    layers: list[np.ndarray] = []
+    known: dict[str, int] = {}
+
+    def picture(name: str) -> np.ndarray:
+        with Image.open(os.path.join(folder, "textures", f"{name}.png")) as image:
+            return np.asarray(image.convert("RGBA"))
+
+    def material(index: int, light) -> int:
+        m = listed["materials"][index]
+        if not m["texture"]:
+            return models.material(-1, lit(m["color"], light), None, solid=not m["twoSided"])
+        # Many only differ in how see-through they are.
+        key = json.dumps([light, *(m[k] for k in ("texture", "color", "mask", "masked"))])
+        if key not in known:
+            known[key] = len(layers)
+            layers.append(dyed(picture(m["texture"]), m, picture(m["mask"]) if m["mask"] else None, light))
+        return models.material(known[key], (1.0, 1.0, 1.0), CUT_OUT if m["kind"] == "masked" else None, solid=not m["twoSided"])
+
+    surface = place.ground.copy()
+    hidden = np.zeros(surface.shape, dtype=bool)
+    cell = (place.world["maxX"] - place.world["minX"]) / CM / len(surface)
+    for index, mesh in enumerate(listed["meshes"]):
+        matrices = map_matrices(copies["matrix"][ends[index - 1] if index else 0:ends[index]])
+        vertices = np.frombuffer(blob, "<f4", mesh["vertices"] * 5, mesh["offset"]).reshape(-1, 5)
+        low, high = vertices[:, :3].min(axis=0), vertices[:, :3].max(axis=0)
+        matrices = matrices[models.standing(low, high, matrices)]
+        lowest, highest = boxes(low, high, matrices)
+        seen = place.in_sight(lowest, highest)
+        matrices = matrices[seen]
+        if not len(matrices):
+            continue
+        kinds = [listed["materials"][part["material"]]["kind"] if part["material"] >= 0 else "unseen" for part in mesh["parts"]]
+        if "water" in kinds:
+            # Level sheets: the paintings show the pond from above, so they lie on its water.
+            top, left = place.cells(lowest[seen, 0], highest[seen, 2])
+            bottom, right = place.cells(highest[seen, 0], lowest[seen, 2])
+            for y0, x0, y1, x1, level in zip(top, left, bottom, right, highest[seen, 1]):
+                sheet = np.s_[y0:y1 + 1, x0:x1 + 1]
+                surface[sheet] = np.maximum(surface[sheet], level)
+        parts, at = [], mesh["offset"] + mesh["vertices"] * 20
+        for part, kind in zip(mesh["parts"], kinds):
+            if kind in ("opaque", "masked"):
+                parts.append((np.frombuffer(blob, "<u4", part["indices"], at).reshape(-1, 3), part["material"]))
+            at += part["indices"] * 4
+        if not parts:
+            continue
+        in_park = matrices[:, 2, 3] < place.abyss["minX"] / CM
+        for there, light in ((in_park, SUNLIGHT), (~in_park, CAVE_LIGHT)):
+            if there.any():
+                models.add((index, light), matrices[there], lambda: (vertices[:, :3], vertices[:, 3:], [(t[:, ::-1], material(m, light)) for t, m in parts]))
+        for matrix in matrices[in_park & (sizes(low, high, matrices) > HIDES_SIZE)]:
+            points = scattered(vertices[:, :3], np.concatenate([t for t, _ in parts]), matrix, cell)
+            row, column = place.cells(points[:, 0], points[:, 2])
+            tall = points[:, 1] > place.ground[row, column] + HIDES
+            hidden[row[tall], column[tall]] = True
+    return models, layers, surface, hidden
+
+
+def uncovered(image: Image.Image, hidden: np.ndarray) -> Image.Image:
+    """The paintings without the tall things in them: the ground they hide is made up from
+    what's around them. `hidden`: the grid cells they're on."""
+    # A bit wider, for their painted edges and the gaps between leaves.
+    hidden = ndimage.binary_dilation(ndimage.binary_closing(hidden, iterations=3), iterations=3)
+    small = np.asarray(image.resize(hidden.shape[::-1], Image.BOX)).astype(np.float32)
+    small[hidden | (small[..., 3] < 250)] = np.nan
+    ground = np.stack([mesh3d.bridge_gaps(small[..., band]) for band in range(3)], axis=-1)
+    ground = Image.fromarray(np.round(ground).astype(np.uint8)).resize(image.size, Image.BICUBIC)
+    share = Image.fromarray(hidden.astype(np.uint8) * 255).resize(image.size, Image.BILINEAR)
+    out = Image.composite(ground, image.convert("RGB"), share)
+    out.putalpha(image.getchannel("A"))
+    return out
+
+
+def under_models(image: Image.Image, cell: float) -> Image.Image:
+    """The paintings as the ground close to the models: just their colours, as the painted
+    grass and stones are there for real now. `cell`: metres a pixel."""
+    blur = ImageFilter.GaussianBlur(GROUND_BLUR / cell)
+    return Image.merge("RGBa", [band.filter(blur) for band in image.convert("RGBa").split()]).convert("RGBA")
+
+
+def faded_rim(image: Image.Image, width: int) -> Image.Image:
+    """The picture fading out towards the edge of the map (`width` pixels), where 3D ground
+    ends in a drop that would stretch what's painted there."""
+    ramp = np.clip((np.minimum(np.arange(image.width), np.arange(image.width)[::-1]) / width), 0, 1)
+    out = image.copy()
+    out.putalpha(Image.fromarray(np.round(np.asarray(image.getchannel("A")) * np.minimum(ramp[:, None], ramp[None])).astype(np.uint8)))
+    return out
+
+
 def close_up(image: Image.Image) -> Image.Image:
     """Recover fine edges lost to enlargement and GPU filtering. Sharpen before
     tiling, so kernels see across tile boundaries and the coastline stays seamless."""
@@ -152,32 +405,45 @@ def close_up(image: Image.Image) -> Image.Image:
     return sharp
 
 
+def write_3d(folder: str, data: dict, image: Image.Image, out: str, map_id: str) -> None:
+    """The 3D view: the landscape, and the models on it. `image`: the composed paintings."""
+    max_zoom = TILE_ZOOM + 4
+    heights = terrain_grid(folder, data, mesh3d.DEM_TILE * 2 ** (max_zoom - TILE_ZOOM))
+    terrain = mesh3d.write_terrain(heights, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+    mesh3d.update_index(out, map_id, terrain=terrain)
+    square = world(data)
+    span = (square["maxX"] - square["minX"]) / CM
+    place = Place(heights, outside_paintings(image, heights.shape[0], span / heights.shape[0]), square, data["mapBounds"], data["abyssBounds"])
+    models, layers, surface, hidden = stand_models(os.path.join(folder, "models"), place)
+    models.write(layers, out, map_id, LOOK)
+    cell = span / image.width
+    ground = faded_rim(uncovered(image, hidden), round(RIM / cell))
+    write_ground(under_models(ground, cell), ground, surface, 0.0, span, out, map_id, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="output folder of grounded2-extract (map.png, abyss.png, data.json)")
     ap.add_argument("--out", required=True, help="games/grounded-2")
+    ap.add_argument("--upscaler", help="realesrgan-ncnn-vulkan.exe, for sharp edges in the park close up")
     args = ap.parse_args()
 
     with open(os.path.join(args.data, "data.json"), encoding="utf-8-sig") as f:
         data = json.load(f)
-    paintings = [
-        (Image.open(os.path.join(args.data, "map.png")), data["mapBounds"]),
-        (Image.open(os.path.join(args.data, "abyss.png")), data["abyssBounds"]),
-    ]
-    expected = projection(union([b for _, b in paintings]))
+    square, painted = world(data), paintings(args.data, data, args.upscaler)
+    expected = projection(square)
     with open(os.path.join(args.out, "game.json"), encoding="utf-8") as f:
         game = json.load(f)
     actual = game["maps"][0]["projection"]
     if any(actual.get(k) != v for k, v in expected.items()):
         sys.exit(f"game.json projection doesn't match the game's map bounds; expected:\n{json.dumps(expected, indent=2)}")
 
+    map_id = game["maps"][0]["id"]
+    image = compose(painted, square, CANVAS)
     # Earlier exports contain just the two 2D paintings.
     if data.get("terrain"):
-        heights = terrain_grid(args.data, data, 4096)
-        terrain = mesh3d.write_terrain(heights, args.out, TILE_ZOOM, TILE_X, TILE_Y, TILE_ZOOM + 4)
-        mesh3d.update_index(args.out, game["maps"][0]["id"], terrain=terrain)
-    image = compose(paintings, CANVAS)
-    detail = compose([(close_up(im), bounds) for im, bounds in paintings], 2 * CANVAS)
+        write_3d(args.data, data, image, args.out, map_id)
+    detail = compose([(close_up(im), bounds) for im, bounds in painted], square, 2 * CANVAS)
     zooms = write_tiles(image, args.out, TILE_ZOOM, TILE_X, TILE_Y, detail=detail)
     detail.close()
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)

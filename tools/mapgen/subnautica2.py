@@ -28,11 +28,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
+import itertools
 import json
+import math
 import os
 import re
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from typing import NamedTuple
 
 import contourpy
 import numpy as np
@@ -41,9 +46,10 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
-from icons import trim_icon, write_icon_index  # noqa: E402
+from icons import trim_icon, write_creature_icons, write_icon_index  # noqa: E402
+from models3d import Models, write_ground  # noqa: E402
 from tiles import write_tiles, write_tiles_meta  # noqa: E402
-from topdown import TopDownRenderer  # noqa: E402
+from topdown import SHADOW_REACH, TopDownRenderer  # noqa: E402
 
 # The map's id in game.json, which the 3D index is keyed by.
 MAP_ID = "world"
@@ -55,14 +61,30 @@ TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
 MIN_EAST, MAX_EAST = -4095.0, -695.0
 MIN_NORTH, MAX_NORTH = -5700.0, -2300.0
 WORLD = MAX_EAST - MIN_EAST
-# 0.4 m per pixel.
-CANVAS = 8192
+# 0.2 m per pixel.
+CANVAS = 16384
 SEA_LEVEL = 0.0
 # Heights the renderer tells apart, metres: from under the deepest trench to over the
 # tallest thing standing out of the sea.
 HEIGHT_RANGE = (-2000.0, 700.0)
-# The picture is drawn in squares of this many pixels, to keep the GPU's memory modest.
-RENDER_TILE = 4096
+# The chart is drawn in squares of this many pixels, each sampled twice as finely both ways.
+BLOCK, SUPERSAMPLE = 2048, 2
+DRAWERS = 4  # squares coloured at the same time
+# Size of the height samples the 3D terrain is made from, metres.
+HEIGHT_PIXEL = WORLD / 8192
+# How far under the rocks the 3D view's seabed stays where the level has none of its own, metres.
+UNDER_ROCKS = 4.0
+# How far past the world's edge the 3D view still has rocks, metres.
+EDGE_CLIFFS = 60.0
+# The seabed is sheets laid over each other. A drop of this much from one pixel to the next is
+# where one ends, and the 3D view's ground has a gap this far around it (metres): as a
+# height map it would go straight down from there to the next sheet.
+SHEET_DROP, SHEET_GAP = 2.5, 2.0
+# A picture from above is stretched down a steep slope, and every speck on it becomes a streak.
+# From the first slope (metres down per metre) to the second, its colours run together over so
+# many metres.
+STEEP, STEEP_BLUR = (1.0, 2.5), 4.0
+EDGE_SOFTNESS = 1.0  # metres the edge of the world takes to fade
 # Depth contours, metres.
 CONTOUR, INDEX_CONTOUR = 25.0, 100.0
 # Close-up seabed tiles have 1 m pixels. Preserve high points at 2 m as well.
@@ -77,10 +99,10 @@ TINT = [
     (0, (110, 205, 200)),
     (30, (64, 170, 190)),
     (80, (38, 128, 172)),
-    (160, (26, 92, 148)),
-    (280, (20, 62, 118)),
-    (450, (16, 40, 88)),
-    (700, (12, 24, 60)),
+    (160, (32, 104, 164)),
+    (280, (32, 84, 148)),
+    (450, (28, 64, 122)),
+    (700, (20, 42, 90)),
     (1200, (6, 12, 34)),
 ]
 # What stands out of the sea.
@@ -106,7 +128,10 @@ NOT_SCENERY = re.compile(r"HLODLayer|Decal|Collision|^(SM_)?(Cube|Cylinder|Spher
 
 # The tints meshes are drawn with, to tell what the topmost surface at a pixel is: the
 # renderer's light scales every channel alike, so the channels' ratios survive it.
-CLASS_TINT = {"rock": (0.8, 0.8, 0.8, 1.0), "coral": (0.8, 0.4, 0.4, 1.0), "structure": (0.4, 0.4, 0.8, 1.0), "tar": (0.8, 0.8, 0.4, 1.0)}
+CLASS_TINT = {"rock": (0.8, 0.8, 0.8, 1.0), "sand": (0.4, 0.8, 0.8, 1.0), "coral": (0.8, 0.4, 0.4, 1.0), "structure": (0.4, 0.4, 0.8, 1.0), "tar": (0.8, 0.8, 0.4, 1.0)}
+# The colour each kind takes and how much of it: rock and the open seabed stay close to the
+# colour of their depth, the rest stands out from it.
+CLASS_COLOR = {"rock": ((50, 96, 122), 0.22), "sand": ((150, 218, 214), 0.18), "coral": (CORAL_COLOR, 0.7), "structure": (STRUCTURE_COLOR, 0.75), "tar": (TAR_COLOR, 0.75)}
 
 # The zones the game fills with life name a region each; these are the names players
 # know them by. The game shows none, and its own names for them are its developers'
@@ -226,12 +251,24 @@ def in_square(east: np.ndarray, north: np.ndarray, margin: float = 0.0) -> np.nd
     return (east > MIN_EAST - margin) & (east < MAX_EAST + margin) & (north > MIN_NORTH - margin) & (north < MAX_NORTH + margin)
 
 
-def load_scene(data: str) -> TopDownRenderer:
-    """A renderer with the seabed and every mesh that counts as terrain."""
+def stands_in(matrices: np.ndarray, area: np.ndarray) -> np.ndarray:
+    """Which copies of a mesh stand in an area of the map, a mask of its square."""
+    side = area.shape[0]
+    column = ((matrices[:, 0, 3] - MIN_EAST) / WORLD * side).astype(int)
+    row = ((MAX_NORTH - matrices[:, 2, 3]) / WORLD * side).astype(int)
+    inside = (column >= 0) & (row >= 0) & (column < side) & (row < side)
+    return inside & area[np.clip(row, 0, side - 1), np.clip(column, 0, side - 1)]
+
+
+def load_scene(data: str, models: Models | None = None, playable: np.ndarray | None = None) -> TopDownRenderer:
+    """A renderer with the seabed and every mesh that counts as terrain. The meshes inside
+    the `playable` part also go to `models`, for the 3D view, and so do the cliffs around it."""
+    if models is not None:
+        in_view = ndimage.distance_transform_edt(~playable) * WORLD / playable.shape[0] <= EDGE_CLIFFS
     renderer = TopDownRenderer(HEIGHT_RANGE)
     for positions, faces in landscape_pieces(data):
         if in_square(positions[:, 0], positions[:, 2], margin=50.0).any():
-            renderer.add(positions.astype(np.float32), None, faces, -1, CLASS_TINT["rock"], None)
+            renderer.add(positions.astype(np.float32), None, faces, -1, CLASS_TINT["sand"], None)
     with open(os.path.join(data, "meshes.json")) as f:
         meshes = json.load(f)["meshes"]
     copies = np.fromfile(os.path.join(data, "instances.bin"), dtype=np.dtype([("mesh", "<i4"), ("matrix", "<f4", 12)]))
@@ -260,41 +297,33 @@ def load_scene(data: str) -> TopDownRenderer:
         faces = np.frombuffer(blob, dtype="<u4", count=mesh["indices"], offset=start + mesh["vertices"] * 12)
         a, b = span
         count = b - a
-        renderer.add_instanced(positions, faces, matrices[a:b], np.tile(np.asarray(CLASS_TINT[kind], dtype=np.float32), (count, 1)))
+        renderer.add_instanced(positions, faces, matrices[a:b], np.tile(np.asarray(CLASS_TINT[kind], dtype=np.float32), (count, 1)), stands=True)
+        if models is not None:
+            color, share = CLASS_COLOR[kind]
+            material = models.material(-1, np.asarray(color) / 255.0, None, share=share, solid=kind == "rock")
+            models.add(index, matrices[a:b][stands_in(matrices[a:b], in_view)], lambda p=positions, f=faces, m=material: (p, None, [(f.reshape(-1, 3)[:, ::-1], m)]))
         drawn[kind] += count
     print("drawn:", ", ".join(f"{n} {k} meshes" for k, n in drawn.items()))
     renderer.build()
     return renderer
 
 
-def render_scene(renderer: TopDownRenderer, size: int) -> tuple[np.ndarray, np.ndarray]:
-    """The scene from above, north up: (colour [size, size, 3], height [size, size] in
-    metres, NaN where there's nothing)."""
-    color = np.zeros((size, size, 3), dtype=np.uint8)
-    height = np.full((size, size), np.nan, dtype=np.float32)
-    step = min(RENDER_TILE, size)
-    per_pixel = WORLD / size
-    for row in range(0, size, step):
-        for col in range(0, size, step):
-            # Row 0 is the north edge; a square's own south edge is `step` rows further down.
-            c, h = renderer.render(MIN_EAST + col * per_pixel, MAX_NORTH - (row + step) * per_pixel, step * per_pixel, step * per_pixel, step, step)
-            color[row : row + step, col : col + step] = c
-            height[row : row + step, col : col + step] = h
-    return color, height
-
-
 # --- the chart -----------------------------------------------------------------------------
 
 
-def surface_classes(color: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Where the topmost surface is coral, where it's a structure and where it's tar, from
-    the tints the meshes were drawn with (see `CLASS_TINT`)."""
+def surface_classes(color: np.ndarray) -> dict[str, np.ndarray]:
+    """Where the topmost surface is of each kind, from the tints the meshes were drawn with
+    (see `CLASS_TINT`)."""
     r, g, b = (color[..., i].astype(np.float32) for i in range(3))
     lit = np.maximum(np.maximum(r, g), b) > 0
-    coral = lit & (g < r * 0.75)
-    structure = lit & (r < b * 0.75)
-    tar = lit & (b < g * 0.75)
-    return coral, structure, tar
+    low_r, low_g, low_b = r < np.maximum(g, b) * 0.75, g < np.maximum(r, b) * 0.75, b < np.maximum(r, g) * 0.75
+    return {
+        "rock": lit & ~low_r & ~low_g & ~low_b,
+        "sand": lit & low_r & ~low_g & ~low_b,
+        "coral": lit & ~low_r & low_g & low_b,
+        "structure": lit & low_r & low_g & ~low_b,
+        "tar": lit & ~low_r & ~low_g & low_b,
+    }
 
 
 def tint(depth: np.ndarray) -> np.ndarray:
@@ -302,20 +331,6 @@ def tint(depth: np.ndarray) -> np.ndarray:
     stops = np.array([d for d, _ in TINT], dtype=np.float32)
     colors = np.array([c for _, c in TINT], dtype=np.float32)
     return np.stack([np.interp(depth, stops, colors[:, i]).astype(np.float32) for i in range(3)], axis=-1)
-
-
-def hillshade(height: np.ndarray, per_pixel: float, grad: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
-    """Relief shading, 1 on flat ground: lit from the north-west, as charts are."""
-    if grad is None:
-        gy, gx = np.gradient(height, per_pixel)
-    else:
-        gy, gx = grad[0] / per_pixel, grad[1] / per_pixel
-    # Row 0 is north: a height that grows with the row falls to the north.
-    inv_len = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
-    sun = np.array([-0.5, 0.5, 0.7], dtype=np.float32)
-    sun /= np.linalg.norm(sun)
-    dot = (-gx * sun[0] + gy * sun[1] + sun[2]) * inv_len
-    return np.clip(dot / sun[2], 0.0, 2.0)
 
 
 def contour_alpha(height: np.ndarray, interval: float, width: float, slope: np.ndarray | None = None) -> np.ndarray:
@@ -347,38 +362,133 @@ def fill_gaps(height: np.ndarray, known: np.ndarray) -> np.ndarray:
     return height[tuple(nearest)]
 
 
-def compose(color: np.ndarray, height: np.ndarray, playable: np.ndarray) -> Image.Image:
-    """The chart, from the scene seen from above and the mask of the world's playable part."""
-    size = height.shape[0]
-    per_pixel = WORLD / size
+def compose(color: np.ndarray, height: np.ndarray, shade: np.ndarray, playable: np.ndarray, per_pixel: float) -> np.ndarray:
+    """A piece of the chart as float RGB, from the scene seen from above, its light
+    (`TopDownRenderer.shade`) and the mask of the world's playable part."""
     known = ~np.isnan(height) & playable
+    if not known.any():
+        return np.broadcast_to(np.asarray(VOID_COLOR, np.float32), (*height.shape, 3)).copy()
     filled = fill_gaps(height, known)
-    # A little smoothing takes the triangles out of the shading without losing the walls.
-    smooth = ndimage.gaussian_filter(filled, 1.2)
-    depth = np.clip(SEA_LEVEL - smooth, 0.0, None)
-    img = tint(depth)
-    img = np.where((smooth > SEA_LEVEL + 0.5)[..., None], np.asarray(LAND_COLOR, dtype=np.float32), img)
-    coral, structure, tar = surface_classes(color)
-    img = blend(img, CORAL_COLOR, 0.45 * ndimage.gaussian_filter((coral & known).astype(np.float32), 0.8))
-    img = blend(img, STRUCTURE_COLOR, 0.55 * ndimage.gaussian_filter((structure & known).astype(np.float32), 0.6))
-    img = blend(img, TAR_COLOR, 0.8 * ndimage.gaussian_filter((tar & known).astype(np.float32), 0.6))
+    img = tint(np.clip(SEA_LEVEL - filled, 0.0, None))
+    img[filled > SEA_LEVEL + 0.5] = LAND_COLOR
+    for kind, where in surface_classes(color).items():
+        c, share = CLASS_COLOR[kind]
+        # Coral and what people built lose less of their colour to the depth than they would.
+        img[where] += (np.asarray(c, np.float32) * (0.55 + 0.45 * img[where].max(axis=1, keepdims=True) / 205) - img[where]) * share
+    # A face's own light is what its tint was drawn brighter or darker by: about 1 on flat ground.
+    face = color.max(axis=2).astype(np.float32) / (255 * max(CLASS_TINT["rock"]))
+    sun, sky = shade[..., 0] / 255.0, shade[..., 1] / 255.0
+    img *= (face ** 1.8 * (0.62 + 0.38 * sun) * (0.5 + 0.5 * sky) * 1.4)[..., None]
+    # Contours follow the lie of the seabed, not every stone on it. Their width is in metres.
+    smooth = ndimage.gaussian_filter(filled, 0.9 / per_pixel)
     gy, gx = np.gradient(smooth)
-    shade = hillshade(smooth, per_pixel, (gy, gx))
-    shade_scale = np.clip(0.42 + 0.58 * shade, 0.3, 1.5)
-    for ch in range(3):
-        img[..., ch] *= shade_scale
-    del shade, shade_scale
     slope = np.hypot(gx, gy) + 1e-6
-    del gx, gy
-    # Contours are pixels wide: drawn on the heights at the picture's own scale.
-    scale = size / CANVAS
-    img = blend(img, (220, 240, 250), 0.16 * contour_alpha(smooth, CONTOUR, max(0.6, 0.9 * scale), slope))
-    img = blend(img, (220, 240, 250), 0.32 * contour_alpha(smooth, INDEX_CONTOUR, max(0.8, 1.3 * scale), slope))
-    del slope
+    img = blend(img, (220, 240, 250), 0.14 * contour_alpha(smooth, CONTOUR, max(0.6, 0.35 / per_pixel), slope))
+    img = blend(img, (220, 240, 250), 0.3 * contour_alpha(smooth, INDEX_CONTOUR, max(0.8, 0.55 / per_pixel), slope))
     # Open water with nothing under it, and everything past the edge of the world.
-    edge = ndimage.gaussian_filter(known.astype(np.float32), 2.0 * scale + 0.5)
-    img = blend(img, VOID_COLOR, 1.0 - np.clip(edge * 1.6, 0.0, 1.0))
-    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+    edge = ndimage.gaussian_filter(known.astype(np.float32), EDGE_SOFTNESS / per_pixel)
+    return blend(img, VOID_COLOR, 1.0 - np.clip(edge * 1.6, 0.0, 1.0))
+
+
+class Chart(NamedTuple):
+    image: Image.Image
+    heights: np.ndarray  # of the topmost surface, at `HEIGHT_PIXEL`-sized steps (NaN where there's nothing)
+    ground: Image.Image  # the seabed without the meshes on it, at half the size, see-through where there's none
+    overview: Image.Image  # the chart with the same gaps
+    ground_heights: np.ndarray  # of that seabed, like `heights`
+
+
+def seabed(bare: np.ndarray, full: np.ndarray) -> np.ndarray:
+    """The heights of the bare seabed. Where the level has none and rocks make up the
+    ground, it goes from what's around them to what's around them, under the rocks."""
+    missing = np.isnan(bare) & ~np.isnan(full)
+    if not missing.any():
+        return bare
+    around = full if np.isnan(bare).all() else mesh3d.bridge_gaps(bare)
+    return np.where(missing, np.minimum(around, full - UNDER_ROCKS), bare).astype(np.float32)
+
+
+def sheet_ends(height: np.ndarray, per_pixel: float) -> np.ndarray:
+    """Where one sheet of the bare seabed ends over another, or over nothing."""
+    level = np.where(np.isnan(height), -1e4, height)
+    ends = np.zeros(height.shape, dtype=bool)
+    ends[:, 1:] |= np.abs(np.diff(level, axis=1)) > SHEET_DROP
+    ends[1:] |= np.abs(np.diff(level, axis=0)) > SHEET_DROP
+    if not ends.any():
+        return ends
+    return ndimage.distance_transform_edt(~ends) * per_pixel <= SHEET_GAP
+
+
+def without_streaks(picture: np.ndarray, height: np.ndarray, per_pixel: float) -> np.ndarray:
+    """The bare seabed's picture with steep slopes in one even colour."""
+    gy, gx = np.gradient(ndimage.uniform_filter(height, max(1, round(1.0 / per_pixel))), per_pixel)
+    steep = np.clip((np.hypot(gx, gy) - STEEP[0]) / (STEEP[1] - STEEP[0]), 0.0, 1.0).astype(np.float32)
+    if not steep.any():
+        return picture
+    reach = max(1, round(STEEP_BLUR / per_pixel))
+    weight = ndimage.uniform_filter(steep, reach) + 1e-6
+    for channel in range(3):
+        even = ndimage.uniform_filter(picture[..., channel] * steep, reach) / weight
+        picture[..., channel] += (even - picture[..., channel]) * steep
+    return picture
+
+
+def draw_chart(renderer: TopDownRenderer, playable: np.ndarray) -> Chart:
+    """The whole chart at the size of `playable`, north up, drawn in blocks, and the seabed
+    under it for the 3D view."""
+    size = playable.shape[0]
+    block = min(BLOCK, size)
+    per_pixel = WORLD / size / SUPERSAMPLE
+    margin = math.ceil(SHADOW_REACH / per_pixel / SUPERSAMPLE) * SUPERSAMPLE
+    px = block * SUPERSAMPLE + 2 * margin
+    inner = slice(margin, margin + block * SUPERSAMPLE)
+    chart = Image.new("RGB", (size, size), VOID_COLOR)
+    ground, overview = (Image.new("RGBA", (size // 2, size // 2)) for _ in range(2))
+    pool = max(1, round(HEIGHT_PIXEL / per_pixel))
+    heights = np.full((size * SUPERSAMPLE // pool,) * 2, np.nan, dtype=np.float32)
+    ground_heights = np.full_like(heights, np.nan)
+
+    def shrunk(img: np.ndarray, by: int) -> Image.Image:
+        side = block * SUPERSAMPLE // by
+        return Image.fromarray(np.clip(img[inner, inner].reshape(side, by, side, by, -1).mean(axis=(1, 3)) + 0.5, 0, 255).astype(np.uint8))
+
+    def draw(row: int, col: int, near: np.ndarray, color, height, shade, bare_color, bare, bare_shade) -> None:
+        near = near.repeat(SUPERSAMPLE, axis=0).repeat(SUPERSAMPLE, axis=1)
+        full = compose(color, height, shade, near, per_pixel)
+        chart.paste(shrunk(full, SUPERSAMPLE), (col, row))
+        bare_color[~bare_color.any(axis=2)] = [round(c * 255) for c in CLASS_TINT["sand"][:3]]
+        # Coloured past the edge too: the gaps say where it ends.
+        bare_picture = without_streaks(compose(bare_color, bare, bare_shade, np.ones_like(near), per_pixel), fill_gaps(bare, ~np.isnan(bare)), per_pixel)
+        solid = np.where(near & ~sheet_ends(bare, per_pixel), 255.0, 0.0)[..., None]
+        for sheet, picture in ((ground, bare_picture), (overview, full)):
+            sheet.paste(shrunk(np.concatenate([picture, solid], axis=2), SUPERSAMPLE * 2), (col // 2, row // 2))
+
+    around = np.pad(playable, margin // SUPERSAMPLE)
+    with ThreadPoolExecutor(max_workers=DRAWERS) as drawers:
+        drawing: collections.deque = collections.deque()
+        for row, col in itertools.product(range(0, size, block), repeat=2):
+            # Row 0 is the north edge; a square's own south edge is `px` rows further down.
+            west, south = MIN_EAST + (col * SUPERSAMPLE - margin) * per_pixel, MAX_NORTH - (row * SUPERSAMPLE - margin + px) * per_pixel
+            view = west, south, px * per_pixel, px * per_pixel, px, px
+            bare_color, level = renderer.render(*view, bare=True)
+            color, height = renderer.render(*view)
+            near = around[row:row + px // SUPERSAMPLE, col:col + px // SUPERSAMPLE]
+            if near.any():
+                bare = seabed(level, height)
+                # A few at a time: each takes a gigabyte.
+                if len(drawing) == DRAWERS:
+                    drawing.popleft().result()
+                drawing.append(drawers.submit(draw, row, col, near, color, height, renderer.shade(), bare_color, bare, renderer.shade(bare)))
+            side = block * SUPERSAMPLE // pool
+            at = row * SUPERSAMPLE // pool, col * SUPERSAMPLE // pool
+            part = slice(at[0], at[0] + side), slice(at[1], at[1] + side)
+            tops = np.where(np.isnan(height), -np.inf, height)[inner, inner].reshape(side, pool, side, pool).max(axis=(1, 3))
+            heights[part] = np.where(np.isinf(tops), np.nan, tops)
+            ground_heights[part] = level[inner, inner][pool // 2::pool, pool // 2::pool]
+        for one in drawing:
+            one.result()
+    # All of it at once: a block doesn't know what's beyond a gap that leaves it.
+    return Chart(chart, heights, ground, overview, seabed(ground_heights, heights))
 
 
 # --- the world's edge and its regions ------------------------------------------------------
@@ -517,9 +627,55 @@ def write_biomes(world: dict, playable: np.ndarray, out: str) -> list[dict]:
     return [{"id": k, "name": names[k - 1], "color": REGION_COLORS[names[k - 1]]} for k in sorted(outlines)]
 
 
+# The game's picture of each creature, under the name the agent makes of its archetype
+# (`creature_name` in `provider/subnautica2/creatures.rs`).
+CREATURES = {
+    "Anemone Crab": "Anemonecrab_01",
+    "Blight Parasite": "BlightParasite_02",
+    "Bullethead": "UI_Icon_Creatures_Bullethead",
+    "Cerathecan": "Cerathecan_01",
+    "Collector Leviathan": "UI_Icon_Creatures_CollectorLeviathan",
+    "Coral Crab": "Coralcrab_01",
+    "Deepwing Leviathan": "Deepwingbrooder_01",
+    "Electric Geordie": "ElectricGeordie_01a",
+    "Epicurean": "Epicurean_01a",
+    "Epicurean Parasite": "Symbiote_01a",
+    "Flash Fish": "Flashfish_01",
+    "Four Eye": "Foureye",
+    "Geordie": "Geordie_01",
+    "Halfmoon": "Halfmoon_01a",
+    "Hammerhead": "Hammerhead",
+    "Hill Ray": "HillRay",
+    "Houndgar": "Houndgar",
+    "Jelly Fisher": "Jellyfisher_01",
+    "Jelly Ring": "JellyRing_01",
+    "Jeto Caris": "Jetocaris",
+    "Jeto Caris Juvenile": "Jetocaris",
+    "Marrowbreach": "Marrowbreach",
+    "Needler Shark": "UI_Icon_Creatures_Needler",
+    "Nibbler Shark": "NibblerMango",
+    "Outer Bounds Leviathan": "VoidLeviathan_01",
+    "Pneumo": "Pneumo_01",
+    "Quadrate": "Quadrate",
+    "Sandspear": "UI_Icon_Creatures_Sandspear",
+    "Sea Olive": "Seaolive_01a",
+    "Snorkleback Adult": "Snorkelback_01",
+    "Snorkleback Juvenile": "Snorkelback_01",
+    "Spiney Tail": "Spineytail_01a",
+    "Surge Jelly": "Surgejelly",
+    "Tar Crab": "TarCrab_01",
+    "Tar Eel": "TarEel_01",
+    "Temp Void Leviathan": "VoidLeviathan_01",
+    "Twin Eels": "Twineels_01a",
+    "Water Slug": "Waterslug",
+}
+# Creatures that stay in one place are pins (`tools/pins/subnautica2.py`).
+ROOTED_CREATURES = {"AngelComb_Adult_01_IconBake", "Clamthulu_01"}
+
+
 def write_icons(data: str, out: str) -> int:
     """The game's signal icons, each under its data asset's name, which is what the agent
-    names a live marker's icon by. Returns how many."""
+    names a live marker's icon by, and the pictures of its creatures. Returns how many."""
     src = os.path.join(data, "icons")
     dst = os.path.join(out, "icons", "game")
     if os.path.isdir(dst):
@@ -528,13 +684,17 @@ def write_icons(data: str, out: str) -> int:
     names = sorted(n for n in os.listdir(src) if n.endswith(".png"))
     for name in names:
         trim_icon(Image.open(os.path.join(src, name)).convert("RGBA")).save(os.path.join(dst, name))
+    folder = os.path.join(data, "creatures")
+    textures = {re.sub(r"^T_|_Icon$", "", n.removesuffix(".png")): n for n in os.listdir(folder)}
+    pictures = {name: Image.open(os.path.join(folder, textures[name])) for name in {*CREATURES.values(), *ROOTED_CREATURES}}
+    write_creature_icons(out, pictures, CREATURES)
     write_icon_index(dst)
-    return len(names)
+    return len(names) + len(pictures)
 
 
 def write_terrain(height: np.ndarray, playable: np.ndarray, out: str) -> dict:
-    """The seabed as the 3D view's terrain. Open water with no bottom gets the depth of the
-    deepest ground around, so the terrain has no holes."""
+    """The topmost surface: where a spot picked on the map is. Open water with no bottom
+    gets the depth of the deepest ground around, so the terrain has no holes."""
     known = ~np.isnan(height) & playable
     floor = float(np.nanmin(np.where(known, height, np.nan)))
     heights = np.where(known, height, floor).astype(np.float32)
@@ -548,30 +708,38 @@ def write_terrain(height: np.ndarray, playable: np.ndarray, out: str) -> dict:
     return mesh3d.write_terrain(heights, out, TILE_ZOOM, TILE_X, TILE_Y, DEM_MAX_ZOOM, overview=overview)
 
 
+def look() -> dict:
+    """How the 3D view colours the rocks, so they match the chart (see `compose`)."""
+    return {"gain": 1.28, "gamma": 1.0, "contrast": 1.8, "ramp": [[SEA_LEVEL - depth, *color] for depth, color in reversed(TINT)] + [[SEA_LEVEL + 0.5, *LAND_COLOR]]}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="subnautica2-extract's output folder")
     ap.add_argument("--out", required=True, help="games/subnautica-2")
     ap.add_argument("--preview-only", action="store_true", help="write preview.png and stop")
     ap.add_argument("--preview-size", type=int, default=2048, help="pixels per side of --preview-only's picture")
-    ap.add_argument("--icons-only", action="store_true", help="write the signal icons and stop")
+    ap.add_argument("--icons-only", action="store_true", help="write the icons and stop")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     world = load_world(args.data)
     if args.icons_only:
         print(f"{write_icons(args.data, args.out)} icons")
         return
-    renderer = load_scene(args.data)
     if args.preview_only:
-        color, height = render_scene(renderer, args.preview_size)
-        compose(color, height, playable_mask(world, args.preview_size)).save(os.path.join(args.out, "preview.png"))
+        draw_chart(load_scene(args.data), playable_mask(world, args.preview_size)).image.save(os.path.join(args.out, "preview.png"))
         return
-    color, height = render_scene(renderer, CANVAS)
-    playable = playable_mask(world, CANVAS)
-    img = compose(color, height, playable)
-    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y, relief=True)
-    write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
+    models = Models(0.0)  # the extract leaves out what's too small already
+    renderer = load_scene(args.data, models, playable_mask(world, 4096))
+    img, height, ground, overview, ground_height = draw_chart(renderer, playable_mask(world, CANVAS))
+    renderer.release()
+    models.write([], args.out, MAP_ID, look())
+    # Past the world's edge the seabed eases to its usual depth.
+    write_ground(ground, overview, ground_height, float(np.nanmedian(ground_height)), WORLD, args.out, MAP_ID, TILE_ZOOM, TILE_X, TILE_Y, DEM_MAX_ZOOM)
     img.resize((2048, 2048), Image.LANCZOS).save(os.path.join(args.out, "preview.png"))
+    zooms = write_tiles(img, args.out, TILE_ZOOM, TILE_X, TILE_Y)
+    write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
+    playable = playable_mask(world, height.shape[0])
     biomes = write_biomes(world, playable, args.out)
     write_icons(args.data, args.out)
     terrain = write_terrain(height, playable, args.out)

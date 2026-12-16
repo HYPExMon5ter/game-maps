@@ -35,16 +35,29 @@ class DetailTilesTest(unittest.TestCase):
                 with Image.open(Path(out) / "tiles/surface" / name) as tile:
                     self.assertGreater(tile.getpixel((125, 55))[channel], 110)
 
-    def test_relief_is_only_applied_at_the_closest_zoom(self):
-        src = Image.new("RGB", (512, 512), (80, 120, 60))
-        src.paste((115, 155, 95), (0, 0, 300, 512))
-        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-            write_tiles(src, a, 3, 3, 3)
-            write_tiles(src, b, 3, 3, 3, relief=True)
-            for path in ("tiles/surface/3/3/3.webp", "tiles/surface/4/7/6.webp"):
-                same = (Path(a) / path).read_bytes() == (Path(b) / path).read_bytes()
-                self.assertEqual(same, "/3/3/" in path)
-        self.assertEqual(src.getpixel((300, 0)), (80, 120, 60))
+    def test_open_sea_has_no_close_up_of_its_own(self):
+        # Getting darker with depth, which enlarging the level above shows just as well.
+        sea = Image.linear_gradient("L").resize((1024, 1024), Image.BICUBIC).convert("RGB")
+        sea.paste((200, 180, 120), (300, 300, 400, 400))
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(write_tiles(sea, out, 3, 3, 3), (3, 5))
+            written = {p.relative_to(Path(out) / "tiles/surface").as_posix() for p in Path(out).rglob("*.webp")}
+            # The island's close-up, and every tile of the levels above to fall back on.
+            self.assertEqual(sum(p.startswith("5/") for p in written), 1)
+            self.assertIn("5/13/13.webp", written)
+            self.assertEqual(sum(p.startswith("4/") for p in written), 4)
+
+    def test_gaps_stay_open_further_out(self):
+        picture = Image.new("RGBA", (1024, 1024), (0, 120, 0, 255))
+        picture.paste((0, 0, 0, 0), (300, 0, 304, 1024))
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(write_tiles(picture, out, 3, 3, 3, gap=4), (3, 5))
+            def gap(z, x):
+                with Image.open(Path(out) / f"tiles/surface/{z}/{x}/{3 * 2 ** (z - 3)}.webp") as tile:
+                    return sum(tile.getpixel((i, 9))[3] < 230 for i in range(256))  # what the app cuts out
+            self.assertLessEqual(gap(5, 13), 6)  # as drawn
+            self.assertGreaterEqual(gap(4, 6), 8)
+            self.assertGreaterEqual(gap(3, 3), 8)
 
     def test_different_grid_is_rejected(self):
         overview = Image.new("RGBA", (256, 256))

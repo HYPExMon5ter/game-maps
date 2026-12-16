@@ -86,8 +86,97 @@ class Compose(unittest.TestCase):
         # A painting with a mark at its +X edge (right) ends up with the mark at the top.
         painting = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
         painting.putpixel((9, 5), (255, 0, 0, 255))
-        image = grounded2.compose([(painting, {"minX": 0.0, "minY": 0.0, "maxX": 10.0, "maxY": 10.0})], 10)
+        square = {"minX": 0.0, "minY": 0.0, "maxX": 10.0, "maxY": 10.0}
+        image = grounded2.compose([(painting, square)], square, 10)
         self.assertEqual(image.getpixel((5, 0))[:3], (255, 0, 0))
+
+    def test_a_painting_may_reach_past_the_map(self):
+        painting = Image.new("RGBA", (10, 10), (0, 0, 0, 255))
+        painting.putpixel((2, 1), (255, 0, 0, 255))
+        # Its first two columns (south) and its first row (west) are off the map.
+        square = {"minX": 2.0, "minY": 1.0, "maxX": 12.0, "maxY": 11.0}
+        image = grounded2.compose([(painting, {"minX": 0.0, "minY": 0.0, "maxX": 10.0, "maxY": 10.0})], square, 10)
+        self.assertEqual(image.getpixel((0, 9))[:3], (255, 0, 0))
+        self.assertEqual(image.getpixel((5, 0))[3], 0)
+
+
+
+class Models(unittest.TestCase):
+    """A 400 m square map with the park in its south-west and the Abyss in its north-east."""
+
+    def setUp(self):
+        ground = np.zeros((40, 40), np.float32)
+        outside = np.full((40, 40), 200.0)
+        outside[20:, :20] = 0.0
+        outside[:20, 20:] = 0.0
+        outside[15:20, :20] = 100.0
+        self.place = grounded2.Place(ground, outside, {"minX": 0.0, "minY": 0.0, "maxX": 40000.0, "maxY": 40000.0},
+                                     {"minX": 0.0, "minY": 0.0, "maxX": 20000.0, "maxY": 20000.0},
+                                     {"minX": 20000.0, "minY": 20000.0, "maxX": 40000.0, "maxY": 40000.0})
+
+    def seen(self, middle, size):
+        middle, half = np.array([middle], float), np.array([size], float) / 2
+        return bool(self.place.in_sight(middle - half, middle + half)[0])
+
+    def test_a_copys_matrix_takes_its_mesh_to_the_map(self):
+        # Unreal's X is north and its Y east.
+        m = grounded2.map_matrices(np.array([[[1, 0, 0], [0, 1, 0], [0, 0, 1], [1000, 2000, 300]]], np.float32))[0]
+        np.testing.assert_allclose(m @ [100, 200, 50, 1], [22, 3.5, 11], atol=1e-5)
+
+    def test_cells_run_from_the_north_west_and_stop_at_the_edge(self):
+        row, column = self.place.cells(np.array([5.0, 395.0, 900.0]), np.array([395.0, 5.0, -50.0]))
+        self.assertEqual((row.tolist(), column.tolist()), ([0, 39, 39], [0, 39, 39]))
+
+    def test_only_what_stands_where_the_map_shows_it_is_in_sight(self):
+        self.assertTrue(self.seen((50, 5, 50), (10, 10, 10)))
+        self.assertFalse(self.seen((50, -30, 50), (10, 10, 10)))  # a lab under the park
+        self.assertFalse(self.seen((50, 5, 220), (10, 10, 10)))  # past the fence
+        self.assertTrue(self.seen((50, 200, 220), (40, 400, 40)))  # a tree whose branches reach over it
+        self.assertFalse(self.seen((100, 50, 100), (2000, 100, 2000)))  # the sky
+
+    def test_the_roof_of_the_abyss_is_left_out(self):
+        self.assertTrue(self.seen((300, 5, 300), (10, 10, 10)))
+        self.assertFalse(self.seen((300, grounded2.ROOF + 20, 300), (10, 10, 10)))
+
+    def test_a_masked_part_takes_its_own_colour(self):
+        texture = np.full((1, 2, 4), 255, np.uint8)
+        mask = np.zeros((1, 2, 4), np.uint8)
+        mask[0, 1, 1] = 255
+        material = {"color": [1, 1, 1], "masked": [[1, 1, 1], [0, 0, 1], [1, 1, 1]]}
+        plain, blue = grounded2.dyed(texture, material, mask, (3, 3, 3))[0]
+        self.assertEqual(plain[0], plain[2])
+        self.assertEqual((blue[0], blue[2], blue[3]), (0, plain[2], 255))
+
+    def test_a_brighter_light_never_burns_out(self):
+        dim, bright = grounded2.lit([0.5], 1.0)[0], grounded2.lit([0.5], 4.0)[0]
+        self.assertLess(dim, bright)
+        self.assertLess(bright, 1)
+
+    def test_what_glows_washes_out(self):
+        paint, glow = grounded2.lit([0.9, 0, 1], 1.0), grounded2.lit([27, 0, 30], 1.0)
+        self.assertEqual(paint[1], 0)
+        self.assertGreater(glow[1], 0.9)
+
+    def test_points_cover_a_surface(self):
+        corners = np.float32([[0, 0, 0], [10, 0, 0], [0, 0, 10], [10, 0, 10]])
+        points = grounded2.scattered(corners, np.array([[0, 1, 2], [1, 3, 2]]), np.eye(3, 4), 1.0)
+        self.assertEqual(len(points), 100)
+        self.assertEqual(np.unique(np.floor(points[:, [0, 2]] / 5), axis=0).tolist(), [[0, 0], [0, 1], [1, 0], [1, 1]])
+
+
+class Ground(unittest.TestCase):
+    def test_what_is_under_a_tall_thing_comes_from_around_it(self):
+        image = Image.new("RGBA", (64, 64), (90, 120, 40, 255))
+        image.paste((10, 20, 200, 255), (24, 24, 40, 40))
+        hidden = np.zeros((64, 64), bool)
+        hidden[24:40, 24:40] = True
+        out = np.asarray(grounded2.uncovered(image, hidden)).astype(int)
+        self.assertTrue((np.abs(out[32, 32] - (90, 120, 40, 255)) <= 2).all())
+        self.assertEqual(out[2, 2].tolist(), [90, 120, 40, 255])
+
+    def test_the_rim_fades_out(self):
+        alpha = np.asarray(grounded2.faded_rim(Image.new("RGBA", (20, 20), (1, 2, 3, 255)), 5).getchannel("A"))
+        self.assertEqual((alpha[0, 10], alpha[10, 19], alpha[10, 10]), (0, 0, 255))
 
 
 if __name__ == "__main__":

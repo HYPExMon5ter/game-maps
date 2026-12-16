@@ -6,6 +6,9 @@
 //   icons/     inventory and map symbols for the pin builder
 //   previews/  the inspection photos of the places in the level
 //   terrain/   raw landscape height grids for the optional 3D map
+//   models/    the models in the level, where they stand and their textures (see Models.cs and
+//              LayeredPaint.cs);
+//              `--models-only yes` writes just these
 //
 // Usage:
 //   dotnet run -c Release -- --game <Grounded2 install> --mappings <.usmap> --oodle <oo2core_*_win64.dll> --out <dir>
@@ -30,7 +33,7 @@ var opts = ParseArgs(args);
 string Opt(string name) => opts.TryGetValue(name, out var v) ? v : throw new ArgumentException($"--{name} is required");
 
 OodleHelper.Initialize(Opt("oodle"));
-var provider = new DefaultFileProvider(Path.Combine(Opt("game"), "Augusta", "Content", "Paks"), SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_UE5_7), StringComparer.OrdinalIgnoreCase);
+var provider = new DefaultFileProvider(Path.Combine(Opt("game"), "Augusta", "Content", "Paks"), SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_Grounded2), StringComparer.OrdinalIgnoreCase);
 provider.Initialize();
 provider.MappingsContainer = new FileUsmapTypeMappingsProvider(Opt("mappings"));
 provider.Mount();
@@ -81,7 +84,12 @@ void SaveTexture(string path, string file)
 {
     var texture = provider.LoadPackageObject<UTexture2D>(path);
     using var bitmap = TextureDecoder.Decode(texture)!.ToSkBitmap();
-    // Inventory art fills at most an 88 px badge. Keep the map paintings full size.
+    if (Path.GetFileName(file).StartsWith("ICO_", StringComparison.Ordinal))
+    {
+        File.WriteAllBytes(Path.Combine(outDir, file), ItemIcon.Png(bitmap) ?? throw new InvalidDataException($"{path} is empty"));
+        return;
+    }
+    // Map symbols fill at most an 88 px badge. Keep the map paintings full size.
     var scale = Math.Min(1.0, 128.0 / Math.Max(bitmap.Width, bitmap.Height));
     using var icon = file.StartsWith("icons") && scale < 1
         ? bitmap.Resize(new SkiaSharp.SKImageInfo((int)Math.Round(bitmap.Width * scale), (int)Math.Round(bitmap.Height * scale)), SkiaSharp.SKFilterQuality.High)
@@ -90,6 +98,17 @@ void SaveTexture(string path, string file)
     // expanded card, outside both the icon atlas and the application binary.
     var photo = file.EndsWith(".webp", StringComparison.Ordinal);
     using var image = (icon ?? bitmap).Encode(photo ? SkiaSharp.SKEncodedImageFormat.Webp : SkiaSharp.SKEncodedImageFormat.Png, photo ? 87 : 100);
+    File.WriteAllBytes(Path.Combine(outDir, file), image.ToArray());
+}
+// A bestiary card is a tilted frame around the creature. Only the creature is recognizable
+// at the size of a badge.
+void SaveCard(string path, string file)
+{
+    using var card = TextureDecoder.Decode(provider.LoadPackageObject<UTexture2D>(path))!.ToSkBitmap();
+    var side = card.Width * 80 / 128;
+    using var creature = new SkiaSharp.SKBitmap(side, side);
+    card.ExtractSubset(creature, SkiaSharp.SKRectI.Create((card.Width - side) / 2, card.Height * 26 / 128, side, side));
+    using var image = creature.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
     File.WriteAllBytes(Path.Combine(outDir, file), image.ToArray());
 }
 SaveTexture(MapTexture, "map.png");
@@ -213,18 +232,32 @@ void ReadSurvey(UObject settings)
     }
 }
 
+// Milk Molars by the kind of spawn. The running game's light copy of one doesn't say
+// whether it's the personal, the party or the buggy kind.
+var molars = new SortedDictionary<string, List<double[]>>();
+void ReadMolar(string spawn, JsonElement at)
+{
+    const string marker = "/SD_Augusta_Milk_Nugget_";
+    var start = spawn.IndexOf(marker, StringComparison.Ordinal);
+    if (start < 0) return;
+    var kind = spawn[(start + marker.Length)..].Split('.')[0];
+    if (!molars.TryGetValue(kind, out var positions)) molars[kind] = positions = new();
+    positions.Add([at.GetProperty("X").GetDouble(), at.GetProperty("Y").GetDouble(), at.GetProperty("Z").GetDouble()]);
+}
+
 // A few Stranger items only exist inside a chest. Follow each fixed chest's
 // single spawn template to its guaranteed inventory. Never turn chance loot
 // or a pool with several possible chests into a guaranteed item.
 var chests = new List<object>();
 JsonElement Package(string path) => Json(provider.LoadPackage("Augusta/Content/" + path["/Game/".Length..].Split('.')[0]).GetExports());
-void ReadChests(UObject spawner)
+void ReadSpawns(UObject spawner)
 {
     foreach (var group in Json(spawner).GetProperty("Properties").GetProperty("ItemSpawnGroups").EnumerateArray())
     foreach (var point in group.GetProperty("Value").GetProperty("SpawnPointDatas").EnumerateArray())
     {
         if (!point.TryGetProperty("ItemSpawnData", out var data) || data.ValueKind != JsonValueKind.Object) continue;
         var path = data.GetProperty("ObjectPath").GetString()!;
+        ReadMolar(path, point.GetProperty("SpawnTransform").GetProperty("Translation"));
         if (!path.Contains("/SD_Augusta_Ominent_Chest_V_")) continue;
         var pool = Package(path).EnumerateArray().Single(e => e.GetProperty("Name").GetString()!.StartsWith("Default__"))
             .GetProperty("Properties").GetProperty("BlueprintPool");
@@ -245,6 +278,10 @@ var placeRows = new HashSet<string>();
 var landmarks = new List<object>();
 var levels = provider.Files.Where(kv => kv.Key.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) && (kv.Key.StartsWith(CellFolder, StringComparison.OrdinalIgnoreCase) || kv.Key.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase))).Select(kv => kv.Value).ToList();
 Console.Error.WriteLine($"reading {levels.Count} levels");
+using (var models = new Models(outDir))
+    foreach (var level in levels)
+        foreach (var export in provider.LoadPackage(level).GetExports()) models.Read(export);
+if (opts.ContainsKey("models-only")) return 0;
 foreach (var level in levels)
 {
     var exports = provider.LoadPackage(level).GetExports().ToArray();
@@ -256,7 +293,7 @@ foreach (var level in levels)
         if (cls == "LandscapeComponent") ReadLandscape(actor, landscapes[actor.Outer!.Name.ToString()]);
         if (cls == "FoliageInstancedStaticMeshComponent") ReadFoliage(actor);
         if (cls == "SurvivalWorldSettings" && level.Path.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase)) ReadSurvey(actor);
-        if (cls == "BP_ItemSpawnManager_C") ReadChests(actor);
+        if (cls == "BP_ItemSpawnManager_C") ReadSpawns(actor);
         if (cls != "BP_POI_Actor_C" && !landmarkClasses.Contains(cls)) continue;
         if (Location(actor) is not { } at) continue;
         if (cls == "BP_POI_Actor_C")
@@ -310,6 +347,8 @@ void PlaceArt(string row, JsonElement item)
     if (savedTextures.Add(brush)) SaveTexture(icon, Path.Combine("icons", brush + ".png"));
     places[row] = new { photo = name, icon = brush };
 }
+// The picture on a creature's bestiary card, by the item table row of the card.
+var cards = new Dictionary<string, string>();
 var iconDir = Path.Combine(outDir, "icons");
 Directory.CreateDirectory(iconDir);
 void InventoryIcon(string row, string texture)
@@ -328,6 +367,7 @@ foreach (var table in provider.Files.Where(kv => kv.Key.Contains("/Table_Items",
         foreach (var row in rows.EnumerateObject())
         {
             if (placeRows.Contains(row.Name)) PlaceArt(row.Name, row.Value);
+            if (TexturePath(row.Value, "Icon") is { } card && card.Contains("/CreatureCards/")) cards.TryAdd(row.Name, card);
             var name = row.Value.TryGetProperty("LocalizedDisplayName", out var dn) ? Text(dn) : null;
             if (name is null) continue;
             string? Tag(string prop) => row.Value.TryGetProperty(prop, out var t) && t.ValueKind == JsonValueKind.Object && t.TryGetProperty("TagName", out var n) ? n.GetString() : null;
@@ -348,10 +388,30 @@ foreach (var (row, icon) in new Dictionary<string, string> {
 foreach (var row in harvestMeshes.Values)
     if (!resources.ContainsKey(row) || !icons.ContainsKey(row))
         throw new InvalidDataException($"missing foliage or icon for {row}, check the game build and mappings");
+// What each creature's card shows, by the string id of its name: the running game tells
+// creatures apart by it in every language. Where rows share a name, the last has the card:
+// a buggy or an unused row before it borrows another creature's.
+var creatureIcons = new SortedDictionary<int, string>();
+foreach (var row in Json(provider.LoadPackage("Augusta/Content/Blueprints/DataTables/Table_CharacterData").GetExports())
+    .EnumerateArray().First(e => e.TryGetProperty("Rows", out _)).GetProperty("Rows").EnumerateObject())
+{
+    if (!row.Value.TryGetProperty("CharacterName", out var called) || called.GetProperty("StringTableID").GetInt32() != 9
+        || !row.Value.TryGetProperty("BestiaryItem", out var item) || !cards.TryGetValue(item.GetProperty("RowName").GetString()!, out var card)) continue;
+    var name = "card-" + Path.GetFileName(card)["T_UI_".Length..];
+    if (savedTextures.Add(name)) SaveCard(card, Path.Combine("icons", name + ".png"));
+    creatureIcons[called.GetProperty("StringID").GetInt32()] = name;
+}
+
 // These are the actual map brush arrays indexed by MarkerTypeVariant on
 // HUDMarkerData. Preserve empty elements (including the default at zero).
 var globals = Json(provider.LoadPackage("Augusta/Content/_Augusta/Global/Data/GlobalUIData_Augusta").GetExports())
     .EnumerateArray().First(e => e.GetProperty("Type").GetString() == "GlobalUIData").GetProperty("Properties");
+string MapSymbol(string texture)
+{
+    var name = Path.GetFileName(texture);
+    if (savedTextures.Add(name)) SaveTexture(texture, Path.Combine("icons", name + ".png"));
+    return name;
+}
 string? MarkerIcon(JsonElement brush)
 {
     if (!brush.TryGetProperty("ResourceObject", out var resource) || resource.ValueKind != JsonValueKind.Object
@@ -359,22 +419,32 @@ string? MarkerIcon(JsonElement brush)
         || !path.StartsWith("/Game/", StringComparison.Ordinal)) return null;
     var texture = "Augusta/Content/" + path["/Game/".Length..].Split('.')[0];
     var name = Path.GetFileName(texture);
-    if (!name.StartsWith("T_UI_Flag_", StringComparison.Ordinal)) return null;
-    if (savedTextures.Add(name)) SaveTexture(texture, Path.Combine("icons", name + ".png"));
-    return name;
+    if (!name.StartsWith("T_UI_", StringComparison.Ordinal)) return null; // animated materials
+    return MapSymbol(texture);
 }
 var flags = globals.GetProperty("HUDMarkerBrushes").EnumerateArray()
-    .Where(e => e.GetProperty("Key").GetString() is "EHUDMarkerType::MarkerBuilding" or "EHUDMarkerType::UGCMarker")
-    .ToDictionary(e => e.GetProperty("Key").GetString()!.Split("::")[1],
-                  e => e.GetProperty("Value").GetProperty("MapBrushList").EnumerateArray().Select(MarkerIcon).ToArray());
+    // The map draws a waypoint with the portrait of whoever placed it, like the compass.
+    .Select(e => (Kind: e.GetProperty("Key").GetString()!.Split("::")[1], Brushes: e.GetProperty("Value")))
+    .Select(e => (e.Kind, Icons: e.Brushes.GetProperty(e.Kind == "PlayerWaypoint" ? "BrushList" : "MapBrushList").EnumerateArray().Select(MarkerIcon).ToArray()))
+    .Where(e => e.Icons.Any(icon => icon is not null))
+    .ToDictionary(e => e.Kind, e => e.Icons);
+// The symbols of the map's legend, by what they stand for.
+var legend = globals.GetProperty("LegendIconMap").EnumerateArray().ToDictionary(
+    e => e.GetProperty("Key").GetString()!.Split("::")[1],
+    e => MapSymbol("Augusta/Content/" + e.GetProperty("Value").GetProperty("ObjectPath").GetString()!["/Game/".Length..].Split('.')[0]));
+// Kinds of Milk Molar have symbols of their own on the map, set on its widget.
+var collectible = Json(provider.LoadPackage("Augusta/Content/UI/Map/UI_MapCollectible").GetExports()).EnumerateArray()
+    .First(e => e.GetProperty("Name").GetString()!.StartsWith("Default__")).GetProperty("Properties");
+var molarIcons = new Dictionary<string, string> { ["Personal"] = "BrushMilkMolar", ["Party"] = "BrushMilkMolarGold", ["Buggies"] = "BrushMilkMolarBuggy" }
+    .ToDictionary(kv => kv.Key, kv => MapSymbol("Augusta/Content/" + collectible.GetProperty(kv.Value).GetProperty("ObjectPath").GetString()!["/Game/".Length..].Split('.')[0]));
 var palette = globals.GetProperty("HUDMarkerColorOptions").EnumerateArray()
     .Select(color => $"#{color.GetProperty("R").GetInt32():x2}{color.GetProperty("G").GetInt32():x2}{color.GetProperty("B").GetInt32():x2}").ToArray();
 var markerArt = new { flags, palette };
 
 var characters = strings.TryGetValue("game/characters", out var chars) ? chars : new();
 
-File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, pois, places, markerArt, landmarks, items, characters, resources, chests, icons, names }, new JsonSerializerOptions { WriteIndented = true }));
-Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {chests.Count} stashes");
+File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, chests, icons, names }, new JsonSerializerOptions { WriteIndented = true }));
+Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {chests.Count} stashes, {molars.Values.Sum(m => m.Count)} Milk Molars, {creatureIcons.Count} creature cards");
 return 0;
 
 // --- helpers ----------------------------------------------------------------------------

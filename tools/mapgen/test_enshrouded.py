@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -44,12 +45,39 @@ class Elevation(unittest.TestCase):
         a = enshrouded.contour_alpha(np.full((8, 8), 40.0, dtype=np.float32), 20.0, 0.9)
         self.assertEqual(a.max(), 0.0)
 
-    def test_upsampling_keeps_cell_centres(self):
-        a = np.arange(16, dtype=np.float32).reshape(4, 4)
-        up = enshrouded.upsample(a, 8, order=1)
-        self.assertEqual(up.shape, (8, 8))
-        self.assertAlmostEqual(float(up[0, 0]), 0.0)
-        self.assertAlmostEqual(float(up[-1, -1]), 15.0)
+
+class Edges(unittest.TestCase):
+    def test_a_stair_becomes_a_slope_and_a_straight_edge_stays(self):
+        rows, columns = np.mgrid[0:40, 0:40]
+        stair = (columns > rows // 4 * 4).astype(np.float32) * 100
+        before, after = (np.abs(a - enshrouded.smooth_stairs(a)).max() for a in (stair, enshrouded.smooth_stairs(stair)))
+        self.assertGreater(before, after)
+        straight = (columns > 20).astype(np.float32) * 100
+        np.testing.assert_allclose(enshrouded.smooth_stairs(straight), straight, atol=1e-3)
+
+    def test_a_region_has_a_one_pixel_edge_at_any_scale(self):
+        for width in (4.0, 40.0):
+            ramp = np.clip((np.arange(80, dtype=np.float32) - 40) / width + 0.5, 0, 1)
+            inside, outline = enshrouded.region_edge(np.tile(ramp, (4, 1)))
+            self.assertLessEqual(int(((inside[2] > 0.05) & (inside[2] < 0.95)).sum()), 2)
+            self.assertEqual(int(np.argmax(outline[2])) in range(38, 43), True)
+
+    def test_blocks_draw_the_same_map_as_one_piece(self):
+        rng = np.random.default_rng(3)
+        d = {
+            "height": (rng.random((16, 16)) * 400 + 600).astype(np.float32),
+            "relief": (rng.random((128, 128)) * 255).astype(np.uint8),
+            "fog": np.zeros((128, 128, 2), np.uint8),
+            "water": np.zeros((16, 16), bool),
+            "biome": np.ones((16, 16), np.uint8),
+            "world": {**world({"a": {"label": "Springlands"}}, {"a": [(5.0, 0.0, 5.0)]}), "biomeMap": {"cell": 8}},
+        }
+        d["fog"][40:90, 30:70] = 200, 3
+        d["water"][3:8, 9:12] = True
+        whole = np.asarray(enshrouded.render(d, 512), dtype=int)
+        with unittest.mock.patch.object(enshrouded, "BLOCK", 128):
+            blocks = np.asarray(enshrouded.render(d, 512), dtype=int)
+        self.assertLessEqual(np.abs(whole - blocks).max(), 3)
 
 
 def world(markers, placements):

@@ -17,10 +17,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import UnityPy
+from PIL import Image
 from UnityPy.helpers.ResourceReader import get_resource_data
 
 # Vertex attribute channels (Unity 2018.1+ `VertexAttribute` order).
-CH_POSITION, CH_NORMAL, CH_UV0 = 0, 1, 4
+CH_POSITION, CH_NORMAL, CH_UV0, CH_WEIGHTS, CH_BONES = 0, 1, 4, 12, 13
 # `VertexAttributeFormat` -> (numpy dtype, normalize divisor or None).
 VERTEX_FORMATS = {
     0: (np.float32, None),
@@ -362,11 +363,10 @@ class MeshData:
     submeshes: list[np.ndarray] = field(default_factory=list)  # (m, 3) uint32 triangles each
 
 
-def read_mesh(assets: Assets, ref: tuple[str, int]) -> MeshData | None:
-    """Decodes a Mesh's positions, UV0 and triangle lists with numpy."""
+def _channels(assets: Assets, ref: tuple[str, int]):
+    """A function reading one vertex channel of a Mesh as [vertices, dimension] float32, or
+    None without it; None for a mesh without vertices."""
     m = assets.tt(ref)
-    if m.get("m_MeshCompression", 0):
-        return _read_mesh_unitypy(assets, ref)
     vd = m["m_VertexData"]
     count = vd["m_VertexCount"]
     if not count:
@@ -400,9 +400,19 @@ def read_mesh(assets: Assets, ref: tuple[str, int]) -> MeshData | None:
         out = raw.astype(np.float32)
         return out / norm if norm else out
 
-    pos = channel(CH_POSITION)
+    return channel
+
+
+def read_mesh(assets: Assets, ref: tuple[str, int]) -> MeshData | None:
+    """Decodes a Mesh's positions, UV0 and triangle lists with numpy."""
+    m = assets.tt(ref)
+    if m.get("m_MeshCompression", 0):
+        return _read_mesh_unitypy(assets, ref)
+    channel = _channels(assets, ref)
+    pos = channel(CH_POSITION) if channel else None
     if pos is None:
         return None
+    count = len(pos)
     uv = channel(CH_UV0)
     index_dtype = np.uint16 if m.get("m_IndexFormat", 0) == 0 else np.uint32
     idx_buf = m["m_IndexBuffer"]
@@ -435,10 +445,32 @@ def _read_mesh_unitypy(assets: Assets, ref) -> MeshData | None:
     return MeshData(pos, uv, subs)
 
 
+def read_skin(assets: Assets, ref: tuple[str, int]) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """How a Mesh follows its bones: each vertex's weights and the bones they're for
+    ([vertices, k] each), and the matrix from the mesh to each bone ([bones, 4, 4])."""
+    m = assets.tt(ref)
+    if m.get("m_MeshCompression", 0):
+        from UnityPy.helpers.MeshHelper import MeshHandler
+
+        h = MeshHandler(assets.obj(ref).read())
+        h.process()
+        weights, bones = (None if not v else np.asarray(v, dtype=np.float32) for v in (h.m_BoneWeights, h.m_BoneIndices))
+    else:
+        channel = _channels(assets, ref)
+        weights, bones = (channel(CH_WEIGHTS), channel(CH_BONES)) if channel else (None, None)
+    if bones is None or not m["m_BindPose"]:
+        return None
+    if weights is None:  # one bone each
+        weights = np.ones((len(bones), 1), np.float32)
+    bind = np.array([[[b[f"e{i}{j}"] for j in range(4)] for i in range(4)] for b in m["m_BindPose"]])
+    return weights, bones[:, : weights.shape[1]].astype(np.int64), bind
+
+
 # --- materials -----------------------------------------------------------------------
 
 # Texture/color property names that hold the base (albedo) color, most specific first.
-BASE_TEXTURES = ("_BaseColorMap", "_BaseMap", "_MainTex", "_Albedo", "_AlbedoMap", "_Diffuse", "_DiffuseMap", "_MainTexture")
+BASE_TEXTURES = ("_BaseColorMap", "_BaseMap", "_MainTex", "_Albedo", "_AlbedoMap", "_Diffuse", "_DiffuseMap", "_MainTexture", "_Main_Albedo_Texture")
+CUTOUT_TEXTURE = "_Alpha"
 BASE_COLORS = ("_BaseColor", "_Color", "_MainColor", "_AlbedoColor", "_Tint")
 
 
@@ -451,6 +483,9 @@ class MaterialInfo:
     tiling: tuple[float, float, float, float]  # scale x, y, offset x, y
     transparent: bool
     alpha_clip: float | None
+    two_sided: bool
+    # A picture of its own that says what's cut out; None: the texture's alpha does.
+    cutout: tuple[str, int] | None = None
 
 
 def _props(lst) -> dict:
@@ -491,19 +526,29 @@ def read_material(assets: Assets, ref: tuple[str, int]) -> MaterialInfo:
     render_queue = m.get("m_CustomRenderQueue", -1)
     transparent = floats.get("_SurfaceType", 0) >= 1 or tags.get("RenderType") == "Transparent" or render_queue >= 2950
     alpha_clip = floats.get("_AlphaCutoff", floats.get("_Cutoff", 0.5)) if floats.get("_AlphaCutoffEnable", floats.get("_AlphaClip", 0)) else None
-    return MaterialInfo(m.get("m_Name", ""), shader, color, texture, tiling, transparent, alpha_clip)
+    # HDRP's name for it, and URP's, where it's the side that's left out (0: neither).
+    two_sided = floats.get("_DoubleSidedEnable", 0) >= 1 or floats.get("_Cull", 2) == 0
+    cutout = None
+    if alpha_clip is not None and CUTOUT_TEXTURE in texs:
+        # These keep something else in the texture's alpha. Without the picture nothing is cut out.
+        cutout = assets.resolve(ref[0], texs[CUTOUT_TEXTURE]["m_Texture"])
+        alpha_clip = alpha_clip if cutout else None
+    return MaterialInfo(m.get("m_Name", ""), shader, color, texture, tiling, transparent, alpha_clip, two_sided, cutout)
 
 
 def read_texture_rgba(assets: Assets, ref: tuple[str, int], size: int) -> np.ndarray | None:
-    """A texture decoded and resized to `size`x`size` RGBA (uint8)."""
+    """A texture decoded and resized to `size`x`size` RGBA (uint8), with row 0 at v = 0: the
+    bottom of the picture, as Unity's texture coordinates have it."""
     try:
         img = assets.obj(ref).read().image
     except Exception:
         return None
     if img is None:
         return None
-    img = img.convert("RGBA").resize((size, size))
-    return np.asarray(img, dtype=np.uint8)
+    # Alpha is often how shiny a material is. It may have no say in the colour: where it's
+    # close to zero, shrinking the two together leaves bright specks.
+    channels = [channel.resize((size, size)) for channel in img.convert("RGBA").split()]
+    return np.asarray(Image.merge("RGBA", channels), dtype=np.uint8)[::-1]
 
 
 def addressables_catalog(path: str) -> tuple[dict[str, list[str]], list[str]]:

@@ -38,6 +38,13 @@ SCANNER_SIGNALS = {
     "ScannerStation.Signals.Tailings": ("tailings", "Tailings Site"),
 }
 
+# Pins that are a creature, and its picture (`tools/mapgen/subnautica2.py`).
+CREATURE_ICONS = {
+    "angel-comb": "creature-AngelComb_Adult_01_IconBake",
+    "great-jaw": "creature-Clamthulu_01",
+    "leviathan": "creature-UI_Icon_Creatures_CollectorLeviathan",
+}
+
 # Things a class name alone says: (pattern, category, name).
 BY_CLASS = [
     (r"^BP_StaticLifepod_Surface_C$", "lifepod", "Lifepod"),
@@ -295,10 +302,12 @@ ITEM_NAMES = {
 }
 
 
-def apply_inventory(pins: list[dict], thumbnails: dict[str, str]) -> None:
+def apply_pictures(pins: list[dict], thumbnails: dict[str, str]) -> None:
     """Use the game's own pictures except for placeholders and shared art."""
     art = {name.casefold(): icon for name, icon in thumbnails.items() if icon != "T_DefaultImage"}
     for pin in pins:
+        if creature := CREATURE_ICONS.get(pin["category"]):
+            pin["icon"] = f"game:{creature}"
         if pin["category"] not in ("deposit", "node", "loose", "regrowing", "fragment", "scan", "data-card"):
             continue
         name = pin["name"]
@@ -341,7 +350,7 @@ def main() -> int:
     catalog = os.path.join(data, "inventory.json")
     if os.path.isfile(catalog):
         with open(catalog, encoding="utf-8") as f:
-            apply_inventory(result, json.load(f))
+            apply_pictures(result, json.load(f))
         copy_item_icons(result, os.path.join(data, "inventory"), args.out)
     with open(os.path.join(args.out, "pins.json"), "w", encoding="utf-8") as f:
         json.dump({"version": 1, "pins": result}, f, indent=1, ensure_ascii=False)

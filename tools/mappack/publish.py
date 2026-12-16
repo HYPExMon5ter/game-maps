@@ -94,19 +94,20 @@ def check_world_icons(folder: str, files: list[tuple[str, str]]) -> None:
     try:
         if not read("game.json").get("worldMaps"):
             raise ValueError("only generated worlds support icon-only packs")
-        kinds = read("icons/kinds.json")
+        lists = {name: read(name) for name in ("icons/kinds.json", "icons/creatures.json")}
         index = read("icons/game/index.json")
-        if not isinstance(kinds, dict) or not kinds or not all(
-            name.strip() and isinstance(ref, str) and re.fullmatch(r"game:item-[A-Za-z0-9_-]+", ref)
-            for name, ref in kinds.items()
-        ):
-            raise ValueError("invalid inventory icon references")
-        icons = {ref.removeprefix("game:") for ref in kinds.values()}
+        for icons in lists.values():
+            if not isinstance(icons, dict) or not icons or not all(
+                name.strip() and isinstance(ref, str) and re.fullmatch(r"game:(item|creature)-[A-Za-z0-9_-]+", ref)
+                for name, ref in icons.items()
+            ):
+                raise ValueError("invalid icon references")
+        icons = {ref.removeprefix("game:") for refs in lists.values() for ref in refs.values()}
         if sorted(icons) != index:
-            raise ValueError("inventory icons do not match the icon index")
-        expected = {"icons/kinds.json", "icons/game/index.json"} | {f"icons/game/{name}.png" for name in icons}
+            raise ValueError("the pictures do not match the icon index")
+        expected = {*lists, "icons/game/index.json"} | {f"icons/game/{name}.png" for name in icons}
         if {rel for _, rel in files} != expected:
-            raise ValueError("missing or unexpected files in inventory artwork")
+            raise ValueError("missing or unexpected files in the artwork")
         for path, rel in files:
             if rel.endswith(".png"):
                 with open(path, "rb") as f:

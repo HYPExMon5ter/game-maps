@@ -39,18 +39,21 @@ class SourceGamesTest(unittest.TestCase):
             os.makedirs(folder)
             shutil.copyfile(os.path.join(publish.GAMES_DIR, game, "game.json"), os.path.join(stage, "game.json"))
             with open(os.path.join(icons, "kinds.json"), "w") as f:
-                json.dump({"Copper": "game:item-copperore"}, f)
+                json.dump({"Copper": "game:item-copperore", "Eikthyr": "game:creature-Eikthyr"}, f)
+            with open(os.path.join(icons, "creatures.json"), "w") as f:
+                json.dump({"enemy_eikthyr": "game:creature-Eikthyr"}, f)
             with open(os.path.join(folder, "index.json"), "w") as f:
-                json.dump(["item-copperore"], f)
+                json.dump(["creature-Eikthyr", "item-copperore"], f)
             with self.assertRaisesRegex(SystemExit, "missing or unexpected"):
                 publish.source_games(root, [], True)
-            with open(os.path.join(folder, "item-copperore.png"), "wb") as f:
-                f.write(b"\x89PNG\r\n\x1a\n")
+            for name in ("item-copperore", "creature-Eikthyr"):
+                with open(os.path.join(folder, f"{name}.png"), "wb") as f:
+                    f.write(b"\x89PNG\r\n\x1a\n")
             self.assertEqual(publish.source_games(root, [], True), [(game, stage)])
             self.assertEqual(publish.pin_counts(stage), {})
             archive = os.path.join(root, "pack.zip")
             info = publish.build_pack(stage, archive)
-            self.assertEqual(info["files"], 3)
+            self.assertEqual(info["files"], 5)
             with open(os.path.join(stage, "pins.json"), "w") as f:
                 f.write("{}")
             with self.assertRaisesRegex(SystemExit, "missing or unexpected"):

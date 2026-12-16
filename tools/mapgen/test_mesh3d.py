@@ -146,6 +146,17 @@ class Elevation(unittest.TestCase):
         with self.assertRaises(ValueError):
             mesh3d.fill_margins(np.full((2, 2), np.nan), 1, 0)
 
+    def test_gaps_are_bridged_without_a_step(self):
+        grid = np.full((21, 50), np.nan, dtype=np.float32)
+        grid[:, 0], grid[:, -1] = 0, 100
+        filled = mesh3d.bridge_gaps(grid)
+        np.testing.assert_array_equal(filled[:, [0, -1]], grid[:, [0, -1]])
+        steps = np.diff(filled, axis=1)
+        self.assertTrue((steps >= 0).all())
+        self.assertLess(steps.max(), 8)
+        empty = np.full((3, 3), np.nan, dtype=np.float32)
+        self.assertTrue(np.isnan(mesh3d.bridge_gaps(empty)).all())
+
     def test_terrain_rgb_encoding(self):
         rgb = mesh3d.encode_dem(np.array([[0.0, 123.4, -19.0]]))
         decoded = -10000 + (rgb[..., 0].astype(int) * 65536 + rgb[..., 1].astype(int) * 256 + rgb[..., 2]) / 10

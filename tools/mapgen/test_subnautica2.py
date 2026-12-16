@@ -63,31 +63,73 @@ class Chart(unittest.TestCase):
         shallow, deep = subnautica2.tint(np.array([5.0, 600.0]))
         self.assertGreater(shallow.sum(), deep.sum())
 
-    def test_a_slope_facing_the_light_is_brighter(self):
-        # Rising to the north-west (row 0 is north): its face looks south-east, away from the light.
-        rows, cols = np.mgrid[0:16, 0:16].astype(np.float32)
-        away = subnautica2.hillshade(-(rows + cols), 1.0)
-        toward = subnautica2.hillshade(rows + cols, 1.0)
-        self.assertLess(float(away.mean()), 1.0)
-        self.assertGreater(float(toward.mean()), 1.0)
-        np.testing.assert_allclose(subnautica2.hillshade(np.zeros((8, 8), dtype=np.float32), 1.0), 1.0, atol=1e-6)
+    def piece(self, kind="sand", light=0.99, shade=255, playable=True):
+        side = (24, 24)
+        tint = [min(255, round(c * light * 255)) for c in subnautica2.CLASS_TINT[kind][:3]]
+        return subnautica2.compose(
+            np.full((*side, 3), tint, np.uint8), np.full(side, -62.0, np.float32),
+            np.full((*side, 2), shade, np.uint8), np.full(side, playable), 0.2,
+        )[12, 12]
+
+    def test_light_and_shadow_reach_the_chart(self):
+        flat = self.piece().sum()
+        self.assertGreater(self.piece(light=1.1).sum(), flat)
+        self.assertLess(self.piece(light=0.7).sum(), flat)
+        self.assertLess(self.piece(shade=60).sum(), flat)
+
+    def test_what_stands_on_the_seabed_stands_out_from_it(self):
+        colors = [self.piece(kind) for kind in subnautica2.CLASS_TINT]
+        for i, a in enumerate(colors):
+            for b in colors[i + 1:]:
+                self.assertGreater(np.abs(a - b).max(), 12)
+
+    def test_outside_the_world_is_open_water(self):
+        np.testing.assert_allclose(self.piece(playable=False), subnautica2.VOID_COLOR)
 
     def test_surfaces_are_told_apart_by_their_tint_whatever_the_light(self):
-        kinds = ("rock", "coral", "structure", "tar")
-        self.assertEqual(set(kinds), set(subnautica2.CLASS_TINT))
+        kinds = list(subnautica2.CLASS_TINT)
+        self.assertEqual(set(kinds), set(subnautica2.CLASS_COLOR))
         color = np.zeros((1, len(kinds) + 1, 3), dtype=np.uint8)
         for i, kind in enumerate(kinds):
             for light in (0.6, 1.1):
                 color[0, i] = [round(c * light * 255) for c in subnautica2.CLASS_TINT[kind][:3]]
-                coral, structure, tar = subnautica2.surface_classes(color)
-                self.assertEqual((bool(coral[0, i]), bool(structure[0, i]), bool(tar[0, i])), (kind == "coral", kind == "structure", kind == "tar"))
+                found = {k for k, where in subnautica2.surface_classes(color).items() if where[0, i]}
+                self.assertEqual(found, {kind})
         # Nothing drawn there at all.
-        self.assertFalse(any(found[0, -1] for found in subnautica2.surface_classes(color)))
+        self.assertFalse(any(where[0, -1] for where in subnautica2.surface_classes(color).values()))
 
     def test_gaps_take_the_nearest_height(self):
         height = np.array([[1.0, np.nan, np.nan, 9.0]], dtype=np.float32)
         filled = subnautica2.fill_gaps(height, ~np.isnan(height))
         self.assertEqual(filled.tolist(), [[1.0, 1.0, 9.0, 9.0]])
+
+
+class Seabed(unittest.TestCase):
+    def test_goes_under_rocks_where_the_level_has_none(self):
+        bare = np.full((8, 8), -50.0, np.float32)
+        bare[3:5, 3:5] = np.nan
+        full = np.full((8, 8), -50.0, np.float32)
+        full[3:5, 3:5] = (-20.0, -60.0)
+        ground = subnautica2.seabed(bare, full)
+        np.testing.assert_allclose(ground[3, 3], -50.0, atol=1e-3)
+        self.assertAlmostEqual(float(ground[3, 4]), -60.0 - subnautica2.UNDER_ROCKS)
+
+    def test_has_a_gap_where_one_sheet_ends_over_another(self):
+        east = np.arange(160, dtype=np.float32) * 0.2
+        height = np.tile(-20.0 - 4 * east, (160, 1))  # steep, but one sheet
+        self.assertFalse(subnautica2.sheet_ends(height, 0.2).any())
+        height[:, 80:] -= 70.0
+        ends = subnautica2.sheet_ends(height, 0.2)
+        self.assertEqual(np.flatnonzero(ends[80]).tolist(), list(range(70, 91)))
+
+    def test_specks_stay_on_flat_ground_and_go_from_steep_slopes(self):
+        specks = np.random.default_rng(1).uniform(0, 200, (200, 200, 1)).repeat(3, axis=2).astype(np.float32)
+        height = np.zeros((200, 200), np.float32)
+        height[:, 100:] = -5.0 * np.arange(1, 101) * 0.2
+        picture = subnautica2.without_streaks(specks.copy(), height, 0.2)
+        np.testing.assert_array_equal(picture[:, :90], specks[:, :90])
+        self.assertLess(picture[20:180, 120:180].std(), 0.15 * specks.std())
+        self.assertAlmostEqual(float(picture[20:180, 120:180].mean()), 100.0, delta=5.0)
 
 
 def edge(points):

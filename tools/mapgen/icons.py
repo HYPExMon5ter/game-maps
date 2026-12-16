@@ -6,6 +6,8 @@ import os
 
 from PIL import Image
 
+CREATURE_SIZE = 128
+
 
 def trim_icon(img: Image.Image, margin: float = 0.06) -> Image.Image:
     """Crops an icon to its visible glyph and centers it on a square canvas, so every
@@ -26,3 +28,21 @@ def write_icon_index(icons_dir: str) -> None:
     names = sorted(n[:-4] for n in os.listdir(icons_dir) if n.endswith(".png"))
     with open(os.path.join(icons_dir, "index.json"), "w") as f:
         json.dump(names, f)
+
+
+def write_creature_icons(out_dir: str, pictures: dict[str, Image.Image], creatures: dict[str, str]) -> int:
+    """Saves `pictures` of a game's creatures as `creature-<name>`, and `icons/creatures.json`:
+    which of them shows each creature the agent reports, by its `species` or else its name.
+    Pins use them too. Call before `write_icon_index`. Returns how many creatures have one."""
+    icons_dir = os.path.join(out_dir, "icons", "game")
+    os.makedirs(icons_dir, exist_ok=True)
+    if missing := set(creatures.values()) - pictures.keys():
+        raise ValueError(f"no picture of {sorted(missing)}")
+    for name, picture in sorted(pictures.items()):
+        icon = trim_icon(picture)
+        icon.thumbnail((CREATURE_SIZE, CREATURE_SIZE), Image.LANCZOS)
+        icon.save(os.path.join(icons_dir, f"creature-{name}.png"))
+    with open(os.path.join(out_dir, "icons", "creatures.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump({creature: f"game:creature-{name}" for creature, name in sorted(creatures.items())}, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    return len(creatures)
