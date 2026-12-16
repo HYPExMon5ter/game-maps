@@ -4,7 +4,9 @@
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::process::CommandExt as _;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::LazyLock;
 
 use rustix::event::{poll, PollFd, PollFlags};
 use rustix::process::{pidfd_open, Pid, PidfdFlags};
@@ -22,12 +24,13 @@ const UNTIL_EXIT_ARG: &str = "--until-exit";
 
 /// Called first thing, while there's only the one thread.
 pub fn before_start() {
+    // Before anything here changes it.
+    LazyLock::force(&GIVEN_ENVIRONMENT);
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|arg| arg == WITH_GAME_ARG) {
         start_with_game(args.collect());
     }
-    // XWayland instead of Wayland (see `display`), also where this isn't an AppImage, which
-    // has it set already.
+    // XWayland instead of Wayland (see `display`).
     std::env::set_var("GDK_BACKEND", "x11");
     if let Some(first) = first_gamescope_display() {
         std::env::set_var("DISPLAY", first);
@@ -40,13 +43,23 @@ fn start_with_game(command: Vec<OsString>) -> ! {
         eprintln!("Game Maps: {WITH_GAME_ARG} goes before %command% in a game's launch options");
         std::process::exit(2);
     };
-    let own = std::env::var_os("APPIMAGE").map_or_else(std::env::current_exe, |appimage| Ok(appimage.into()));
+    // The AppImage's start script goes to a folder of its own. What it leaves alone is the
+    // variable a shell keeps the folder in.
+    let from_appimage = appdir().is_some();
+    if from_appimage {
+        if let Some(folder) = std::env::var_os("PWD").map(PathBuf::from).filter(|folder| folder.is_absolute() && folder.is_dir()) {
+            if let Err(e) = std::env::set_current_dir(&folder) {
+                eprintln!("Game Maps cannot go back to {}: {e}", folder.display());
+            }
+        }
+    }
+    let own = std::env::var_os("APPIMAGE").filter(|_| from_appimage).map_or_else(std::env::current_exe, |appimage| Ok(appimage.into()));
     let started = own.and_then(|app| {
         Command::new(app)
             .args([BACKGROUND_ARG, UNTIL_EXIT_ARG, &std::process::id().to_string()])
             .env_clear()
             // Steam's own libraries and its overlay are for the game.
-            .envs(environment_for_others().into_iter().filter(|(name, _)| name != "LD_PRELOAD" && name != "LD_LIBRARY_PATH"))
+            .envs(environment_for_others().filter(|(name, _)| name != "LD_PRELOAD" && name != "LD_LIBRARY_PATH"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()
@@ -89,31 +102,55 @@ fn first_gamescope_display() -> Option<String> {
         .find(|name| Display::connect(Some(name)).is_ok_and(|display| display.gamescope == Some(0)))
 }
 
-/// This process's environment without what the AppImage put in it, for starting programs
-/// that aren't part of it.
-pub fn environment_for_others() -> Vec<(OsString, OsString)> {
+/// What Steam or the desktop started the app with.
+static GIVEN_ENVIRONMENT: LazyLock<Vec<(OsString, OsString)>> = LazyLock::new(|| {
     let variables = std::env::vars_os().collect();
-    match std::env::var_os("APPDIR") {
+    match appdir() {
         Some(appdir) => without_appimage(variables, &appdir),
         None => variables,
     }
+});
+
+/// The environment for programs that aren't part of the app: as it was given, without what
+/// the AppImage and the app itself put in it.
+pub fn environment_for_others() -> impl Iterator<Item = (OsString, OsString)> {
+    GIVEN_ENVIRONMENT.iter().cloned()
 }
 
+/// Where the AppImage this runs from is mounted. `None` if it isn't one: the variable can
+/// also be another program's.
+fn appdir() -> Option<OsString> {
+    let appdir = std::env::var_os("APPDIR").filter(|dir| !dir.is_empty())?;
+    std::env::current_exe().is_ok_and(|exe| exe.starts_with(&appdir)).then_some(appdir)
+}
+
+/// Undoes what the AppImage's start scripts do (linuxdeploy's `AppRun` and its GTK plugin).
 fn without_appimage(variables: Vec<(OsString, OsString)>, appdir: &OsStr) -> Vec<(OsString, OsString)> {
-    /// Said by the AppImage about itself, and what its start script sets for GTK.
-    const OWN: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GTK_THEME"];
+    const OWN: &[&str] = &[
+        "APPDIR",
+        "APPIMAGE",
+        "ARGV0",
+        "OWD",
+        "GTK_THEME",
+        "PYTHONDONTWRITEBYTECODE",
+        // Filled in with another variable's value, so what they were is lost.
+        "GST_PLUGIN_SYSTEM_PATH",
+        "GST_PLUGIN_SYSTEM_PATH_1_0",
+    ];
     variables
         .into_iter()
         .filter(|(name, _)| OWN.iter().all(|own| name != own))
         .filter_map(|(name, value)| {
-            let inside = |path: &[u8]| path.starts_with(appdir.as_bytes());
             let parts: Vec<&[u8]> = value.as_bytes().split(|&b| b == b':').collect();
-            if !parts.iter().any(|part| inside(part)) {
-                return Some((name, value));
+            // Its own folders go before the ones that were there.
+            let Some(last) = parts.iter().rposition(|part| part.starts_with(appdir.as_bytes())) else { return Some((name, value)) };
+            let mut given = &parts[last + 1..];
+            if name == "XDG_DATA_DIRS" && given.first() == Some(&b"/usr/share".as_slice()) {
+                // This one, too.
+                given = &given[1..];
             }
-            // It adds its folders to the ones that were there.
-            let kept = parts.into_iter().filter(|part| !part.is_empty() && !inside(part)).collect::<Vec<_>>().join(&b':');
-            (!kept.is_empty()).then(|| (name, OsString::from_vec(kept)))
+            let given = given.join(&b':');
+            (!given.is_empty()).then(|| (name, OsString::from_vec(given)))
         })
         .collect()
 }
@@ -122,18 +159,41 @@ fn without_appimage(variables: Vec<(OsString, OsString)>, appdir: &OsStr) -> Vec
 mod tests {
     use super::*;
 
+    fn given(variables: &[(&str, &str)]) -> Vec<(String, String)> {
+        let variables = variables.iter().map(|(n, v)| (n.into(), v.into())).collect();
+        let given = without_appimage(variables, OsStr::new("/tmp/.mount_GameMa1"));
+        given.into_iter().map(|(n, v)| (n.into_string().unwrap(), v.into_string().unwrap())).collect()
+    }
+
     #[test]
     fn others_get_the_environment_as_it_was() {
-        let variables = [
+        let kept = given(&[
             ("APPDIR", "/tmp/.mount_GameMa1"),
-            ("PATH", "/tmp/.mount_GameMa1/usr/bin:/usr/bin:/bin"),
-            ("LD_LIBRARY_PATH", "/tmp/.mount_GameMa1/usr/lib:"),
-            ("GDK_BACKEND", "x11"),
+            ("PATH", "/tmp/.mount_GameMa1/usr/bin/:/tmp/.mount_GameMa1/sbin/:/usr/bin:/bin"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_GameMa1/usr/lib/:/tmp/.mount_GameMa1/lib64/::/steam/ubuntu12_32"),
+            ("PYTHONHOME", "/tmp/.mount_GameMa1/usr/"),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("GST_PLUGIN_SYSTEM_PATH_1_0", "/tmp/.mount_GameMa1/usr/lib/gstreamer-1.0:/usr/lib/qt/plugins"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("GDK_BACKEND", "wayland"),
+            ("LD_PRELOAD", ":/steam/gameoverlayrenderer.so"),
+            ("SteamAppId", "892970"),
+        ]);
+        let expected = [
+            ("PATH", "/usr/bin:/bin"),
+            ("LD_LIBRARY_PATH", ":/steam/ubuntu12_32"),
+            ("GDK_BACKEND", "wayland"),
             ("LD_PRELOAD", ":/steam/gameoverlayrenderer.so"),
             ("SteamAppId", "892970"),
         ];
-        let kept = without_appimage(variables.map(|(n, v)| (n.into(), v.into())).to_vec(), OsStr::new("/tmp/.mount_GameMa1"));
-        let expected = [("PATH", "/usr/bin:/bin"), ("LD_PRELOAD", ":/steam/gameoverlayrenderer.so"), ("SteamAppId", "892970")];
-        assert_eq!(kept, expected.map(|(n, v)| (n.into(), v.into())));
+        assert_eq!(kept, expected.map(|(n, v)| (n.to_owned(), v.to_owned())));
+    }
+
+    #[test]
+    fn others_get_the_data_folders_they_had() {
+        let own = "/tmp/.mount_GameMa1/usr/share/:/tmp/.mount_GameMa1/usr/share:/usr/share:";
+        assert_eq!(given(&[("XDG_DATA_DIRS", own)]), []);
+        let had = "/usr/share:/var/lib/flatpak/exports/share";
+        assert_eq!(given(&[("XDG_DATA_DIRS", &format!("{own}{had}"))]), [("XDG_DATA_DIRS".to_owned(), had.to_owned())]);
     }
 }
