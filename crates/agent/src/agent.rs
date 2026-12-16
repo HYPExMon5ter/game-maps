@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{AgentMessage, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
+use game_maps_protocol::{AgentMessage, ControllerState, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
 use tokio::sync::mpsc;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -226,7 +226,30 @@ impl Shared {
             game: self.game.map(str::to_owned),
             capabilities: self.capabilities,
             module: crate::module_file_name(),
+            controller: true,
         }
+    }
+
+    /// Both sticks were held down: opens the map, if the player is in the game.
+    /// May run on any of the game's threads: never waits.
+    pub fn map_chord(&self) {
+        if game_has_focus() {
+            self.toggle_map();
+        }
+    }
+
+    /// Sends what's pressed on the controller while the map has it.
+    pub fn send_controller(&self, state: ControllerState) {
+        self.send(AgentMessage::Controller { state });
+    }
+
+    /// The game owns the foreground right now; hands that right to the overlay so it can
+    /// take focus when it opens.
+    fn toggle_map(&self) {
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+        self.send(AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap });
     }
 
     /// The connection there is now (see [`Outgoing`]).
@@ -613,14 +636,10 @@ impl<E: Engine> Ticker for Main<E> {
                 KeyState { down: s & 0x8000 != 0, tapped: s & 0x0001 != 0 }
             };
             for action in st.hotkeys.poll(key) {
-                // The game owns the foreground right now; hand that right to the overlay
-                // so it can take focus when it opens.
-                if action == HotkeyAction::ToggleMap {
-                    unsafe {
-                        let _ = AllowSetForegroundWindow(ASFW_ANY);
-                    }
+                match action {
+                    HotkeyAction::ToggleMap => s.toggle_map(),
+                    _ => s.send(AgentMessage::HotkeyPressed { action }),
                 }
-                s.send(AgentMessage::HotkeyPressed { action });
             }
         }
 

@@ -480,6 +480,18 @@ pub enum HotkeyAction {
     DismissRequest,
 }
 
+/// What's pressed on a controller while the map has it (see [`AppMessage::Controller`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct ControllerState {
+    /// The buttons held down, as XInput's `XINPUT_GAMEPAD_*` bits.
+    pub buttons: u16,
+    /// How far each stick is pushed right and up, -1..1. Rest is exactly 0.
+    pub left: [f32; 2],
+    pub right: [f32; 2],
+    /// How far each trigger is pulled, 0..1: left, right.
+    pub triggers: [f32; 2],
+}
+
 /// A key binding using Windows virtual-key codes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hotkey {
@@ -591,11 +603,16 @@ pub enum AgentMessage {
         /// outdated agent that is still loaded in a running game.
         #[serde(default)]
         module: Option<String>,
+        /// The agent understands [`AppMessage::Controller`].
+        #[serde(default)]
+        controller: bool,
     },
     Snapshot(Box<WorldSnapshot>),
     /// Changes to the last [`AgentMessage::Snapshot`].
     SnapshotUpdate(Box<SnapshotUpdate>),
     HotkeyPressed { action: HotkeyAction },
+    /// What's pressed on the controller now, whenever that changes while the map has it.
+    Controller { state: ControllerState },
     TeleportResult {
         request_id: u32,
         ok: bool,
@@ -726,6 +743,15 @@ pub enum AppMessage {
     /// The open map took the keyboard from the game, or gave it back. Only said where the
     /// agent can't see it: in Wine, the app's windows don't exist.
     MapInFront { in_front: bool },
+    /// Who the player's controller is for. Only for agents that say they understand it
+    /// (`AgentMessage::Hello`).
+    Controller {
+        /// The map: the game sees a controller nobody touches, and the app is told what's
+        /// pressed. Otherwise the game has it as if the agent weren't there.
+        to_map: bool,
+        /// Holding both sticks down opens the map.
+        opens_map: bool,
+    },
     Teleport { request_id: u32, target: TeleportTarget },
     /// Moves another player (their `RemotePlayer::id`), whether or not they have the app:
     /// to `to`, or next to the player without it. See `Capabilities::move_players`. Answered
@@ -806,7 +832,9 @@ mod tests {
                 game: Some("sons-of-the-forest".into()),
                 capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, resource_survey: false, game_waypoint: false, move_players: MovePlayers::Anyone, gather_players: false },
                 module: Some("game_maps_agent-0123.dll".into()),
+                controller: true,
             },
+            AgentMessage::Controller { state: ControllerState { buttons: 0x1000, left: [0.5, -1.0], right: [0.0, 0.25], triggers: [0.0, 1.0] } },
             AgentMessage::Snapshot(Box::new(WorldSnapshot {
                 frame: 42,
                 local: Some(LocalPlayer {
@@ -896,6 +924,13 @@ mod tests {
             let back: AgentMessage = decode_line(&line).unwrap();
             assert_eq!(back, msg);
         }
+    }
+
+    #[test]
+    fn an_agent_from_before_controllers_says_hello_without_them() {
+        let line = br#"{"type":"hello","protocol_version":9,"agent_version":"0.11.0","game":null,"capabilities":{"live_location":true,"teleport":true,"other_players":true,"hotkeys":true}}"#;
+        let AgentMessage::Hello { controller, .. } = decode_line(line).unwrap() else { panic!("a hello") };
+        assert!(!controller);
     }
 
     #[test]
@@ -1001,6 +1036,7 @@ mod tests {
             },
             AppMessage::SetStreamRate { max_hz: 30 },
             AppMessage::MapOpened,
+            AppMessage::Controller { to_map: true, opens_map: false },
             AppMessage::Teleport {
                 request_id: 1,
                 target: TeleportTarget::Position { position: Vec3::new(1.0, 0.0, 2.0), snap_to_ground: true, layer: WorldLayer::Caves },
