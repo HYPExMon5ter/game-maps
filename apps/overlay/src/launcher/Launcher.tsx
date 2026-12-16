@@ -206,7 +206,7 @@ function GameList({
         {ON_LINUX ? t('Closing this window keeps Game Maps running.') : t('Closing this window keeps Game Maps running in the tray.')}
         {/* Not every Linux desktop has a tray to quit from. */}
         {ON_LINUX && (
-          <button type="button" className="ml-1.5 cursor-pointer underline hover:text-ink" onClick={() => onAction(backend.quit)}>
+          <button type="button" className="ml-1.5 cursor-pointer underline hover:text-ink touch:px-2 touch:py-2" onClick={() => onAction(backend.quit)}>
             {t('Quit Game Maps')}
           </button>
         )}
