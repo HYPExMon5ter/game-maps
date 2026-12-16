@@ -20,7 +20,8 @@
 //!   input still delivered to the game in the background is neutralized too.
 //!
 //! "In front" means the foreground window belongs to the app connected to the agent's
-//! pipe, so neither guard ever affects the game when the app isn't running.
+//! pipe (or, in Wine, that the app says so), so neither guard ever affects the game when
+//! the app isn't running.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -46,12 +47,21 @@ use crate::lock;
 
 /// Process id of the connected app (0 while none is connected).
 static APP_PID: AtomicU32 = AtomicU32::new(0);
+/// The app says its map is in front (see [`set_map_in_front`]).
+static MAP_IN_FRONT: AtomicBool = AtomicBool::new(false);
 /// Every hooked address, for [`take_hooked`].
 static HOOKED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 /// Called by the pipe server when an app connects (its pid) or disconnects (0).
 pub fn set_app_pid(pid: u32) {
+    MAP_IN_FRONT.store(false, Ordering::SeqCst);
     APP_PID.store(pid, Ordering::SeqCst);
+}
+
+/// In Wine the app is on the Linux side, where no window of its can be seen from here: it
+/// says itself when its map is in front.
+pub fn set_map_in_front(in_front: bool) {
+    MAP_IN_FRONT.store(in_front, Ordering::SeqCst);
 }
 
 fn window_pid(hwnd: HWND) -> u32 {
@@ -69,6 +79,9 @@ fn app_in_front() -> bool {
     let app = APP_PID.load(Ordering::Relaxed);
     if app == 0 {
         return false;
+    }
+    if MAP_IN_FRONT.load(Ordering::Relaxed) {
+        return true;
     }
     let tick = unsafe { GetTickCount64() };
     let known = APP_IN_FRONT.load(Ordering::Relaxed);
@@ -540,6 +553,20 @@ mod tests {
     use game_maps_protocol::HotkeyAction;
 
     use super::*;
+
+    #[test]
+    fn the_app_can_say_its_map_is_in_front() {
+        // A process without windows, as the Linux app's helper is.
+        set_app_pid(u32::MAX);
+        assert!(!app_in_front());
+        set_map_in_front(true);
+        assert!(app_in_front());
+        // It left without saying so.
+        set_app_pid(0);
+        set_app_pid(u32::MAX);
+        assert!(!app_in_front());
+        set_app_pid(0);
+    }
 
     #[test]
     fn maps_virtual_keys_to_unity_keycodes() {

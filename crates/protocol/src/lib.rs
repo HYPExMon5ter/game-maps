@@ -703,6 +703,9 @@ pub enum AppMessage {
     SetStreamRate { max_hz: u32 },
     /// The full map opened: a moment when a slow refresh won't be felt in the game.
     MapOpened,
+    /// The open map took the keyboard from the game, or gave it back. Only said where the
+    /// agent can't see it: in Wine, the app's windows don't exist.
+    MapInFront { in_front: bool },
     Teleport { request_id: u32, target: TeleportTarget },
     /// Scan the loaded world for items and points of interest (slow; dev tooling).
     ExportWorld { request_id: u32 },

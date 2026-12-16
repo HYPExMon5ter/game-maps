@@ -123,6 +123,8 @@ async fn session(shared: &Shared, pipe: impl AsyncRead + AsyncWrite, outbox: &mu
                         shared.log(LogLevel::Error, format!("app protocol {protocol_version} != agent protocol {PROTOCOL_VERSION}"));
                     }
                     Ok(AppMessage::Detach) => return true,
+                    // Not a command: the game may react to losing the keyboard before its next frame.
+                    Ok(AppMessage::MapInFront { in_front }) => crate::focus::set_map_in_front(in_front),
                     Ok(message) if compatible => {
                         if let Some(command) = command(message) {
                             shared.push_command(command);
@@ -141,7 +143,7 @@ async fn session(shared: &Shared, pipe: impl AsyncRead + AsyncWrite, outbox: &mu
 /// What the game's main thread has to do about `message`, if anything.
 fn command(message: AppMessage) -> Option<Command> {
     Some(match message {
-        AppMessage::Hello { .. } | AppMessage::Detach => return None,
+        AppMessage::Hello { .. } | AppMessage::Detach | AppMessage::MapInFront { .. } => return None,
         AppMessage::SetHotkeys { hotkeys } => Command::SetHotkeys(hotkeys),
         AppMessage::SetStreamRate { max_hz } => Command::SetStreamRate(max_hz),
         AppMessage::MapOpened => Command::MapOpened,
