@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "rtc",
+  "description": "Playing together on Linux, where the web view has no WebRTC. The overlay does it for every window",
+  "platforms": ["linux"],
+  "windows": ["overlay"],
+  "permissions": ["rtc:default"]
+}

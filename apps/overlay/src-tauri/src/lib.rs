@@ -15,6 +15,8 @@ mod overlay;
 mod platform;
 mod recovery;
 mod report;
+#[cfg(target_os = "linux")]
+mod rtc;
 mod settings;
 mod staging;
 mod updates;
@@ -703,6 +705,8 @@ pub fn run() {
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
+                // The WebRTC library (Linux) logs other players' addresses, and logs get shared.
+                .filter(|metadata| !metadata.target().starts_with("rtc") && !metadata.target().starts_with("webrtc"))
                 .max_file_size(2_000_000)
                 // The session a problem happened in may not be the newest file.
                 .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
@@ -737,6 +741,8 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            #[cfg(target_os = "linux")]
+            handle.plugin(rtc::init())?;
             recovery::protect_save_files(&handle);
             let (paths, agent) = resolve_paths(&handle);
             log::info!("Game Maps {} - games: {}, agent: {}", env!("CARGO_PKG_VERSION"), paths.games.display(), agent.dll.display());
