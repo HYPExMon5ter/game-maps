@@ -4,6 +4,7 @@
 
 import { t } from '../../i18n'
 import { connectionOf, peerOf } from '../together'
+import { peerConnection } from './nativePeer'
 import type { Peer } from './sync'
 
 /** Open: direct links work. Strict: a new port per destination, so two strict sides can't link. */
@@ -93,7 +94,7 @@ export function classifyNetwork(candidates: string[]): NetworkKind {
 
 /** Asks STUN servers how the player looks from outside. */
 export async function probeNetwork(): Promise<NetworkKind> {
-  const pc = new RTCPeerConnection({ iceServers: STUN_SERVERS.map((urls) => ({ urls })) })
+  const pc = new (peerConnection())({ iceServers: STUN_SERVERS.map((urls) => ({ urls })) })
   const candidates: string[] = []
   try {
     pc.createDataChannel('check')
