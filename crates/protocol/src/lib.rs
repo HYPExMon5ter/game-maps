@@ -8,6 +8,8 @@
 //! Coordinates are always the game's raw world coordinates. Mapping onto the map
 //! happens in the app, so the agent stays free of per-map knowledge.
 
+pub mod helper;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

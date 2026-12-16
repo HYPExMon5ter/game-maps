@@ -1,0 +1,18 @@
+[package]
+name = "game-maps-helper"
+description = "Runs beside a game in Wine: loads the agent and passes its pipe on to the Linux app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-maps-injector.workspace = true
+game-maps-protocol.workspace = true
+tokio = { version = "1", features = ["rt", "net", "io-util", "io-std", "macros", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["process", "rt", "macros", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }

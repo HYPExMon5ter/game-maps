@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/protocol", "crates/injector", "crates/unity-runtime", "crates/unreal-runtime", "crates/keen-runtime", "crates/agent", "apps/overlay/src-tauri"]
+members = ["crates/protocol", "crates/injector", "crates/helper", "crates/unity-runtime", "crates/unreal-runtime", "crates/keen-runtime", "crates/agent", "apps/overlay/src-tauri"]
 
 [workspace.package]
 edition = "2021"
