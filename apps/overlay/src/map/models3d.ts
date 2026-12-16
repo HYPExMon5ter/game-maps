@@ -69,7 +69,10 @@ void main() {
   v_normal = normalize(vec3(dot(row0.xyz, n), dot(row1.xyz, n), dot(row2.xyz, n)));
   v_open = 1.0;
   if (u_draw[1].w > 0.0) {
-    v_open = mix(0.5, 1.15, share.y);
+    // How far up the copy it is, whichever way its model was made and it has been turned.
+    vec3 rise = row1.xyz * u_draw[1].xyz;
+    float up = dot(abs(rise), mix(1.0 - share, share, greaterThan(rise, vec3(0.0))));
+    v_open = mix(0.5, 1.15, up / max(dot(abs(rise), vec3(1.0)), 1e-9));
     // Copies rise out of the ground picture as they come near, rather than appear at once.
     float size = u_draw[1].w * sqrt(max(stretch.x, max(stretch.y, stretch.z)));
     float w = (u_clip * vec4(row0.w, row1.w, row2.w, 1.0)).w;
