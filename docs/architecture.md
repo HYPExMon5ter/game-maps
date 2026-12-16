@@ -23,6 +23,9 @@ them. This page records the main design decisions and how the pieces fit togethe
                      (found through public Nostr relays; see "Playing together")
 ```
 
+On Linux, where the game runs in Wine, there's a helper between the agent and the app (see
+[Windows and Linux](#windows-and-linux)).
+
 ## Decisions
 
 | Topic | Decision | Why |
@@ -38,7 +41,7 @@ them. This page records the main design decisions and how the pieces fit togethe
 | Routes | Surface routes come from the game's own pathfinding (Unity NavMesh, or a game's own, e.g. the A* Pathfinding Project in Sons of the Forest). Caves the game can't route in use grids from the map pack (`nav/`), searched in a web worker, and each route is then walked against the game's colliders as they are now (`crates/agent/src/walk.rs`); blocked spots are routed around for a while. | Precomputed data can't know that a rock blocks a passage, or that it's been cleared. The check costs about 1–2 ms per route. |
 | Settings | One settings panel (`apps/overlay/src/settings/`) in both windows. Each setting is an entry in `registry.tsx` (category, search words, per game or for all games, control), so the panel's categories and search cover new settings without more UI work. UI settings are saved with the user data and sent to the other window when they change; the backend owns keys, connection modes and updates (`app-settings.json`) and announces changes itself. | Settings stay findable as they grow, and either window shows the same values. |
 | Worlds | The agent reports which world or save is loaded (`WorldSnapshot.world`), and found items, custom pins, map state and fog of war are kept per world (`apps/overlay/src/state/worlds.ts`). Games that don't report one use a default world, which is where everything lived before; the first world detected takes its data over. A world the game hasn't named a save for yet (`unsaved:`) is a provisional world. When the game goes straight from it to a save, they're the same world, and what was recorded joins what the save has: a new game's first save, or a world Enshrouded can only name once the game has written it. When another save is loaded after a new game was left, the new game's data goes, unless that save has none of its own. The map follows the world the game reports only for the game it shows (`reportedWorld`), and nothing found, explored or discovered is recorded while the map is still switching to it (`selectInShownWorld`). | Saves, hosted and joined worlds don't mix up each other's progress, and games without detection keep working as before. |
-| Failure handling | Failures degrade instead of stopping the app. A crashed page reloads; if WebView2's browser process dies, the app restarts (at most 3 times in 10 minutes). UI errors retry in place, then reload the page (at most 3 times in 10 minutes). Connection failures retry with backoff (5 s up to a minute), injecting again if the agent is gone. The agent is injected only once the game's window has been up for 3 seconds: earlier can hang the game's startup. An agent silent for 20 seconds (a hung game) clears the live data and reconnects, and everything comes back by itself. With nobody connected and friends around, the play-together room is joined again (30 s up to 5 minutes), and when the network returns. Failed map downloads retry after 2 minutes. While the agent isn't working, the app polls the map key itself, so the map still opens over the game as a plain map. Save files are checked at startup: a corrupt one is moved aside and its last good backup restored. Panics, UI errors and map errors go to the log, repeats counted rather than written, and the last few log files are kept. Settings → Advanced → Report a problem saves logs and setup to one file, without the home folder, account name or session ids (a session id is its room's password, so it's never logged); agent tick panics are caught and ticks go on, until 10 of them turn live features off. Frame hooks fall back to ticking from the message pump. | The map is useful even when live features aren't, and nothing needs a manual restart. |
+| Failure handling | Failures degrade instead of stopping the app. A crashed page reloads; if WebView2's browser process (Windows) dies, the app restarts (at most 3 times in 10 minutes). UI errors retry in place, then reload the page (at most 3 times in 10 minutes). Connection failures retry with backoff (5 s up to a minute), injecting again if the agent is gone. The agent is injected only once the game's window has been up for 3 seconds: earlier can hang the game's startup. An agent silent for 20 seconds (a hung game) clears the live data and reconnects, and everything comes back by itself. With nobody connected and friends around, the play-together room is joined again (30 s up to 5 minutes), and when the network returns. Failed map downloads retry after 2 minutes. While the agent isn't working, the app polls the map key itself, so the map still opens over the game as a plain map. Save files are checked at startup: a corrupt one is moved aside and its last good backup restored. Panics, UI errors and map errors go to the log, repeats counted rather than written, and the last few log files are kept. Settings → Advanced → Report a problem saves logs and setup to one file, without the home folder, account name or session ids (a session id is its room's password, so it's never logged); agent tick panics are caught and ticks go on, until 10 of them turn live features off. Frame hooks fall back to ticking from the message pump. | The map is useful even when live features aren't, and nothing needs a manual restart. |
 | Usage analytics | The backend posts a few anonymous events straight to PostHog's capture API (`src-tauri/src/analytics.rs`), with no SDK. Nothing is sent until the player chooses Share in the launcher, and development builds never send. What happens during play adds up into one event per game run, failures count once and only as fixed categories, and the random install ID lives in its own `analytics.json`, outside the settings that go into problem reports. | Enough to see what's used and what breaks while staying within the free plan, with nothing identifying and no error text that could hold a file path. |
 | Map state | Tracking, selection, search, layer and view are saved per world with the user data and restored whenever that world's map loads. | The map is as it was left across restarts, reconnects and game sessions. |
 | Fog of war | A bitmap per world over the map's rectangle (8 m cells, ~31 KB for Sons of the Forest), revealed within a set distance of the player on the surface (100 m by default, 25–300 m), saved every 5 seconds to a file of its own per world (`src-tauri/src/fog.rs`, compressed (`GMFZ`; the uncompressed files of 0.8.0 and before still load, but those versions can't read these) and written whole or not at all, so pins and found items aren't rewritten with it; a save that failed is tried again for the world it was for, even after the map has moved on to another), drawn as one image layer of generated clouds that thin into wisps at the edge of what's explored (`lib/clouds.ts`, `lib/fogCanvas.ts`). The clouds are still: moving them would mean redrawing the whole image every frame, including on the mini-map while the game runs. By default it covers unexplored land and hides game pins there (on the map, in search and in progress lists; the pin filter refreshes every 2 s while exploring). Own, found and tracked pins and live markers always show. | No spoilers by default, each part can be turned off, and nothing runs per frame in the game. |
@@ -164,7 +167,7 @@ all: the game pairs portals by tag, and the pins already have their tags.
 
 `games::anti_cheat_in` looks for Easy Anti-Cheat and BattlEye next to the game's executable
 every time it starts, since a game can gain one in an update, and `link.rs` doesn't inject
-if it finds one.
+if it finds one. This goes for Linux too.
 
 A game that sets `gameMap` and whose provider reports `Capabilities::game_map` also gets the
 player's pins and pings on its own map (`Provider::set_game_pins`, `Provider::game_ping`),
@@ -200,6 +203,63 @@ A game with only `game.json`, tiles and pins works as a static map. A provider i
 in-game hotkey. The agent reports which of these it supports when it connects.
 Providers can also report creatures around the player and the multiplayer session
 (which turns on playing together).
+
+## Windows and Linux
+
+Everything the app needs from the operating system is in `src-tauri/src/platform/`:
+`windows/` and `linux/` have the same functions under the same names, and nothing else in
+the app asks which one it runs on, except for a few settings that only exist on one of them
+and the texts that go with them.
+
+### Reaching the game on Linux
+
+The games are Windows programs, also on Linux, where Proton (Steam's Wine) runs them. So the
+agent is the same DLL. Only a program in the same Wine can load it and open its pipe, so the
+app starts one there, the helper (`crates/helper`), which uses the same injector as the app
+on Windows (`crates/injector`):
+
+```
+ Game Maps (Linux)            in the game's Wine
+ ┌──────────────┐  stdin   ┌────────┐  named pipe  ┌──────────────┐
+ │ agent_host.rs│◄────────►│ helper │◄────────────►│ agent in the │
+ └──────────────┘  stdout  └────────┘              │ game         │
+                                                   └──────────────┘
+```
+
+- **Finding it:** a running game is a process whose program is Wine's and whose first
+  argument is the game's exe (`process.rs`). Its environment and its `/proc` entry say which
+  prefix, which Proton and which container it's in, whatever started it, so there's no
+  looking through Steam's folders.
+- **Starting the helper:** with the very loader the game runs on and the game's environment,
+  which makes it join the game's wineserver. If the game is in a container (Steam's runtime
+  or Flatpak), `nsenter` goes into it first (`wine.rs`).
+- **Nothing to attack:** the helper listens nowhere. It only obeys its standard input, which
+  only the app holds. It ends when that closes or the game exits, so Steam doesn't go on
+  counting the game as running.
+- **Anti-cheat:** the same check as on Windows, before anything goes into the game's Wine.
+  When the app can't read the game's folder, it doesn't connect.
+
+### Drawing over the game on Linux
+
+The overlay is an X11 window, also on Wayland, where XWayland shows it: Wayland lets no
+program place a window over another one's, and Wine's windows are in XWayland too.
+
+- **On a desktop** it's a window the window manager leaves alone, as a menu is. That's what
+  stays above a fullscreen game. While the map is open, the app also says that its window is
+  the active one (`_NET_ACTIVE_WINDOW`), and takes that back afterwards: Wine goes by it, and
+  keeps the mouse for a fullscreen game that it thinks is in front.
+- **In Steam's Game mode** gamescope puts everything on screen. Properties on a window make it
+  an overlay: `GAMESCOPE_EXTERNAL_OVERLAY` for the mini-map, which only shows, and
+  `STEAM_OVERLAY` with `STEAM_INPUT_FOCUS` for the open map, which also gets the input. They
+  have to go when the window is hidden, or gamescope draws its last picture on. It only looks
+  for them on the first of its displays, Steam's, while games get another, so the app moves
+  there when it starts. The overlay always covers the whole screen, as gamescope puts anything
+  smaller in the middle.
+- **Who's in front** comes from the X server's focus, and in Game mode from what gamescope
+  says on its root window. When one of Steam's menus wants the input, the map closes, because
+  gamescope gives it to either of the two.
+
+What has been tested and what hasn't is in [Linux and Steam Deck](linux.md).
 
 ## Playing together
 

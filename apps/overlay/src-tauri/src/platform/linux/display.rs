@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, PropMode, Window};
+use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState, PropMode, Window};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -21,8 +21,11 @@ x11rb::atom_manager! {
         _NET_SUPPORTED,
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
+        WM_PROTOCOLS,
+        WM_TAKE_FOCUS,
         GAMESCOPE_XWAYLAND_SERVER_ID,
         GAMESCOPE_FOCUSED_APP,
+        GAMESCOPE_FOCUSED_APP_GFX,
         GAMESCOPE_FOCUSABLE_APPS,
         GAMESCOPE_EXTERNAL_OVERLAY,
         STEAM_OVERLAY,
@@ -68,6 +71,29 @@ impl Display {
         let _ = self.connection.flush();
     }
 
+    /// The window that's in front, as far as the desktop knows.
+    pub fn active_window(&self) -> Option<Window> {
+        self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW).first().copied()
+    }
+
+    /// Says which window is in front. That's for the window manager to say, except about a
+    /// window it doesn't look after.
+    pub fn set_active_window(&self, window: Window) {
+        let _ = self.connection.change_property32(PropMode::REPLACE, self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW, &[window]);
+        let _ = self.connection.flush();
+    }
+
+    /// Gives the keyboard to a window the way a window manager does.
+    pub fn give_keyboard(&self, window: Window) {
+        let _ = self.connection.set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME);
+        // Wine only believes it when it's told, too.
+        if self.numbers(window, self.atoms.WM_PROTOCOLS).contains(&self.atoms.WM_TAKE_FOCUS) {
+            let message = ClientMessageEvent::new(32, window, self.atoms.WM_PROTOCOLS, [self.atoms.WM_TAKE_FOCUS, x11rb::CURRENT_TIME, 0, 0, 0]);
+            let _ = self.connection.send_event(false, window, EventMask::NO_EVENT, message);
+        }
+        let _ = self.connection.flush();
+    }
+
     /// The process a window belongs to, as the X server knows it. (What a window says itself
     /// in `_NET_WM_PID` is wrong for a game in a container.)
     pub fn owner(&self, window: Window) -> Option<u32> {
@@ -82,8 +108,20 @@ impl Display {
         if !listed.is_empty() {
             return listed;
         }
+        self.top_windows().into_iter().filter(|&w| self.is_shown(w)).collect()
+    }
+
+    /// Every window directly on the screen, also the hidden ones.
+    pub fn top_windows(&self) -> Vec<Window> {
         let tree = self.connection.query_tree(self.root).ok().and_then(|cookie| cookie.reply().ok());
-        tree.map(|tree| tree.children).unwrap_or_default().into_iter().filter(|&w| self.is_shown(w)).collect()
+        tree.map(|tree| tree.children).unwrap_or_default()
+    }
+
+    /// In Game mode: whether one of Steam's menus is open and takes the input.
+    pub fn steam_menu_open(&self) -> bool {
+        // Its keyboard asks for the mouse only, with a 2.
+        let takes_input = |w| self.numbers(w, self.atoms.STEAM_INPUT_FOCUS) == [1] && self.numbers(w, self.atoms.STEAM_OVERLAY) == [1];
+        self.top_windows().into_iter().any(|w| takes_input(w) && self.owner(w) != Some(std::process::id()))
     }
 
     pub fn exists(&self, window: Window) -> bool {

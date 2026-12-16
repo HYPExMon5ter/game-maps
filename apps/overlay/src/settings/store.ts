@@ -12,7 +12,7 @@ interface SettingsState {
   ui: Settings
   /** Backend settings; null until loaded. */
   app: AppSettings | null
-  /** Starts with Windows; null until loaded. */
+  /** Starts with the computer; null until loaded. */
   autostart: boolean | null
   /** Supported games (for per-game settings). */
   games: GameEntry[]

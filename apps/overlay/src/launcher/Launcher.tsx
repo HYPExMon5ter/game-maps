@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events, type GameEntry, type PackStatus, type SetupChecks, type UpdateState } from '../lib/backend'
 import { logUiError } from '../lib/errors'
+import { ON_LINUX } from '../lib/platform'
 import type { LinkStatus } from '../lib/protocol'
 import { useTouch } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
@@ -55,8 +56,10 @@ function useLauncherData() {
 }
 
 /** Setup checks for the running game; Windows only reports some of them over time. */
-function useSetupChecks(running: boolean) {
+function useSetupChecks(gameId: string | null) {
   const [checks, setChecks] = useState<SetupChecks | null>(null)
+  // On Linux a game can run without being found: as its Linux version.
+  const running = gameId !== null || ON_LINUX
   useEffect(() => {
     if (!running) return
     // A check that fails (the app is closing) keeps the last answer.
@@ -64,7 +67,7 @@ function useSetupChecks(running: boolean) {
     poll()
     const id = setInterval(poll, 2000)
     return () => clearInterval(id)
-  }, [running])
+  }, [running, gameId])
   return running ? checks : null
 }
 
@@ -145,6 +148,7 @@ function GameList({
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<GameFilter>('all')
   const games = filterGames(data.games, query, filter)
+  const checks = useSetupChecks(data.status?.game_id ?? null)
 
   return (
     <>
@@ -190,6 +194,7 @@ function GameList({
             game={game}
             status={data.status}
             pack={data.packs.find((p) => p.game_id === game.id) ?? null}
+            checks={checks}
             onSettings={() => onSettings(game.id)}
             onAction={onAction}
           />
@@ -197,7 +202,15 @@ function GameList({
         {data.games.length > 0 && games.length === 0 && <p className="py-6 text-center text-[13px] text-ink-faint">{t('No games match.')}</p>}
       </div>
 
-      <p className="pt-1 text-center text-[11px] text-ink-faint">{t('Closing this window keeps Game Maps running in the tray.')}</p>
+      <p className="pt-1 text-center text-[11px] text-ink-faint">
+        {ON_LINUX ? t('Closing this window keeps Game Maps running.') : t('Closing this window keeps Game Maps running in the tray.')}
+        {/* Not every Linux desktop has a tray to quit from. */}
+        {ON_LINUX && (
+          <button type="button" className="ml-1.5 cursor-pointer underline hover:text-ink" onClick={() => onAction(backend.quit)}>
+            {t('Quit Game Maps')}
+          </button>
+        )}
+      </p>
     </>
   )
 }
@@ -235,12 +248,15 @@ function GameRow({
   game,
   status,
   pack,
+  checks: allChecks,
   onSettings,
   onAction,
 }: {
   game: GameEntry
   status: LinkStatus | null
   pack: PackStatus | null
+  /** Of the game that runs, which may be another one. */
+  checks: SetupChecks | null
   /** Opens the settings on this game. */
   onSettings: () => void
   onAction: (a: () => Promise<unknown>) => void
@@ -249,7 +265,7 @@ function GameRow({
   const connectMode = useSettings((s) => hookMode(s.app, game.id))
   const mapKey = useSettings((s) => mapHotkey(s.app, game))
   const view = gameView(game, status, connectMode, mapKey)
-  const checks = useSetupChecks(view.running)
+  const checks = view.running || allChecks?.linux_build === game.id ? allChecks : null
   const map = pack && packView(pack, game.worldMaps)
   const detailsId = `game-${game.id}-options`
 
@@ -305,8 +321,18 @@ function GameRow({
       </div>
 
       {/* Problems stay visible while collapsed. */}
-      {(checks?.needs_admin || checks?.exclusive_fullscreen || checks?.map_outdated) && (
+      {(checks?.needs_admin || checks?.exclusive_fullscreen || checks?.map_outdated || checks?.no_compositor || checks?.linux_build) && (
         <div className="px-3.5 pb-2.5">
+          {checks.linux_build && (
+            <Warning>
+              {t("This is the Linux version of {{game}}, and Game Maps can only connect to the Windows one. In Steam, open the game's Properties, then Compatibility, and choose a Proton version.", { game: game.name })}
+            </Warning>
+          )}
+          {checks.no_compositor && (
+            <Warning>
+              {t("Your desktop can't show see-through windows, so the mini-map and markers stay hidden over {{game}}. Turn on compositing in your desktop's settings.", { game: game.name })}
+            </Warning>
+          )}
           {checks.needs_admin && (
             <Warning>
               {t("{{game}} is running as administrator, so Game Maps can't connect to it. Quit Game Maps from the tray, then right-click it and choose Run as administrator.", { game: game.name })}

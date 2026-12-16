@@ -42,7 +42,9 @@ static PROCESS_CACHE: LazyLock<Mutex<Option<CachedProcess>>> = LazyLock::new(Mut
 pub fn current(app: &AppHandle) -> SetupChecks {
     let status = app.state::<Arc<AgentLink>>().status();
     let Some(pid) = status.pid else {
-        let linux_build = app.state::<crate::Registry>().0.iter().find(|g| platform::runs_linux_build(&g.process)).map(|g| g.id.clone());
+        let games = &app.state::<crate::Registry>().0;
+        let names: Vec<&str> = games.iter().map(|g| g.process.as_str()).collect();
+        let linux_build = platform::find_linux_build(&names).map(|index| games[index].id.clone());
         return SetupChecks { linux_build, ..Default::default() };
     };
     let exclusive_fullscreen = matches!(*lock(&app.state::<FullscreenWatch>().0), Some((p, true)) if p == pid);
