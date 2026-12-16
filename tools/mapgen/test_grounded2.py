@@ -159,9 +159,12 @@ class Models(unittest.TestCase):
 
     def test_points_cover_a_surface(self):
         corners = np.float32([[0, 0, 0], [10, 0, 0], [0, 0, 10], [10, 0, 10]])
-        points = grounded2.scattered(corners, np.array([[0, 1, 2], [1, 3, 2]]), np.eye(3, 4), 1.0)
-        self.assertEqual(len(points), 100)
-        self.assertEqual(np.unique(np.floor(points[:, [0, 2]] / 5), axis=0).tolist(), [[0, 0], [0, 1], [1, 0], [1, 1]])
+        still, half = np.eye(3, 4), np.eye(3, 4) / 2
+        half[:, 3] = (100, 0, 0)
+        points = grounded2.scattered(corners, np.array([[0, 1, 2], [1, 3, 2]]), np.stack([half, still]), 1.0)
+        self.assertEqual(points.shape, (2, 100, 3))
+        self.assertEqual(np.unique(np.floor(points[1][:, [0, 2]] / 5), axis=0).tolist(), [[0, 0], [0, 1], [1, 0], [1, 1]])
+        np.testing.assert_allclose(points[0], points[1] / 2 + (100, 0, 0))
 
 
 class Ground(unittest.TestCase):
@@ -173,6 +176,16 @@ class Ground(unittest.TestCase):
         out = np.asarray(grounded2.uncovered(image, hidden)).astype(int)
         self.assertTrue((np.abs(out[32, 32] - (90, 120, 40, 255)) <= 2).all())
         self.assertEqual(out[2, 2].tolist(), [90, 120, 40, 255])
+
+    def test_the_painting_stays_sharp_where_nothing_stands(self):
+        grass = np.zeros((64, 64, 4), np.uint8)
+        grass[:] = (90, 120, 40, 255)
+        grass[::2, ::2, 1] = 220
+        covered = np.zeros((32, 32), bool)
+        covered[:, 20:] = True
+        out = np.asarray(grounded2.under_models(Image.fromarray(grass), covered, 1.0)).astype(int)
+        np.testing.assert_array_equal(out[:, :34], grass[:, :34])
+        self.assertLess(np.ptp(out[8:56, 48:56, 1]), 4)
 
     def test_the_rim_fades_out(self):
         alpha = np.asarray(grounded2.faded_rim(Image.new("RGBA", (20, 20), (1, 2, 3, 255)), 5).getchannel("A"))

@@ -43,8 +43,9 @@ CANVAS = 8192
 PARK_BOUNDS = {"minX": -254749, "minY": -135000, "maxX": 76250, "maxY": 195999}
 PARK_PAINTED = {"minX": -261567, "minY": -137481, "maxX": 73517, "maxY": 197603}
 # The 3D view's models. Players are ants here: a blade of grass is ten metres tall, and
-# what's shorter than most of them (metres) stays in the painting.
-SMALLEST_MODEL = 8.0
+# what's shorter than most of them (metres) is only there close to the camera, or stays in
+# the painting.
+SMALLEST_MODEL, FAR_MODEL = 4.0, 8.0
 TEXTURE_SIDE = 64
 # What doesn't come this far (metres) out of the ground is under it.
 BURIED = 1.0
@@ -60,8 +61,8 @@ TREE = 300.0
 # the rim along the edge of the map (metres).
 GROUND_BLUR = 3.0
 RIM = 40.0
-# The alpha below which a cut-out picture has a gap.
-CUT_OUT = 0.33
+# The alpha below which a cut-out picture has a gap: the extract's are all or nothing.
+CUT_OUT = 0.5
 # What stands this far (metres) over the ground hides it in the painting, when it's part of
 # a thing at least this big, which is there from far away too.
 HIDES, HIDES_SIZE = 15.0, 60.0
@@ -285,35 +286,45 @@ def dyed(texture: np.ndarray, material: dict, mask: np.ndarray | None, light) ->
     return out
 
 
-def scattered(vertices: np.ndarray, triangles: np.ndarray, matrix: np.ndarray, spacing: float) -> np.ndarray:
-    """Points ([n, 3]) all over a copy of a model, about `spacing` metres apart."""
-    corners = (vertices @ matrix[:, :3].T + matrix[:, 3])[triangles]
+def scattered(vertices: np.ndarray, triangles: np.ndarray, matrices: np.ndarray, spacing: float) -> np.ndarray:
+    """Points ([copies, n, 3]) all over each copy of a model, about `spacing` metres apart on
+    the largest."""
+    largest = matrices[np.linalg.norm(matrices[:, :, :3], axis=(1, 2)).argmax()]
+    corners = vertices[triangles]
     sides = corners[:, 1:] - corners[:, :1]
-    areas = np.linalg.norm(np.cross(sides[:, 0], sides[:, 1]), axis=1) / 2
+    areas = np.linalg.norm(np.cross(*(sides @ largest[:, :3].T).transpose(1, 0, 2)), axis=1) / 2
     counts = np.ceil(areas / spacing ** 2).astype(int)
     which = np.repeat(np.arange(len(triangles)), counts)
     # An even sequence over the unit square, folded into each triangle.
     along = np.modf(np.arange(len(which))[:, None] * (0.7548776662, 0.5698402910))[0]
     along = np.where(along.sum(axis=1, keepdims=True) > 1, 1 - along, along)
-    return corners[which, 0] + (sides[which] * along[:, :, None]).sum(axis=1)
+    points = corners[which, 0] + (sides[which] * along[:, :, None]).sum(axis=1)
+    return points @ matrices[:, :, :3].transpose(0, 2, 1) + matrices[:, None, :, 3]
 
 
-def stand_models(folder: str, place: Place) -> tuple[Models, list[np.ndarray], np.ndarray, np.ndarray]:
+def stand_models(folder: str, place: Place) -> tuple[Models, list[np.ndarray], np.ndarray, np.ndarray, np.ndarray]:
     """The models on the ground, the textures their materials name, the ground with the water
-    on it, and where the park's painting shows a tall thing rather than the ground."""
+    on it, where the paintings show one of them, and where the park's shows a tall one, with
+    its branches, rather than the ground."""
     with open(os.path.join(folder, "meshes.json"), encoding="utf-8") as f:
         listed = json.load(f)
     copies = np.fromfile(os.path.join(folder, "instances.bin"), dtype=np.dtype([("mesh", "<i4"), ("matrix", "<f4", (4, 3))]))
     copies = copies[np.argsort(copies["mesh"], kind="stable")]
     ends = np.searchsorted(copies["mesh"], np.arange(len(listed["meshes"])), side="right")
     blob = np.memmap(os.path.join(folder, "meshes.bin"), dtype=np.uint8, mode="r")
-    models = Models(SMALLEST_MODEL, TEXTURE_SIDE)
+    models = Models(SMALLEST_MODEL, TEXTURE_SIDE, FAR_MODEL)
     layers: list[np.ndarray] = []
     known: dict[str, int] = {}
 
-    def picture(name: str) -> np.ndarray:
+    def picture(name: str, mode: str, side: int = 0) -> np.ndarray:
         with Image.open(os.path.join(folder, "textures", f"{name}.png")) as image:
-            return np.asarray(image.convert("RGBA"))
+            image = image.convert(mode)
+            return np.asarray(image.resize((side, side), Image.BILINEAR) if side else image)
+
+    def painted(m: dict, light) -> np.ndarray:
+        texture = picture(m["texture"], "RGBA")
+        # A mask is all in its colours: resized with its alpha they'd be weighed by it.
+        return dyed(texture, m, picture(m["mask"], "RGB", len(texture)) if m["mask"] else None, light)
 
     def material(index: int, light) -> int:
         m = listed["materials"][index]
@@ -323,11 +334,11 @@ def stand_models(folder: str, place: Place) -> tuple[Models, list[np.ndarray], n
         key = json.dumps([light, *(m[k] for k in ("texture", "color", "mask", "masked"))])
         if key not in known:
             known[key] = len(layers)
-            layers.append(dyed(picture(m["texture"]), m, picture(m["mask"]) if m["mask"] else None, light))
-        return models.material(known[key], (1.0, 1.0, 1.0), CUT_OUT if m["kind"] == "masked" else None, solid=not m["twoSided"])
+            layers.append(painted(m, light))
+        return models.material(known[key], (1.0, 1.0, 1.0), CUT_OUT if m["kind"] == "masked" else None, (m["tiling"], m["tiling"], 0, 0), solid=not m["twoSided"])
 
     surface = place.ground.copy()
-    hidden = np.zeros(surface.shape, dtype=bool)
+    covered, hidden = np.zeros(surface.shape, dtype=bool), np.zeros(surface.shape, dtype=bool)
     cell = (place.world["maxX"] - place.world["minX"]) / CM / len(surface)
     for index, mesh in enumerate(listed["meshes"]):
         matrices = map_matrices(copies["matrix"][ends[index - 1] if index else 0:ends[index]])
@@ -358,12 +369,12 @@ def stand_models(folder: str, place: Place) -> tuple[Models, list[np.ndarray], n
         for there, light in ((in_park, SUNLIGHT), (~in_park, CAVE_LIGHT)):
             if there.any():
                 models.add((index, light), matrices[there], lambda: (vertices[:, :3], vertices[:, 3:], [(t[:, ::-1], material(m, light)) for t, m in parts]))
-        for matrix in matrices[in_park & (sizes(low, high, matrices) > HIDES_SIZE)]:
-            points = scattered(vertices[:, :3], np.concatenate([t for t, _ in parts]), matrix, cell)
-            row, column = place.cells(points[:, 0], points[:, 2])
-            tall = points[:, 1] > place.ground[row, column] + HIDES
-            hidden[row[tall], column[tall]] = True
-    return models, layers, surface, hidden
+        points = scattered(vertices[:, :3], np.concatenate([t for t, _ in parts]), matrices, cell)
+        row, column = place.cells(points[..., 0], points[..., 2])
+        covered[row, column] = True
+        tall = (points[..., 1] > place.ground[row, column] + HIDES) & (in_park & (sizes(low, high, matrices) > HIDES_SIZE))[:, None]
+        hidden[row[tall], column[tall]] = True
+    return models, layers, surface, covered, hidden
 
 
 def uncovered(image: Image.Image, hidden: np.ndarray) -> Image.Image:
@@ -381,11 +392,14 @@ def uncovered(image: Image.Image, hidden: np.ndarray) -> Image.Image:
     return out
 
 
-def under_models(image: Image.Image, cell: float) -> Image.Image:
-    """The paintings as the ground close to the models: just their colours, as the painted
-    grass and stones are there for real now. `cell`: metres a pixel."""
+def under_models(image: Image.Image, covered: np.ndarray, cell: float) -> Image.Image:
+    """The paintings as the ground close to the models: just their colours where the painted
+    grass and stones are there for real now (the grid cells `covered`). `cell`: metres a pixel."""
     blur = ImageFilter.GaussianBlur(GROUND_BLUR / cell)
-    return Image.merge("RGBa", [band.filter(blur) for band in image.convert("RGBa").split()]).convert("RGBA")
+    flat = Image.merge("RGBa", [band.filter(blur) for band in image.convert("RGBa").split()]).convert("RGBA")
+    # A bit wider, for their painted edges, and without a seam.
+    share = ndimage.uniform_filter(ndimage.binary_dilation(covered).astype(np.float32), 3)
+    return Image.composite(flat, image, Image.fromarray(np.round(share * 255).astype(np.uint8)).resize(image.size, Image.BILINEAR))
 
 
 def faded_rim(image: Image.Image, width: int) -> Image.Image:
@@ -414,11 +428,11 @@ def write_3d(folder: str, data: dict, image: Image.Image, out: str, map_id: str)
     square = world(data)
     span = (square["maxX"] - square["minX"]) / CM
     place = Place(heights, outside_paintings(image, heights.shape[0], span / heights.shape[0]), square, data["mapBounds"], data["abyssBounds"])
-    models, layers, surface, hidden = stand_models(os.path.join(folder, "models"), place)
+    models, layers, surface, covered, hidden = stand_models(os.path.join(folder, "models"), place)
     models.write(layers, out, map_id, LOOK)
     cell = span / image.width
     ground = faded_rim(uncovered(image, hidden), round(RIM / cell))
-    write_ground(under_models(ground, cell), ground, surface, 0.0, span, out, map_id, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+    write_ground(under_models(ground, covered, cell), ground, surface, 0.0, span, out, map_id, TILE_ZOOM, TILE_X, TILE_Y, max_zoom, bare_zooms=2)
 
 
 def main() -> None:
@@ -440,10 +454,10 @@ def main() -> None:
 
     map_id = game["maps"][0]["id"]
     image = compose(painted, square, CANVAS)
+    detail = compose([(close_up(im), bounds) for im, bounds in painted], square, 2 * CANVAS)
     # Earlier exports contain just the two 2D paintings.
     if data.get("terrain"):
-        write_3d(args.data, data, image, args.out, map_id)
-    detail = compose([(close_up(im), bounds) for im, bounds in painted], square, 2 * CANVAS)
+        write_3d(args.data, data, detail, args.out, map_id)
     zooms = write_tiles(image, args.out, TILE_ZOOM, TILE_X, TILE_Y, detail=detail)
     detail.close()
     write_tiles_meta(args.out, {"surface": zooms}, TILE_ZOOM, TILE_X, TILE_Y)
