@@ -32,6 +32,8 @@ const WINDOWLESS_START: Duration = Duration::from_secs(45);
 static MAP_HAS_INPUT: AtomicBool = AtomicBool::new(false);
 /// The overlay was last put on screen as a window over the game.
 static OVER_GAME: AtomicBool = AtomicBool::new(false);
+/// The open map's window, and the one that was in front before it (see [`step_in_front`]).
+static IN_FRONT: Mutex<Option<(Window, Window)>> = Mutex::new(None);
 
 /// The game being followed and its Steam app id, which is what gamescope knows it by.
 static FOLLOWED: Mutex<Option<(u32, Option<u32>)>> = Mutex::new(None);
@@ -82,15 +84,39 @@ impl GameWindow {
 
     pub fn focus(&self) {
         let Some(display) = display().filter(|d| d.gamescope.is_none()) else { return };
-        if display.numbers(display.root, display.atoms._NET_ACTIVE_WINDOW).first().is_some_and(|&active| active != self.0) {
+        step_back(display);
+        if display.active_window().is_some_and(|active| active != self.0) {
             // Asked for by the player: "2" is for that, a game itself would say 1.
             let message = ClientMessageEvent::new(32, self.0, display.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
             let _ = display.connection.send_event(false, display.root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, message);
+            let _ = display.connection.flush();
         } else {
             // The window manager never saw the map take the keyboard, so it has nothing to do.
-            let _ = display.connection.set_input_focus(InputFocus::POINTER_ROOT, self.0, x11rb::CURRENT_TIME);
+            display.give_keyboard(self.0);
         }
-        let _ = display.connection.flush();
+    }
+}
+
+/// Puts the map's window in front of the game, for everyone to know. Taking the keyboard isn't
+/// enough: Wine also goes by which window is the active one, and while it thinks that's still
+/// the game, it keeps the mouse for it.
+fn step_in_front(display: &Display, map: Window) {
+    let _ = display.connection.set_input_focus(InputFocus::PARENT, map, x11rb::CURRENT_TIME);
+    let _ = display.connection.flush();
+    let before = display.active_window().unwrap_or(x11rb::NONE);
+    // In Game mode gamescope decides, and games are on a display of their own.
+    if before != map && display.gamescope.is_none() {
+        *lock(&IN_FRONT) = Some((map, before));
+        display.set_active_window(map);
+    }
+}
+
+/// Undoes [`step_in_front`], unless another window has come to the front since.
+fn step_back(display: &Display) {
+    if let Some((map, before)) = lock(&IN_FRONT).take() {
+        if display.active_window() == Some(map) {
+            display.set_active_window(before);
+        }
     }
 }
 
@@ -208,6 +234,9 @@ pub fn hide_overlay(win: &WebviewWindow) {
     MAP_HAS_INPUT.store(false, Ordering::Relaxed);
     on_window(win, |window| {
         window.hide();
+        if let Some(display) = display() {
+            step_back(display);
+        }
         // Gamescope would go on sending it the input.
         take_gamescope_input(window, false);
     });
@@ -243,8 +272,7 @@ pub fn focus_overlay(win: &WebviewWindow) {
         // keyboard, so GTK has to have said so to the X server first.
         window.display().sync();
         if let Some((display, id)) = display().zip(x_id(window)) {
-            let _ = display.connection.set_input_focus(InputFocus::PARENT, id, x11rb::CURRENT_TIME);
-            let _ = display.connection.flush();
+            step_in_front(display, id);
         }
     });
 }
