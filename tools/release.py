@@ -6,8 +6,8 @@
 
 This starts the Release workflow on GitHub (same as pressing "Run workflow" on the
 Actions tab): it runs the tests while it bumps the version and builds and signs the
-installer, then publishes the release from the latest commit on master. Commit and
-push your changes to master first. Needs the GitHub CLI, logged in.
+app for Windows and Linux, then publishes the release from the latest commit on master.
+Commit and push your changes to master first. Needs the GitHub CLI, logged in.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def main() -> None:
     time.sleep(3)  # let GitHub register the run
     url = gh("run", "list", "--workflow", WORKFLOW, "--limit", "1", "--json", "url", "--jq", ".[0].url").strip()
     print(f"Release started ({bump}): {url}")
-    print("It takes about 15 minutes; installed apps update within 30 minutes after that.")
+    print("It takes about 20 minutes; installed apps update within 30 minutes after that.")
 
 
 if __name__ == "__main__":

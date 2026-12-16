@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "bun run build"
+  },
+  "bundle": {
+    "targets": ["appimage"],
+    "category": "Utility",
+    "resources": {
+      "../../../target/release/game-maps-helper.exe": "agent/game-maps-helper.exe"
+    }
+  }
+}

@@ -3,7 +3,7 @@
 # checks again before anything is published. Run it by hand from the Actions tab
 # (CI -> Run workflow) to check master directly.
 #
-# Rust, frontend and Python checks run as parallel jobs; only Rust needs Windows.
+# Rust (Windows), Linux, frontend and Python checks run as parallel jobs.
 name: CI
 
 on:
@@ -44,6 +44,45 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+
+  linux:
+    # The system the release is built on (see release.yml).
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('apps/overlay/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Stand in for the Windows files
+        run: mkdir -p target/release && touch target/release/game_maps_agent.dll target/release/game-maps-helper.exe
+
+      # The other crates are only used on Windows.
+      - name: Clippy
+        run: cargo clippy -p game-maps-overlay -p game-maps-protocol --all-targets -- -D warnings
+      - name: Test
+        run: cargo test -p game-maps-overlay -p game-maps-protocol
+
+      # What goes into an AppImage depends on the build system, so a change can break it
+      # without breaking the code.
+      - name: Bundle
+        working-directory: apps/overlay
+        run: |
+          bun install --frozen-lockfile
+          bun run tauri build --debug --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
   frontend:
     runs-on: ubuntu-latest

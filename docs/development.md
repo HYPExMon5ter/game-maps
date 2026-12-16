@@ -2,8 +2,8 @@
 
 ## Requirements
 
-- Windows 10/11
-- [Rust](https://rustup.rs) (stable, MSVC toolchain)
+- Windows 10/11, or Linux (see [On Linux](#on-linux))
+- [Rust](https://rustup.rs) (stable; on Windows the MSVC toolchain)
 - [Bun](https://bun.sh)
 - Python 3.12+ (map and pin generation only)
 - [GitHub CLI](https://cli.github.com), logged in (publishing only)
@@ -39,6 +39,25 @@ of the app (or a page using Trystero with app id `game-maps-overlay`, password a
 room `<game id>/any-name`) in the same room connects to it. Remove the item when
 done.
 
+### On Linux
+
+The app needs WebKitGTK to build, and the games are Windows programs there too: the agent
+and the helper that loads it are built for Windows, with MinGW. On Ubuntu 24.04:
+
+```sh
+sudo apt install build-essential curl file libssl-dev libwebkit2gtk-4.1-dev \
+  libayatana-appindicator3-dev librsvg2-dev gcc-mingw-w64-x86-64
+rustup target add x86_64-pc-windows-gnu
+
+cd apps/overlay
+bun install
+bun run agent:build:linux    # both Windows files, into target/release/
+bun run tauri dev
+```
+
+Releases use the files from the Windows build instead. `bun run app:build` makes an AppImage
+of what's in `target/release/` (see [Releasing](releasing.md#the-linux-build)).
+
 ## Checks
 
 These are the same checks [CI](../.github/workflows/ci.yml) runs once on every pull request (and again before every release):
@@ -56,6 +75,14 @@ The Rust checks need `target/release/game_maps_agent.dll` to exist, because the 
 build script looks for every file it bundles: run `bun run agent:build` once on a fresh
 clone (CI puts an empty file there instead).
 
+On Linux, `bun run agent:build:linux` makes the files they need, and the Rust checks are only
+for the app and the protocol (the other crates are Windows code):
+
+```sh
+cargo clippy -p game-maps-overlay -p game-maps-protocol --all-targets -- -D warnings
+cargo test -p game-maps-overlay -p game-maps-protocol
+```
+
 The Rust code isn't formatted with `rustfmt` (its lines run longer than the default), so
 turn off format-on-save for it: it would rewrite whole files.
 
@@ -63,12 +90,14 @@ turn off format-on-save for it: it would rewrite whole files.
 
 | Path | What |
 |---|---|
-| `apps/overlay/src-tauri` | Tauri backend: game detection, injector, agent link, overlay window, map packs, updater, settings |
+| `apps/overlay/src-tauri` | Tauri backend: game detection, agent link, overlay window, map packs, updater, settings |
 | `apps/overlay/src` | React UI: the map overlay (`App.tsx`, `map/`, `ui/`) and the launcher window (`launcher/`) |
 | `crates/agent` | The agent loaded into the game: frame hook, pipe server, per-game providers |
 | `crates/unity-runtime` | Name-based access to a Unity scripting runtime (IL2CPP or Mono) from inside the process |
 | `crates/unreal-runtime` | Name-based access to an Unreal Engine 5 game's objects, properties and functions from inside the process |
 | `crates/keen-runtime` | Name-based access to a Keen engine game's reflection and ECS queries from inside the process |
+| `crates/injector` | Finds a running game and loads the agent into it |
+| `crates/helper` | Does that beside a game in Wine, for the Linux app, and passes the agent's pipe on to it |
 | `crates/protocol` | Messages between the app and the agent (versioned) |
 | `games/<id>` | Per-game definition (`game.json`), pins, and generated tiles and icons |
 | `tools/mapgen` | Builds map tiles and icons from game files (`grounded2-extract` and `subnautica2-extract` are .NET tools for Unreal games' files, `enshrouded-extract` a Rust tool for Keen's archive) |
