@@ -8,6 +8,7 @@ import { joinRoom, type Room } from 'trystero'
 import { logUiError } from '../errors'
 import { routeFromStats, type PeerProbe } from './connectionCheck'
 import { parseMessage, type SyncMessage } from './messages'
+import { peerConnection } from './nativePeer'
 
 const APP_ID = 'game-maps-overlay'
 /** How long a peer gets to answer a ping during the connection check. */
@@ -48,7 +49,7 @@ async function measure(room: Room, peerId: string): Promise<PeerProbe> {
 
 /** Joins the room for `gameId`'s multiplayer `session`. */
 export function joinSyncRoom(gameId: string, session: string, handlers: SyncHandlers): SyncRoom {
-  const room: Room = joinRoom({ appId: APP_ID, password: session }, `${gameId}/${session}`, {
+  const room: Room = joinRoom({ appId: APP_ID, password: session, rtcPolyfill: peerConnection() }, `${gameId}/${session}`, {
     onJoinError: ({ error, peerId }) => {
       logUiError(`play together: peer ${peerId} could not join: ${error}`)
       handlers.onPeerFailed(peerId, error)
