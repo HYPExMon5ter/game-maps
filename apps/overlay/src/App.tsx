@@ -576,7 +576,7 @@ export default function App() {
   return <ErrorBoundary>{IS_MAP_WINDOW ? <MapWindowApp /> : <OverlayApp />}</ErrorBoundary>
 }
 
-// Loaded once there's a map to show: the overlay starts with Windows and mostly sits hidden.
+// Loaded once there's a map to show: the overlay starts with the computer and mostly sits hidden.
 const loadFullMap = () => import('./ui/FullMap')
 const loadHud = () => import('./ui/Hud')
 const FullMap = lazy(() => loadFullMap().then((m) => ({ default: memo(m.FullMap) })))

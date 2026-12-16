@@ -229,6 +229,12 @@ fn open_posthog_page(app: AppHandle) -> Result<(), String> {
     platform::open_url(&app, POSTHOG_URL)
 }
 
+/// For desktops without a tray to quit from.
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Puts the player's pins on the game's own map.
 #[tauri::command]
 fn set_game_pins(link: State<'_, Arc<AgentLink>>, pins: Vec<GamePin>) -> Result<(), String> {
@@ -838,6 +844,7 @@ pub fn run() {
             check_for_updates,
             install_update,
             open_logs_folder,
+            quit,
             fog::load_fog,
             fog::save_fog,
             fog::delete_fog,

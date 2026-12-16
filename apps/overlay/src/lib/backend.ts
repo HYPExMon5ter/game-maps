@@ -98,6 +98,10 @@ export interface SetupChecks {
   needs_admin: boolean
   exclusive_fullscreen: boolean
   map_outdated: boolean
+  /** Linux: nothing see-through can be drawn over the game. */
+  no_compositor: boolean
+  /** Linux: the game running as its Linux version, which can't be connected to. */
+  linux_build: string | null
 }
 
 export const backend = {
@@ -186,6 +190,7 @@ export const backend = {
   checkForUpdates: () => invoke<void>('check_for_updates'),
   installUpdate: () => invoke<void>('install_update'),
   openLogsFolder: () => invoke<void>('open_logs_folder'),
+  quit: () => invoke<void>('quit'),
   /** A world's explored areas as saved (see `lib/fog`); empty when it has none. */
   loadFog: async (gameId: string, worldId: string) => new Uint8Array(await invoke<ArrayBuffer>('load_fog', { game: gameId, world: worldId })),
   saveFog: (gameId: string, worldId: string, file: Uint8Array<ArrayBuffer>) =>

@@ -17,6 +17,7 @@ import { packView } from '../launcher/view'
 import { formatDistance } from '../lib/compass'
 import type { AgentLog, Corner, Hotkey, HotkeyAction } from '../lib/protocol'
 import { exportPins, importPins, newPinsFrom } from '../lib/pinTransfer'
+import { ON_LINUX } from '../lib/platform'
 import { saveProblemReport } from '../lib/report'
 import { readyPeers, useSyncStore } from '../lib/sync/sync'
 import { setTrusted } from '../lib/sync/trust'
@@ -718,7 +719,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'connect-all', category: 'general', scope: 'all', label: 'Connect to games automatically', hint: "For every game: connects when it starts and downloads its map the first time. When off, nothing happens until you click Play or Connect", keywords: 'hook attach auto manual inject download map all games', Control: ConnectAll },
   { id: 'map-data', category: 'general', scope: 'game', label: 'Map data', keywords: 'download update pack tiles storage', Control: MapData },
   { id: 'connect', category: 'general', scope: 'game', label: 'Connect to the game', hint: 'Automatically when the game starts, or only when you click Connect. Automatic also downloads the map the first time', keywords: 'hook attach auto manual inject', applies: live, Control: ConnectMode },
-  { id: 'autostart', category: 'general', scope: 'all', label: 'Start with Windows', hint: 'Runs quietly in the tray, so the map is ready whenever you play', keywords: 'startup boot login tray', Control: Autostart },
+  { id: 'autostart', category: 'general', scope: 'all', label: ON_LINUX ? 'Start when you log in' : 'Start with Windows', hint: 'Runs quietly in the tray, so the map is ready whenever you play', keywords: 'startup boot login tray', Control: Autostart },
   { id: 'auto-update', category: 'general', scope: 'all', label: 'Install updates automatically', hint: 'Updates install while no game is running', keywords: 'version upgrade check', Control: AutoUpdate },
   { id: 'analytics', category: 'general', scope: 'all', label: 'Share anonymous usage counts', hint: 'Which games you play, how long, which features you use and what went wrong, with a random ID. Never your name, location, pins or worlds. The README lists everything', keywords: 'analytics telemetry privacy tracking data statistics', Control: Analytics },
 
