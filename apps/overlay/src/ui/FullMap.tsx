@@ -459,7 +459,7 @@ export function FullMap() {
           </div>
 
           {settingsOpen && narrowForSettings && (
-            <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
+            <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
               <div className="h-[min(600px,100%)] w-[min(620px,100%)]" onMouseDown={(e) => e.stopPropagation()}>
                 <SettingsPanel onClose={() => setSettingsOpen(false)} />
               </div>
