@@ -224,6 +224,16 @@ the receiver can skip or cancel. Teleports into an area with a `travelWarning` a
 asked about. The id only tells friends apart and isn't proof: someone in the same session
 could copy it, which is why a teleport can always be cancelled.
 
+On Windows the web view makes the connections. On Linux it can't, because distributions
+build WebKitGTK without WebRTC, so the backend makes them with
+[webrtc-rs](https://github.com/webrtc-rs/webrtc) (`src-tauri/src/rtc.rs`), and
+`nativePeer.ts` gives Trystero the part of the browser's `RTCPeerConnection` it uses on
+top. Everything else is the same code, and the two connect to each other. Only the overlay
+window may call those commands (`capabilities/rtc.json`), the connections close with its
+page, and the library's own log is left out because it has other players' addresses in it.
+Messages wait at both ends: the backend takes more from the page only as the peer gets
+what it has, and reads on only while the page keeps up.
+
 Peers behind strict NATs may fail to connect directly; there's no relay server for
 that case. The connection check (`lib/sync/connectionCheck.ts`) tells players which side
 to look at.
