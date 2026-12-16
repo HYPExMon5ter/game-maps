@@ -107,6 +107,11 @@ pub fn hud_must_cover_game() -> bool {
     false
 }
 
+/// Whether this is Steam's Game mode.
+pub fn in_game_mode() -> bool {
+    false
+}
+
 pub fn show_overlay(win: &WebviewWindow, _over_game: bool) {
     let _ = win.show();
 }

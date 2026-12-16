@@ -212,6 +212,11 @@ pub fn can_show_hud() -> bool {
 /// Whether the HUD's window has to be as large as the game, however small the HUD is.
 /// Gamescope puts anything smaller in the middle of the screen.
 pub fn hud_must_cover_game() -> bool {
+    in_game_mode()
+}
+
+/// Whether this is Steam's Game mode (see `platform::linux::display`).
+pub fn in_game_mode() -> bool {
     display().is_some_and(|display| display.gamescope.is_some())
 }
 

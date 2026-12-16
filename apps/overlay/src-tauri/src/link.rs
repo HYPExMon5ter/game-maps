@@ -275,6 +275,8 @@ struct Inner {
     status: LinkStatus,
     snapshot: Option<Arc<WorldSnapshot>>,
     sender: Option<mpsc::UnboundedSender<AppMessage>>,
+    /// The connected agent can lend the map the player's controller.
+    controller: bool,
     /// Where the player was before each teleport this session (most recent last).
     teleported_from: Vec<(Vec3, WorldLayer)>,
     /// Counts the times `teleported_from` started over (another world, another session):
@@ -398,6 +400,7 @@ impl AgentLink {
                 status: LinkStatus { state: LinkState::WaitingForGame, game_id: None, pid: None, capabilities: None, message: None },
                 snapshot: None,
                 sender: None,
+                controller: false,
                 teleported_from: Vec::new(),
                 history_of: 0,
                 overlay_feed: Feed::default(),
@@ -499,6 +502,15 @@ impl AgentLink {
     pub fn map_in_front(&self, in_front: bool) {
         if !platform::GAME_SEES_OTHER_WINDOWS {
             let _ = self.send(AppMessage::MapInFront { in_front });
+        }
+    }
+
+    /// Tells the agent who the controller is for: the map while it's open, else the game.
+    pub fn share_controller(&self, app: &AppHandle) {
+        let opens_map = settings::get(app).controller_opens_map;
+        let inner = lock(&self.inner);
+        if let Some(tx) = inner.sender.as_ref().filter(|_| inner.controller) {
+            let _ = tx.send(AppMessage::Controller { to_map: overlay::mode(app) == OverlayMode::Open, opens_map });
         }
     }
 
@@ -1154,6 +1166,7 @@ impl AgentLink {
         {
             let mut inner = lock(&self.inner);
             inner.sender = None;
+            inner.controller = false;
             inner.snapshot = None;
             // Whatever the next agent reports first, it isn't in this world until it says so.
             inner.world = None;
@@ -1196,7 +1209,9 @@ impl AgentLink {
     fn handle(&self, app: &AppHandle, game: &GameEntry, pid: u32, msg: AgentMessage, line: &[u8]) {
         self.heard();
         match msg {
-            AgentMessage::Hello { protocol_version, agent_version, game: agent_game, capabilities, .. } => {
+            AgentMessage::Hello { protocol_version, agent_version, game: agent_game, capabilities, controller, .. } => {
+                lock(&self.inner).controller = controller;
+                self.share_controller(app);
                 let (state, message) = if protocol_version != PROTOCOL_VERSION {
                     self.count_failure(app, game, pid, HookFailure::ProtocolMismatch);
                     (LinkState::Error, Some(format!("agent protocol {protocol_version} is incompatible; restart the game to load the new agent")))
@@ -1248,6 +1263,9 @@ impl AgentLink {
                 let snapshot = snapshot.clone();
                 drop(inner);
                 deliver(app, windows, Some(line), &snapshot);
+            }
+            AgentMessage::Controller { state } => {
+                let _ = app.emit_to(overlay::WINDOW_LABEL, "controller", state);
             }
             AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap } => overlay::toggle(app),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomIn } => overlay::zoom(app, 1),
