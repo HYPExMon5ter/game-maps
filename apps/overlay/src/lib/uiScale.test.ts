@@ -12,4 +12,9 @@ describe('autoUiScale', () => {
     expect(autoUiScale(100)).toBe(MIN_UI_SCALE)
     expect(autoUiScale(10000)).toBe(MAX_UI_SCALE)
   })
+  it('never shrinks on a touch screen (a Steam Deck), and grows with it like any other', () => {
+    expect(autoUiScale(800, true)).toBeGreaterThan(1)
+    expect(autoUiScale(720, true)).toBe(autoUiScale(800, true))
+    expect(autoUiScale(2160, true)).toBe(autoUiScale(2160))
+  })
 })

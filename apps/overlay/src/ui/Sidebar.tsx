@@ -10,6 +10,7 @@ import { foundSet, pinById } from '../lib/lookup'
 import { glyphColor } from '../map/badges'
 import { groundDistance } from '../lib/projection'
 import { logUiError } from '../lib/errors'
+import { useTouch } from '../lib/touch'
 import type { searchPins } from '../lib/search'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { CategoryMatches, CategoryTree, GameMarkerRows, OnlyBanner } from './CategoryTree'
@@ -137,6 +138,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
   const [view, setView] = useState<'categories' | 'progress'>('categories')
   const [activeState, setActiveState] = useState<{ query: string; index: number }>({ query: '', index: 0 })
   const activeItemRef = useRef<HTMLButtonElement>(null)
+  const touch = useTouch()
 
   const friendPins = useStore((s) => s.friendPins)
   const pins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
@@ -198,8 +200,8 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
             spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('Search {{count}} locations…  ( / )', { count: pins.length.toLocaleString(activeLocale()) })}
-            className="w-full rounded-xl border border-line bg-black/30 py-2 pl-9 pr-8 text-[13px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
+            placeholder={t(touch ? 'Search {{count}} locations…' : 'Search {{count}} locations…  ( / )', { count: pins.length.toLocaleString(activeLocale()) })}
+            className="w-full rounded-xl border border-line bg-black/30 py-2 pl-9 pr-8 touch:pr-11 text-[13px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
             onKeyDown={(e) => {
               e.stopPropagation()
               if (e.key === 'ArrowDown' && results && results.length > 0) {
@@ -226,7 +228,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
           {query && (
             <button
               type="button"
-              className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-ink-faint hover:text-ink"
+              className="absolute right-2 touch:right-0 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 touch:p-2.5 text-ink-faint hover:text-ink"
               onClick={() => setQuery('')}
               aria-label={t('Clear search')}
               title={t('Clear search')}
@@ -247,7 +249,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                 type="button"
                 role="tab"
                 aria-selected={view === v}
-                className={`flex-1 cursor-pointer rounded-md py-1 transition-colors ${view === v ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+                className={`flex-1 cursor-pointer rounded-md py-1 touch:py-2 transition-colors ${view === v ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
                 onClick={() => setView(v)}
               >
                 {v === 'categories' ? t('Categories') : t('Progress')}
@@ -265,7 +267,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                     ? t('Showing {{shown}} of {{total}} matches', { shown: MAX_SEARCH_RESULTS, total: search.total.toLocaleString(activeLocale()) })
                     : search.total === 1 ? t('1 match') : t('{{count}} matches', { count: search.total.toLocaleString(activeLocale()) })}
                 </span>
-                <span className="text-[10.5px]">{t('↑↓ · Enter')}</span>
+                <span className="touch:hidden text-[10.5px]">{t('↑↓ · Enter')}</span>
               </div>
             )}
             <ul>
@@ -279,7 +281,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                     <button
                       ref={isActive ? activeItemRef : undefined}
                       type="button"
-                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors ${
                         isActive ? 'bg-accent/20 ring-1 ring-accent/40' : 'hover:bg-panel-raised'
                       }`}
                       onMouseEnter={() => setActiveState({ query, index: idx })}
@@ -310,11 +312,11 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
           <>
             <div className="flex items-center justify-between px-2 pb-1 pt-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">{t('Categories')}</span>
-              <span className="flex gap-2 text-[11px]">
-                <button type="button" className="cursor-pointer text-ink-dim hover:text-ink" onClick={() => setAllCategories(true)}>
+              <span className="flex gap-2 touch:gap-0 touch:-mr-2 text-[11px] touch:text-[12px]">
+                <button type="button" className="cursor-pointer touch:px-3 touch:py-2 text-ink-dim hover:text-ink" onClick={() => setAllCategories(true)}>
                   {t('All')}
                 </button>
-                <button type="button" className="cursor-pointer text-ink-dim hover:text-ink" onClick={() => setAllCategories(false)}>
+                <button type="button" className="cursor-pointer touch:px-3 touch:py-2 text-ink-dim hover:text-ink" onClick={() => setAllCategories(false)}>
                   {t('None')}
                 </button>
               </span>
@@ -335,7 +337,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                       <li key={pin.id}>
                         <button
                           type="button"
-                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-panel-raised"
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors hover:bg-panel-raised"
                           onClick={() => open(pin)}
                           onContextMenu={(e) => onPinMenu(pin, e)}
                         >

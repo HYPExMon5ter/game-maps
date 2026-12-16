@@ -90,7 +90,7 @@ function ContextMenu({
     if (target) shareTeleport(target)
     void travel()
   }
-  const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
+  const item = 'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 touch:py-2.5 text-left text-[13px] transition-colors hover:bg-panel-raised disabled:cursor-not-allowed disabled:opacity-40'
   // Back inside the map when it wouldn't fit below or to the right of the click: the
   // map's panel cuts off what sticks out.
   const ref = useRef<HTMLDivElement>(null)
@@ -232,14 +232,14 @@ function Toast() {
 
 /** Where each edge and corner of the floating map is grabbed to resize it. */
 const GRIP_STYLE: Record<Handle, string> = {
-  n: 'inset-x-4 top-0 h-1.5 cursor-ns-resize',
-  s: 'inset-x-4 bottom-0 h-1.5 cursor-ns-resize',
-  e: 'inset-y-4 right-0 w-1.5 cursor-ew-resize',
-  w: 'inset-y-4 left-0 w-1.5 cursor-ew-resize',
-  nw: 'left-0 top-0 size-4 cursor-nwse-resize',
-  ne: 'right-0 top-0 size-4 cursor-nesw-resize',
-  se: 'bottom-0 right-0 size-4 cursor-nwse-resize',
-  sw: 'bottom-0 left-0 size-4 cursor-nesw-resize',
+  n: 'inset-x-4 top-0 h-1.5 touch:h-3 cursor-ns-resize',
+  s: 'inset-x-4 bottom-0 h-1.5 touch:h-3 cursor-ns-resize',
+  e: 'inset-y-4 right-0 w-1.5 touch:w-3 cursor-ew-resize',
+  w: 'inset-y-4 left-0 w-1.5 touch:w-3 cursor-ew-resize',
+  nw: 'left-0 top-0 size-4 touch:size-6 cursor-nwse-resize',
+  ne: 'right-0 top-0 size-4 touch:size-6 cursor-nesw-resize',
+  se: 'bottom-0 right-0 size-4 touch:size-6 cursor-nwse-resize',
+  sw: 'bottom-0 left-0 size-4 touch:size-6 cursor-nesw-resize',
 }
 
 /** What in the top bar does something itself, so pressing it doesn't move the map. */
@@ -459,7 +459,7 @@ export function FullMap() {
           </div>
 
           {settingsOpen && narrowForSettings && (
-            <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
+            <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
               <div className="h-[min(600px,100%)] w-[min(620px,100%)]" onMouseDown={(e) => e.stopPropagation()}>
                 <SettingsPanel onClose={() => setSettingsOpen(false)} />
               </div>

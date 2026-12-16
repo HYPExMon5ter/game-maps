@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { hotkeyLabel } from '../lib/keys'
 import { acceptRequest, dismissRequest, hasSyncNotice, keyRequest, requestText, useSyncStore, type NoticeKind, type SyncRequest } from '../lib/sync/sync'
 import { setTrusted } from '../lib/sync/trust'
+import { useTouch } from '../lib/touch'
 import { useSettings } from '../settings/store'
 import { Button } from './controls'
 
@@ -53,7 +54,7 @@ function Request({ request }: { request: SyncRequest }) {
       {playerId && !trusted && (
         <button
           type="button"
-          className="mt-2 cursor-pointer px-1 text-left text-[11.5px] text-ink-dim hover:text-ink hover:underline"
+          className="mt-2 touch:-mb-2 touch:mt-0.5 touch:py-2 cursor-pointer px-1 text-left text-[11.5px] text-ink-dim hover:text-ink hover:underline"
           onClick={() => {
             setTrusted({ id: playerId, name: request.from }, true)
             acceptRequest(request.id)
@@ -71,7 +72,8 @@ export function SyncRequests() {
   const requests = useSyncStore((s) => s.requests)
   if (requests.length === 0) return null
   return (
-    <div className="flex flex-col gap-2">
+    // On a small screen at most half the height: the card above needs room too.
+    <div className="scroll-thin flex flex-col gap-2 touch:pointer-events-auto touch:max-h-1/2 touch:shrink-0 touch:overflow-y-auto touch:rounded-2xl">
       {requests.map((r) => (
         <Request key={r.id} request={r} />
       ))}
@@ -79,7 +81,7 @@ export function SyncRequests() {
   )
 }
 
-const NOTICE = 'glass flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-[13px] leading-snug'
+const NOTICE = 'glass flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-[13px] touch:text-[16px] leading-snug'
 
 /** A request over the game: there the keys answer it, one at a time. */
 function RequestNotice({ request, next }: { request: SyncRequest; next: boolean }) {
@@ -87,6 +89,8 @@ function RequestNotice({ request, next }: { request: SyncRequest; next: boolean 
   const accept = useSettings((s) => s.app?.action_keys.accept_request ?? null)
   const dismiss = useSettings((s) => s.app?.action_keys.dismiss_request ?? null)
   const counting = request.goesAt !== undefined
+  // Nobody with only a touch screen has those keys: the map has the same as buttons.
+  const touch = useTouch()
   const Icon = request.kind === 'teleport' ? Zap : Navigation
   const key = (text: string) => <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 font-sans text-[11px] font-semibold">{text}</kbd>
   return (
@@ -94,7 +98,7 @@ function RequestNotice({ request, next }: { request: SyncRequest; next: boolean 
       <Icon className="size-4 shrink-0 text-accent" />
       <p>{requestText(request)}</p>
       {counting && <span className="font-display text-[17px] font-semibold leading-none tabular-nums text-accent">{seconds}</span>}
-      {next && (accept || dismiss) ? (
+      {next && !touch && (accept || dismiss) ? (
         <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-ink-dim">
           {accept && <>{key(hotkeyLabel(accept))} {counting ? t('Now') : t('Accept')}</>}
           {dismiss && <>{key(hotkeyLabel(dismiss))} {counting ? t('Cancel') : t('Ignore')}</>}
@@ -115,7 +119,7 @@ export function SyncNotices() {
   const notices = useSyncStore((s) => s.notices)
   if (!hasSyncNotice({ requests, notices })) return null
   return (
-    <div className="pointer-events-none absolute left-1/2 top-12 flex max-w-[90%] -translate-x-1/2 flex-col items-center gap-2">
+    <div className="pointer-events-none absolute left-1/2 top-12 flex max-w-[90%] touch:w-max touch:max-w-[45%] -translate-x-1/2 flex-col items-center gap-2">
       {requests.map((r) => (
         <RequestNotice key={r.id} request={r} next={r === keyRequest(requests)} />
       ))}

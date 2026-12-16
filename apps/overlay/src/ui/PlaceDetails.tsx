@@ -35,7 +35,7 @@ export function PlaceDetails({ position }: { position: Vec3 }) {
       )}
       {place.loot.map((group) => (
         <details key={group.title} className="group">
-          <summary className="flex cursor-pointer list-none items-center justify-between text-[12px] text-ink-dim hover:text-ink">
+          <summary className="flex cursor-pointer list-none items-center justify-between touch:py-2 text-[12px] text-ink-dim hover:text-ink">
             {t(group.title)}
             <span className="flex items-center gap-1 text-[11px] text-ink-faint">
               {group.items.length}

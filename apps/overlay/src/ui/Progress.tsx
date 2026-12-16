@@ -76,7 +76,7 @@ function Checklist({ title, entries, pins, found, onOpen }: { title: string; ent
   const done = rows.filter((r) => r.done).length
   return (
     <div className="mt-2 rounded-xl bg-panel-raised px-2 py-1.5">
-      <button className="flex w-full items-center justify-between gap-2 px-1 py-0.5 text-[13px]" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="flex w-full items-center justify-between gap-2 px-1 py-0.5 touch:py-2 text-[13px]" aria-expanded={open} onClick={() => setOpen(!open)}>
         {title}
         <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-ink-faint">
           {done}/{rows.length}
@@ -88,7 +88,7 @@ function Checklist({ title, entries, pins, found, onOpen }: { title: string; ent
           {rows.map((row) => (
             <li key={row.name}>
               <button
-                className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-[12.5px] hover:bg-black/20 disabled:hover:bg-transparent"
+                className="flex w-full items-center gap-2 rounded-lg px-1 py-1 touch:py-2 text-left text-[12.5px] hover:bg-black/20 disabled:hover:bg-transparent"
                 disabled={row.pins.length === 0}
                 title={row.pins.length ? t('Show on the map') : t('This map doesn\'t have it')}
                 onClick={() => onOpen(row.pins.find((p) => !foundSet(found).has(p.id)) ?? row.pins[0])}
@@ -111,7 +111,7 @@ function CategoryRow({ gameId, progress: c, open, onToggle, onOpen }: { gameId: 
   const done = c.found === c.total
   return (
     <li>
-      <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-panel-raised disabled:cursor-default disabled:hover:bg-transparent" aria-expanded={open} onClick={onToggle} disabled={done}>
+      <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors hover:bg-panel-raised disabled:cursor-default disabled:hover:bg-transparent" aria-expanded={open} onClick={onToggle} disabled={done}>
         <CategoryIcon gameId={gameId} category={c.category} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
@@ -162,7 +162,7 @@ function LeftList({ pins: all, onOpen }: { pins: Pin[]; onOpen: (pin: Pin) => vo
     <ul className="mb-1 ml-8 border-l border-line pl-1">
       {rows.map(({ pin, name, dist }) => (
         <li key={pin.id}>
-          <button className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-panel-raised" onClick={() => onOpen(pin)}>
+          <button className="flex w-full items-center gap-2 rounded-md px-2 py-1 touch:py-2 text-left hover:bg-panel-raised" onClick={() => onOpen(pin)}>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[12.5px]">{name}</span>
               {pin.layer && pin.layer !== 'surface' && <span className="block text-[11px] text-ink-faint">{t(LAYER_LABELS[pin.layer])}</span>}

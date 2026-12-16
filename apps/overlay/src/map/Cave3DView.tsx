@@ -19,6 +19,8 @@ import { IS_MAP_WINDOW } from '../lib/view'
 import type { Vec3 } from '../lib/protocol'
 import type { GameDefinition } from '../lib/game'
 import { clipHeight, useView3D } from '../state/view3d'
+import { TOUCH_SLOP } from '../lib/longPress'
+import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { badgeKey, getBadgeImage } from './badges'
 import { mapHandle, view3dHandle } from './handle'
@@ -308,13 +310,20 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     let down: { x: number; y: number; button: number } | null = null
     let moved = false
     let hover = 0
+    /** Linux asks for the menu as the right button goes down, when it may still become a drag. */
+    let menu: MouseEvent | null = null
     const onDown = (e: PointerEvent) => {
-      down = { x: e.offsetX, y: e.offsetY, button: e.button }
-      moved = false
+      menu = null
+      // Two fingers move the view, they don't click.
+      moved = !e.isPrimary
+      if (e.isPrimary) down = { x: e.offsetX, y: e.offsetY, button: e.button }
+    }
+    const onCancel = () => {
+      down = null
     }
     const onMove = (e: PointerEvent) => {
-      if (down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > CLICK_SLOP) moved = true
-      if (down) return hideTip()
+      if (down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > (isTouch() ? TOUCH_SLOP : CLICK_SLOP)) moved = true
+      if (down || e.pointerType === 'touch') return hideTip()
       const { offsetX: x, offsetY: y } = e
       cancelAnimationFrame(hover)
       hover = requestAnimationFrame(() => {
@@ -324,11 +333,19 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
         else hideTip()
       })
     }
+    /** The pin or player a click was meant for. */
+    const markerAt = (x: number, y: number) => {
+      for (const spot of tapPoints(x, y)) {
+        const hit = cave.pick(...spot, true, false)
+        if (hit) return hit
+      }
+    }
     const onUp = (e: PointerEvent) => {
       const click = down && down.button === 0 && e.button === 0 && !moved
       down = null
+      if (menu) openMenu(menu)
       if (!click) return
-      const hit = cave.pick(e.offsetX, e.offsetY, true, false)
+      const hit = markerAt(e.offsetX, e.offsetY)
       const s = useStore.getState()
       if (hit?.kind === 'pin' && hit.id) s.selectPin(hit.id)
       else if (hit?.kind === 'player' && hit.id) s.selectLive(hit.id)
@@ -343,8 +360,13 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     }
     const onMenu = (e: MouseEvent) => {
       e.preventDefault()
+      if (down?.button === 2) menu = e
+      else openMenu(e)
+    }
+    const openMenu = (e: MouseEvent) => {
+      menu = null
       if (moved) return
-      const hit = cave.pick(e.offsetX, e.offsetY)
+      const hit = markerAt(e.offsetX, e.offsetY) ?? cave.pick(e.offsetX, e.offsetY, false)
       if (!hit) return
       const lngLat = toLngLat(gameMap.projection, hit.position)
       if (hit.kind === 'pin') menuRef.current?.({ lngLat, x: e.offsetX, y: e.offsetY, pinId: hit.id })
@@ -353,6 +375,7 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     canvas.addEventListener('pointerdown', onDown)
     canvas.addEventListener('pointermove', onMove)
     canvas.addEventListener('pointerup', onUp)
+    canvas.addEventListener('pointercancel', onCancel)
     canvas.addEventListener('dblclick', onDouble)
     canvas.addEventListener('contextmenu', onMenu)
     canvas.addEventListener('pointerleave', hideTip)
@@ -362,6 +385,7 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
       canvas.removeEventListener('pointerup', onUp)
+      canvas.removeEventListener('pointercancel', onCancel)
       canvas.removeEventListener('dblclick', onDouble)
       canvas.removeEventListener('contextmenu', onMenu)
       canvas.removeEventListener('pointerleave', hideTip)

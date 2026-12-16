@@ -60,10 +60,11 @@ function StatusChip() {
   return (
     <div className="flex min-w-0 items-center gap-2 px-1" title={text}>
       <span className={`size-2 shrink-0 rounded-full ${tone}`} />
-      <span className="font-display min-w-0 truncate text-[14px] font-semibold">{game?.name ?? 'Game Maps'}</span>
+      {/* For fingers the buttons are larger and leave less room for what there is to read. */}
+      <span className="font-display min-w-0 truncate text-[14px] font-semibold touch:@max-[940px]:hidden">{game?.name ?? 'Game Maps'}</span>
       <WorldMenu />
-      <span className="hidden min-w-0 truncate text-[12px] text-ink-faint @[760px]:inline">{text}</span>
-      {environment && <span className="hidden shrink-0 text-[12px] tabular-nums text-ink-dim @[620px]:inline">{environment}</span>}
+      <span className="hidden min-w-0 truncate text-[12px] text-ink-faint @[760px]:inline touch:hidden touch:@[1240px]:inline">{text}</span>
+      {environment && <span className="hidden shrink-0 text-[12px] tabular-nums text-ink-dim @[620px]:inline touch:hidden touch:@[1100px]:inline">{environment}</span>}
     </div>
   )
 }
@@ -81,7 +82,7 @@ function PlayersMenu() {
       <IconButton label={t('Players & companions')} active={open} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="relative">
           <Users className="size-[18px]" />
-          <span className="absolute -right-2 -top-1.5 rounded-full bg-live px-1 text-[9px] font-bold text-black">{count}</span>
+          <span className="absolute -right-2 -top-1.5 rounded-full bg-live px-1 text-[9px] touch:text-[10.5px] font-bold text-black">{count}</span>
         </span>
       </IconButton>
       {open && <PlayersList onClose={close} />}
@@ -96,7 +97,7 @@ function PlayersList({ onClose }: { onClose: () => void }) {
   const canTeleport = useCanTeleport()
   const group = useSyncStore((s) => teleportPeers(s).length > 1)
   return (
-    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[310px] cursor-default overflow-y-auto rounded-xl p-1.5">
+    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[310px] cursor-default overflow-y-auto rounded-xl p-1.5 touch:bg-panel-solid!">
       {ids.map((id) => (
         <PlayerRow key={id} id={id} onClose={onClose} />
       ))}
@@ -227,17 +228,18 @@ export function TopBar({
         {sidebarOpen ? <PanelLeftClose className="size-[18px]" /> : <PanelLeftOpen className="size-[18px]" />}
       </IconButton>
       <StatusChip />
-      <div className="flex-1" />
+      {/* Where a finger takes hold of the floating map: next to it there are only buttons. */}
+      <div className={`flex-1 ${onMove ? 'touch:@min-[800px]:min-w-10' : ''}`} />
       {hasCaves && (
         <div className="mr-1 flex shrink-0 items-center rounded-lg bg-black/30 p-0.5 text-[12px]" role="group" aria-label={t('Map layer')}>
-          <Layers className="mx-1.5 size-3.5 text-ink-faint" />
+          <Layers className="mx-1.5 size-3.5 text-ink-faint touch:@max-[940px]:hidden" />
           {(['surface', 'caves'] as const).map((l) => (
             <button
               key={l}
               type="button"
               aria-pressed={viewLayer === l}
               title={override === l ? t('Pinned to this layer — click again to auto-follow (L)') : t('Show the {{layer}} map (L)', { layer: t(LAYER_LABELS[l]) })}
-              className={`flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition-colors ${viewLayer === l ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+              className={`flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 touch:py-2 touch:@max-[760px]:px-1.5 transition-colors ${viewLayer === l ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => setViewLayer(override === l ? null : l)}
             >
               {t(LAYER_LABELS[l])}
@@ -255,7 +257,7 @@ export function TopBar({
               role="radio"
               aria-checked={map3d === on}
               title={!on ? t('The flat map (3)') : withCaves ? t('Tilt the terrain; see caves and bunkers as 3D models (3)') : t('Tilt and rotate the terrain (3)')}
-              className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${map3d === on ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+              className={`cursor-pointer rounded-md px-2 py-1 touch:px-2.5 touch:py-2 touch:@max-[760px]:px-2 transition-colors ${map3d === on ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
               onClick={() => pick3d(on)}
             >
               {on ? '3D' : '2D'}

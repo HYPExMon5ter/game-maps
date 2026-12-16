@@ -125,9 +125,9 @@ export function Compass({ compact = false, interactive = true, active = true }: 
         )}
         {north && <span className="absolute -top-0.5 text-[9px] font-bold text-ink-faint">{t('N')}</span>}
       </div>
-      <div className="min-w-0">
-        <div className={`truncate font-semibold ${compact ? 'max-w-[150px] text-[13px]' : 'max-w-[200px] text-[15px]'}`}>{name}</div>
-        <div className="flex items-center gap-2 text-[12px] text-ink-dim">
+      <div className={`min-w-0 ${compact ? 'touch:leading-tight' : ''}`}>
+        <div className={`truncate font-semibold ${compact ? 'max-w-[150px] text-[13px] touch:text-[15px]' : 'max-w-[200px] text-[15px]'}`}>{name}</div>
+        <div className={`flex items-center gap-2 text-[12px] text-ink-dim ${compact ? 'touch:text-[14px]' : ''}`}>
           {state === 'waiting' ? (
             t('Waiting for location…')
           ) : state === 'lost' ? (

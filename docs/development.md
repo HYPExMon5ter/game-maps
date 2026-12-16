@@ -39,6 +39,11 @@ of the app (or a page using Trystero with app id `game-maps-overlay`, password a
 room `<game id>/any-name`) in the same room connects to it. Remove the item when
 done.
 
+On a touch screen (a Steam Deck, for one) text and controls are larger and holding a
+finger down does what a right click does. To see it on a PC, turn on the dev tools'
+device toolbar at 1280x800 and reload. Style for it with `touch:` classes, and give
+whatever only shows on hover another way in.
+
 ### On Linux
 
 The app needs WebKitGTK to build, and the games are Windows programs there too: the agent

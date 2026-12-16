@@ -17,7 +17,7 @@ export function IconButton({
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`grid size-9 cursor-pointer place-items-center rounded-lg transition active:scale-[0.96] ${
+      className={`grid size-9 touch:size-10 touch:@max-[800px]:size-9 touch:shrink-0 cursor-pointer place-items-center rounded-lg transition active:scale-[0.96] ${
         active ? 'bg-accent text-accent-ink' : 'text-ink-dim hover:bg-panel-raised hover:text-ink'
       } disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:active:scale-100 ${className}`}
       {...rest}
@@ -38,7 +38,7 @@ export function CloseButton({
       type="button"
       aria-label={label}
       title={label}
-      className={`grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink ${className}`}
+      className={`grid size-7 touch:size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink ${className}`}
       {...rest}
     >
       <X className="size-4" />
@@ -60,7 +60,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${tones[tone]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 touch:py-2 text-[13px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${tones[tone]} ${className}`}
       {...rest}
     >
       {children}
@@ -181,7 +181,7 @@ export function Toggle({
   disabled?: boolean
 }) {
   return (
-    <label className={`flex items-start justify-between gap-3 py-1 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+    <label className={`flex items-start justify-between gap-3 py-1 touch:py-2 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
       <span>
         <span className="block text-[13px]">{label}</span>
         {hint && <span className="block text-[11px] text-ink-faint">{hint}</span>}
@@ -215,7 +215,7 @@ export function Segmented<T extends string>({
           role="radio"
           title={o.title && t(o.title)}
           aria-checked={value === o.id}
-          className={`cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
+          className={`cursor-pointer rounded-md px-2.5 py-1 touch:py-2 text-[12px] font-semibold transition-colors ${
             value === o.id ? active : 'text-ink-dim hover:text-ink'
           }`}
           onClick={() => onChange(o.id)}

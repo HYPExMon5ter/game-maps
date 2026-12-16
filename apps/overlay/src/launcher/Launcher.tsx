@@ -9,6 +9,8 @@ import { backend, events, type GameEntry, type PackStatus, type SetupChecks, typ
 import { logUiError } from '../lib/errors'
 import { ON_LINUX } from '../lib/platform'
 import type { LinkStatus } from '../lib/protocol'
+import { useTouch } from '../lib/touch'
+import { useUiScale } from '../lib/uiScale'
 import { unlisten } from '../lib/unlisten'
 import { hookMode, mapHotkey, useSettings } from '../settings/store'
 import { errorText, t, useLanguage } from '../i18n'
@@ -87,9 +89,12 @@ export function Launcher() {
   // Settings open on the game they were asked for, or the one running.
   const [settings, setSettings] = useState<{ gameId: string | null } | null>(null)
   const onSettingsError = useCallback((message: string) => setError(message), [setError])
+  // A window among others on a desktop; on a touch screen it's as hard to read as the map.
+  const touch = useTouch()
+  const uiScale = useUiScale()
 
   return (
-    <div className={`mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3 ${data.starting ? 'invisible' : ''}`}>
+    <div className={`mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3 ${data.starting ? 'invisible' : ''}`} style={{ zoom: touch ? uiScale : undefined }}>
       <header className="flex items-center gap-2.5">
         <img src="/logo.svg" alt="" className="size-7" />
         <h1 className="font-display text-[16px] font-semibold">Game Maps</h1>
@@ -109,7 +114,7 @@ export function Launcher() {
       {error && (
         <div className="flex items-start gap-2 rounded-lg bg-danger/15 px-3 py-2 text-[13px] text-danger" role="alert">
           <p className="min-w-0 flex-1 select-text break-words">{error}</p>
-          <button type="button" className="shrink-0 opacity-70 hover:opacity-100" onClick={() => setError(null)} aria-label={t('Dismiss')} title={t('Dismiss')}>
+          <button type="button" className="shrink-0 touch:-m-2 touch:p-2 opacity-70 hover:opacity-100" onClick={() => setError(null)} aria-label={t('Dismiss')} title={t('Dismiss')}>
             <X className="size-4" />
           </button>
         </div>
@@ -161,7 +166,7 @@ function GameList({
           {query && (
             <button
               type="button"
-              className="shrink-0 cursor-pointer text-ink-faint hover:text-ink"
+              className="shrink-0 touch:-m-2.5 cursor-pointer touch:p-2.5 text-ink-faint hover:text-ink"
               onClick={() => setQuery('')}
               aria-label={t('Clear search')}
               title={t('Clear search')}
@@ -201,7 +206,7 @@ function GameList({
         {ON_LINUX ? t('Closing this window keeps Game Maps running.') : t('Closing this window keeps Game Maps running in the tray.')}
         {/* Not every Linux desktop has a tray to quit from. */}
         {ON_LINUX && (
-          <button type="button" className="ml-1.5 cursor-pointer underline hover:text-ink" onClick={() => onAction(backend.quit)}>
+          <button type="button" className="ml-1.5 cursor-pointer underline hover:text-ink touch:px-2 touch:py-2" onClick={() => onAction(backend.quit)}>
             {t('Quit Game Maps')}
           </button>
         )}

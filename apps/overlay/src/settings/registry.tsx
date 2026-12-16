@@ -470,7 +470,7 @@ function MapWindow({ label, hint, ctx }: ControlProps) {
             value={current}
             onChange={(e) => set(e.target.value)}
             aria-label={t('Monitor for the map window')}
-            className="rounded-md bg-black/30 px-1.5 py-1 text-[12px] text-ink outline-none"
+            className="rounded-md bg-black/30 px-1.5 py-1 touch:py-2 text-[12px] text-ink outline-none"
           >
             {monitors.map((m, i) => (
               <option key={m.name} value={m.name} className="bg-panel-solid">

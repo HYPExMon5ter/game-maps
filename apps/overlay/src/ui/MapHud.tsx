@@ -60,7 +60,7 @@ export function MapAreas() {
         <button
           type="button"
           key={area.name}
-          className="cursor-pointer truncate px-2.5 py-2 text-xs font-medium text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
+          className="cursor-pointer truncate px-2.5 py-2 touch:py-3 text-xs font-medium text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
           onClick={() => fitMapHandle.current?.(area)}
           title={t(area.name)}
         >
@@ -83,7 +83,7 @@ export function MapZoomControls({ inCaves3d }: { inCaves3d: boolean }) {
     map.easeTo({ zoom: steppedZoom(map.getZoom(), steps, map.getMinZoom(), map.getMaxZoom()), duration: 150 })
   }
   const btn =
-    'grid size-8 cursor-pointer place-items-center text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink active:scale-[0.95]'
+    'grid size-8 touch:size-11 cursor-pointer place-items-center text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink active:scale-[0.95]'
   return (
     <div className="glass pointer-events-auto flex flex-col overflow-hidden rounded-xl" role="group" aria-label={t('Map zoom')}>
       <button type="button" className={btn} title={t('Zoom in (+)')} aria-label={t('Zoom in')} onClick={() => zoom(1)}>

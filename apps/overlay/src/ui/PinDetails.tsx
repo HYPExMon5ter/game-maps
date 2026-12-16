@@ -93,7 +93,7 @@ function PinExtras({ pinId }: { pinId: string }) {
           <>
             <Timer className="size-3.5 text-accent" />
             <span className="tabular-nums text-ink">{formatRemaining(endsAt - now)}</span>
-            <button type="button" className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-panel-raised hover:text-ink" onClick={() => setPinTimer(pinId, null)}>
+            <button type="button" className="cursor-pointer rounded-md px-1.5 py-0.5 touch:px-2.5 touch:py-2 hover:bg-panel-raised hover:text-ink" onClick={() => setPinTimer(pinId, null)}>
               {t('Stop')}
             </button>
           </>
@@ -104,7 +104,7 @@ function PinExtras({ pinId }: { pinId: string }) {
               <button
                 key={m}
                 type="button"
-                className="cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums hover:bg-panel-raised hover:text-ink"
+                className="cursor-pointer rounded-md px-1.5 py-0.5 touch:px-2.5 touch:py-2 tabular-nums hover:bg-panel-raised hover:text-ink"
                 title={t('Remind me in {{minutes}} minutes', { minutes: m })}
                 onClick={() => setPinTimer(pinId, Date.now() + m * 60_000)}
               >
@@ -215,7 +215,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
         <div className="-mr-1 -mt-1 flex items-center gap-0.5">
           <button
             type="button"
-            className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
+            className="grid size-7 touch:size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
             onClick={() => flyToPin(pin)}
             aria-label={t('Locate on map')}
             title={t('Locate on map')}
@@ -290,7 +290,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
         type="button"
         onClick={copyCoords}
         title={t('Copy coordinates')}
-        className="mt-3 flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-[11px] text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
+        className="mt-3 flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 touch:py-2 font-mono text-[11px] text-ink-faint transition-colors hover:bg-panel-raised hover:text-ink"
       >
         {copied ? <Check className="size-3 text-live" /> : <Copy className="size-3" />}
         <span>{coordsText}</span>

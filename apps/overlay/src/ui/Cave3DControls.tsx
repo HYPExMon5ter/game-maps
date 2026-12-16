@@ -5,16 +5,18 @@ import { t, useNameOrder } from '../i18n'
 import { Box, Info, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Map3D } from '../lib/map3d'
+import { useTouch } from '../lib/touch'
 import { useStore } from '../state/store'
 import { clipHeight, useView3D, type Clip } from '../state/view3d'
 import { Segmented, Switch } from './controls'
 import { useDismiss } from './useDismiss'
 
 const HELP = 'Drag to turn · Right-drag or Shift-drag to move · Scroll to zoom · Double-click to look at a spot · Right-click for the menu'
+const TOUCH_HELP = 'Drag to turn · Two fingers to move and zoom · Double-tap to look at a spot · Press and hold for the menu'
 /** The controls, kept exported for reference. */
 export const SHORT_HELP = 'Drag to turn · Right-drag to move'
 
-const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-ink-dim transition-colors hover:bg-white/10 hover:text-ink'
+const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-white/10 hover:text-ink'
 
 export function Cave3DControls({ data }: { data: Map3D }) {
   const { clip, ground, current, tilt, setClip, setGround, focusMesh, tiltTo } = useView3D()
@@ -25,6 +27,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const high = mesh ? Math.ceil(mesh.max[axis]) : 0
   const compare = useNameOrder()
   const sorted = useMemo(() => [...data.meshes].sort((a, b) => compare(t(a.name), t(b.name))), [data.meshes, compare])
+  const help = t(useTouch() ? TOUCH_HELP : HELP)
   const [helpOpen, setHelpOpen] = useState(false)
   const helpRef = useRef<HTMLDivElement>(null)
   const closeHelp = useCallback(() => setHelpOpen(false), [])
@@ -42,12 +45,12 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const activeTilt = tilt?.view ?? 'angled'
 
   return (
-    <div className="glass surface-in mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2 text-[12.5px]">
+    <div className="glass surface-in relative mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2 text-[12.5px]">
       <select
         value={current ?? ''}
         onChange={(e) => e.target.value && focusMesh(e.target.value)}
         aria-label={t('Cave or bunker to look at')}
-        className="max-w-[180px] cursor-pointer rounded-md bg-black/30 px-1.5 py-1 text-[12.5px] text-ink outline-none"
+        className="max-w-[180px] cursor-pointer rounded-md bg-black/30 px-1.5 py-1 touch:py-2 text-[12.5px] text-ink outline-none"
       >
         {!current && <option value="">{t('Pick a cave…')}</option>}
         {sorted.map((m) => (
@@ -95,7 +98,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       <div className="flex items-center gap-1 rounded-lg bg-black/30 p-0.5">
         <button
           type="button"
-          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors ${activeTilt === 'top' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 touch:py-2 transition-colors ${activeTilt === 'top' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
           title={t('Look straight down, north up')}
           aria-pressed={activeTilt === 'top'}
           onClick={() => tiltTo('top')}
@@ -104,7 +107,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         </button>
         <button
           type="button"
-          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors ${activeTilt === 'angled' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 touch:py-2 transition-colors ${activeTilt === 'angled' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
           title={t('Look at an angle, to see the levels')}
           aria-pressed={activeTilt === 'angled'}
           onClick={() => tiltTo('angled')}
@@ -123,11 +126,13 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         <RotateCcw className="size-3.5" /> {t('Reset')}
       </button>
 
-      <div ref={helpRef} className="relative">
+      {/* On a small screen the controls wrap and the button can be at their left end: there the
+          text goes by the whole panel, or the sidebar would cover it. */}
+      <div ref={helpRef} className="relative touch:static">
         <button
           type="button"
-          className={`grid size-7 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}
-          title={t(HELP)}
+          className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}
+          title={help}
           aria-label={t('3D controls help')}
           aria-expanded={helpOpen}
           onClick={() => setHelpOpen((o) => !o)}
@@ -135,8 +140,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
           <Info className="size-3.5" />
         </button>
         {helpOpen && (
-          <div className="glass surface-in absolute bottom-9 right-0 z-20 w-[260px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
-            {t(HELP)}
+          <div className="glass surface-in absolute bottom-9 touch:bottom-full right-0 z-20 touch:mb-2 w-[260px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
+            {help}
           </div>
         )}
       </div>
