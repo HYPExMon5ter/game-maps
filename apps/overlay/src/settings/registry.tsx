@@ -29,7 +29,7 @@ import { useBackendState, useMapPacks } from '../state/backendState'
 import { resetFog } from '../state/fog'
 import { useStore } from '../state/store'
 import { clearTrail } from '../state/trail'
-import { cornerAnchor, gameSettings, THEMES, type GameSettings, type HudSettings, type Settings, type ThemeChoice } from './model'
+import { cornerAnchor, gameSettings, THEMES, type GameSettings, type HudSettings, type MinimapShape, type Settings, type ThemeChoice } from './model'
 import { hookMode, mapHotkey, setMinimapLayout, useGameHud, useSettings } from './store'
 
 export type CategoryId = 'general' | 'keys' | 'map' | 'minimap' | 'content' | 'tracking' | 'multiplayer' | 'advanced'
@@ -600,6 +600,24 @@ function MinimapCorner({ label, hint, ctx }: ControlProps) {
   )
 }
 
+function MinimapShapeChoice({ label }: ControlProps) {
+  const shape = useSettings((s) => s.ui.hud.shape)
+  const setHud = useSettings((s) => s.setHud)
+  return (
+    <Row label={label}>
+      <Segmented<MinimapShape>
+        label={t('Shape')}
+        value={shape}
+        options={[
+          { id: 'round', label: 'Round' },
+          { id: 'square', label: 'Rectangular' },
+        ]}
+        onChange={(next) => setHud({ shape: next })}
+      />
+    </Row>
+  )
+}
+
 function MinimapOpacity({ label }: ControlProps) {
   const value = useSettings((s) => s.ui.hud.opacity)
   const setHud = useSettings((s) => s.setHud)
@@ -792,6 +810,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'minimap-clock', category: 'minimap', scope: 'all', label: 'Time and weather', hint: 'The day, time, season and weather on the mini-map, in games that report them', keywords: 'clock day season', Control: hudToggle('clock') },
   { id: 'minimap-layout', category: 'minimap', scope: 'game', label: 'Position and size', hint: 'Drag it anywhere on the screen, and resize it by its edges. Each game remembers its own', keywords: 'minimap move resize width height drag layout edit', applies: onMap, Control: EditLayout },
   { id: 'minimap-corner', category: 'minimap', scope: 'game', label: 'Corner', keywords: 'minimap position place screen', Control: MinimapCorner },
+  { id: 'minimap-shape', category: 'minimap', scope: 'all', label: 'Shape', keywords: 'minimap round circle square rectangle frame', Control: MinimapShapeChoice },
   { id: 'minimap-opacity', category: 'minimap', scope: 'all', label: 'Opacity', keywords: 'minimap transparency see through', Control: MinimapOpacity },
 
   // Map content
