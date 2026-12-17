@@ -377,6 +377,12 @@ impl<E: Engine> Ticker for Main<E> {
             return;
         }
         st.last_frame = fc;
+        // No app, and nothing one asked for still under way: the game is left alone. What
+        // waits in the inbox was asked by an app that has gone, and isn't done anyway.
+        let busy = st.app_here || st.survey.is_some() || st.export.is_some() || st.provider.as_ref().is_some_and(|p| p.carrying_on());
+        if !busy && !s.connected.load(Ordering::Relaxed) {
+            return;
+        }
         if !unsafe { self.engine.answers() } {
             return;
         }
@@ -768,7 +774,9 @@ pub(crate) mod tests {
         }
 
         unsafe fn answers(&self) -> bool {
-            !self.0.lock().unwrap().unresponsive
+            let mut seen = self.0.lock().unwrap();
+            seen.asked += 1;
+            !seen.unresponsive
         }
 
         unsafe fn camera(&self) -> Option<CameraView> {
@@ -792,6 +800,11 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub struct Seen {
         unresponsive: bool,
+        /// How many ticks asked whether the game answers, and the provider's work carried
+        /// on over frames.
+        asked: u32,
+        carrying_on: bool,
+        frames_worked: u32,
         pub teleports: u32,
         survey_polls: u32,
         reconnects: u32,
@@ -815,6 +828,14 @@ pub(crate) mod tests {
 
         fn reconnected(&mut self) {
             self.0.lock().unwrap().reconnects += 1;
+        }
+
+        fn carrying_on(&self) -> bool {
+            self.0.lock().unwrap().carrying_on
+        }
+
+        unsafe fn every_frame(&mut self, _cx: &()) {
+            self.0.lock().unwrap().frames_worked += 1;
         }
 
         unsafe fn snapshot(&mut self, _cx: &(), frame: u64) -> WorldSnapshot {
@@ -887,6 +908,26 @@ pub(crate) mod tests {
             assert_eq!(drain(&shared, &mut outbox).iter().any(replied), !disconnect);
             assert_eq!(seen.lock().unwrap().survey_polls, if disconnect { 1 } else { 2 });
         }
+    }
+
+    #[test]
+    fn the_game_is_left_alone_while_no_app_is_there() {
+        let (shared, _outbox, seen) = connected(16);
+        shared.tick();
+        shared.set_connected(false);
+        // The tick the app is found gone still tells the provider.
+        shared.tick();
+        let asked = seen.lock().unwrap().asked;
+        shared.tick();
+        shared.tick();
+        assert_eq!(seen.lock().unwrap().asked, asked);
+
+        // A teleport still landing is seen through.
+        seen.lock().unwrap().carrying_on = true;
+        let worked = seen.lock().unwrap().frames_worked;
+        shared.tick();
+        assert_eq!(seen.lock().unwrap().asked, asked + 1);
+        assert_eq!(seen.lock().unwrap().frames_worked, worked + 1);
     }
 
     #[test]
