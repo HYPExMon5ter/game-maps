@@ -94,11 +94,11 @@ function pie(people: Person[]): string {
   return `conic-gradient(${colors.map((c, i) => `${c} ${(i / colors.length) * 100}% ${((i + 1) / colors.length) * 100}%`).join(', ')})`
 }
 
-/** Several people as one face: their colours around how many they are, or a sign for "everyone" while that's few. */
-export function ManyFaces({ people, count = people.length, size = 44 }: { people: Person[]; count?: number; size?: number }) {
+/** Several people as one face: their colours around how many they are, or a sign for "everyone" while that's few (but for `number`). */
+export function ManyFaces({ people, count = people.length, size = 44, number = count > 5 }: { people: Person[]; count?: number; size?: number; number?: boolean }) {
   return (
     <Disc size={size} background={pie(people)}>
-      {count > 5 ? (
+      {number ? (
         <b className="absolute inset-[12%] grid place-items-center rounded-full bg-[#16231d] leading-none font-bold tabular-nums text-white" style={{ fontSize: Math.max(12, size * 0.36) }}>
           {count}
         </b>

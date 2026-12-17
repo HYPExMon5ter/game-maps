@@ -7,7 +7,7 @@ import { RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { useControllerFocus } from '../lib/focusNav'
 import { HUD_MARGIN } from '../lib/hudLayout'
-import { anchoredRect, anchorOf, fitRect, HANDLES, moveRect, resizeRect, scaleRect, toFractions, type Handle, type Rect, type Size } from '../lib/layout'
+import { anchoredRect, anchorOf, fitRect, HANDLES, moveRect, resizeRect, resizeSquare, scaleRect, toFractions, type Handle, type Rect, type Size } from '../lib/layout'
 import { maxMinimapSize, MIN_MINIMAP_SIZE, minimapSize, scaledMinimap } from '../lib/minimap'
 import { useUiScale } from '../lib/uiScale'
 import { DEFAULT_SETTINGS } from '../settings/model'
@@ -35,6 +35,7 @@ function EditBox({
   min,
   max,
   label,
+  round = false,
   onCommit,
 }: {
   /** What moves along with the box, besides the box. */
@@ -44,8 +45,11 @@ function EditBox({
   min: Size
   max: Size
   label: string
+  /** A circle, which stays as wide as it is high. */
+  round?: boolean
   onCommit: (r: Rect) => void
 }) {
+  const resize = round ? resizeSquare : resizeRect
   const self = useRef<HTMLDivElement>(null)
   const begin = (e: ReactPointerEvent, next: (start: Rect, dx: number, dy: number) => Rect) => {
     let current = rect
@@ -64,7 +68,7 @@ function EditBox({
   return (
     <div
       ref={self}
-      className="pointer-events-auto absolute cursor-move touch-none rounded-card outline-3 outline-you"
+      className={`pointer-events-auto absolute cursor-move touch-none outline-3 outline-you ${round ? 'rounded-full' : 'rounded-card'}`}
       style={rect}
       onPointerDown={(e) => begin(e, (s, dx, dy) => moveRect(s, dx, dy, screen))}
     >
@@ -74,7 +78,7 @@ function EditBox({
           key={h}
           data-handle={h}
           className={`absolute size-5 rounded-full border-3 border-you bg-white touch:size-7 touch:before:absolute touch:before:-inset-2.5 ${HANDLE_STYLE[h]}`}
-          onPointerDown={(e) => begin(e, (s, dx, dy) => resizeRect(s, h, dx, dy, min, max, screen))}
+          onPointerDown={(e) => begin(e, (s, dx, dy) => resize(s, h, dx, dy, min, max, screen))}
         />
       ))}
     </div>
@@ -173,7 +177,7 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
       {!maximized && <EditBox boxRef={panelRef} rect={panel} screen={screen} min={minPanel} max={screen} label={t('Map')} onCommit={savePanel} />}
       {hud.minimap && (
         <div ref={miniRef}>
-          <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label={t('Mini-map')} onCommit={saveMini} />
+          <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label={t('Mini-map')} round={hud.shape === 'round'} onCommit={saveMini} />
         </div>
       )}
       {/* Outside the map's own scaled layer, so it takes the interface size itself. In the

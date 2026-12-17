@@ -92,8 +92,8 @@ other players, and teleport. Press a key and it's there.**
 - **Put it where you want it**: drag and resize the map and mini-map over your game. Each
   game keeps its own mini-map layout.
 - **Map on a second monitor**: keep the full map open on another screen while you play.
-- **Danger alert and pings over the game**: arrows at the screen edge point toward
-  hostiles close by, with a count at the top, and friends' map pings show in the game.
+- **Danger alert and pings over the game**: hostiles close by are marked with their
+  picture, from the screen edge when out of sight, and friends' map pings show in the game.
 - **Recovers on its own**: if a connection or window fails it retries, and the map
   keeps working without live features. If something still goes wrong, one button saves a
   report for [an issue](https://github.com/HYPExMon5ter/game-maps/issues/new/choose).
@@ -432,8 +432,9 @@ hidden behind it. The overlay goes away when you switch to another app or minimi
 game, and comes back with the game. In games that report them, **Time and weather** adds
 the day, time, season and weather.
 
-**Warn me about enemies** (Settings → Playing) points toward hostiles within the alert
-distance, with a count at the top of the screen.
+**Warn me about enemies** (Settings → Playing) marks hostiles within the alert distance.
+The nearest one carries its name, and arrows at the screen edge point toward those out of
+sight.
 
 ### Second monitor
 

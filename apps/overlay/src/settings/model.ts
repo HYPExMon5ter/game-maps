@@ -8,11 +8,15 @@ import type { Units } from '../lib/compass'
 import type { FractionRect } from '../lib/layout'
 import type { Corner, Hotkey } from '../lib/protocol'
 
+export type MinimapShape = 'round' | 'square'
+
 export interface HudSettings {
   /** Keep a mini-map on screen while playing. */
   minimap: boolean
   /** Where it sits: 0..1 across the room on the screen (see `anchoredRect`). */
   anchor: { x: number; y: number }
+  /** A round one is as wide and high as the smaller of the two sizes below. */
+  shape: MinimapShape
   /** Mini-map size in logical pixels (capped at half the screen, see `hudSize`). */
   width: number
   height: number
@@ -207,7 +211,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trustedPlayers: [],
   keptPlayers: [],
   lastPlayed: {},
-  hud: { minimap: false, anchor: { x: 1, y: 0 }, width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
+  hud: { minimap: false, anchor: { x: 1, y: 0 }, shape: 'round', width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
 }
 
@@ -297,6 +301,9 @@ export function readSettings(saved: SavedSettings | null | undefined, gameIds: s
   // From a newer version, or edited by hand.
   if (!THEMES.includes(settings.theme)) settings.theme = DEFAULT_SETTINGS.theme
   settings.hud = migrateHud(raw.hud)
+  // From before there were round ones: whoever made theirs wide or high keeps it so.
+  const sizes = [raw.hud, ...Object.values(settings.games).map((g) => g.minimapLayout)]
+  if (!raw.hud?.shape && sizes.some((s) => s && s.width !== s.height)) settings.hud.shape = 'square'
   // Settings from before these messages: this isn't a first run.
   if (saved && !raw.onboarding) settings.onboarding = { welcomed: true, fogTip: true, star: false }
   // Older versions scaled the map around the screen's center.

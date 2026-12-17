@@ -16,7 +16,7 @@ import { useStore } from '../state/store'
 import { clearTrail } from '../state/trail'
 import { Button, ConfirmButton, Segmented } from '../ui/controls'
 import { trackDrag } from '../ui/dragRect'
-import { cornerAnchor, creatureChoice, gameSettings, unexploredChoice, withCreatures, withUnexplored, type CreatureChoice, type UnexploredChoice } from './model'
+import { cornerAnchor, creatureChoice, gameSettings, unexploredChoice, withCreatures, withUnexplored, type CreatureChoice, type MinimapShape, type UnexploredChoice } from './model'
 import type { ControlProps } from './registry'
 import { Row, SelectRow, SliderRow, SwitchRow } from './rows'
 import { setMinimapLayout, useGameHud, useSettings } from './store'
@@ -181,7 +181,7 @@ export function MinimapPlace({ ctx, ...text }: ControlProps) {
         })}
         <span
           aria-hidden="true"
-          className="absolute cursor-move touch-none rounded-[5px] border-2 border-panel bg-ink"
+          className={`absolute cursor-move touch-none border-2 border-panel bg-ink ${hud.shape === 'round' ? 'rounded-full' : 'rounded-[5px]'}`}
           style={{ left: share(rect.left, screen.width), top: share(rect.top, screen.height), width: share(rect.width, screen.width), height: share(rect.height, screen.height), opacity: hud.opacity }}
           onPointerDown={(e) => {
             const scale = screen.width / (picture.current?.getBoundingClientRect().width ?? screen.width)
@@ -221,6 +221,21 @@ export function MinimapSize({ ctx, ...text }: ControlProps) {
       format={pct}
       onChange={(v) => setMinimapLayout(gameId, { anchor: hud.anchor, ...scaledMinimap(size, v, screen) })}
     />
+  )
+}
+
+const SHAPES: { id: MinimapShape; label: string }[] = [
+  { id: 'round', label: 'Round' },
+  { id: 'square', label: 'Rectangular' },
+]
+
+export function MinimapShapeChoice({ ctx: _ctx, ...text }: ControlProps) {
+  const shape = useSettings((s) => s.ui.hud.shape)
+  const setHud = useSettings((s) => s.setHud)
+  return (
+    <Row {...text}>
+      <Segmented label={text.label} value={shape} options={SHAPES} onChange={(next) => setHud({ shape: next })} />
+    </Row>
   )
 }
 

@@ -5,12 +5,13 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
-import type { Capabilities, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
+import type { CameraView, Capabilities, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
 import { SYNC_VERSION } from '../lib/sync/messages'
 import { attachRoom, handlers } from '../lib/sync/sync'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { selectCanTeleport, useStore } from '../state/store'
+import { makeCreatures } from './creatures'
 import { readOptions, type Options } from './options'
 import { makePeople, stroll, type MadeUp } from './people'
 
@@ -85,16 +86,54 @@ function environment(): WorldSnapshot['environment'] {
   return { day: 11, hour, minute, season: null, weather: null }
 }
 
+/** Looking from behind the player's eyes, or wherever `look` says. */
+function camera(position: Vec3, forward: Vec3): CameraView {
+  const turn = options.look === null ? null : (options.look * Math.PI) / 180
+  return {
+    position: { ...position, y: position.y + 1.7 },
+    forward: turn === null ? forward : { x: Math.sin(turn), y: 0, z: Math.cos(turn) },
+    up: { x: 0, y: 1, z: 0 },
+    fov_y: 60,
+    aspect: window.innerWidth / window.innerHeight,
+  }
+}
+
+/** Kelvin, who needs help, and something left in the world. */
+function markers(): Pick<WorldSnapshot, 'markers' | 'companions'> {
+  const at = (x: number, z: number) => ({ x: here.x + x, y: here.y, z: here.z + z })
+  return {
+    markers: [
+      { id: 'm-kelvin', kind: 'companion', label: 'Kelvin', icon: null, position: at(-14, 32) },
+      { id: 'm-locator', kind: 'locator', label: 'Made-up locator', icon: 'builtin:flag', position: at(30, 12) },
+    ],
+    companions: [{ id: 'm-kelvin', name: 'Kelvin', position: at(-14, 32), alive: true, injured: true, activity: null, stats: [] }],
+  }
+}
+
 function world(): WorldSnapshot {
   const seconds = options.still ? 0 : performance.now() / 1000
+  const { position, forward } = stroll(here, seconds / 2, 0)
+  const view = camera(position, forward)
   return {
     frame: ++frame,
-    local: { ...stroll(here, seconds / 2, 0), layer: 'surface' },
+    local: { position, forward: view.forward, camera: view, layer: 'surface' },
     others: others.map(({ home, usesApp: _usesApp, ...person }, i) => ({ ...person, ...stroll(home, seconds, i + 1) })),
     world: { id: 'fixture', name: 'Made-up world', kind: options.world },
     ...(options.clock && { environment: environment() }),
     ...(options.palette && { palette: options.palette }),
+    creatures: makeCreatures(options.game, options.creatures, here, seconds),
+    ...(options.markers && markers()),
   }
+}
+
+/** Tracks what `track` says, once the map has it. */
+function track() {
+  const { gamePins, snapshot, setTracked } = useStore.getState()
+  const away = (p: { position: Vec3 }) => Math.hypot(p.position.x - here.x, p.position.z - here.z)
+  const id = { place: gamePins.filter((p) => away(p) > 20).toSorted((a, b) => away(a) - away(b))[0]?.id, player: others[0]?.id, companion: snapshot?.creatures?.find((c) => c.kind === 'friendly')?.id }
+  if (!options.track) return setTracked(null)
+  const target = id[options.track]
+  if (target) setTracked({ kind: options.track === 'place' ? 'pin' : 'live', id: target })
 }
 
 /** Somewhere worth looking at: the pin nearest the middle of them all. */
@@ -156,6 +195,15 @@ function connectFriends() {
     const target = { name: 'Marked spot', position: from.home, layer: 'surface' as const }
     handlers.onMessage(peerOf(from), i % 3 === 2 ? { type: 'track', target } : { type: 'teleport', target, toSender: i % 2 === 0, ask: `fixture-${frame}-${i}` })
   }
+  for (let i = 0; i < options.pings && friends.length; i++) {
+    const from = friends[i % friends.length]
+    handlers.onMessage(peerOf(from), { type: 'ping', position: { ...from.home, x: from.home.x + 15 + i * 50 }, layer: 'surface' })
+  }
+}
+
+/** Something behind what's drawn over the game. */
+function showBehind() {
+  document.documentElement.style.background = options.behind ? `center / cover url("${options.behind}")` : 'linear-gradient(#7d97a6, #a9b49b 45%, #3f4a35)'
 }
 
 // What the pages ask ----------------------------------------------------------------------
@@ -246,7 +294,7 @@ const commands: Record<string, (args: any) => unknown> = {
   list_games: () => games,
   list_monitors: () => [{ name: 'Made-up monitor', width: screen.width, height: screen.height, primary: true }],
   system_locale: () => navigator.language,
-  screen_kind: () => 'desktop',
+  screen_kind: () => options.screen,
   load_fog: () => new ArrayBuffer(0),
   close_overlay: () => setMode('pinned'),
   open_map: () => setMode('open'),
@@ -322,7 +370,9 @@ async function change(to: Partial<Options>) {
   Object.assign(options, to)
   if (gone) here = await start(options.game)
   if (gone || to.people || to.app || to.world) gather()
-  if (gone || to.people || to.app || to.world || to.requests) connectFriends()
+  if (gone || to.people || to.app || to.world || to.requests || to.pings) connectFriends()
+  if ('track' in to) track()
+  if ('behind' in to) showBehind()
   tell('agent-status', status())
   tell('overlay-mode', options.mode)
   tell('world-snapshot', world())
@@ -335,8 +385,7 @@ export async function startFixture() {
   mockIPC((name, args) => answerCommand(name, args))
   ;[games, here] = await Promise.all([listGames(), start(options.game)])
   gather()
-  // Something behind what's drawn over the game.
-  document.documentElement.style.background = 'linear-gradient(#7d97a6, #a9b49b 45%, #3f4a35)'
+  showBehind()
   Object.assign(window, { fixture: change })
   // The world comes as often as from the app; friends connect once the map shows it.
   let friends = false
@@ -345,6 +394,7 @@ export async function startFixture() {
     if (!friends && selectCanTeleport(useStore.getState())) {
       friends = true
       connectFriends()
+      track()
     }
     const { world: _world, ...update } = world()
     tell('world-update', update)

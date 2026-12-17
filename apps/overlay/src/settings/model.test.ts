@@ -54,6 +54,14 @@ describe('settings model', () => {
     expect(migrateHud({ width: 500, height: 250 })).toMatchObject({ width: 500, height: 250, zoom: 0 })
   })
 
+  it('keeps a mini-map square that was made wide or high before there were round ones', () => {
+    const shape = (saved: SavedSettings) => readSettings(saved, []).settings.hud.shape
+    expect(shape({ hud: { width: 300, height: 300 } })).toBe('round')
+    expect(shape({ hud: { width: 500, height: 300 } })).toBe('square')
+    expect(shape({ games: { valheim: { minimapLayout: { anchor: { x: 1, y: 0 }, width: 300, height: 420 } } } })).toBe('square')
+    expect(shape({ hud: { shape: 'round', width: 500, height: 300 } })).toBe('round')
+  })
+
   it('forgets the games pinned in older versions', () => {
     const saved = { onboarding: DEFAULT_SETTINGS.onboarding, pinnedGames: ['a'] } as SavedSettings
     expect(readSettings(saved, ['a']).settings).toEqual(DEFAULT_SETTINGS)

@@ -17,7 +17,7 @@ import { Friends, PlayTogether } from './friendControls'
 import { Diagnostics, ForDevelopers, ProblemReport } from './helpControls'
 import { actionKey, BackKey, ControllerOpensMap, MapKey, ResetZoomKeys, zoomKey } from './keyControls'
 import { LanguageControl } from './LanguageControl'
-import { Creatures, DangerAlert, MapLayout, MapOpacity, MinimapOpacity, MinimapPlace, MinimapSize, PinFiles, StartOver, Unexplored } from './mapControls'
+import { Creatures, DangerAlert, MapLayout, MapOpacity, MinimapOpacity, MinimapPlace, MinimapShapeChoice, MinimapSize, PinFiles, StartOver, Unexplored } from './mapControls'
 import type { RowProps } from './rows'
 import { gameToggle, hudToggle, pinSizeSlider, uiToggle } from './toggles'
 
@@ -96,12 +96,13 @@ export const SETTINGS: SettingDef[] = [
   { id: 'minimap', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Show the mini-map', hint: 'Clicks go through it to the game', keywords: 'minimap hud radar overlay', Control: hudToggle('minimap') },
   { id: 'minimap-place', page: 'playing', group: 'Mini-map', scope: 'game', label: 'Where it sits', hint: 'Click a corner, or drag it', keywords: 'minimap corner position place screen move layout edit', Control: MinimapPlace },
   { id: 'minimap-size', page: 'playing', group: 'Mini-map', scope: 'game', label: 'Mini-map size', keywords: 'minimap bigger smaller resize width height', Control: MinimapSize },
+  { id: 'minimap-shape', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Shape', keywords: 'minimap round circle square rectangle frame', Control: MinimapShapeChoice },
   { id: 'minimap-opacity', page: 'playing', group: 'Mini-map', scope: 'all', label: 'See-through mini-map', keywords: 'minimap opacity transparency', Control: MinimapOpacity },
   { id: 'minimap-rotate', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Turn with your view', hint: 'The direction you face points up', keywords: 'minimap rotate heading north compass', Control: hudToggle('rotateWithPlayer') },
   { id: 'minimap-clock', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Time and weather', hint: 'In games that report them', keywords: 'minimap clock day season', Control: hudToggle('clock') },
   { id: 'minimap-auto-hide', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Fade when danger is behind it', hint: 'Also for pings on or next to it', keywords: 'minimap auto hide alerts fight enemies overlap', Control: hudToggle('autoHide') },
 
-  { id: 'danger-alert', page: 'playing', group: 'Around you', scope: 'game', label: 'Warn me about enemies', hint: 'Points toward hostiles close by, over the game', keywords: 'danger alert warning threat nearby distance radius range cannibals hud', applies: live, Control: DangerAlert },
+  { id: 'danger-alert', page: 'playing', group: 'Around you', scope: 'game', label: 'Warn me about enemies', hint: 'Marks hostiles close by with their picture, and points toward them from the screen edge when they are out of sight', keywords: 'danger alert warning threat nearby distance radius range cannibals hud', applies: live, Control: DangerAlert },
   { id: 'creatures', page: 'playing', group: 'Around you', scope: 'game', label: 'Creatures on the map', hint: 'As far around you as the game keeps them', keywords: 'animals wildlife deer enemies companions cannibals mutants npc radar nearby', applies: live, Control: Creatures },
   { id: 'auto-found', page: 'playing', group: 'Around you', scope: 'game', label: 'Mark things found when I reach them', hint: 'Items, weapons and notes', keywords: 'auto collected collectibles pickup', applies: live, Control: gameToggle('autoFound') },
   { id: 'death-marker', page: 'playing', group: 'Around you', scope: 'game', label: 'Pin where I die', hint: 'So you can get your gear back', keywords: 'death mark corpse grave', applies: live, Control: gameToggle('deathMarker') },
