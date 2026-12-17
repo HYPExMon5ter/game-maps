@@ -69,10 +69,13 @@ impl Image {
     }
 }
 
-/// Readable regions remembered per thread, so reads don't ask the system about every
-/// pointer: objects are spread over many regions, and a walk over thousands of them would
-/// otherwise query for each.
-const CACHED_REGIONS: usize = 32;
+/// Readable regions remembered per thread, filed by the page each was asked about, so
+/// reads don't ask the system about every pointer: objects are spread over many regions,
+/// and asking takes about 13 µs in a big game. The objects followed every frame (each
+/// creature's actors, the player's) are on a few hundred pages, which a short list kept
+/// evicting: it asked thousands of times a second.
+const CACHED_PAGES: usize = 2048;
+const PAGE: usize = 4096;
 /// How long a region is trusted without asking again. Memory the game frees goes back
 /// to its allocator, which keeps it mapped, so a region rarely goes away; this bounds
 /// how long a stale entry could be believed.
@@ -91,16 +94,29 @@ impl Region {
     }
 }
 
-/// The regions seen last, which of them the next one replaces, and which the last read was
-/// in: the next is mostly in the same one.
+/// The regions seen, by page (a page holds the last one found there), and the one the last
+/// read was in: the next is mostly in the same one.
 struct Regions {
-    seen: [Region; CACHED_REGIONS],
-    next: usize,
-    last: usize,
+    by_page: Box<[Region; CACHED_PAGES]>,
+    last: Region,
+}
+
+impl Regions {
+    fn slot(page: usize) -> usize {
+        // Pages of objects that start allocations are 64 KB apart: spread over the slots.
+        (page.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (usize::BITS - CACHED_PAGES.trailing_zeros())) % CACHED_PAGES
+    }
 }
 
 thread_local! {
-    static REGIONS: RefCell<Regions> = const { RefCell::new(Regions { seen: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0, last: 0 }) };
+    // On the heap, and only for threads that read: the game has hundreds.
+    static REGIONS: RefCell<Regions> = RefCell::new(Regions { by_page: Box::new([Region::default(); CACHED_PAGES]), last: Region::default() });
+}
+
+#[cfg(test)]
+thread_local! {
+    // How many times this thread asked the system, for tests.
+    static QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn now_ms() -> u64 {
@@ -119,18 +135,18 @@ pub fn readable(addr: usize, len: usize) -> bool {
     REGIONS.with(|regions| {
         // Taken only if a panic left it that way: the system is asked each time then.
         let Ok(mut regions) = regions.try_borrow_mut() else { return query_range(addr, end, |_, _| {}) };
-        let regions = &mut *regions;
-        if regions.seen[regions.last].holds(addr, end, now) {
+        if regions.last.holds(addr, end, now) {
             return true;
         }
-        if let Some(i) = regions.seen.iter().position(|r| r.holds(addr, end, now)) {
-            regions.last = i;
+        let filed = regions.by_page[Regions::slot(addr / PAGE)];
+        if filed.holds(addr, end, now) {
+            regions.last = filed;
             return true;
         }
         query_range(addr, end, |start, region_end| {
-            regions.seen[regions.next] = Region { start, end: region_end, seen_ms: now };
-            regions.last = regions.next;
-            regions.next = (regions.next + 1) % CACHED_REGIONS;
+            let region = Region { start, end: region_end, seen_ms: now };
+            regions.by_page[Regions::slot(start / PAGE)] = region;
+            regions.last = region;
         })
     })
 }
@@ -139,6 +155,8 @@ pub fn readable(addr: usize, len: usize) -> bool {
 fn query_range(addr: usize, end: usize, mut found: impl FnMut(usize, usize)) -> bool {
     let mut at = addr;
     while at < end {
+        #[cfg(test)]
+        QUERIES.with(|q| q.set(q.get() + 1));
         let mut info = MEMORY_BASIC_INFORMATION::default();
         let got = unsafe { VirtualQuery(Some(at as *const c_void), &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
         if got == 0 || info.State != MEM_COMMIT || info.Protect.0 & (PAGE_NOACCESS.0 | PAGE_GUARD.0) != 0 || info.Protect.0 == 0 {
@@ -179,6 +197,27 @@ mod tests {
         assert_eq!(try_read::<u32>(&value as *const u32 as usize), Some(0x1234_5678));
         assert_eq!(try_read::<u32>(0x10), None);
         assert_eq!(try_read::<u32>(usize::MAX - 2), None);
+    }
+
+    #[test]
+    fn remembers_more_regions_than_a_frame_reads() {
+        use windows::Win32::System::Memory::{VirtualAlloc, VirtualFree, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE};
+        // Separate allocations are separate regions, 64 KB apart like the game's.
+        let blocks: Vec<usize> = (0..96).map(|_| unsafe { VirtualAlloc(None, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize).collect();
+        assert!(blocks.iter().all(|&b| b != 0));
+        let queries = || QUERIES.with(|q| q.get());
+        let read_all = || blocks.iter().all(|&b| readable(b + 0x100, 8) && readable(b + 0x2100, 8));
+        let before = queries();
+        assert!(read_all());
+        let first = queries() - before;
+        assert!(read_all());
+        let again = queries() - before - first;
+        assert!(first <= blocks.len() * 2, "{first} queries for {} blocks", blocks.len());
+        // A few may share a slot; most are remembered.
+        assert!(again < blocks.len() / 8, "asked again {again} times");
+        for b in blocks {
+            unsafe { VirtualFree(b as *mut c_void, 0, MEM_RELEASE) }.unwrap();
+        }
     }
 
     #[test]
