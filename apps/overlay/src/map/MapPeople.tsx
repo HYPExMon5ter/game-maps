@@ -4,7 +4,7 @@
 // moves and each snapshot.
 
 import type { Map as MlMap } from 'maplibre-gl'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import { mapEdges, onMapEdges } from '../lib/mapEdges'
@@ -207,8 +207,21 @@ export function MapPeople({ map, projection, project }: Props) {
   )
 }
 
-/** Faces of a person, or of several as a ring. Sizes are the mock-up's, at the interface's scale. */
-function PieceView({ piece, people, open, picked, uiScale }: { piece: Piece; people: Person[]; open: boolean; picked: boolean; uiScale: number }) {
+/**
+ * Faces of a person, or of several as a ring. Sizes are the mock-up's, at the interface's scale.
+ * Drawn again only when who it shows or how changes: where it is, is written by `place`.
+ */
+const PieceView = memo(PieceFaces, (a, b) =>
+  a.piece.key === b.piece.key &&
+  (a.piece.turn === null) === (b.piece.turn === null) &&
+  a.open === b.open &&
+  a.picked === b.picked &&
+  a.uiScale === b.uiScale &&
+  a.people.length === b.people.length &&
+  a.people.every((p, i) => p === b.people[i]),
+)
+
+function PieceFaces({ piece, people, open, picked, uiScale }: { piece: Piece; people: Person[]; open: boolean; picked: boolean; uiScale: number }) {
   const [person] = people
   const one = people.length === 1
   const edge = piece.turn !== null
