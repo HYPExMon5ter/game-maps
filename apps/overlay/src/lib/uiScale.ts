@@ -20,6 +20,9 @@ const CONTROLLER_UI_SCALE = 1.5
 /** The least of the interface (its CSS px) that has to fit, for the settings to go beside the map. */
 const ROOM = { width: 1060, height: 600 }
 
+/** The HUD's text is 13 px, and shouldn't go under 12 on a small screen: there are no large panels it has to fit beside. */
+const MIN_HUD_SCALE = 12 / 13
+
 const round = (scale: number) => Math.round(scale * 100) / 100
 
 /**
@@ -59,3 +62,6 @@ export function useUiScale(): number {
   // A handheld is as far away with its controls as it is with a finger.
   return manual ?? (controller && !touch && !tv ? controllerUiScale(size) : autoUiScale(size.height, touch || tv))
 }
+
+/** The same for what's drawn over the game. */
+export const useHudScale = (): number => Math.max(MIN_HUD_SCALE, useUiScale())
