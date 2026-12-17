@@ -329,6 +329,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   useCreatures(live, relief)
   useFogLayer(map, active, variant, relief)
   useModelsFog(relief, active)
+  useModelsRest(relief, shown)
   usePings(live, relief)
   useLayerShading(map)
   useTrackLine(live, relief)
@@ -889,6 +890,20 @@ function useModelsFog(relief: Relief | null, active: boolean) {
       if (pending) clearTimeout(pending)
     }
   }, [relief, active, enabled, hideMap])
+}
+
+/** How long the map is out of sight before its models are let go of: the game being played
+ * can use their hundreds of megabytes of graphics memory. */
+const MODELS_KEPT_MS = 5 * 60_000
+
+/** Lets go of the 3D models while nobody looks at them, and loads them again. */
+function useModelsRest(relief: Relief | null, shown: boolean) {
+  useEffect(() => {
+    if (!relief) return
+    if (shown) return relief.models.load()
+    const id = setTimeout(() => relief.models.release(), MODELS_KEPT_MS)
+    return () => clearTimeout(id)
+  }, [relief, shown])
 }
 
 /** Underground view: dims the surface imagery and shows the cave layouts on top. */

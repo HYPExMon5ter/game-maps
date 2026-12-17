@@ -24,6 +24,9 @@ export const MODELS_LAYER = 'models'
 const UPLOAD_MS = 4
 /** Most bytes sent in one go: the clock is looked at in between. */
 const UPLOAD_SLICE = 1024 * 1024
+/** Frames drawn after the models were let go of: the browser holds on to some of their memory
+ * until there have been a few (Chromium on Windows: ten or so). */
+const EMPTYING_FRAMES = 20
 /** Steps of height colours in the texture `look.ramp` is turned into. */
 const RAMP_STEPS = 512
 
@@ -203,11 +206,17 @@ interface Gpu {
   /** What's drawn whole, and what has parts left out. */
   whole: Program
   gaps: Program
+  fog: WebGLTexture
+  tint: WebGLTexture
+}
+
+/** What the graphics card has of the models. */
+interface Models {
   vertices: WebGLBuffer
   indices: WebGLBuffer
   /** By where the vertices start that indices count from. */
   arrays: Map<number, WebGLVertexArrayObject>
-  textures: Record<'copies' | 'ids' | 'materials' | 'plain' | 'sharp' | 'ramp' | 'fog' | 'tint', WebGLTexture>
+  textures: Record<'copies' | 'ids' | 'materials' | 'plain' | 'sharp' | 'ramp', WebGLTexture>
 }
 
 /** Which of a mesh's triangles: those without a back, those that show from both sides, and
@@ -215,7 +224,8 @@ interface Gpu {
 type Kind = 'solid' | 'open' | 'gaps'
 
 /** Draws a game's models, if its map has any, and knows where heights are on screen. It's put
- * on a map once: what it loads goes to the graphics card and isn't kept. */
+ * on a map once. What it loads goes to the graphics card and isn't kept: after a `release` it's
+ * loaded again. */
 export class ModelsLayer implements CustomLayerInterface {
   readonly id = MODELS_LAYER
   readonly type = 'custom' as const
@@ -225,9 +235,14 @@ export class ModelsLayer implements CustomLayerInterface {
   #projection: Projection
   #look: ObjectsLook
   #terrain: () => TerrainScale
+  /** What to load (null: there are no models). */
+  #request: ObjectsRequest | null
   #worker: Worker | null = null
   /** The models, until they're sent to the graphics card. */
   #loaded: Loaded | null = null
+  #models: Models | null = null
+  /** Frames left to draw since they were let go of (see `EMPTYING_FRAMES`). */
+  #emptying = 0
   /** What's left to send, some of it every frame (see `UPLOAD_MS`). */
   #uploads: Slices | null = null
   /** Says which of them to draw, once they're all there. */
@@ -267,24 +282,53 @@ export class ModelsLayer implements CustomLayerInterface {
     this.#terrain = terrain
     this.hasModels = info !== undefined
     this.#textures = info?.textures
-    if (!info) return
-    const { textures } = info
-    this.#worker = new Worker(new URL('../lib/objects3d.worker.ts', import.meta.url), { type: 'module' })
-    this.#worker.onmessage = ({ data }: MessageEvent<ObjectsReply>) => {
-      this.#worker?.terminate()
-      this.#worker = null
+    const url = (file: string) => new URL(gameAssetUrl(gameId, file), location.href).href
+    const sheet = <T extends TextureSheet>(s: T) => ({ ...s, file: url(s.file) })
+    this.#request = info
+      ? {
+          files: [info.file, ...(info.near ? [info.near] : [])].map(url),
+          textures: info.textures && { ...sheet(info.textures), sharp: info.textures.sharp && sheet(info.textures.sharp) },
+        }
+      : null
+    this.load()
+  }
+
+  /** Loads the models, unless they're here or on their way. */
+  load() {
+    if (!this.#request || this.#worker || this.#loaded || this.#models) return
+    const worker = new Worker(new URL('../lib/objects3d.worker.ts', import.meta.url), { type: 'module' })
+    this.#worker = worker
+    worker.onmessage = ({ data }: MessageEvent<ObjectsReply>) => {
+      if (this.#worker !== worker) return
+      this.dispose()
       if ('error' in data) return logUiError(`3D models: ${data.error}`)
       this.#loaded = data
       this.#startUpload()
     }
-    this.#worker.onerror = (e) => logUiError(`3D models: ${e.message}`)
-    const url = (file: string) => new URL(gameAssetUrl(gameId, file), location.href).href
-    const sheet = <T extends TextureSheet>(s: T) => ({ ...s, file: url(s.file) })
-    const request: ObjectsRequest = {
-      files: [info.file, ...(info.near ? [info.near] : [])].map(url),
-      textures: textures && { ...sheet(textures), sharp: textures.sharp && sheet(textures.sharp) },
-    }
-    this.#worker.postMessage(request)
+    worker.onerror = (e) => logUiError(`3D models: ${e.message}`)
+    worker.postMessage(this.#request)
+  }
+
+  /** Lets go of the models, and of the memory they take. */
+  release() {
+    this.dispose()
+    this.#loaded = null
+    this.#uploads?.return()
+    this.#uploads = null
+    this.#chooser = null
+    this.#chosenFor.fill(0)
+    clearTimeout(this.#still)
+    const models = this.#models
+    this.#models = null
+    if (!models || !this.#gpu) return
+    const { gl } = this.#gpu
+    for (const buffer of [models.vertices, models.indices]) gl.deleteBuffer(buffer)
+    for (const texture of Object.values(models.textures)) gl.deleteTexture(texture)
+    for (const array of models.arrays.values()) gl.deleteVertexArray(array)
+    // Most of it goes now, also if the window is hidden and nothing is drawn for a while.
+    gl.flush()
+    this.#emptying = EMPTYING_FRAMES
+    this.#map?.triggerRepaint()
   }
 
   /** The fog of war over the models; call it again when more has been explored. `hide`:
@@ -322,45 +366,28 @@ export class ModelsLayer implements CustomLayerInterface {
   onAdd(map: MlMap, context: WebGLRenderingContext | WebGL2RenderingContext) {
     const gl = context as WebGL2RenderingContext
     this.#map = map
-    const gpu: Gpu = {
+    this.#gpu = {
       gl,
       whole: link(gl, VERTEX, `#version 300 es\n${FRAGMENT}`),
       gaps: link(gl, VERTEX, `#version 300 es\n#define GAPS\n${FRAGMENT}`),
-      vertices: gl.createBuffer(),
-      indices: gl.createBuffer(),
-      arrays: new Map(),
-      textures: {
-        copies: gl.createTexture(),
-        ids: gl.createTexture(),
-        materials: gl.createTexture(),
-        plain: gl.createTexture(),
-        sharp: gl.createTexture(),
-        ramp: gl.createTexture(),
-        fog: gl.createTexture(),
-        tint: gl.createTexture(),
-      },
+      fog: gl.createTexture(),
+      tint: gl.createTexture(),
     }
-    this.#gpu = gpu
     map.on('resize', this.#measure)
     this.#measure()
     this.#startUpload()
   }
 
   onRemove(map: MlMap) {
+    this.release()
     const gpu = this.#gpu
     map.off('resize', this.#measure)
-    clearTimeout(this.#still)
     this.#map = null
     this.#gpu = null
-    this.#uploads?.return()
-    this.#uploads = null
-    this.#chooser = null
     if (!gpu) return
     const { gl } = gpu
     for (const { program } of [gpu.whole, gpu.gaps]) gl.deleteProgram(program)
-    for (const buffer of [gpu.vertices, gpu.indices]) gl.deleteBuffer(buffer)
-    for (const texture of Object.values(gpu.textures)) gl.deleteTexture(texture)
-    for (const array of gpu.arrays.values()) gl.deleteVertexArray(array)
+    for (const texture of [gpu.fog, gpu.tint]) gl.deleteTexture(texture)
   }
 
   #measure = () => {
@@ -374,12 +401,21 @@ export class ModelsLayer implements CustomLayerInterface {
     const loaded = this.#loaded
     this.#loaded = null
     this.#chooser = new CopyChooser(loaded.objects, IDS_PER_ROW)
-    const { gl, textures } = this.#gpu
-    gl.activeTexture(gl.TEXTURE7)
-    gl.bindTexture(gl.TEXTURE_2D, textures.ids)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32UI, IDS_PER_ROW, this.#chooser.ids.length / IDS_PER_ROW)
-    plain(gl, gl.TEXTURE_2D, gl.NEAREST)
-    this.#uploads = upload(this.#gpu, loaded, this.#look)
+    const { gl } = this.#gpu
+    this.#models = {
+      vertices: gl.createBuffer(),
+      indices: gl.createBuffer(),
+      arrays: new Map(),
+      textures: {
+        copies: gl.createTexture(),
+        ids: gl.createTexture(),
+        materials: gl.createTexture(),
+        plain: gl.createTexture(),
+        sharp: gl.createTexture(),
+        ramp: gl.createTexture(),
+      },
+    }
+    this.#uploads = upload(gl, this.#models, loaded, this.#chooser.ids.length / IDS_PER_ROW, this.#look)
     this.#map?.triggerRepaint()
   }
 
@@ -398,9 +434,11 @@ export class ModelsLayer implements CustomLayerInterface {
   render(gl: WebGLRenderingContext | WebGL2RenderingContext, { defaultProjectionData, fov }: CustomRenderMethodInput) {
     const clip = worldToClip(defaultProjectionData.mainMatrix as Float64Array, this.#projection, this.#terrain(), this.#clip)
     this.#drawn = true
+    if (this.#emptying && --this.#emptying) this.#map?.triggerRepaint()
     const gpu = this.#gpu
+    const models = this.#models
     const chooser = this.#chooser
-    if (!gpu || !chooser || !this.#uploaded(gpu)) return
+    if (!gpu || !models || !chooser || !this.#uploaded(gpu)) return
     // MapLibre may have fewer pixels than the screen: it keeps very large maps in bounds.
     const ratio = gl.drawingBufferWidth / this.#size.width
     const chosenFor = this.#chosenFor
@@ -421,10 +459,10 @@ export class ModelsLayer implements CustomLayerInterface {
       if (moved) this.#keepPace(chooser.triangles)
       plainPixels(gpu.gl)
       gl.activeTexture(gl.TEXTURE7)
-      gl.bindTexture(gl.TEXTURE_2D, gpu.textures.ids)
+      gl.bindTexture(gl.TEXTURE_2D, models.textures.ids)
       gpu.gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, IDS_PER_ROW, Math.ceil(count / IDS_PER_ROW), gpu.gl.RED_INTEGER, gl.UNSIGNED_INT, chooser.ids)
     }
-    if (chooser.draws.length) this.#draw(gpu, chooser.draws, fov)
+    if (chooser.draws.length) this.#draw(gpu, models, chooser.draws, fov)
   }
 
   /** After a frame with the camera moving: how long it takes until there can be another, and
@@ -442,7 +480,7 @@ export class ModelsLayer implements CustomLayerInterface {
     }, STILL_AFTER)
   }
 
-  #draw(gpu: Gpu, draws: Draw[], fov: number) {
+  #draw(gpu: Gpu, models: Models, draws: Draw[], fov: number) {
     const { gl } = gpu
     this.#frame++
     const clip = this.#clip
@@ -456,7 +494,7 @@ export class ModelsLayer implements CustomLayerInterface {
     this.#updateTint(gpu)
     gl.disable(gl.BLEND)
     gl.cullFace(gl.FRONT)
-    const { textures } = gpu
+    const { textures } = models
     const bind = (unit: number, target: number, texture: WebGLTexture) => {
       gl.activeTexture(gl.TEXTURE0 + unit)
       gl.bindTexture(target, texture)
@@ -465,8 +503,8 @@ export class ModelsLayer implements CustomLayerInterface {
     bind(1, gl.TEXTURE_2D, textures.materials)
     bind(2, gl.TEXTURE_2D_ARRAY, textures.plain)
     bind(3, gl.TEXTURE_2D, textures.ramp)
-    bind(4, gl.TEXTURE_2D, textures.fog)
-    bind(5, gl.TEXTURE_2D, textures.tint)
+    bind(4, gl.TEXTURE_2D, gpu.fog)
+    bind(5, gl.TEXTURE_2D, gpu.tint)
     bind(6, gl.TEXTURE_2D_ARRAY, textures.sharp)
     bind(7, gl.TEXTURE_2D, textures.ids)
 
@@ -494,7 +532,7 @@ export class ModelsLayer implements CustomLayerInterface {
         program.shown = shown
         if (turned !== mirrored) gl.frontFace(turned ? gl.CW : gl.CCW)
         mirrored = turned
-        if (mesh.vertices !== vertices) gl.bindVertexArray(this.#arrayOf(gpu, mesh.vertices))
+        if (mesh.vertices !== vertices) gl.bindVertexArray(arrayOf(gl, models, mesh.vertices))
         vertices = mesh.vertices
         own.set(mesh.min)
         own[3] = first
@@ -546,27 +584,10 @@ export class ModelsLayer implements CustomLayerInterface {
     gl.uniform4f(u.u_fogColor, CLOUD_COLOR[0] / 255, CLOUD_COLOR[1] / 255, CLOUD_COLOR[2] / 255, FOG_SHADE)
   }
 
-  #arrayOf(gpu: Gpu, vertices: number): WebGLVertexArrayObject {
-    const known = gpu.arrays.get(vertices)
-    if (known) return known
-    const { gl } = gpu
-    const array = gl.createVertexArray()
-    gl.bindVertexArray(array)
-    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.vertices)
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpu.indices)
-    for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i)
-    // Read as they are: others than these, Direct3D needs a converted copy of.
-    gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_SHORT, VERTEX_BYTES, vertices)
-    gl.vertexAttribIPointer(1, 2, gl.SHORT, VERTEX_BYTES, vertices + 8)
-    gl.vertexAttribPointer(2, 2, gl.BYTE, true, VERTEX_BYTES, vertices + NORMAL_OFFSET)
-    gpu.arrays.set(vertices, array)
-    return array
-  }
-
-  #updateTint({ gl, textures }: Gpu) {
+  #updateTint({ gl, tint }: Gpu) {
     if (this.#tint === undefined) return
     gl.activeTexture(gl.TEXTURE5)
-    gl.bindTexture(gl.TEXTURE_2D, textures.tint)
+    gl.bindTexture(gl.TEXTURE_2D, tint)
     plainPixels(gl)
     if (this.#tint) {
       // See-through edges would otherwise have a dark rim.
@@ -580,23 +601,23 @@ export class ModelsLayer implements CustomLayerInterface {
     this.#tint = undefined
   }
 
-  #updateFog({ gl, textures }: Gpu) {
+  #updateFog({ gl, fog: texture }: Gpu) {
     if (!this.#fogStale) return
     this.#fogStale = false
     if (!this.#fog) {
       // One explored cell, which lets go of the ones there were.
-      uploadCells(gl, textures.fog, new Uint8Array([255]), 1, 1)
+      uploadCells(gl, texture, new Uint8Array([255]), 1, 1)
       this.#fogDrawn = null
       return
     }
     const { fog } = this.#fog
     const { width, height } = fog
     if (this.#fogDrawn?.length !== fog.bits.length) {
-      uploadCells(gl, textures.fog, cellBytes(fog, { left: 0, top: 0, right: width, bottom: height }), width, height)
+      uploadCells(gl, texture, cellBytes(fog, { left: 0, top: 0, right: width, bottom: height }), width, height)
       this.#fogDrawn = fog.bits.slice()
     } else {
       const changed = changedCells(this.#fogDrawn, fog.bits, width, height)
-      if (changed) updateCells(gl, textures.fog, cellBytes(fog, changed), changed)
+      if (changed) updateCells(gl, texture, cellBytes(fog, changed), changed)
       this.#fogDrawn.set(fog.bits)
     }
   }
@@ -627,6 +648,22 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Pro
   return { program, uniforms, frame: 0, shown: 0 }
 }
 
+function arrayOf(gl: WebGL2RenderingContext, models: Models, vertices: number): WebGLVertexArrayObject {
+  const known = models.arrays.get(vertices)
+  if (known) return known
+  const array = gl.createVertexArray()
+  gl.bindVertexArray(array)
+  gl.bindBuffer(gl.ARRAY_BUFFER, models.vertices)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, models.indices)
+  for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i)
+  // Read as they are: others than these, Direct3D needs a converted copy of.
+  gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_SHORT, VERTEX_BYTES, vertices)
+  gl.vertexAttribIPointer(1, 2, gl.SHORT, VERTEX_BYTES, vertices + 8)
+  gl.vertexAttribPointer(2, 2, gl.BYTE, true, VERTEX_BYTES, vertices + NORMAL_OFFSET)
+  models.arrays.set(vertices, array)
+  return array
+}
+
 function plain(gl: WebGL2RenderingContext, target: number, filter: number) {
   gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter)
   gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter)
@@ -645,9 +682,12 @@ function plainPixels(gl: WebGL2RenderingContext) {
  * Sends the models to the graphics card, a slice at a time: MapLibre may draw between two of
  * them. Each array is let go of once it's there, rather than holding on to a second set.
  */
-function* upload({ gl, vertices, indices, textures }: Gpu, { objects, plain, sharp }: Loaded, look: ObjectsLook): Slices {
+function* upload(gl: WebGL2RenderingContext, { vertices, indices, textures }: Models, { objects, plain: pictures, sharp }: Loaded, idRows: number, look: ObjectsLook): Slices {
   uploadMaterials(gl, textures.materials, objects.materials)
   uploadRamp(gl, textures.ramp, look.ramp)
+  gl.bindTexture(gl.TEXTURE_2D, textures.ids)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32UI, IDS_PER_ROW, idRows)
+  plain(gl, gl.TEXTURE_2D, gl.NEAREST)
   yield* uploadBuffer(gl, gl.ARRAY_BUFFER, vertices, objects.vertices)
   objects.vertices = new Uint8Array(0)
   yield* uploadBuffer(gl, gl.ELEMENT_ARRAY_BUFFER, indices, objects.indices)
@@ -655,8 +695,7 @@ function* upload({ gl, vertices, indices, textures }: Gpu, { objects, plain, sha
   yield* uploadCopies(gl, textures.copies, objects.copies)
   objects.copies = new Float32Array(0)
   yield* uploadPictures(gl, textures.sharp, sharp)
-  if (sharp) sharp.data = new Uint8Array(0)
-  yield* uploadPictures(gl, textures.plain, plain)
+  yield* uploadPictures(gl, textures.plain, pictures)
 }
 
 type Slices = Generator<void, void, void>

@@ -153,7 +153,10 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
   has the models too small to see from further away, and `3d/sharp.webp` larger pictures of
   the textures that close views stretch the most.
 - `src/lib/cull3d.ts` picks what to draw, by how many pixels a coarser model is off.
-  `src/lib/pace3d.ts` coarsens that while the camera moves if frames take too long.
+  `src/lib/pace3d.ts` coarsens that while the camera moves if frames take too long, and
+  takes it back if they don't come sooner for it.
+- The models leave the graphics card once the map has been out of sight for 5 minutes, and
+  are loaded again when it opens (`useModelsRest` in `src/map/MapView.tsx`).
 - The ground is `3d/ground-dem` (heights) and `3d/ground` (pictures). Where a picture is
   see-through, the 3D view has a hole (`src/map/terrainHoles.ts`).
 - `3d/dem`, the height of whatever is on top, is for teleporting, the cave view and app
