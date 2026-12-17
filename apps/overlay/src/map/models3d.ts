@@ -677,11 +677,13 @@ function* uploadCopies(gl: WebGL2RenderingContext, texture: WebGLTexture, copies
 function* uploadPictures(gl: WebGL2RenderingContext, texture: WebGLTexture, pictures: Pictures | null): Slices {
   const target = gl.TEXTURE_2D_ARRAY
   // Without any there's still one, as the shader asks for it.
-  const { data, tile, count } = pictures ?? { data: new Uint8Array(4), tile: 1, count: 1 }
+  const { tile, count } = pictures ?? { tile: 1, count: 1 }
   const buffer = gl.createBuffer()
   try {
     // A buffer that's been used for one kind of thing is slow, or refused, for pixels.
-    yield* uploadBuffer(gl, gl.PIXEL_UNPACK_BUFFER, buffer, data)
+    yield* uploadBuffer(gl, gl.PIXEL_UNPACK_BUFFER, buffer, pictures?.data ?? new Uint8Array(4))
+    // Not a third time: they're in the buffer, and will be in the texture.
+    if (pictures) pictures.data = new Uint8Array(0)
     plainPixels(gl)
     gl.bindTexture(target, texture)
     gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer)
@@ -692,6 +694,8 @@ function* uploadPictures(gl: WebGL2RenderingContext, texture: WebGLTexture, pict
     // Also when the map goes away halfway (see `onRemove`).
     gl.deleteBuffer(buffer)
   }
+  yield
+  gl.bindTexture(target, texture)
   gl.generateMipmap(target)
   gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
