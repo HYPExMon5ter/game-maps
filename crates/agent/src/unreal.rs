@@ -185,6 +185,9 @@ pub struct UnrealEngine {
     pub notes: Mutex<Vec<String>>,
     /// The engine version, read on the first tick (also proves calls work).
     version: Mutex<Option<String>>,
+    /// The local player as found at the start of this tick (see [`Engine::answers`]): asked
+    /// for a few times a tick, and nothing the agent does in one makes it another.
+    this_tick: Mutex<Option<Option<Local>>>,
     /// For the camera's aspect ratio.
     window: GameWindow,
     /// Localized text already looked up, by string table and id.
@@ -210,7 +213,16 @@ impl UnrealEngine {
         if let Err(e) = &members {
             notes.push(format!("Unreal engine members: {e}"));
         }
-        Self { ue, members: members.ok(), engine: Mutex::new(None), notes: Mutex::new(notes), version: Mutex::new(None), texts: Mutex::new(Default::default()), window: GameWindow::new(Some("UnrealWindow")) }
+        Self {
+            ue,
+            members: members.ok(),
+            engine: Mutex::new(None),
+            notes: Mutex::new(notes),
+            version: Mutex::new(None),
+            this_tick: Mutex::new(None),
+            texts: Mutex::new(Default::default()),
+            window: GameWindow::new(Some("UnrealWindow")),
+        }
     }
 
     fn engine_object(&self) -> Option<Obj> {
@@ -241,6 +253,13 @@ impl UnrealEngine {
     /// # Safety
     /// Game thread only.
     pub unsafe fn local(&self) -> Option<Local> {
+        match *lock(&self.this_tick) {
+            Some(known) => known,
+            None => self.find_local(),
+        }
+    }
+
+    unsafe fn find_local(&self) -> Option<Local> {
         let m = self.members.as_ref()?;
         let engine = self.engine_object()?;
         let instance = self.ue.get_obj(engine, &m.game_instance)?;
@@ -474,7 +493,10 @@ impl Engine for UnrealEngine {
     /// Actors ignore every call, without an error, while the engine collects garbage: for a
     /// few frames after part of the world was loaded or let go, as a teleport has it do.
     unsafe fn answers(&self) -> bool {
-        self.local().and_then(|l| l.pawn).is_none_or(|pawn| self.location(pawn).is_some())
+        // A tick starts here: the player found in the last one may be gone.
+        let local = self.find_local();
+        *lock(&self.this_tick) = Some(local);
+        local.and_then(|l| l.pawn).is_none_or(|pawn| self.location(pawn).is_some())
     }
 
     unsafe fn camera(&self) -> Option<CameraView> {

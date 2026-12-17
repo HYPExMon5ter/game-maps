@@ -27,7 +27,8 @@ pub trait Engine: Send + Sync + Sized + 'static {
     fn frame_count(&self) -> Option<i64>;
 
     /// Whether the game answers calls right now: while it doesn't, nothing is read from it
-    /// and what it's asked to do waits.
+    /// and what it's asked to do waits. Asked first in every tick that reads the game, so
+    /// what an engine finds here can be kept for the rest of the tick.
     ///
     /// # Safety
     /// Main thread only.
