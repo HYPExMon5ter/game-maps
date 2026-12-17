@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { companionAlerts, companionState, companionStatus, orderMenu } from './companions'
+import { companionAlerts, companionNeedsHelp, companionState, companionStatus, orderMenu } from './companions'
 import type { CompanionStatus, WorldSnapshot } from './protocol'
 
 const order = (group: string, label: string, id: string) => ({ id, group, label })
 
 const kelvin: CompanionStatus = { id: 'kelvin', name: 'Kelvin', position: null, alive: true, injured: false, activity: null, stats: [] }
+
+describe('companionNeedsHelp', () => {
+  it('is for those hurt, or low on something', () => {
+    expect(companionNeedsHelp(kelvin)).toBe(false)
+    expect(companionNeedsHelp({ ...kelvin, injured: true })).toBe(true)
+    expect(companionNeedsHelp({ ...kelvin, injured: true, alive: false })).toBe(false)
+    expect(companionNeedsHelp({ ...kelvin, stats: [{ name: 'Health', value: 5, max: 100 }] })).toBe(true)
+  })
+})
 
 describe('orderMenu', () => {
   it('groups orders in the order they came', () => {

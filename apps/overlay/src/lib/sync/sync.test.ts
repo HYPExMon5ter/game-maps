@@ -8,7 +8,7 @@ import { movePlayers, travelTo } from '../actions'
 import type { GameDefinition, GameMap, Pin } from '../game'
 import type { SyncMessage } from './messages'
 import type { SyncRoom } from './room'
-import { acceptLatestRequest, acceptRequest, announce, attachRoom, bringToMe, dismissLatestRequest, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, sharedTargetName, shareTeleport, shareTrack, takeHeldProgress, TELEPORT_COUNTDOWN_MS, useSyncStore } from './sync'
+import { acceptLatestRequest, acceptRequest, announce, attachRoom, bringToMe, cancelTeleport, dismissAllRequests, dismissLatestRequest, expire, handlers, hasSyncNotice, NOTICE_MS, PING_MS, sendPing, sharedTargetName, shareTeleport, shareTrack, takeHeldProgress, TELEPORT_COUNTDOWN_MS, useSyncStore } from './sync'
 import { setTrusted } from './trust'
 
 vi.mock('../actions', async (original) => ({ ...(await original<typeof import('../actions')>()), travelTo: vi.fn(), movePlayers: vi.fn() }))
@@ -381,6 +381,71 @@ describe('teleporting each other', () => {
       expect(movePlayers).not.toHaveBeenCalled()
       expect(useSyncStore.getState().notices.at(-1)?.kind).toBe('failed')
     })
+  })
+})
+
+describe('answers to a teleport', () => {
+  let sent: ReturnType<typeof fakeRoom>['sent']
+  const target = { name: 'Camp', position: at, layer: 'surface' } as const
+  const asks = (peerId: string, ask: string) => handlers.onMessage(peerId, { type: 'teleport', target, ask })
+  const answers = () => sent.flatMap(({ message, to }) => (message.type === 'answer' ? [[to, message.ask, message.answer]] : []))
+
+  beforeEach(() => {
+    const fake = fakeRoom()
+    sent = fake.sent
+    useSyncStore.setState({ requests: [], answers: {} })
+    attachRoom(fake.room, 'lobby:1')
+    useSettings.getState().setUi({ teleport: true, trustedPlayers: [] })
+    useStore.setState({
+      game: { id: 'a', categories: [] } as unknown as GameDefinition,
+      map: { projection: { east: 'x', north: 'z', up: 'y' } } as unknown as GameMap,
+      status: { game_id: 'a', state: 'connected', capabilities: { teleport: true, live_location: true, hotkeys: true, other_players: true }, pid: 1, message: null },
+      snapshot: { frame: 1, local: { position: at, forward: null, layer: 'surface' }, others: [] },
+    })
+    ready('p1', 'Ana')
+    ready('p2', 'Bo')
+  })
+  afterEach(() => useStore.setState({ game: null, map: null, status: null, snapshot: null }))
+
+  it('says yes and no to whoever asked', () => {
+    asks('p1', 'a1')
+    asks('p2', 'b1')
+    // The oldest first: a new request is never answered by a key meant for the last.
+    dismissLatestRequest()
+    acceptLatestRequest()
+    expect(answers()).toEqual([['p1', 'a1', 'no'], ['p2', 'b1', 'yes']])
+  })
+
+  it('says no to everyone at once', () => {
+    asks('p1', 'a1')
+    asks('p2', 'b1')
+    dismissAllRequests()
+    expect(answers()).toEqual([['p1', 'a1', 'no'], ['p2', 'b1', 'no']])
+    expect(useSyncStore.getState().requests).toEqual([])
+  })
+
+  it("says so when teleports are off", () => {
+    useSettings.getState().setUi({ teleport: false })
+    asks('p1', 'a1')
+    expect(answers()).toEqual([['p1', 'a1', 'cant']])
+  })
+
+  it('forgets a request that was taken back, by the one who made it', () => {
+    asks('p1', 'a1')
+    handlers.onMessage('p2', { type: 'cancel', ask: 'a1' })
+    expect(useSyncStore.getState().requests).toHaveLength(1)
+    handlers.onMessage('p1', { type: 'cancel', ask: 'a1' })
+    expect(useSyncStore.getState().requests).toEqual([])
+  })
+
+  it('keeps answers to what this app asked only', () => {
+    shareTeleport(target, { peerId: 'p1', ask: 'mine' })
+    handlers.onMessage('p1', { type: 'answer', ask: 'mine', answer: 'yes' })
+    handlers.onMessage('p1', { type: 'answer', ask: 'other', answer: 'yes' })
+    expect(useSyncStore.getState().answers).toEqual({ mine: 'yes' })
+    cancelTeleport('p1', 'mine')
+    expect(useSyncStore.getState().answers).toEqual({})
+    expect(sent.at(-1)).toEqual({ message: { type: 'cancel', ask: 'mine' }, to: 'p1' })
   })
 })
 

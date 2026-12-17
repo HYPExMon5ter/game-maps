@@ -46,6 +46,14 @@ describe('parseMessage', () => {
     expect(parseMessage({ type: 'pins', pins: 'many' })).toBeNull()
   })
 
+  it('takes answers it knows, to something that was asked', () => {
+    expect(parseMessage({ type: 'answer', ask: 'a1', answer: 'no' })).toEqual({ type: 'answer', ask: 'a1', answer: 'no' })
+    expect(parseMessage({ type: 'answer', ask: 'a1', answer: 'maybe' })).toBeNull()
+    expect(parseMessage({ type: 'answer', answer: 'no' })).toBeNull()
+    expect(parseMessage({ type: 'cancel', ask: 'a1' })).toEqual({ type: 'cancel', ask: 'a1' })
+    expect(parseMessage({ type: 'cancel', ask: 'a'.repeat(1000) })).toBeNull()
+  })
+
   it('keeps the good pins of a list with a bad one', () => {
     const good = { id: 'b', name: 'Base', position: at, layer: 'surface', category: 'custom' }
     expect(parseMessage({ type: 'pins', pins: [{ id: 'a' }, good] })).toEqual({ type: 'pins', pins: [good] })

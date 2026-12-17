@@ -55,6 +55,11 @@ const NEEDS = ['Health', 'Fullness', 'Hydration']
 const LOW_SHARE = 0.25
 const RECOVERED_SHARE = 0.4
 
+/** Whether a companion is alive, but hurt or about to run out of something. */
+export function companionNeedsHelp(c: CompanionStatus): boolean {
+  return c.alive && (c.injured || c.stats.some((s) => NEEDS.includes(s.name) && s.max > 0 && s.value / s.max < LOW_SHARE))
+}
+
 /**
  * What's newly wrong with companions, as messages. `warned` remembers what's been said, so
  * a stat hovering around the limit doesn't warn over and over.

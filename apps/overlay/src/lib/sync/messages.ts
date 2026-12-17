@@ -38,8 +38,12 @@ export type SyncMessage =
   | { type: 'hello'; version: number; name: string | null; host?: boolean; player?: string; teleports?: boolean; moves?: boolean }
   /** "Track this with me." */
   | { type: 'track'; target: SharedTarget }
-  /** "Come here": to `target`, or with `toSender` to wherever the sender is by then. */
-  | { type: 'teleport'; target: SharedTarget; toSender?: boolean }
+  /** "Come here": to `target`, or with `toSender` to wherever the sender is by then. `ask`: what to call it in an `answer`. */
+  | { type: 'teleport'; target: SharedTarget; toSender?: boolean; ask?: string }
+  /** What became of a `teleport`. Apps from before this never say. */
+  | { type: 'answer'; ask: string; answer: Answer }
+  /** "Never mind": takes a `teleport` back. */
+  | { type: 'cancel'; ask: string }
   /** "Have your game move them": players, by name, who don't use the app. To `target`, or with `toSender` to the sender. */
   | { type: 'move'; players: string[]; target: SharedTarget; toSender?: boolean }
   /** A spot to look at, shown briefly. */
@@ -53,6 +57,10 @@ export type SyncMessage =
   /** The host's locations, which a joining player's game doesn't have. */
   | { type: 'locations'; pins: Location[] }
 
+/** `soon`: they always accept this player, and go unless they turn it down. `cant`: they can't teleport right now. */
+const ANSWERS = ['soon', 'yes', 'no', 'cant'] as const
+export type Answer = (typeof ANSWERS)[number]
+
 /** A location as sent: id, category, name, then the position. */
 export type Location = [string, string, string, number, number, number]
 
@@ -60,9 +68,9 @@ export type Location = [string, string, string, number, number, number]
 export const MAX_LOCATIONS = 20000
 
 const MAX_TEXT = 2000
-const MAX_PLAYER_ID = 64
+const MAX_ID = 64
 /** More than any of the games lets play together. */
-const MAX_PLAYERS = 64
+export const MAX_PLAYERS = 64
 export const MAX_PINS = 500
 const MAX_FOUND = 5000
 /** Base64 of the largest fog bitmap (see `lib/fog`). */
@@ -80,7 +88,7 @@ export function parseMessage(data: unknown): SyncMessage | null {
             version: data.version,
             name: data.name as string | null,
             host: data.host === true,
-            ...(isText(data.player) && data.player && data.player.length <= MAX_PLAYER_ID && { player: data.player }),
+            ...(isId(data.player) && { player: data.player }),
             ...(data.teleports === true && { teleports: true }),
             ...(data.moves === true && { moves: true }),
           }
@@ -91,8 +99,12 @@ export function parseMessage(data: unknown): SyncMessage | null {
     }
     case 'teleport': {
       const target = parseTarget(data.target)
-      return target ? { type: 'teleport', target, ...(data.toSender === true && { toSender: true }) } : null
+      return target ? { type: 'teleport', target, ...(data.toSender === true && { toSender: true }), ...(isId(data.ask) && { ask: data.ask }) } : null
     }
+    case 'answer':
+      return isId(data.ask) && ANSWERS.includes(data.answer as Answer) ? { type: 'answer', ask: data.ask, answer: data.answer as Answer } : null
+    case 'cancel':
+      return isId(data.ask) ? { type: 'cancel', ask: data.ask } : null
     case 'move': {
       const target = parseTarget(data.target)
       const { players } = data
@@ -186,6 +198,10 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 function isText(v: unknown): v is string {
   return typeof v === 'string' && v.length <= MAX_TEXT
+}
+
+function isId(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= MAX_ID
 }
 
 function isVec3(v: unknown): v is Vec3 {

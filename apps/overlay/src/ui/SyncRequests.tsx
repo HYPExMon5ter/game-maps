@@ -1,13 +1,13 @@
 import { t } from '../i18n'
 import { Backpack, Check, MapPin, Navigation, Skull, Timer, Users, X, Zap, type LucideIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { hotkeyLabel } from '../lib/keys'
 import { useGameMode } from '../lib/screen'
-import { acceptRequest, dismissRequest, hasSyncNotice, keyRequest, requestText, useSyncStore, type NoticeKind, type SyncRequest } from '../lib/sync/sync'
+import { acceptRequest, dismissAllRequests, dismissRequest, hasSyncNotice, keyRequest, requestText, useSyncStore, type NoticeKind, type SyncRequest } from '../lib/sync/sync'
 import { setTrusted } from '../lib/sync/trust'
 import { useTouch } from '../lib/touch'
 import { useSettings } from '../settings/store'
-import { Button } from './controls'
+import { Button, Kbd } from './controls'
+import { useSecondsTo } from './useSecondsTo'
 
 const NOTICE_ICONS: Record<NoticeKind, { Icon: LucideIcon; color: string }> = {
   done: { Icon: Check, color: 'text-live' },
@@ -18,17 +18,6 @@ const NOTICE_ICONS: Record<NoticeKind, { Icon: LucideIcon; color: string }> = {
   bag: { Icon: Backpack, color: 'text-live' },
   death: { Icon: Skull, color: 'text-danger' },
   timer: { Icon: Timer, color: 'text-accent' },
-}
-
-/** Whole seconds until `at`. */
-function useSecondsTo(at: number | undefined): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (at === undefined) return
-    const timer = setInterval(() => setNow(Date.now()), 200)
-    return () => clearInterval(timer)
-  }, [at])
-  return at === undefined ? 0 : Math.max(0, Math.ceil((at - now) / 1000))
 }
 
 /** A request on the map, with its buttons. */
@@ -68,17 +57,24 @@ function Request({ request }: { request: SyncRequest }) {
   )
 }
 
-/** What other players want this one to do, to accept or turn down. */
+/** What other players want this one to do, one at a time: the rest waits behind it. */
 export function SyncRequests() {
   const requests = useSyncStore((s) => s.requests)
-  if (requests.length === 0) return null
+  const request = keyRequest(requests)
+  if (!request) return null
+  const others = requests.length - 1
   return (
-    // On a small screen these give way to the card above, down to one of them: the rest is
-    // still there to scroll to.
+    // On a small screen it gives way to the card above: the rest is still there to scroll to.
     <div data-area="requests" className="scroll-thin flex flex-col gap-2 large:pointer-events-auto large:min-h-[104px] large:shrink-[6] large:overflow-y-auto large:rounded-2xl">
-      {requests.map((r) => (
-        <Request key={r.id} request={r} />
-      ))}
+      <Request key={request.id} request={request} />
+      {others > 0 && (
+        <div className="glass pointer-events-auto flex w-[340px] items-center justify-between gap-2 rounded-2xl py-1.5 pr-1.5 pl-3 text-ink-dim">
+          {t('{{count}} more waiting', { count: others })}
+          <Button small tone="plain" onClick={dismissAllRequests}>
+            {t('No to all {{count}}', { count: requests.length })}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -86,7 +82,7 @@ export function SyncRequests() {
 const NOTICE = 'glass flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-[13px] touch:text-[16px] tv:text-[16px] leading-snug'
 
 /** A request over the game: there the keys answer it, one at a time. */
-function RequestNotice({ request, next }: { request: SyncRequest; next: boolean }) {
+function RequestNotice({ request, others }: { request: SyncRequest; others: number }) {
   const seconds = useSecondsTo(request.goesAt)
   const accept = useSettings((s) => s.app?.action_keys.accept_request ?? null)
   const dismiss = useSettings((s) => s.app?.action_keys.dismiss_request ?? null)
@@ -95,20 +91,20 @@ function RequestNotice({ request, next }: { request: SyncRequest; next: boolean 
   const touch = useTouch()
   const gameMode = useGameMode()
   const Icon = request.kind === 'teleport' ? Zap : Navigation
-  const key = (text: string) => <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 font-sans text-[11px] font-semibold">{text}</kbd>
   return (
     <div className={NOTICE}>
       <Icon className="size-4 shrink-0 text-accent" />
       <p>{requestText(request)}</p>
       {counting && <span className="font-display text-[17px] font-semibold leading-none tabular-nums text-accent">{seconds}</span>}
-      {next && !touch && !gameMode && (accept || dismiss) ? (
+      {!touch && !gameMode && (accept || dismiss) ? (
         <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-ink-dim">
-          {accept && <>{key(hotkeyLabel(accept))} {counting ? t('Now') : t('Accept')}</>}
-          {dismiss && <>{key(hotkeyLabel(dismiss))} {counting ? t('Cancel') : t('Ignore')}</>}
+          {accept && <><Kbd>{hotkeyLabel(accept)}</Kbd> {counting ? t('Now') : t('Accept')}</>}
+          {dismiss && <><Kbd>{hotkeyLabel(dismiss)}</Kbd> {counting ? t('Cancel') : t('Ignore')}</>}
         </span>
       ) : (
         <span className="text-ink-faint">{t('· open the map to accept')}</span>
       )}
+      {others > 0 && <span className="text-ink-dim">{t('{{count}} more waiting', { count: others })}</span>}
     </div>
   )
 }
@@ -120,12 +116,11 @@ function RequestNotice({ request, next }: { request: SyncRequest; next: boolean 
 export function SyncNotices() {
   const requests = useSyncStore((s) => s.requests)
   const notices = useSyncStore((s) => s.notices)
+  const request = keyRequest(requests)
   if (!hasSyncNotice({ requests, notices })) return null
   return (
     <div className="pointer-events-none absolute left-1/2 top-12 flex max-w-[90%] large:w-max large:max-w-[45%] -translate-x-1/2 flex-col items-center gap-2">
-      {requests.map((r) => (
-        <RequestNotice key={r.id} request={r} next={r === keyRequest(requests)} />
-      ))}
+      {request && <RequestNotice key={request.id} request={request} others={requests.length - 1} />}
       {notices.map((n) => {
         const { Icon, color } = NOTICE_ICONS[n.kind]
         return (

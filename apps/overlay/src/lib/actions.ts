@@ -17,6 +17,7 @@ import { pinById } from './lookup'
 import { findMover, liveDestination, type Mover } from './movers'
 import { travelNotice, travelWarning } from './teleport'
 import { nearestUnfound } from './nearest'
+import { IS_MAP_WINDOW } from './view'
 import { mapZoom, toLngLat, type LngLat, toWorld } from './projection'
 import type { LocalPlayer, TeleportNote, TeleportTarget, Vec3, WorldLayer } from './protocol'
 
@@ -69,6 +70,7 @@ async function performTeleport(fn: () => Promise<TeleportNote | null>, what: str
     const note = await fn()
     const shroud = (await aimsIntoShroud(at, layer)) ? ` ${t(SHROUD_WARNING)}` : ''
     notify(`${note ? travelNotice(note, useSettings.getState().ui.units) : t('Teleported to {{target}}', { target: what })}${shroud}`)
+    if (useSettings.getState().ui.closeOnTeleport && !IS_MAP_WINDOW) void backend.closeOverlay()
   } catch (e) {
     notify(t('Teleport failed: {{error}}', { error: errorText(e) }), 'error')
   }
@@ -139,15 +141,21 @@ export interface Destination {
   target: () => Promise<TeleportTarget>
 }
 
-export function travelTo({ name, position, layer, target }: Destination) {
-  return runTeleport(async () => backend.teleport(await inSameWorld(target())), name, position, layer)
+/** `warned`: the player has already confirmed a place the map warns about, for everyone who goes. */
+export function travelTo({ name, position, layer, target }: Destination, { warned = false } = {}) {
+  const go = async () => backend.teleport(await inSameWorld(target()))
+  return warned ? performTeleport(go, name, position, layer) : runTeleport(go, name, position, layer)
 }
+
+/** How one player's move went: there, on the way in their own game, or not at all. */
+export type MoveResult = { arrived: boolean } | { error: string }
 
 /**
  * Has the game move other players, who needn't have the app: to `to`, or to where this
- * one is. One after another: the game takes one move at a time.
+ * one is. One after another: the game takes one move at a time. `report` hears about each;
+ * without it a message says how it went.
  */
-export async function movePlayers(players: Pick<Mover, 'id' | 'name'>[], to?: Destination) {
+export async function movePlayers(players: Pick<Mover, 'id' | 'name'>[], to?: Destination, report?: (id: string, result: MoveResult) => void) {
   const moved: string[] = []
   const failed: string[] = []
   // Their own game can still be taking them there.
@@ -155,12 +163,16 @@ export async function movePlayers(players: Pick<Mover, 'id' | 'name'>[], to?: De
   for (const { id, name } of players) {
     try {
       const target = await inSameWorld(to ? to.target() : Promise.resolve(null))
-      underway = !(await backend.movePlayer(id, target)) || underway
+      const arrived = await backend.movePlayer(id, target)
+      underway = !arrived || underway
       moved.push(name)
+      report?.(id, { arrived })
     } catch (e) {
       failed.push(t('Could not teleport {{name}}: {{error}}', { name, error: errorText(e) }))
+      report?.(id, { error: errorText(e) })
     }
   }
+  if (report) return
   const name = moved.join(', ')
   const { notify } = useStore.getState()
   // One message shows at a time, and what went wrong matters more.
@@ -169,15 +181,17 @@ export async function movePlayers(players: Pick<Mover, 'id' | 'name'>[], to?: De
   else notify(underway ? t('Teleporting {{name}} to you…', { name }) : t('Teleported {{name}} to you', { name }))
 }
 
-/** Has the game bring everyone else to the player at once (see `selectGathersPlayers`). */
-export async function gatherPlayers() {
+/** Has the game bring everyone else to the player at once (see `selectGathersPlayers`). `report`: as for `movePlayers`. */
+export async function gatherPlayers(report?: (result: MoveResult) => void) {
   const { notify } = useStore.getState()
   try {
     await inSameWorld(Promise.resolve())
     await backend.gatherPlayers()
-    notify(t('Teleported everyone to you'))
+    if (report) report({ arrived: true })
+    else notify(t('Teleported everyone to you'))
   } catch (e) {
-    notify(t('Could not teleport everyone: {{error}}', { error: errorText(e) }), 'error')
+    if (report) report({ error: errorText(e) })
+    else notify(t('Could not teleport everyone: {{error}}', { error: errorText(e) }), 'error')
   }
 }
 

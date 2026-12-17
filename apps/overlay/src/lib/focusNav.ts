@@ -15,9 +15,9 @@ import { useEffect, type RefObject } from 'react'
 import { controllerInUse, type Direction } from './controller'
 
 /** From the left of the screen to the right. `null` is the map. */
-const AREAS = ['sidebar', 'bar', null, 'notice', 'tools', 'card', 'requests', 'tracking'] as const
+const AREAS = ['sidebar', 'bar', null, 'people', 'notice', 'tools', 'card', 'requests', 'tracking'] as const
 /** Where B goes back to the map and leaves what's open alone. */
-const LEFT_BY_BACK = ['sidebar', 'bar', 'notice', 'tools', 'requests', 'tracking']
+const LEFT_BY_BACK = ['sidebar', 'bar', 'people', 'notice', 'tools', 'requests', 'tracking']
 
 const KEY_CODES: Record<Direction, number> = { left: 37, up: 38, right: 39, down: 40 }
 const FOCUSABLE = 'button, a[href], input, select, textarea, summary, [tabindex]'

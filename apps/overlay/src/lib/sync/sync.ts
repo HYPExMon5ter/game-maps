@@ -24,7 +24,7 @@ import { currentFog, fogLoadedFor, mergeFriendFog, useFogStore } from '../../sta
 import { selectAllPins, selectCanTeleport, selectInShownWorld, selectMovesPlayers, useStore } from '../../state/store'
 import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type PeerFailure, type PeerProbe } from './connectionCheck'
 import { hostPins, sharedLocations } from '../worldExtras'
-import { friendPin, MAX_PINS, SYNC_VERSION, toSharedPin, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
+import { friendPin, MAX_PINS, MAX_PLAYERS, SYNC_VERSION, toSharedPin, type Answer, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
 import { rejoinDelay, shouldRejoin } from './rejoin'
 import type { SyncHandlers, SyncRoom } from './room'
 import { isTrusted, ownPlayerId } from './trust'
@@ -57,6 +57,8 @@ export interface SyncRequest {
   toSender?: boolean
   /** A teleport from someone always accepted: when it happens, unless it's turned down. */
   goesAt?: number
+  /** What to call it when answering. */
+  ask?: string
 }
 
 export interface Ping {
@@ -85,6 +87,8 @@ interface SyncState {
   peers: Record<string, Peer>
   peerPins: Record<string, SharedPin[]>
   requests: SyncRequest[]
+  /** What others said to this player's teleports, by `ask`; nothing for those still waited for. */
+  answers: Record<string, Answer | null>
   pings: Ping[]
   notices: Notice[]
   /** Peers found but not linked with (latest attempt each). */
@@ -94,7 +98,7 @@ interface SyncState {
   report: ConnectionReport | null
 }
 
-const EMPTY: SyncState = { session: null, peers: {}, peerPins: {}, requests: [], pings: [], notices: [], failures: [], checking: false, report: null }
+const EMPTY: SyncState = { session: null, peers: {}, peerPins: {}, requests: [], answers: {}, pings: [], notices: [], failures: [], checking: false, report: null }
 
 export const useSyncStore = create<SyncState>(() => EMPTY)
 
@@ -103,9 +107,10 @@ export const TELEPORT_COUNTDOWN_MS = 5_000
 /** How long pings and notices show, and how long a request waits for an answer. */
 export const PING_MS = 30_000
 export const NOTICE_MS = 6_000
-const REQUEST_MS = 120_000
+export const REQUEST_MS = 120_000
 const MAX_PINGS = 20
-const MAX_REQUESTS = 5
+/** One of each kind from everyone in the fullest game. */
+const MAX_REQUESTS = 2 * MAX_PLAYERS
 const MAX_NOTICES = 3
 const MAX_FAILURES = 10
 /** How often explored areas go out while sharing progress. */
@@ -243,7 +248,14 @@ export const handlers: SyncHandlers = {
         useStore.getState().notify(t('{{name}} wants you to track {{target}}', { name: peerName(peerId), target: sharedTargetName(message.target) }))
         break
       case 'teleport':
-        receiveTeleport(peer, message.target, message.toSender === true)
+        receiveTeleport(peer, message.target, message.toSender === true, message.ask)
+        break
+      case 'answer':
+        // Only to what was asked, and not after it was taken back.
+        useSyncStore.setState((s) => (message.ask in s.answers ? { answers: { ...s.answers, [message.ask]: message.answer } } : s))
+        break
+      case 'cancel':
+        useSyncStore.setState((s) => ({ requests: s.requests.filter((r) => r.peerId !== peerId || r.ask !== message.ask) }))
         break
       case 'move':
         receiveMove(peer, message)
@@ -285,30 +297,37 @@ function addRequest(request: SyncRequest) {
  * Another player wants this one somewhere else. From someone always accepted it happens
  * after a countdown; anyone else, and anywhere the map warns about, has to be accepted.
  */
-function receiveTeleport(peer: Peer, target: SharedTarget, toSender: boolean) {
+function receiveTeleport(peer: Peer, target: SharedTarget, toSender: boolean, ask?: string) {
   const from = peerName(peer.id)
   const state = useStore.getState()
   const { teleport, trustedPlayers } = useSettings.getState().ui
   logUiInfo(`play together: ${from} asked for a teleport to ${toSender ? 'them' : target.name}`)
   if (!teleport || !selectCanTeleport(state)) {
     announce(t("{{name}} wanted to teleport you, but you can't teleport right now", { name: from }), 'failed')
+    answer({ peerId: peer.id, ask }, 'cant')
     return
   }
   const asks = !isTrusted(trustedPlayers, peer.playerId) || !!travelWarning(state.map, state.snapshot?.local?.position, target.position)
   const at = Date.now()
-  const request: SyncRequest = { id: ++seq, kind: 'teleport', peerId: peer.id, from, target, at, ...(toSender && { toSender }), ...(!asks && { goesAt: at + TELEPORT_COUNTDOWN_MS }) }
+  const request: SyncRequest = { id: ++seq, kind: 'teleport', peerId: peer.id, from, target, at, ...(toSender && { toSender }), ...(ask && { ask }), ...(!asks && { goesAt: at + TELEPORT_COUNTDOWN_MS }) }
   // Only one goes ahead by itself: the latest.
   if (!asks) useSyncStore.setState((s) => ({ requests: s.requests.filter((r) => r.goesAt === undefined) }))
   addRequest(request)
   if (asks) return state.notify(requestText(request))
+  answer(request, 'soon')
   const { session } = useSyncStore.getState()
   setTimeout(() => {
     const now = useSyncStore.getState()
     if (!now.requests.some((r) => r.id === request.id)) return
     // Not into another world the player has gone to meanwhile.
     if (now.session === session) acceptRequest(request.id)
-    else dismissRequest(request.id)
+    else dropRequest(request.id)
   }, TELEPORT_COUNTDOWN_MS)
+}
+
+/** Tells whoever asked for a teleport what becomes of it, if their app listens for that. */
+function answer({ peerId, ask }: Pick<SyncRequest, 'peerId' | 'ask'>, said: Answer) {
+  if (ask) room?.send({ type: 'answer', ask, answer: said }, peerId)
 }
 
 /**
@@ -426,7 +445,7 @@ export function teleportPeers(s: Pick<SyncState, 'peers'>): Peer[] {
 }
 
 /** What the map window asks the overlay to do. */
-type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'teleport'; target: SharedTarget; toSender: boolean; peerId?: string } | { kind: 'move'; peerId: string; players: string[]; target: SharedTarget | null } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
+type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'teleport'; target: SharedTarget; toSender: boolean; peerId?: string; ask?: string } | { kind: 'cancel'; peerId: string; ask: string } | { kind: 'move'; peerId: string; players: string[]; target: SharedTarget | null } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
 
 const STATE_EVENT = 'sync-state'
 const STATE_WANTED_EVENT = 'sync-state-wanted'
@@ -438,12 +457,15 @@ function forwarded(action: SyncAction): boolean {
   return IS_MAP_WINDOW
 }
 
+/** The name of the spot a player is sent back to, as sent: each app says it in its own language. */
+export const WHERE_THEY_WERE = 'where you were'
+
 /** Translate known map items on the receiving computer. Keep a friend's wording
  * for their own pin and for targets missing from the local map pack. */
 export function sharedTargetName(target: SharedTarget): string {
   const pin = target.pinId && pinById(useStore.getState().gamePins, target.pinId)
   if (pin) return pinName(pin)
-  return target.name === 'Marked spot' ? t('Marked spot') : target.name
+  return target.name === 'Marked spot' || target.name === WHERE_THEY_WERE ? t(target.name) : target.name
 }
 
 /** Asks everyone in the session to track `target` too. */
@@ -454,14 +476,29 @@ export function shareTrack(target: SharedTarget) {
   useStore.getState().notify(sent ? t('Tracking request for {{target}} sent to {{count}}', { target: sharedTargetName(target), count: sent }) : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), sent ? 'info' : 'error')
 }
 
-/** Asks one player, or everyone, to teleport to `target`. */
-export function shareTeleport(target: SharedTarget, { toSender = false, peerId }: { toSender?: boolean; peerId?: string } = {}) {
-  if (forwarded({ kind: 'teleport', target, toSender, peerId })) return
+/**
+ * Asks one player, or everyone, to teleport to `target`. With `ask` their answer goes into
+ * `answers` under it, and whoever asks shows how it goes (see `lib/party`).
+ */
+export function shareTeleport(target: SharedTarget, { toSender = false, peerId, ask }: { toSender?: boolean; peerId?: string; ask?: string } = {}) {
+  if (forwarded({ kind: 'teleport', target, toSender, peerId, ask })) return
   const peers = teleportPeers(useSyncStore.getState()).filter((p) => !peerId || p.id === peerId)
-  for (const p of peers) room?.send({ type: 'teleport', target, ...(toSender && { toSender }) }, p.id)
+  if (ask) useSyncStore.setState((s) => ({ answers: { ...s.answers, [ask]: null } }))
+  for (const p of peers) room?.send({ type: 'teleport', target, ...(toSender && { toSender }), ...(ask && { ask }) }, p.id)
   logUiInfo(`play together: asked ${peers.length} player(s) to teleport to ${toSender ? 'this one' : target.name}`)
+  if (ask && peers.length) return
   const text = peers.length === 1 ? t('Asked {{name}} to teleport', { name: peerName(peers[0].id) }) : t('Asked {{count}} players to teleport', { count: peers.length })
   useStore.getState().notify(peers.length ? text : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), peers.length ? 'info' : 'error')
+}
+
+/** Takes back a teleport `peerId` was asked for. */
+export function cancelTeleport(peerId: string, ask: string) {
+  if (forwarded({ kind: 'cancel', peerId, ask })) return
+  useSyncStore.setState((s) => {
+    const { [ask]: _cancelled, ...answers } = s.answers
+    return { answers }
+  })
+  room?.send({ type: 'cancel', ask }, peerId)
 }
 
 /** Whether there's anyone to teleport along. */
@@ -474,9 +511,9 @@ function myTarget(): SharedTarget | null {
 }
 
 /** Asks one player, or everyone, to come to where this one is. */
-export function bringToMe(peerId?: string) {
+export function bringToMe(peerId?: string, ask?: string) {
   const target = myTarget()
-  if (target) shareTeleport(target, { toSender: true, peerId })
+  if (target) shareTeleport(target, { toSender: true, peerId, ask })
 }
 
 /** Has `peerId`'s game move `players` (names) to `target`, or to this player (`null`). */
@@ -575,19 +612,32 @@ export function acceptRequest(id: number) {
   if (forwarded({ kind: 'accept', id })) return
   const request = useSyncStore.getState().requests.find((r) => r.id === id)
   if (!request) return
-  dismissRequest(id)
-  if (request.kind === 'teleport') teleportTo(request)
-  else trackTarget(request.target)
+  dropRequest(id)
+  if (request.kind === 'track') return trackTarget(request.target)
+  answer(request, 'yes')
+  teleportTo(request)
 }
 
+const dropRequest = (id: number) => useSyncStore.setState((s) => ({ requests: s.requests.filter((r) => r.id !== id) }))
+
+/** Turns a request down. */
 export function dismissRequest(id: number) {
   if (forwarded({ kind: 'dismiss', id })) return
-  useSyncStore.setState((s) => ({ requests: s.requests.filter((r) => r.id !== id) }))
+  const request = useSyncStore.getState().requests.find((r) => r.id === id)
+  if (!request) return
+  dropRequest(id)
+  answer(request, 'no')
 }
 
-/** The request the keys answer: a teleport about to happen, else the newest. */
+/** Turns down everything that's waiting. */
+export const dismissAllRequests = () => useSyncStore.getState().requests.forEach((r) => dismissRequest(r.id))
+
+/**
+ * The request to show, which the keys answer: a teleport about to happen, else the oldest.
+ * The others wait behind it, so a new one is never answered by a key meant for the last.
+ */
 export function keyRequest(requests: SyncRequest[]): SyncRequest | undefined {
-  return requests.find((r) => r.goesAt !== undefined) ?? requests.at(-1)
+  return requests.find((r) => r.goesAt !== undefined) ?? requests[0]
 }
 
 /** Accepts a request with the accept key; false when none is waiting. */
@@ -727,7 +777,8 @@ export function useSync() {
     })
     const actions = listen<SyncAction>(ACTION_EVENT, ({ payload: a }) => {
       if (a.kind === 'track') shareTrack(a.target)
-      else if (a.kind === 'teleport') shareTeleport(a.target, { toSender: a.toSender, peerId: a.peerId })
+      else if (a.kind === 'teleport') shareTeleport(a.target, { toSender: a.toSender, peerId: a.peerId, ask: a.ask })
+      else if (a.kind === 'cancel') cancelTeleport(a.peerId, a.ask)
       else if (a.kind === 'move') shareMove(a.peerId, a.players, a.target)
       else if (a.kind === 'ping') sendPing(a.position, a.layer)
       else if (a.kind === 'accept') acceptRequest(a.id)
