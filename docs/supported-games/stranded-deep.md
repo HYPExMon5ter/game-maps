@@ -115,6 +115,11 @@ account or server. The host's island pins go to players who join. See
 
 The game has no map of its own, so **M** is free for Game Maps.
 
+**On a Steam Deck, Steam Machine or Linux**, Steam may have installed the game's Linux version,
+which Game Maps can't connect to. First
+[switch to the Windows one](../linux.md#switching-valheim-or-stranded-deep-to-proton), then
+[add Game Maps to the game](../linux.md#add-it-to-a-game).
+
 ---
 
 Technical notes for this game are in [docs/games/stranded-deep.md](../games/stranded-deep.md).

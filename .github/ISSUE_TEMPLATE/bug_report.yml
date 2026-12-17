@@ -17,6 +17,17 @@ body:
       placeholder: "0.4.0"
     validations:
       required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Steam Deck
+        - Steam Machine
+        - Another Linux system
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:

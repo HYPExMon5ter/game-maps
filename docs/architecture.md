@@ -293,7 +293,7 @@ a Unity that's built differently there, and tested in those games. Two of seven 
 Linux version, and both also have a Windows version that runs in Proton. The launcher helps
 switch instead.
 
-What has been tested and what hasn't is in [Linux and Steam Deck](linux.md).
+What has been tested and what hasn't is in [the Linux guide](linux.md#what-has-been-tested).
 
 ## Playing together
 

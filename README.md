@@ -9,7 +9,7 @@ other players, and teleport. Press a key and it's there.**
 
 [![Latest release](https://img.shields.io/github/v/release/HYPExMon5ter/game-maps?label=download&color=ffd166)](https://github.com/HYPExMon5ter/game-maps/releases/latest)
 [![CI](https://github.com/HYPExMon5ter/game-maps/actions/workflows/ci.yml/badge.svg)](https://github.com/HYPExMon5ter/game-maps/actions/workflows/ci.yml)
-![Windows 10/11 and Linux](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Linux-0078d4)
+![Windows 10/11, and Linux as a beta](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Linux%20(beta)-0078d4)
 [![License: GPL-3.0](https://img.shields.io/github/license/HYPExMon5ter/game-maps)](LICENSE)
 
 <a href="https://youtu.be/pidK20TMtgQ"><img src="docs/images/showcase.png" alt="Watch the showcase on YouTube: the Game Maps overlay in Sons of the Forest" width="900"></a>
@@ -97,6 +97,10 @@ other players, and teleport. Press a key and it's there.**
 - **Recovers on its own**: if a connection or window fails it retries, and the map
   keeps working without live features. If something still goes wrong, one button saves a
   report for [an issue](https://github.com/HYPExMon5ter/game-maps/issues/new/choose).
+- **Use it with a controller**, or with your fingers on a touch screen: hold both sticks in
+  to open the map. Text and controls are larger on a television.
+- **Steam Deck, Steam Machine and Linux** as a [beta](#steam-deck-steam-machine-and-linux-beta),
+  for games that run through Proton.
 - **No mod loader and no game files changed.** Works whether you host or join.
 - **Always current.** The app and its maps update themselves.
 
@@ -184,7 +188,8 @@ More games can be added; see [Adding a game](docs/development.md#adding-a-game).
 
 ## Install
 
-Game Maps runs on Windows 10 and 11, and on [Linux and the Steam Deck](#linux-and-steam-deck).
+Game Maps runs on Windows 10 and 11, and as a beta on the
+[Steam Deck, the Steam Machine and Linux](#steam-deck-steam-machine-and-linux-beta).
 
 ### Windows
 
@@ -198,41 +203,39 @@ That's it. Game Maps downloads a game's map the first time you need it and keeps
 the app and your maps up to date. To run it from source instead, see
 [Development](docs/development.md#run-the-app).
 
-### Linux and Steam Deck
+### Steam Deck, Steam Machine and Linux (beta)
 
-> Linux support is new. It has been tested in Proton with a stand-in for a game, not yet with
-> the games themselves or on a Steam Deck. [Tell us](https://github.com/HYPExMon5ter/game-maps/issues/new/choose)
-> how it goes.
+> This is a beta. It has been tested in Proton with a stand-in for a game, not yet with the
+> games themselves or on a real Steam Deck or Steam Machine.
+> [Tell us](https://github.com/HYPExMon5ter/game-maps/issues/new/choose) how it goes.
 
-You need SteamOS 3.6, Ubuntu 24.04 or another system at least as new (glibc 2.39), and the
-game has to run through Proton. Valheim and Stranded Deep also have Linux versions, which
+**On a Steam Deck or Steam Machine** (SteamOS 3.6 or newer):
+
+1. Press the **STEAM** button, then choose **Power → Switch to Desktop**.
+2. Download **`Game.Maps_x.y.z_amd64.AppImage`** from the
+   [latest release](https://github.com/HYPExMon5ter/game-maps/releases/latest) and put it in a
+   folder where it can stay, such as `Applications` in your home folder.
+3. Right-click it, then **Properties → Permissions**, and make it executable.
+4. Start it and choose your settings.
+5. Click the arrow next to a game, copy the line under **Game mode**, and paste it into the
+   launch options in the game's **Properties** in Steam. Do this for each game:
+
+   ```
+   ~/.local/share/com.gamemaps.overlay/with-game & %command%
+   ```
+6. Choose **Return to Gaming Mode** on the desktop and start the game. **Hold both sticks in**
+   for a moment to open the map.
+
+The [guide](docs/linux.md) has every step in detail, how to use the map with the controller,
+the touchscreen and a television, how to update and remove it, and help.
+
+**On another Linux PC** you need Ubuntu 24.04 or something at least as new (glibc 2.39). Do
+steps 2 to 4, then start the game and press **M**.
+
+The game has to run through Proton. Valheim and Stranded Deep also have Linux versions, which
 Game Maps can't connect to. Here's
 [how to switch](docs/linux.md#switching-valheim-or-stranded-deep-to-proton) and keep your
 saves.
-
-1. Download **`Game.Maps_x.y.z_amd64.AppImage`** from the
-   [latest release](https://github.com/HYPExMon5ter/game-maps/releases/latest). On a Steam
-   Deck, do this in Desktop mode.
-2. Put it in a folder where it can stay, such as `Applications` in your home folder. It
-   updates itself and keeps its name, so you can also rename it to `GameMaps.AppImage`.
-3. Make it executable: right-click it, then **Properties → Permissions**, or run
-   `chmod +x GameMaps.AppImage`.
-4. Start it once and choose your settings.
-
-**In Desktop mode** and on other desktops, use it as described below.
-
-**In Game mode**, let Steam start it together with the game. In the Game Maps window, open the
-game's entry and copy the line under **Game mode**. Then paste it into the launch options in
-the game's **Properties** in Steam:
-
-```
-~/.local/share/com.gamemaps.overlay/with-game & %command%
-```
-
-To open the map, hold both sticks in for a moment. See [Controller](#controller) for the
-rest.
-
-[Linux and Steam Deck](docs/linux.md) has what works differently there, and help.
 
 ## Quick start
 
@@ -493,7 +496,8 @@ game starts.
 - **Maps** update on their own. A map that's open on screen switches over when you
   close it.
 - **The app** installs new versions on its own as soon as no game is running. If you
-  turn off *Install updates automatically*, it asks first instead.
+  turn off *Install updates automatically*, it asks first instead. While Linux is a beta, a
+  version can come out for Windows alone. Linux then stays on the one before.
 
 To check right now, use **Check for updates** under Settings → General. The arrow on a
 game in the Game Maps window shows its map's state, and a button to download it if it

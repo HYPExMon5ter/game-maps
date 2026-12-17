@@ -188,6 +188,11 @@ near you. This hasn't been tried with a second player yet.
 While Game Maps is connected, **M** opens this map and not the game's. The game's own map
 works as usual when Game Maps isn't running.
 
+**On a Steam Deck, Steam Machine or Linux**, Steam may have installed the game's Linux version,
+which Game Maps can't connect to. First
+[switch to the Windows one](../linux.md#switching-valheim-or-stranded-deep-to-proton), then
+[add Game Maps to the game](../linux.md#add-it-to-a-game).
+
 ---
 
 Technical notes for this game are in [docs/games/valheim.md](../games/valheim.md).
