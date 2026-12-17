@@ -1,5 +1,6 @@
 // What the made-up game is like, from the page's address or `window.fixture({ … })`.
 
+import type { UpdateState } from '../lib/backend'
 import type { SavedSettings } from '../settings/model'
 import type { OverlayMode, Palette, WorldKind } from '../lib/protocol'
 
@@ -19,6 +20,13 @@ export interface Options {
   clock: string | null
   palette: Palette | null
   mode: OverlayMode
+  /** How far the app is with the game. `waiting`: it isn't running. */
+  link: 'connected' | 'connecting' | 'ready' | 'error' | 'waiting'
+  /** The games' maps: all there, or each in another state. */
+  packs: 'here' | 'mixed'
+  update: UpdateState['state']
+  /** What's in the way of the game, with commas between: `needs_admin`, `map_outdated`… */
+  checks: string[]
   /** Nobody moves. */
   still: boolean
   /** Saved UI settings (see `settings/model`). */
@@ -47,6 +55,10 @@ export function readOptions(search: string): Options {
     clock: q.get('clock') ?? '12:00',
     palette: palette(q.get('palette')),
     mode,
+    link: one(q.get('link'), ['connected', 'connecting', 'ready', 'error', 'waiting'], 'connected'),
+    packs: one(q.get('packs'), ['here', 'mixed'], 'here'),
+    update: one(q.get('update'), ['available', 'downloading', 'installing', 'checking', 'error', 'disabled'], 'up_to_date'),
+    checks: q.get('checks')?.split(',') ?? [],
     still: q.has('still'),
     settings: {
       onboarding: { welcomed: true, fogTip: true, star: true },

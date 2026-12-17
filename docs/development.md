@@ -55,6 +55,9 @@ another checkout's `games` folder if this one has none. What the address can say
 | `requests` | How many of them ask you something |
 | `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |
 | `mode` | `open`, `pinned` (what's drawn over the game) or `hidden` |
+| `link` | `connected`, `connecting`, `ready`, `error` or `waiting` (no game is running) |
+| `packs`, `update` | `mixed` for maps in every state of download; `available`, `downloading` or `error` for an update of the app |
+| `checks` | What's in the way of the game, such as `needs_admin,map_outdated` |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
 | `still` | Nobody moves, for screenshots |
 
@@ -197,7 +200,7 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
   versions before 0.11. A map without models is drawn from it.
 
 Pins and cave layouts come from an in-game export. Start a **new** game (so nothing
-has been picked up yet), open **Settings → Advanced → Export world data** (about 30 seconds; it scans every cave), then:
+has been picked up yet), open **Settings → App → For developers → Export world data** (about 30 seconds; it scans every cave), then:
 
 ```sh
 python -I tools/pins/sotf.py --out games/sons-of-the-forest "%LOCALAPPDATA%/com.gamemaps.overlay/exports/<export>.json"
@@ -247,7 +250,7 @@ dotnet run -c Release --project tools/mapgen/grounded2-extract -- --game "D:/Ste
 pass it for a map you publish: without it the park is blurred close up.
 
 Most pins come from an in-game export: start a **new** game, wait for the first scene to
-end, then **Settings → Advanced → Export world data** (a couple of seconds with a release
+end, then **Settings → App → For developers → Export world data** (a couple of seconds with a release
 build of the agent), and:
 
 ```sh
