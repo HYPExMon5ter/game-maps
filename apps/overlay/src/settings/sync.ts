@@ -87,7 +87,8 @@ export async function startSettings(): Promise<() => void> {
     } catch (e) {
       logUiError(`could not load the language: ${String(e)}`)
     }
-    if (self !== 'launcher') return
+    // The one window that's always there.
+    if (self !== 'overlay') return
     void backend.setNativeText({
       launcher: t('Open Game Maps'), map: t('Open map'), quit: t('Quit Game Maps'),
       update: t('Update available'), now: t('Update now'), later: t('Later'),

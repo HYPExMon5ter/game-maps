@@ -185,6 +185,10 @@ export const backend = {
   connectGame: () => invoke<void>('connect_game'),
   disconnectGame: () => invoke<void>('disconnect_game'),
   launchGame: (gameId: string) => invoke<void>('launch_game', { gameId }),
+  /** Linux: what starts Game Maps with a game, for the game's launch options in Steam. */
+  launchOption: () => invoke<string | null>('launch_option'),
+  /** Shows the game's properties in Steam. */
+  openSteamProperties: (gameId: string) => invoke<void>('open_steam_properties', { gameId }),
   setupChecks: () => invoke<SetupChecks>('get_setup_checks'),
   mapPacks: () => invoke<PackStatus[]>('get_map_packs'),
   installMapPack: (gameId: string) => invoke<void>('install_map_pack', { gameId }),

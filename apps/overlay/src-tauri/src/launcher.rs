@@ -3,19 +3,31 @@
 
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
+use crate::platform;
+
 pub const WINDOW_LABEL: &str = "launcher";
 
 pub fn show(app: &AppHandle) {
-    let Some(win) = app.get_webview_window(WINDOW_LABEL) else { return };
-    let _ = win.unminimize();
-    let _ = win.show();
-    let _ = win.set_focus();
+    let window = match app.get_webview_window(WINDOW_LABEL) {
+        Some(window) => Ok(window),
+        None => crate::create_window(app, WINDOW_LABEL),
+    };
+    match window {
+        Ok(window) => {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        Err(e) => log::error!("cannot open the launcher: {e}"),
+    }
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         // The app keeps watching for games from the tray.
-        api.prevent_close();
-        let _ = window.hide();
+        if platform::KEEPS_LAUNCHER {
+            api.prevent_close();
+            let _ = window.hide();
+        }
     }
 }

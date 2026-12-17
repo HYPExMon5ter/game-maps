@@ -20,6 +20,9 @@ pub const GAME_SEES_OTHER_WINDOWS: bool = false;
 /// Whether to stay out of a game whose files can't be found. Here, a game can be running
 /// where the app can't look.
 pub const MUST_SEE_GAME_FILES: bool = true;
+/// Whether the launcher's page stays loaded while its window is closed. Here each page has a
+/// process of its own, with memory a Steam Deck's game can use.
+pub const KEEPS_LAUNCHER: bool = false;
 
 /// How far the app's background work stands back for the game, of 19.
 const BACKGROUND_NICENESS: i32 = 5;

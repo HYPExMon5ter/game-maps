@@ -470,6 +470,7 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     let autolaunch = app.autolaunch();
     let result = if enabled { autolaunch.enable() } else { autolaunch.disable() };
     result.map_err(|e| e.to_string())?;
+    platform::remember_location(&app);
     Ok(autolaunch.is_enabled().unwrap_or(enabled))
 }
 
@@ -492,7 +493,25 @@ fn launch_game(app: AppHandle, registry: State<'_, Registry>, game_id: String) -
     let game = registry.0.iter().find(|g| g.id == game_id).ok_or("unknown game")?;
     let app_id = game.steam_app_id.ok_or("this game can't be started from Game Maps")?;
     mappacks::request(&app, &game_id);
-    platform::open_url(&app, &format!("steam://rungameid/{app_id}")).map_err(|_| "Could not start Steam. Is it installed?".to_string())
+    open_steam(&app, &format!("rungameid/{app_id}"))
+}
+
+/// Shows the game's properties in Steam: its launch options and compatibility are there.
+#[tauri::command]
+fn open_steam_properties(app: AppHandle, registry: State<'_, Registry>, game_id: String) -> Result<(), String> {
+    let game = registry.0.iter().find(|g| g.id == game_id).ok_or("unknown game")?;
+    let app_id = game.steam_app_id.ok_or("unknown game")?;
+    open_steam(&app, &format!("gameproperties/{app_id}"))
+}
+
+fn open_steam(app: &AppHandle, what: &str) -> Result<(), String> {
+    platform::open_url(app, &format!("steam://{what}")).map_err(|_| "Could not start Steam. Is it installed?".to_string())
+}
+
+/// The launch option that starts the app with a game, where that's needed.
+#[tauri::command]
+fn launch_option(app: AppHandle) -> Option<String> {
+    platform::launch_option(&app)
 }
 
 /// Asked every couple of seconds while a game runs, and it reads files: not on the main thread.
@@ -711,12 +730,21 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Creates the window `label` as tauri.conf.json describes it.
+pub(crate) fn create_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
+    let config = app.config().app.windows.iter().find(|w| w.label == label).ok_or(tauri::Error::WindowNotFound)?;
+    let window = tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    recovery::watch_webview(&window);
+    Ok(window)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     recovery::log_panics();
     platform::before_start();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            platform::started_again(app, &args);
             if !args.iter().any(|a| a == BACKGROUND_ARG) {
                 launcher::show(app);
             }
@@ -786,21 +814,20 @@ pub fn run() {
             // A cached webview can invoke commands before setup runs. Both windows
             // use create=false so even the first request sees the restored stores,
             // settings, game registry and native menu items.
-            for config in handle.config().app.windows.iter().filter(|w| !w.create) {
-                let window = tauri::WebviewWindowBuilder::from_config(&handle, config)?.build()?;
-                recovery::watch_webview(&window);
-                if window.label() == overlay::WINDOW_LABEL {
-                    platform::prepare_overlay(&window);
-                }
+            platform::prepare_overlay(&create_window(&handle, overlay::WINDOW_LABEL)?);
+            if platform::KEEPS_LAUNCHER {
+                create_window(&handle, launcher::WINDOW_LABEL)?;
             }
 
             watcher::start(handle.clone());
             mappacks::start_background(handle.clone());
             updates::start_background(handle.clone());
-            platform::quit_with_game(&handle);
+            platform::remember_location(&handle);
+            let args: Vec<String> = std::env::args().collect();
+            platform::quit_with_game(&handle, &args);
 
             map_window::restore(&handle);
-            if !std::env::args().any(|a| a == BACKGROUND_ARG) {
+            if !args.iter().any(|a| a == BACKGROUND_ARG) {
                 launcher::show(&handle);
             }
             Ok(())
@@ -860,6 +887,8 @@ pub fn run() {
             connect_game,
             disconnect_game,
             launch_game,
+            launch_option,
+            open_steam_properties,
             get_setup_checks,
             get_map_packs,
             install_map_pack,

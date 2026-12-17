@@ -2,7 +2,7 @@
 // details on demand), updates, and the settings. The map itself is the overlay.
 
 import { getVersion } from '@tauri-apps/api/app'
-import { AlertTriangle, ArrowLeft, ChevronDown, Download, Loader2, Map as MapIcon, Pin, PinOff, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Copy, Download, ExternalLink, Loader2, Map as MapIcon, Pin, PinOff, Play, Plug, Search, Settings, SlidersHorizontal, Unplug, X, Zap } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events, type GameEntry, type PackStatus, type SetupChecks, type UpdateState } from '../lib/backend'
@@ -299,6 +299,7 @@ function GameRow({
   const checks = view.running || allChecks?.linux_build === game.id ? allChecks : null
   const map = pack && packView(pack, game.worldMaps)
   const detailsId = `game-${game.id}-options`
+  const openProperties = () => onAction(() => backend.openSteamProperties(game.id))
 
   // A click anywhere on the card that isn't on a control opens or closes the options.
   // Keyboard and screen reader users get the same through the arrow button.
@@ -364,7 +365,10 @@ function GameRow({
         <div className="px-3.5 pb-2.5">
           {checks.linux_build && (
             <Warning>
-              {t("This is the Linux version of {{game}}, and Game Maps can only connect to the Windows one. In Steam, open the game's Properties, then Compatibility, and choose a Proton version.", { game: game.name })}
+              {t("This is the Linux version of {{game}}, and Game Maps can only connect to the Windows one. To switch, open the game's properties in Steam, then Compatibility, and choose a Proton version. The two versions keep their saves in different places, so check first that yours are in Steam Cloud or backed up.", { game: game.name })}
+              <Button className="mt-1.5 flex" onClick={openProperties}>
+                <ExternalLink className="size-3.5" /> {t('Open its properties in Steam')}
+              </Button>
             </Warning>
           )}
           {checks.no_compositor && (
@@ -407,6 +411,7 @@ function GameRow({
               </>
             )}
           </div>
+          {ON_LINUX && game.steamAppId !== null && <GameMode onOpenProperties={openProperties} onAction={onAction} />}
           <div>
             <Button onClick={onSettings}>
               <SlidersHorizontal className="size-3.5" /> {t('Settings for {{game}}', { game: game.name })}
@@ -418,12 +423,43 @@ function GameRow({
   )
 }
 
+/** Linux: the launch option that starts Game Maps with a game in Steam's Game mode. */
+function GameMode({ onOpenProperties, onAction }: { onOpenProperties: () => void; onAction: (a: () => Promise<unknown>) => void }) {
+  const [option, setOption] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    backend.launchOption().then(setOption, () => {})
+  }, [])
+  if (!option) return null
+  const copy = async () => {
+    await navigator.clipboard.writeText(option)
+    setCopied(true)
+  }
+  return (
+    <div>
+      <SectionLabel>{t('Game mode on Steam Deck and Steam Machine')}</SectionLabel>
+      <p className="text-[12.5px] text-ink-dim">
+        {t("Game mode shows one program at a time, so Game Maps has to start with the game. Paste this line into the game's launch options in Steam. If there's something there already, put the line in front of it and keep %command% only once.")}
+      </p>
+      <code className="mt-1.5 block cursor-text select-all break-all rounded-lg bg-black/40 px-2.5 py-1.5 font-mono text-[12px]">{option}</code>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        <Button onClick={() => onAction(copy)}>
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? t('Copied') : t('Copy')}
+        </Button>
+        <Button onClick={onOpenProperties}>
+          <ExternalLink className="size-3.5" /> {t('Open its properties in Steam')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function Warning({ children }: { children: ReactNode }) {
   return (
-    <p className="mt-1.5 flex gap-2 rounded-lg bg-amber-300/12 px-3 py-2 text-[12.5px] text-amber-200">
+    <div className="mt-1.5 flex gap-2 rounded-lg bg-amber-300/12 px-3 py-2 text-[12.5px] text-amber-200">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-      <span>{children}</span>
-    </p>
+      <div>{children}</div>
+    </div>
   )
 }
 

@@ -26,11 +26,26 @@ pub const GAME_SEES_OTHER_WINDOWS: bool = true;
 /// that won't say where it is can't be loaded into either.
 pub const MUST_SEE_GAME_FILES: bool = false;
 
+/// Whether the launcher's page stays loaded while its window is closed, to open at once.
+pub const KEEPS_LAUNCHER: bool = true;
+
 /// Called first thing, before the app starts. Nothing to do here.
 pub fn before_start() {}
 
+/// Keeps what starts the app pointing at it. The installer sees to that here.
+pub fn remember_location(_app: &AppHandle) {}
+
+/// What goes into a game's launch options in Steam, to start the app with it. Not needed
+/// here: games don't keep other programs from running.
+pub fn launch_option(_app: &AppHandle) -> Option<String> {
+    None
+}
+
 /// Quits the app when the game it was started with does. Steam doesn't start it here.
-pub fn quit_with_game(_app: &AppHandle) {}
+pub fn quit_with_game(_app: &AppHandle, _args: &[String]) {}
+
+/// The app was started once more while it runs.
+pub fn started_again(_app: &AppHandle, _args: &[String]) {}
 
 /// The player's home folder, as it's written in paths.
 pub fn home() -> String {
