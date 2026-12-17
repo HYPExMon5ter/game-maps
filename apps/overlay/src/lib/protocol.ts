@@ -252,7 +252,7 @@ export interface Creature {
   position: Vec3
 }
 
-export type HotkeyAction = 'toggle_map' | 'zoom_in' | 'zoom_out' | 'teleport_back' | 'quick_mark' | 'nearest_unfound' | 'accept_request' | 'dismiss_request'
+export type HotkeyAction = 'toggle_map' | 'zoom_in' | 'zoom_out' | 'teleport_back' | 'quick_mark' | 'nearest_unfound' | 'accept_request' | 'dismiss_request' | 'bring_everyone'
 
 export interface Hotkey {
   action: HotkeyAction

@@ -27,7 +27,9 @@ import { useTrail } from './state/trail'
 import { loadWorldView, useWorldTracking } from './state/useWorlds'
 import { useGamePins, useGameWaypoint, useWorldExtras, useWorldMaps } from './state/worldMaps'
 import { useFog } from './state/fog'
-import { selectAllPins, selectInShownWorld, selectViewLayer, useStore } from './state/store'
+import { selectAllPins, selectCanTeleport, selectInShownWorld, selectViewLayer, useStore } from './state/store'
+import { movePeople } from './lib/party/party'
+import { selectPeople } from './lib/party/people'
 import type { Hotkey } from './lib/protocol'
 import { HUD_MARGIN, hudSize } from './lib/hudLayout'
 import { unlisten } from './lib/unlisten'
@@ -280,6 +282,15 @@ function useCompanionAlerts() {
   }, [])
 }
 
+/** Brings everyone who can be brought to the player. Whether there was anybody. */
+function bringEveryone(): boolean {
+  const s = useStore.getState()
+  if (!useSettings.getState().ui.teleport || !selectCanTeleport(s)) return false
+  const ids = selectPeople(s).filter((p) => p.kind === 'player' && p.way).map((p) => p.id)
+  if (ids.length) movePeople(ids, null)
+  return ids.length > 0
+}
+
 /** Keys for what the map does itself while the game has focus. */
 function useActionKeys() {
   useEffect(() => {
@@ -293,6 +304,7 @@ function useActionKeys() {
       } else if (action === 'accept_request' && !acceptLatestRequest()) {
         announce(t('No requests to accept'), 'failed')
       } else if (action === 'dismiss_request') dismissLatestRequest()
+      else if (action === 'bring_everyone' && !bringEveryone()) announce(t('Nobody to bring'), 'failed')
     })
     return () => unlisten(keys)
   }, [])
@@ -516,6 +528,13 @@ function useOverlayKeys(closes: boolean) {
       if (closes && hotkey && matchesHotkey(e, hotkey)) {
         e.preventDefault()
         void backend.closeOverlay()
+        return
+      }
+      // The game doesn't see keys while the map has the focus.
+      const bring = useSettings.getState().app?.action_keys.bring_everyone
+      if (bring && matchesHotkey(e, bring)) {
+        e.preventDefault()
+        if (!bringEveryone()) useStore.getState().notify(t('Nobody to bring'))
         return
       }
       const steps = zoomKeySteps(e)

@@ -37,7 +37,7 @@ const appSettings: AppSettings = {
   map_hotkeys: {},
   zoom_keys: { zoom_in: [key('zoom_in', 0x6b), key('zoom_in', 0xbb)], zoom_out: [key('zoom_out', 0x6d), key('zoom_out', 0xbd)] },
   back_key: key('teleport_back', 0x74),
-  action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78) },
+  action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78), bring_everyone: key('bring_everyone', 0x79) },
   controller_opens_map: true,
   auto_update: true,
   map_window: null,
