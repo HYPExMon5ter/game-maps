@@ -72,8 +72,9 @@ export function SyncRequests() {
   const requests = useSyncStore((s) => s.requests)
   if (requests.length === 0) return null
   return (
-    // On a small screen at most half the height: the card above needs room too.
-    <div className="scroll-thin flex flex-col gap-2 touch:pointer-events-auto touch:max-h-1/2 touch:shrink-0 touch:overflow-y-auto touch:rounded-2xl">
+    // On a small screen these give way to the card above, down to one of them: the rest is
+    // still there to scroll to.
+    <div data-area="requests" className="scroll-thin flex flex-col gap-2 large:pointer-events-auto large:min-h-[104px] large:shrink-[6] large:overflow-y-auto large:rounded-2xl">
       {requests.map((r) => (
         <Request key={r.id} request={r} />
       ))}
@@ -81,7 +82,7 @@ export function SyncRequests() {
   )
 }
 
-const NOTICE = 'glass flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-[13px] touch:text-[16px] leading-snug'
+const NOTICE = 'glass flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-[13px] touch:text-[16px] tv:text-[16px] leading-snug'
 
 /** A request over the game: there the keys answer it, one at a time. */
 function RequestNotice({ request, next }: { request: SyncRequest; next: boolean }) {
@@ -119,7 +120,7 @@ export function SyncNotices() {
   const notices = useSyncStore((s) => s.notices)
   if (!hasSyncNotice({ requests, notices })) return null
   return (
-    <div className="pointer-events-none absolute left-1/2 top-12 flex max-w-[90%] touch:w-max touch:max-w-[45%] -translate-x-1/2 flex-col items-center gap-2">
+    <div className="pointer-events-none absolute left-1/2 top-12 flex max-w-[90%] large:w-max large:max-w-[45%] -translate-x-1/2 flex-col items-center gap-2">
       {requests.map((r) => (
         <RequestNotice key={r.id} request={r} next={r === keyRequest(requests)} />
       ))}
