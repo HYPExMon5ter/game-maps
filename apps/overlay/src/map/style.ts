@@ -4,6 +4,7 @@ import type { FeatureCollection } from 'geojson'
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, StyleSpecification } from 'maplibre-gl'
 import { tileUrl, type GameDefinition, type GameMap, type Pin } from '../lib/game'
 import { mapBounds, mapZoom } from '../lib/projection'
+import { MOVE_COLORS } from '../lib/route'
 
 /** Style layer with the underground imagery (see `GameMap.layerTiles`). */
 export const CAVES_LAYER = 'caves'
@@ -77,6 +78,16 @@ export function pinLabelZoom(map: GameMap) {
 // MapLibre rasterizes the system font stack locally. This covers Cyrillic and
 // Chinese offline, including player-supplied labels outside the chosen language.
 const FONT = ['Segoe UI Semibold', 'Microsoft YaHei UI', 'sans-serif']
+/** Around every name on the map: it's read against the ground, whatever the interface's colours. */
+const LABEL_HALO = 'rgba(8,14,11,0.85)'
+
+/** The route and what it leads to. */
+const ROUTE_COLOR = MOVE_COLORS.walk
+const IS_ROUTE: ExpressionSpecification = ['==', ['get', 'walkable'], true]
+const ROUTE_EDGES = [
+  { id: 'track-edge', color: 'rgba(40,4,24,0.6)', width: 7.5 },
+  { id: 'track-rim', color: '#ffffff', width: 5.5 },
+]
 
 /** How pins are drawn; user settings (see `Settings.pinSize` / `declutter`). */
 export interface PinDisplay {
@@ -398,24 +409,34 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         type: 'line',
         source: 'trail',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#7dd3fc', 'line-width': 2, 'line-opacity': 0.55 },
+        paint: { 'line-color': '#9ad0ff', 'line-width': 2.5, 'line-opacity': 0.7 },
       },
+      // The route: white with a dark edge around its colour, so it stands out on any ground.
+      ...ROUTE_EDGES.map(({ id, color, width }) => ({
+        id,
+        type: 'line' as const,
+        source: 'track',
+        filter: IS_ROUTE,
+        layout: { 'line-cap': 'round' as const, 'line-join': 'round' as const },
+        paint: { 'line-color': color, 'line-width': width },
+      })),
       {
         id: 'track-line',
         type: 'line',
         source: 'track',
-        filter: ['==', ['get', 'walkable'], true],
+        filter: IS_ROUTE,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         // Colored by how each stretch is travelled (`MOVE_COLORS`).
-        paint: { 'line-color': ['coalesce', ['get', 'color'], '#ffe08a'], 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 },
+        paint: { 'line-color': ['coalesce', ['get', 'color'], ROUTE_COLOR], 'line-width': 3 },
       },
       {
-        // The rest of the way where there's no walking route: a straight, faint line.
+        // The rest of the way where there's no walking route: a straight, dotted line.
         id: 'track-rest',
         type: 'line',
         source: 'track',
         filter: ['==', ['get', 'walkable'], false],
         layout: { 'line-cap': 'round' },
-        paint: { 'line-color': '#ffe08a', 'line-width': 2, 'line-dasharray': [0.1, 2.2], 'line-opacity': 0.55 },
+        paint: { 'line-color': ROUTE_COLOR, 'line-width': 3, 'line-dasharray': [0.1, 2.2] },
       },
       {
         // Biome names. Above the lines: 3D terrain is drawn once for every run of imagery,
@@ -470,7 +491,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           'symbol-z-order': 'source',
           'text-field': nameField(map, true, DEFAULT_PIN_DISPLAY.declutter),
           'text-font': FONT,
-          'text-size': 12,
+          'text-size': 13,
           'text-offset': [0, 1.5],
           'text-anchor': 'top',
           'text-optional': true,
@@ -479,8 +500,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           // Pins on the other layer (underground vs. surface) stay visible but faded.
           'icon-opacity': ['*', ['case', IS_FOUND, 0.4, 1], ['case', ['get', 'otherLayer'], 0.4, 1]],
           'text-color': '#ffffff',
-          'text-halo-color': 'rgba(0,0,0,0.75)',
-          'text-halo-width': 1.4,
+          'text-halo-color': LABEL_HALO,
+          'text-halo-width': 1.6,
           'text-opacity': ['case', IS_FOUND, 0.5, 1],
         },
       },
@@ -553,7 +574,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           'text-anchor': 'bottom',
           'text-allow-overlap': false,
         },
-        paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.8)', 'text-halo-width': 1.4, 'text-opacity': ['get', 'fade'] },
+        paint: { 'text-color': '#ffffff', 'text-halo-color': LABEL_HALO, 'text-halo-width': 1.6, 'text-opacity': ['get', 'fade'] },
       },
       {
         // Live markers from the game's own GPS (placed locators, moved vehicles, …).
@@ -575,7 +596,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           'text-anchor': 'top',
           'text-optional': true,
         },
-        paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.75)', 'text-halo-width': 1.4 },
+        paint: { 'text-color': '#ffffff', 'text-halo-color': LABEL_HALO, 'text-halo-width': 1.6 },
       },
       {
         // What's tracked, ringed (a spot picked on the map has no pin of its own).
@@ -583,7 +604,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         type: 'circle',
         source: 'track',
         filter: ['all', ['==', ['geometry-type'], 'Point'], ['!', ['get', 'pin']]],
-        paint: { 'circle-radius': 13.5, 'circle-color': 'rgba(255,224,138,0.18)', 'circle-stroke-color': '#ffe08a', 'circle-stroke-width': 2 },
+        paint: { 'circle-radius': 13.5, 'circle-color': 'rgba(227,15,118,0.2)', 'circle-stroke-color': ROUTE_COLOR, 'circle-stroke-width': 3 },
       },
       ...focusLayers(map, 'focus-markers'),
       ...focusLayers(map, 'selected-pin'),
@@ -597,7 +618,7 @@ function focusLayers(map: GameMap, id: 'focus-markers' | 'selected-pin'): StyleS
   const live = id === 'focus-markers'
   const source = live ? 'markers' : 'selected-pin'
   const onlyFocus = live ? { filter: ['==', ['get', 'focus'], true] as ExpressionSpecification } : {}
-  const accent: ExpressionSpecification = ['case', ['get', 'tracked'], '#ffda76', ['boolean', ['get', 'objective'], false], '#78f2e1', '#ffffff']
+  const accent = (tracked: string): ExpressionSpecification => ['case', ['get', 'tracked'], tracked, ['boolean', ['get', 'objective'], false], '#78f2e1', '#ffffff']
   return [
     {
       id: id + '-ring',
@@ -606,10 +627,10 @@ function focusLayers(map: GameMap, id: 'focus-markers' | 'selected-pin'): StyleS
       ...onlyFocus,
       paint: {
         'circle-radius': focusScale(map, DEFAULT_PIN_DISPLAY, true),
-        'circle-color': accent,
-        'circle-opacity': 0.15,
-        'circle-stroke-color': accent,
-        'circle-stroke-width': 2,
+        'circle-color': accent(ROUTE_COLOR),
+        'circle-opacity': 0.2,
+        'circle-stroke-color': accent(ROUTE_COLOR),
+        'circle-stroke-width': 3,
       },
     },
     {
@@ -632,7 +653,7 @@ function focusLayers(map: GameMap, id: 'focus-markers' | 'selected-pin'): StyleS
         'text-allow-overlap': false,
         'symbol-sort-key': ['case', ['get', 'tracked'], 2, 1],
       },
-      paint: { 'text-color': accent, 'text-halo-color': '#10161f', 'text-halo-width': 2 },
+      paint: { 'text-color': accent('#ffffff'), 'text-halo-color': LABEL_HALO, 'text-halo-width': 2 },
     },
   ]
 }

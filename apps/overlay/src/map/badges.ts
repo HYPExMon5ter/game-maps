@@ -8,6 +8,8 @@ import { luminance } from '../lib/theme/colors'
 const SIZE = 44 // logical px; drawn at 2x for crisp HiDPI rendering
 const RATIO = 2
 const PX = SIZE * RATIO
+/** Pixels a side of a badge's picture. */
+export const BADGE_PIXELS = PX
 
 // Every badge is drawn on the same two canvases, so nothing may wait between the first
 // line drawn on them and reading the badge back.
@@ -44,7 +46,7 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 
 /** Glyph color with enough contrast against the badge color. */
 export function glyphColor(background: string): string {
-  return (luminance(background) ?? 0) > 0.45 ? '#1d232a' : '#ffffff'
+  return (luminance(background) ?? 0) > 0.36 ? '#0c1411' : '#ffffff'
 }
 
 /** Draws a white-on-transparent glyph image recolored to `color`. */
@@ -131,8 +133,14 @@ function traceBadge(ctx: CanvasRenderingContext2D, px: number, r: number, shape:
   ctx.closePath()
 }
 
-/** Behind what has colours of its own. */
+/** Inside the game's own waypoint. */
 const DARK = '#16202d'
+/** Behind an item's picture, which has colours of its own. */
+const PAPER = '#f7f9f4'
+/** Around every badge, against any ground. */
+const EDGE = 'rgba(8,14,11,0.82)'
+/** How round the corners of a badge are, as a share of its size. */
+const ROUNDED = 0.26
 
 /** Renders a badge. */
 export async function renderBadge(gameId: string, color: string, iconRef: string, shape: BadgeShape = 'circle'): Promise<ImageData> {
@@ -147,45 +155,51 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
     else drawSymbol(ctx, img, 0, 0, px, style === 'tinted' ? color : '#ffffff')
     return ctx.getImageData(0, 0, px, px)
   }
-  // The diamond's points need the room.
-  const r = (shape === 'circle' ? px / 2 - 3 * RATIO : px / 2 - 5 * RATIO)
-
-  /** The badge's colour is its ring: what's in it has its own. */
-  const ringed = !!img && (style === 'item' || style === 'picture')
-  ctx.shadowColor = 'rgba(0,0,0,0.55)'
-  ctx.shadowBlur = 4 * RATIO
-  ctx.shadowOffsetY = 1 * RATIO
-  ctx.fillStyle = ringed ? DARK : color
-  ctx.lineJoin = 'round'
-  traceBadge(ctx, px, r, shape)
-  ctx.fill()
-  ctx.shadowColor = 'transparent'
-  const outline = () => {
-    ctx.lineWidth = (ringed ? 2.6 : 2) * RATIO
-    ctx.strokeStyle = ringed ? color : 'rgba(255,255,255,0.9)'
-    traceBadge(ctx, px, r, shape)
+  /** The category's colour is the ring of an item, which has colours of its own. */
+  const ringed = !!img && style === 'item'
+  // What's drawn around it needs the room, and the diamond's points a little more.
+  const r = px / 2 - (shape === 'circle' ? 3.5 : 5) * RATIO
+  const corner = shape === 'circle' ? 0 : r * ROUNDED
+  const path = () => traceBadge(ctx, px, r - corner / 2, shape)
+  const stroke = (width: number, strokeStyle: string) => {
+    ctx.lineWidth = corner + width * RATIO
+    ctx.strokeStyle = strokeStyle
+    path()
     ctx.stroke()
   }
-  if (style !== 'picture') outline()
-
-  if (img) {
-    ctx.save()
-    traceBadge(ctx, px, style === 'picture' ? r : r - 1.5 * RATIO, shape)
-    ctx.clip()
-    // A diamond's slanted sides would cut the corners off a bigger item.
-    const inset = style === 'picture' ? 0 : r * (style === 'item' ? (shape === 'diamond' ? 0.3 : 0.12) : 0.4)
-    const box = (r - inset) * 2
-    // Keep aspect ratio: a picture covers the badge, the rest stays inside the box.
-    const scale = Math[style === 'picture' ? 'max' : 'min'](box / img.width, box / img.height)
-    const w = img.width * scale
-    const h = img.height * scale
-    if (ringed) ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
-    else drawTinted(ctx, img, (px - w) / 2, (px - h) / 2, w, h, glyphColor(color))
-    ctx.restore()
-  } else {
+  ctx.lineJoin = 'round'
+  stroke(5, EDGE)
+  stroke(ringed ? 3 : 2.6, ringed ? color : '#ffffff')
+  ctx.fillStyle = ringed ? PAPER : color
+  if (corner) stroke(0, ctx.fillStyle)
+  path()
+  ctx.fill()
+  if (!img) {
     drawPinGlyph(ctx, px, glyphColor(color))
+    return ctx.getImageData(0, 0, px, px)
   }
-  if (style === 'picture') outline()
+
+  const picture = style === 'picture'
+  ctx.save()
+  path()
+  ctx.clip()
+  // A diamond's slanted sides would cut the corners off a bigger item.
+  const inset = picture ? 0 : r * (ringed ? (shape === 'diamond' ? 0.3 : 0.12) : 0.36)
+  const box = (r - inset) * 2
+  // Keep aspect ratio: a picture covers the badge, the rest stays inside the box.
+  const scale = Math[picture ? 'max' : 'min'](box / img.width, box / img.height)
+  const w = img.width * scale
+  const h = img.height * scale
+  if (picture || ringed) ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
+  else drawTinted(ctx, img, (px - w) / 2, (px - h) / 2, w, h, glyphColor(color))
+  ctx.restore()
+  // Its colour goes around a picture once more, over the picture's own edge.
+  if (picture) {
+    ctx.lineWidth = 1.6 * RATIO
+    ctx.strokeStyle = color
+    path()
+    ctx.stroke()
+  }
   return ctx.getImageData(0, 0, px, px)
 }
 

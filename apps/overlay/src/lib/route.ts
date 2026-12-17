@@ -128,7 +128,7 @@ export function trackPath(from: Vec3, to: Vec3, route: PathInfo | null, unitsPer
 
 /** The route line's color for each way of going: water blue, ropes and ziplines orange. */
 export const MOVE_COLORS: Record<RouteMove, string> = {
-  walk: '#ffe08a',
+  walk: '#e30f76',
   swim: '#7cc8ff',
   dive: '#4f8dff',
   rope: '#ff9d4d',
