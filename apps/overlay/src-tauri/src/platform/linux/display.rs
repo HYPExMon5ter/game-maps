@@ -19,6 +19,8 @@ x11rb::atom_manager! {
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
         _NET_SUPPORTED,
+        _NET_SUPPORTING_WM_CHECK,
+        _NET_WM_NAME,
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
         WM_PROTOCOLS,
@@ -75,6 +77,22 @@ impl Display {
     /// The window that's in front, as far as the desktop knows.
     pub fn active_window(&self) -> Option<Window> {
         self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW).first().copied()
+    }
+
+    /// Makes a window belong to another one, which it then stays above, or to none. Done when
+    /// this returns, so it counts for what's asked on another connection next.
+    pub fn set_parent(&self, window: Window, parent: Window) {
+        if let Ok(request) = self.connection.change_property32(PropMode::REPLACE, window, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[parent]) {
+            let _ = request.check();
+        }
+    }
+
+    /// Whether the window manager is the one in wlroots, as on Sway: it takes the keyboard
+    /// back from any window it doesn't look after.
+    pub fn is_wlroots(&self) -> bool {
+        let manager = self.numbers(self.root, self.atoms._NET_SUPPORTING_WM_CHECK).first().copied();
+        let name = manager.and_then(|window| self.connection.get_property(false, window, self.atoms._NET_WM_NAME, AtomEnum::ANY, 0, 64).ok()?.reply().ok());
+        name.is_some_and(|name| name.value == b"wlroots wm")
     }
 
     /// Says which window is in front. That's for the window manager to say, except about a

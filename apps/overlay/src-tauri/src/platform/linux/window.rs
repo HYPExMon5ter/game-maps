@@ -5,6 +5,7 @@
 //! a game in front it's an ordinary fullscreen window, which desktops know how to give the
 //! keyboard.
 
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -20,6 +21,7 @@ use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask,
 use super::display::{display, Display};
 use super::kwin;
 use super::process::uptime;
+use super::startup::environment_for_others;
 use crate::lock;
 use crate::platform::Rect;
 
@@ -257,25 +259,77 @@ pub fn hud_must_cover_game() -> bool {
     display().is_some_and(|display| display.gamescope.is_some())
 }
 
+/// What kind of window the overlay is while it's on screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// One the window manager leaves alone.
+    OverGame,
+    /// One the window manager looks after, as a dialog of the game's window.
+    OfGame(Window),
+    Fullscreen,
+}
+
+impl Kind {
+    fn needed(display: &Display, over_game: bool) -> Self {
+        if display.gamescope.is_some() {
+            return Self::OverGame;
+        }
+        if !over_game {
+            return Self::Fullscreen;
+        }
+        if !MAP_HAS_INPUT.load(Ordering::Relaxed) {
+            return Self::OverGame;
+        }
+        // Two that give the keyboard only to windows they look after: KWin while the game is
+        // on Wayland, and wlroots. There the game would stop being fullscreen if the map was.
+        match (*lock(&FOLLOWED)).and_then(GameWindow::find) {
+            Some(GameWindow::Wayland(_)) => Self::Fullscreen,
+            Some(GameWindow::X(game)) if display.is_wlroots() => Self::OfGame(game),
+            _ => Self::OverGame,
+        }
+    }
+}
+
+/// While there's a fullscreen window, Sway gives no new one the keyboard, unless it has a rule
+/// for it. It lasts until Sway's settings are loaded again, and asking twice does no harm.
+fn ask_sway_for_keyboard() {
+    if std::env::var_os("SWAYSOCK").is_none() {
+        return;
+    }
+    let mut swaymsg = Command::new("swaymsg");
+    swaymsg.env_clear().envs(environment_for_others()).arg("--quiet").arg(format!("for_window [pid={}] focus", std::process::id()));
+    match swaymsg.status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => log::warn!("Sway won't give the map the keyboard: {status}"),
+        Err(e) => log::warn!("can't ask Sway to give the map the keyboard: {e}"),
+    }
+}
+
 /// `over_game`: the game is in front, so the overlay goes over it. Otherwise it's a window
 /// like any other.
 pub fn show_overlay(win: &WebviewWindow, over_game: bool) {
     on_window(win, move |window| {
         let Some(surface) = window.window() else { return };
-        // On Wayland, KWin gives the keyboard only to windows it looks after.
-        let needs_manager = MAP_HAS_INPUT.load(Ordering::Relaxed) && (*lock(&FOLLOWED)).is_some_and(|pid| matches!(GameWindow::find(pid), Some(GameWindow::Wayland(_))));
-        let over_game = (over_game && !needs_manager) || display().is_some_and(|d| d.gamescope.is_some());
-        if window.is_visible() && OVER_GAME.load(Ordering::Relaxed) != over_game {
+        let Some((display, id)) = display().zip(x_id(window)) else { return };
+        let kind = Kind::needed(display, over_game);
+        let unmanaged = kind == Kind::OverGame;
+        if window.is_visible() && OVER_GAME.load(Ordering::Relaxed) != unmanaged {
             window.hide();
         }
         if !window.is_visible() {
             // Read when the window is put on screen, not while it's there.
-            surface.set_override_redirect(over_game);
-            OVER_GAME.store(over_game, Ordering::Relaxed);
-            if over_game {
-                window.unfullscreen();
-            } else {
+            surface.set_override_redirect(unmanaged);
+            OVER_GAME.store(unmanaged, Ordering::Relaxed);
+            if kind == Kind::Fullscreen {
                 window.fullscreen();
+            } else {
+                window.unfullscreen();
+            }
+            if let Kind::OfGame(game) = kind {
+                display.set_parent(id, game);
+                ask_sway_for_keyboard();
+            } else {
+                display.set_parent(id, x11rb::NONE);
             }
             tell_gamescope(window, true);
             window.show_all();
