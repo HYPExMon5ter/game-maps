@@ -244,13 +244,16 @@ export function FullMap() {
                   <Surface3DControls data={data3d} />
                 </div>
               )}
-              <div className="absolute inset-x-0 bottom-[112px] flex flex-col items-center gap-2 px-4 [&>*]:max-w-[min(100%,480px)]">
-                <SyncRequests />
-                <Toast />
+              {/* Over the people: requests and notices, then what the controller does. */}
+              <div className="absolute inset-x-0 bottom-[112px] flex flex-col items-center gap-2 px-4">
+                <div className="flex w-full flex-col items-center gap-2 empty:hidden [&>*]:max-w-[min(100%,480px)]">
+                  <SyncRequests />
+                  <Toast />
+                </div>
+                <ControllerHints turns={mode3d !== null} />
               </div>
               <PlacingPill />
               <Tray room={room} />
-              <ControllerHints turns={mode3d !== null} />
               <MissingMap />
               <Download3D />
               <FogTip />
