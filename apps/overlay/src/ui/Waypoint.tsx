@@ -60,13 +60,13 @@ export function Waypoint() {
         labelClassName="max-w-[220px] px-2.5 text-center text-[12px] touch:text-[15px] tv:text-[16px]"
         icon={
           <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
-            <path d="M13 33 C13 33 2 19 2 12 A11 11 0 0 1 24 12 C24 19 13 33 13 33 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" />
+            <path d="M13 33 C13 33 2 19 2 12 A11 11 0 0 1 24 12 C24 19 13 33 13 33 Z" fill="var(--color-route)" stroke="#fff" strokeWidth="2" />
             <circle cx="13" cy="12" r="4" fill="#fff" />
           </svg>
         }
         arrow={
           <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
-            <path d="M15 2 L26 26 L15 20 L4 26 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M15 2 L26 26 L15 20 L4 26 Z" fill="var(--color-route)" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
           </svg>
         }
       />
@@ -151,7 +151,7 @@ function Crumbs({ crumbs, ground, camera, unitsPerMeter }: { crumbs: Crumb[]; gr
             key={c.key}
             className="crumb"
             points={screen.map((p) => `${p!.x.toFixed(1)},${p!.y.toFixed(1)}`).join(' ')}
-            fill="var(--color-accent)"
+            fill="var(--color-route)"
             stroke="#fff"
             strokeOpacity={0.85}
             strokeWidth={1.5}

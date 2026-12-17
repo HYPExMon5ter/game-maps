@@ -1,21 +1,105 @@
 @import 'tailwindcss';
 
-@theme {
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  --color-panel: rgb(14 18 22 / 0.88);
-  --color-panel-solid: #0e1216;
-  --color-panel-raised: rgb(255 255 255 / 0.06);
-  --color-line: rgb(255 255 255 / 0.09);
-  --color-ink: #e8edf2;
-  --color-ink-dim: rgb(232 237 242 / 0.62);
-  /* Hints and counts, in small text: no fainter, or they can't be read over a bright game. */
-  --color-ink-faint: rgb(232 237 242 / 0.5);
-  --color-accent: #9d4edd;
-  --color-accent-ink: #ffffff;
-  /* Connected and live-feature indicators. */
-  --color-live: #4ade80;
-  --color-danger: #f87171;
+/* Commissioner (SIL Open Font License, `fonts/OFL.txt`). Chinese falls back to the system's. */
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./fonts/commissioner-latin-full-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./fonts/commissioner-latin-ext-full-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./fonts/commissioner-cyrillic-full-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* The dark colours. The light ones are below, and `lib/theme` puts a game's own over either
+   as inline variables on `<html>`. It also has both sets, to check their contrast: change
+   them together (`lib/theme/colors.ts`). */
+@theme static {
+  --font-sans: Commissioner, 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans SC', 'Noto Sans CJK SC', system-ui, sans-serif;
+  /* Titles and the names of places: the same letters with a flared cut. */
+  --font-display: var(--font-sans);
+  --font-display--font-variation-settings: 'FLAR' 100, 'VOLM' 100;
+
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-name: 15px;
+  --text-title: 17px;
+  --text-heading: 22px;
+
+  --radius-control: 9px;
+  --radius-field: 10px;
+  --radius-popover: 14px;
+  --radius-card: 16px;
+  --radius-panel: 20px;
+
+  /* The paper everything is on. */
+  --color-panel: #18211e;
+  --color-panel-solid: var(--color-panel);
+  /* Sunk into it: buttons, tracks, a row under the mouse. `well-strong` is one step further. */
+  --color-well: #0f1614;
+  --color-well-strong: #26322d;
+  --color-panel-raised: var(--color-well);
+  /* On top of it: the chosen part of a row, a key. */
+  --color-raised: #25312c;
+  --color-line: rgb(238 243 236 / 0.13);
+  --color-line-strong: rgb(238 243 236 / 0.36);
+  --color-ink: #eef3ec;
+  --color-ink-dim: #a9b8af;
+  --color-ink-faint: var(--color-ink-dim);
+  /* The main action, and what's switched on. */
+  --color-accent: #eef3ec;
+  --color-accent-strong: #d3ddd4;
+  --color-accent-ink: #16231d;
+  /* The way to somewhere, and the place it leads to. */
+  --color-route: #e30f76;
+  --color-route-ink: #ff77b3;
+  --color-route-wash: #471a30;
+  --color-you: #1f86ff;
+  /* Connected, found, arrived. */
+  --color-live: #7fd69b;
+  --color-live-wash: #1d3a29;
+  --color-danger: #ff7d68;
+  --color-danger-wash: #4a211b;
+  --color-focus: #7ab6ff;
+  --color-shade: rgb(0 0 0 / 0.5);
+  /* Around things that lie on the map or over the game, whatever is behind them. */
+  --color-edge: rgb(8 14 11 / 0.82);
+
+  --shadow-surface: 0 0 0 1px var(--color-line), 0 10px 30px var(--color-shade);
+}
+
+html[data-theme='light'] {
+  --color-panel: #f5f7f2;
+  --color-well: #e7ebe3;
+  --color-well-strong: #dbe1d7;
+  --color-raised: #ffffff;
+  --color-line: rgb(22 35 29 / 0.13);
+  --color-line-strong: rgb(22 35 29 / 0.34);
+  --color-ink: #16231d;
+  --color-ink-dim: #4f5e56;
+  --color-accent: #16231d;
+  --color-accent-strong: #2a3b33;
+  --color-accent-ink: #f5f7f2;
+  --color-route-ink: #c20a63;
+  --color-route-wash: #fde3ef;
+  --color-live: #1c733e;
+  --color-live-wash: #d9efdf;
+  --color-danger: #c22c17;
+  --color-danger-wash: #fbe2dc;
+  --color-focus: #0a63d8;
+  --color-shade: rgb(10 18 14 / 0.28);
 }
 
 /* Where the interface is made for fingers (see `lib/touch.ts`). */
@@ -38,11 +122,11 @@
 /* From across the room, small and faint text is the first to go. With the page's and the
    interface's scale, 13 px here are 24 on a 1080p television: the size Steam asks of games. */
 html[data-tv] {
-  --color-ink-dim: rgb(232 237 242 / 0.78);
-  --color-ink-faint: rgb(232 237 242 / 0.66);
+  /* Important: a game's own colours are inline. */
+  --color-ink-dim: color-mix(in srgb, var(--color-ink) 82%, var(--color-panel)) !important;
 }
 
-html[data-tv] :is([class*='text-[9'], [class*='text-[10'], [class*='text-[11'], [class*='text-[12'], .text-xs):not([class*='tv:text-']) {
+html[data-tv] :is([class*='text-[9'],[class*='text-[10'], [class*='text-[11'], [class*='text-[12'], .text-xs):not([class*='tv:text-']) {
   font-size: 13px;
 }
 
@@ -71,6 +155,7 @@ body,
   overflow: hidden;
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-weight: 450;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -86,23 +171,17 @@ body.launcher #root {
   overflow-y: auto;
 }
 
+/* A piece of paper: panels, cards, popovers (`Surface` in ui/surfaces.tsx). Opaque, so it reads
+   over any game and costs nothing to draw. */
 .glass {
   background: var(--color-panel);
-  backdrop-filter: blur(14px) saturate(1.2);
-  border: 1px solid var(--color-line);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.08),
-    0 18px 50px rgb(0 0 0 / 0.45);
-}
-
-/* Over the game the window is transparent: there's nothing behind to blur, only the cost. */
-.hud .glass {
-  backdrop-filter: none;
+  color: var(--color-ink);
+  box-shadow: var(--shadow-surface);
 }
 
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 .scroll-thin::-webkit-scrollbar {
@@ -116,27 +195,28 @@ body.launcher #root {
 
 .scroll-thin::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.16);
+  background: var(--color-line-strong);
 }
 
 .scroll-thin::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.3);
+  background: var(--color-ink-dim);
 }
 
 /* Keyboard focus ring for controls that don't style their own border. */
 button:focus-visible,
 [role='button']:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--color-accent);
+select:focus-visible,
+input[type='range']:focus-visible {
+  outline: 2.5px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 /* With a controller, focus is the cursor: it has to stand out from across the room, also on
    controls that mark their own. */
 html[data-controller] :is(button, a, input, select, textarea, summary, [role='button']):focus {
-  outline: 3px solid #fff;
+  outline: 3px solid var(--color-focus);
   outline-offset: 1px;
-  box-shadow: 0 0 0 6px var(--color-accent);
+  box-shadow: 0 0 0 6px var(--color-panel);
   scroll-margin: 12px;
 }
 
@@ -146,37 +226,31 @@ html[data-controller] * {
   cursor: none !important;
 }
 
-/* Crisp custom range sliders matching the dark glass theme. */
+/* Range sliders. `--fill` is how far along it is (set by `Slider` in ui/controls.tsx). */
 input[type='range'] {
   -webkit-appearance: none;
   appearance: none;
-  height: 18px;
+  height: 24px;
+  border-radius: 8px;
   background: transparent;
   cursor: pointer;
 }
 
 input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 5px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.16);
+  background: linear-gradient(to right, var(--color-ink) var(--fill, 0%), var(--color-well-strong) var(--fill, 0%));
 }
 
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  margin-top: -5px;
-  width: 14px;
-  height: 14px;
+  margin-top: -7.5px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
-  background: var(--color-accent);
-  border: 2px solid rgb(255 255 255 / 0.85);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.55);
-  transition: transform 100ms ease, filter 100ms ease;
-}
-
-input[type='range']:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
-  filter: brightness(1.12);
+  background: var(--color-panel);
+  border: 5px solid var(--color-ink);
 }
 
 /* Thumbs a finger can hold. */
@@ -189,9 +263,10 @@ html[data-touch] input[type='range']::-webkit-slider-runnable-track {
 }
 
 html[data-touch] input[type='range']::-webkit-slider-thumb {
-  margin-top: -10px;
-  width: 26px;
-  height: 26px;
+  margin-top: -11px;
+  width: 28px;
+  height: 28px;
+  border-width: 7px;
 }
 
 /* Subtle entrance for popovers, cards and modals (skipped under prefers-reduced-motion). */
@@ -349,11 +424,12 @@ input[type='search']::-webkit-search-cancel-button {
   display: none;
 }
 
-/* WebKitGTK paints lists in the system's light colours, under the app's light text. */
+/* WebKitGTK paints lists in the system's light colours, whatever the app's are. The arrow's
+   grey shows on light and dark paper. */
 html[data-linux] select {
   appearance: none;
   padding-right: 28px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e8edf2' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8a83' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-position: right 8px center;
   background-repeat: no-repeat;
   background-size: 14px;

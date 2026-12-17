@@ -113,12 +113,12 @@ export function Compass({ compact = false, interactive = true, active = true }: 
 
   return (
     <div className={`glass flex items-center gap-3 rounded-2xl ${compact ? 'p-2 pr-3' : 'p-3 pr-4'}`}>
-      <div className="relative grid shrink-0 place-items-center rounded-full border border-white/15 bg-white/5" style={{ width: dial, height: dial }}>
+      <div className="relative grid shrink-0 place-items-center rounded-full border border-line bg-well" style={{ width: dial, height: dial }}>
         {nearby ? (
-          <span className="size-1/2 rounded-full bg-accent shadow-[0_0_18px_var(--color-accent)]" />
+          <span className="size-1/2 rounded-full bg-route" />
         ) : points ? (
           <svg ref={arrowRef} viewBox="0 0 40 40" className="size-[78%] transition-transform duration-150" aria-hidden="true">
-            <path d="M20 3 L31 33 L20 26 L9 33 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M20 3 L31 33 L20 26 L9 33 Z" fill="var(--color-route)" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
         ) : (
           <span className="text-[10px] text-ink-faint">…</span>

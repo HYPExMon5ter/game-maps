@@ -93,7 +93,7 @@ function HudPanel({ tracking, active }: { tracking: boolean; active: boolean }) 
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-[22px] shadow-xl ring-2 ring-white/20">
           <MapView variant="mini" />
           {!hasLocation && (
-            <div className="absolute inset-0 grid place-items-center bg-black/45 text-[12px] text-ink-dim">{t('Waiting for location…')}</div>
+            <div className="absolute inset-0 grid place-items-center bg-black/55 text-[12px] text-white">{t('Waiting for location…')}</div>
           )}
           <WindArrow active={active} />
           {hud.clock && environment && (
