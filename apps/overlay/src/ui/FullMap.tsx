@@ -18,7 +18,7 @@ import { useUiScale, useWindowSize } from '../lib/uiScale'
 import { findMover } from '../lib/movers'
 import { MapView, type MapContextMenuEvent } from '../map/MapView'
 import { Cave3DView } from '../map/Cave3DView'
-import { use3DMode, useMap3D, useView3D } from '../state/view3d'
+import { use3DMode, use3DUpdateToast, useMap3D, useView3D } from '../state/view3d'
 import { Cave3DControls } from './Cave3DControls'
 import { Surface3DControls } from './Surface3DControls'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
@@ -410,6 +410,7 @@ export function FullMap() {
   }
   const mode3d = use3DMode()
   const data3d = useMap3D()
+  use3DUpdateToast(shown && mode3d !== null)
   // The same menu as on the map, from a pin in a list.
   const openPinMenu = (pin: Pin, e: ReactMouseEvent) => {
     e.preventDefault()

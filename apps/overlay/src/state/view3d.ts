@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
+import { t } from '../i18n'
 import type { PackStatus } from '../lib/backend'
 import { areaContains, load3d, undergroundAreas, type Map3D } from '../lib/map3d'
 import type { LocalPlayer, Vec3 } from '../lib/protocol'
@@ -131,6 +132,20 @@ export function use3DMode(): 'surface' | 'caves' | null {
   if (underground) return 'caves'
   if (layer === 'caves') return data.meshes.length ? 'caves' : null
   return layer === 'surface' && data.terrain ? 'surface' : null
+}
+
+/** Says so once when a game's 3D map is another than the last one looked at: an update comes by
+ * itself, and is easily taken for the same map. `shown`: whether it's being looked at. */
+export function use3DUpdateToast(shown: boolean) {
+  const gameId = useStore((s) => s.game?.id)
+  const installed = useInstalledExtra(gameId, EXTRA_3D)
+  useEffect(() => {
+    if (!shown || !gameId || !installed) return
+    const key = `game-maps:seen-3d:${gameId}`
+    const seen = localStorage.getItem(key)
+    localStorage.setItem(key, installed)
+    if (seen && seen !== installed) useStore.getState().notify(t('The 3D map was updated'))
+  }, [shown, gameId, installed])
 }
 
 /** The optional part of a map pack that holds its 3D data. */
