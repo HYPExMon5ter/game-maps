@@ -7,6 +7,7 @@ import type { Map as MlMap } from 'maplibre-gl'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
+import { pinById } from '../lib/lookup'
 import { mapEdges, onMapEdges } from '../lib/mapEdges'
 import { eachMover } from '../lib/movers'
 import { canWalk, goTo } from '../lib/party/orders'
@@ -294,7 +295,7 @@ function openFace(key: string, tick: boolean, map: MlMap, projection: Projection
 function pinPoint(id: string, at: (position: Vec3) => { x: number; y: number }) {
   const { gamePins, user, friendPins } = useStore.getState()
   for (const pins of [user.customPins, friendPins, gamePins]) {
-    const pin = pins.find((p) => p.id === id)
+    const pin = pinById(pins, id)
     if (pin) return [at(pin.position)]
   }
   return []

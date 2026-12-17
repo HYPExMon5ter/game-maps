@@ -2,11 +2,11 @@ import { activeLocale, t, useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { BiomeTools } from './BiomeTools'
 import { MapPinPlus, Navigation } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { customPinAtPlayer, flyToPin, openGameMarker, teleportToLive } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
 import { useController } from '../lib/controller'
-import { LAYER_LABELS, type Pin } from '../lib/game'
+import { LAYER_LABELS, type Category, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
 import { isPeerOnly, personLabel, searchPeople, usePeople } from '../lib/party/people'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
@@ -68,6 +68,59 @@ function Highlight({ text, query }: { text: string; query: string }) {
     </>
   )
 }
+
+/** A pin found by a search. Of up to 200: going over them with the mouse redraws only two. */
+const ResultRow = memo(function ResultRow({
+  ref,
+  pin,
+  index,
+  active,
+  query,
+  gameId,
+  category,
+  found,
+  distance,
+  onHover,
+  onOpen,
+}: {
+  ref?: Ref<HTMLButtonElement>
+  pin: Pin
+  index: number
+  active: boolean
+  query: string
+  gameId: string
+  category: Category | undefined
+  found: boolean
+  distance: string | null
+  onHover: (index: number) => void
+  onOpen: (pin: Pin) => void
+}) {
+  return (
+    <li>
+      <button
+        ref={ref}
+        type="button"
+        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors ${
+          active ? 'bg-well-strong ring-1 ring-line-strong' : 'hover:bg-well'
+        }`}
+        onMouseEnter={() => onHover(index)}
+        onClick={() => onOpen(pin)}
+      >
+        <CategoryIcon gameId={gameId} category={category} icon={pin.icon} color={pin.color} />
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-body ${found ? 'text-ink-dim line-through' : ''}`}>
+            <Highlight text={pinName(pin)} query={query} />
+          </span>
+          <span className="block truncate text-small text-ink-dim">
+            {t(category?.name ?? pin.category)}
+            {pin.layer && pin.layer !== 'surface' ? ` · ${t(LAYER_LABELS[pin.layer])}` : ''}
+          </span>
+        </span>
+        {distance !== null && <span className="text-small tabular-nums text-ink-dim">{distance}</span>}
+      </button>
+    </li>
+  )
+})
 
 /** Players whose name matches a search, with the one thing to do with each. */
 function PeopleMatches({ query }: { query: string }) {
@@ -141,13 +194,18 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
   })
   const gameCategories = game?.categories
   const revision = useLanguage()
-  const search = useMemo(() => {
+  // Searched apart from the fog, which changes with every pin clicked and as the player explores.
+  const matches = useMemo(() => {
     if (!searchPins || !gameCategories || !searched.trim()) return null
-    const matches: Pin[] = []
+    const out: Pin[] = []
     for (const id of searchPins(gamePins, ownPins, gameCategories, searched, revision)) {
       const p = pinById(pins, id)
-      if (p) matches.push(p)
+      if (p) out.push(p)
     }
+    return out
+  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins])
+  const search = useMemo(() => {
+    if (!matches) return null
     const shown = hiddenByFog ? matches.filter((p) => !hiddenByFog(p)) : matches
     return {
       all: shown,
@@ -155,7 +213,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
       total: shown.length,
       unexplored: matches.length - shown.length,
     }
-  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins, hiddenByFog])
+  }, [matches, hiddenByFog])
   const results = search?.results ?? null
   const rawActive = activeState.query === query ? activeState.index : 0
   const clampedActive = results && results.length > 0 ? Math.min(rawActive, results.length - 1) : 0
@@ -165,14 +223,18 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
   }, [clampedActive])
 
   const categories = useMemo(() => new Map(game?.categories.map((c) => [c.id, c]) ?? []), [game?.categories])
+  const open = useCallback(
+    (pin: Pin) => {
+      selectPin(pin.id)
+      flyToPin(pin)
+    },
+    [selectPin],
+  )
+  const hover = useCallback((index: number) => setActiveState({ query, index }), [query])
 
   if (!game) return null
   const found = foundSet(userFound)
 
-  const open = (pin: Pin) => {
-    selectPin(pin.id)
-    flyToPin(pin)
-  }
   /** The result nearest to the player, tracked and opened. */
   const trackNearest = () => {
     const here = useStore.getState().snapshot?.local?.position
@@ -254,33 +316,23 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
             <ul>
               <GameMarkerRows query={searched} empty={results.length === 0 && !search?.unexplored} />
               {results.map((pin, idx) => {
-                const cat = categories.get(pin.category)
                 const dist = local && map ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
                 const isActive = idx === clampedActive
                 return (
-                  <li key={pin.id}>
-                    <button
-                      ref={isActive ? activeItemRef : undefined}
-                      type="button"
-                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors ${
-                        isActive ? 'bg-well-strong ring-1 ring-line-strong' : 'hover:bg-well'
-                      }`}
-                      onMouseEnter={() => setActiveState({ query, index: idx })}
-                      onClick={() => open(pin)}
-                    >
-                      <CategoryIcon gameId={game.id} category={cat} icon={pin.icon} color={pin.color} />
-                      <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-body ${found.has(pin.id) ? 'text-ink-dim line-through' : ''}`}>
-                          <Highlight text={pinName(pin)} query={query} />
-                        </span>
-                        <span className="block truncate text-small text-ink-dim">
-                          {t(cat?.name ?? pin.category)}
-                          {pin.layer && pin.layer !== 'surface' ? ` · ${t(LAYER_LABELS[pin.layer])}` : ''}
-                        </span>
-                      </span>
-                      {dist !== null && <span className="text-small tabular-nums text-ink-dim">{formatDistance(dist, units)}</span>}
-                    </button>
-                  </li>
+                  <ResultRow
+                    key={pin.id}
+                    ref={isActive ? activeItemRef : undefined}
+                    pin={pin}
+                    index={idx}
+                    active={isActive}
+                    query={query}
+                    gameId={game.id}
+                    category={categories.get(pin.category)}
+                    found={found.has(pin.id)}
+                    distance={dist !== null ? formatDistance(dist, units) : null}
+                    onHover={hover}
+                    onOpen={open}
+                  />
                 )
               })}
               {!!search?.unexplored && <UnexploredNote count={search.unexplored} />}
