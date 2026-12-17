@@ -227,8 +227,8 @@ and set its launch options to this, with the folder you chose:
 "/home/deck/Applications/GameMaps.AppImage" --with-game %command%
 ```
 
-To open the map with a button, edit the game's controller layout in Steam and give a button,
-such as one on the back, the **M** key.
+To open the map, hold both sticks in for a moment. See [Controller](#controller) for the
+rest.
 
 [Linux and Steam Deck](docs/linux.md) has what works differently there, and help.
 
@@ -301,6 +301,28 @@ starting Game Maps again brings the window back.
 While Game Maps is connected, the game doesn't see the map key, so only this map
 opens (the in-game map works as usual when Game Maps isn't running). The zoom keys and
 the F6 to F8 keys can be changed or turned off in **Settings**.
+
+### Controller
+
+Hold both sticks in for a moment to open the map while playing, on Windows and Linux. While
+it's open, the controller moves the map and not your character. The bottom of the map shows
+what each button does.
+
+| Action | Button |
+|---|---|
+| Open / close the map | Hold both sticks in. **B** also goes back, and closes the map from there |
+| Move and zoom the map | Left stick, **LT** and **RT** |
+| Turn and tilt in 3D | Right stick |
+| Go to the next pin | D-pad |
+| Open the pin in the middle | **A** |
+| Track, teleport, mark found, add a pin | **X**, also for a pin in a list |
+| Search | **Y** |
+| Go to the sidebar, the top bar or another panel | **LB** and **RB** |
+| Go to where you are | **View** |
+| Settings | **Menu** |
+
+This needs Game Maps to be connected to the game. You can turn off opening it with the sticks
+under **Settings → Keys**, for games that use both at once.
 
 ### Zoom and 3D
 

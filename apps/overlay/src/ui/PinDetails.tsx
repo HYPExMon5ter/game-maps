@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { findPin, flyToPin, teleportToPin } from '../lib/actions'
 import { formatDistance, type Units } from '../lib/compass'
 import { depthText } from '../lib/depth'
+import { useControllerFocus } from '../lib/focusNav'
 import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { groundDistance, type Projection } from '../lib/projection'
@@ -179,6 +180,8 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
+  const card = useRef<HTMLDivElement>(null)
+  useControllerFocus(card, id)
 
   const pin = id ? findPin(id) : undefined
   const category = pin && game ? game.categories.find((c) => c.id === pin.category) : undefined
@@ -200,7 +203,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
   }
 
   return (
-    <div className="glass surface-in scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
+    <div ref={card} data-area="card" className="glass surface-in scroll-thin pointer-events-auto min-h-0 w-[340px] max-w-full overflow-y-auto rounded-2xl p-4">
       <div className="flex items-start gap-3">
         <CategoryIcon gameId={game.id} category={category} icon={pin.icon} color={pin.color} size={36} />
         <div className="min-w-0 flex-1">
@@ -231,7 +234,7 @@ export function PinDetails({ onEdit }: { onEdit: (pin: Pin) => void }) {
       {category?.placeInfo && live && <PlaceDetails key={`place:${pin.id}`} position={pin.position} />}
       <PinExtras key={pin.id} pinId={pin.id} />
       {pin.resourceRow && <SurveyPreference gameId={game.id} />}
-      <ButtonGrid className="mt-4">
+      <ButtonGrid data-first className="mt-4">
         <Button tone={isTracked ? 'primary' : 'default'} onClick={() => setTracked(isTracked ? null : { kind: 'pin', id: pin.id })}>
           <Navigation className="size-4" /> {isTracked ? t('Tracking') : t('Track')}
         </Button>

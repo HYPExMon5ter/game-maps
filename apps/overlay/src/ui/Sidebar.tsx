@@ -5,6 +5,7 @@ import { MapPinPlus, Search, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { customPinAtPlayer, flyToPin, openGameMarker } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
+import { useController } from '../lib/controller'
 import { iconStyle, iconUrl, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
 import { glyphColor } from '../map/badges'
@@ -139,6 +140,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
   const [activeState, setActiveState] = useState<{ query: string; index: number }>({ query: '', index: 0 })
   const activeItemRef = useRef<HTMLButtonElement>(null)
   const touch = useTouch()
+  const controller = useController((s) => s.inUse)
 
   const friendPins = useStore((s) => s.friendPins)
   const pins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
@@ -200,7 +202,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
             spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t(touch ? 'Search {{count}} locations…' : 'Search {{count}} locations…  ( / )', { count: pins.length.toLocaleString(activeLocale()) })}
+            placeholder={t(touch || controller ? 'Search {{count}} locations…' : 'Search {{count}} locations…  ( / )', { count: pins.length.toLocaleString(activeLocale()) })}
             className="w-full rounded-xl border border-line bg-black/30 py-2 pl-9 pr-8 touch:pr-11 text-[13px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
             onKeyDown={(e) => {
               e.stopPropagation()

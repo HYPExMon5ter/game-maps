@@ -18,6 +18,20 @@ use std::path::PathBuf;
 /// Physical screen rect (x, y, width, height).
 pub type Rect = (i32, i32, i32, i32);
 
+/// What the player looks at, which decides how large things have to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenKind {
+    /// A monitor on a desk, or a laptop.
+    Desktop,
+    /// Steam's Game mode on the screen of a handheld.
+    #[cfg_attr(windows, allow(dead_code))]
+    Handheld,
+    /// Steam's Game mode on anything else: a television, most of the time.
+    #[cfg_attr(windows, allow(dead_code))]
+    Tv,
+}
+
 /// What happened while [`Events::wait`] waited. Nothing, if only the time ran out.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Happened {

@@ -415,6 +415,19 @@ fn set_zoom_keys(app: AppHandle, link: State<'_, Arc<AgentLink>>, registry: Stat
     Ok(saved)
 }
 
+/// Sets whether holding both of a controller's sticks down opens the map.
+#[tauri::command]
+fn set_controller_opens_map(app: AppHandle, link: State<'_, Arc<AgentLink>>, enabled: bool) -> Result<AppSettings, String> {
+    let saved = settings::update(&app, |s| s.controller_opens_map = enabled)?;
+    link.share_controller(&app);
+    Ok(saved)
+}
+
+#[tauri::command]
+fn screen_kind() -> platform::ScreenKind {
+    platform::screen_kind()
+}
+
 #[tauri::command]
 fn set_auto_update(app: AppHandle, enabled: bool) -> Result<AppSettings, String> {
     settings::update(&app, |s| s.auto_update = enabled)
@@ -852,6 +865,8 @@ pub fn run() {
             set_all_hook_modes,
             set_map_hotkey,
             set_zoom_keys,
+            set_controller_opens_map,
+            screen_kind,
             set_auto_update,
             set_analytics,
             count_feature,

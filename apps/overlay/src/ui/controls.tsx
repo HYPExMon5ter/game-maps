@@ -2,7 +2,7 @@
 
 import { t } from '../i18n'
 import { X } from 'lucide-react'
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
 
 export function IconButton({
   label,
@@ -96,8 +96,8 @@ export function ConfirmButton({
 }
 
 /** Buttons two to a row that fill the width; an odd one out takes the whole last row. */
-export function ButtonGrid({ className = '', children }: { className?: string; children: ReactNode }) {
-  return <div className={`grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-2 ${className}`}>{children}</div>
+export function ButtonGrid({ className = '', ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={`grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-2 ${className}`} {...rest} />
 }
 
 export function Slider({

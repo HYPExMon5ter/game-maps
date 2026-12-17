@@ -13,6 +13,7 @@ import { startAgentLogBuffer } from './lib/agentLogs'
 import { backend, events } from './lib/backend'
 import { logUiError } from './lib/errors'
 import { loadGame } from './lib/game'
+import { openSearch } from './lib/focusNav'
 import { matchesHotkey } from './lib/keys'
 import { steppedZoom } from './lib/zoom'
 import { fitMapHandle, mapHandle, view3dHandle } from './map/handle'
@@ -38,6 +39,7 @@ import { errorText, selectGameTerms, t, useLanguage } from './i18n'
 import { startSettings } from './settings/sync'
 import { IS_MAP_WINDOW } from './lib/view'
 import { ErrorBoundary } from './ui/ErrorBoundary'
+import { useControllerInput } from './ui/useControllerInput'
 
 /** A new map pack arrived while the full map was open. */
 let reloadWhenClosed = false
@@ -494,14 +496,7 @@ function useOverlayKeys(closes: boolean) {
       if (target.closest('input, textarea, select, [contenteditable], dialog[open]')) return
       if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
         e.preventDefault()
-        // If the sidebar was collapsed, open it before focusing search.
-        const search = document.getElementById('pin-search')
-        if (search) {
-          search.focus()
-        } else {
-          window.dispatchEvent(new Event('gm:toggle-sidebar'))
-          requestAnimationFrame(() => document.getElementById('pin-search')?.focus())
-        }
+        openSearch((field) => field.focus())
         return
       }
       if (e.key === 'Escape') {
@@ -704,5 +699,6 @@ function OverlayBackground() {
   useWorldExtras()
   useTrackedCount()
   useOverlayKeys(true)
+  useControllerInput()
   return null
 }

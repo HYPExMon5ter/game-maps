@@ -85,7 +85,8 @@ export function MapZoomControls({ inCaves3d }: { inCaves3d: boolean }) {
   const btn =
     'grid size-8 touch:size-11 cursor-pointer place-items-center text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink active:scale-[0.95]'
   return (
-    <div className="glass pointer-events-auto flex flex-col overflow-hidden rounded-xl" role="group" aria-label={t('Map zoom')}>
+    // A controller zooms with its triggers, and leaves the room to the cards.
+    <div className="glass pointer-events-auto flex controller:hidden flex-col overflow-hidden rounded-xl" role="group" aria-label={t('Map zoom')}>
       <button type="button" className={btn} title={t('Zoom in (+)')} aria-label={t('Zoom in')} onClick={() => zoom(1)}>
         <Plus className="size-4" />
       </button>
@@ -186,7 +187,7 @@ export function MapScaleAndCoords({ uiScale }: { uiScale: number }) {
 
   if (!map) return null
   return (
-    <div className="glass pointer-events-none flex items-center gap-2.5 rounded-xl px-2.5 py-1 text-[11px] tabular-nums text-ink-dim">
+    <div className="glass pointer-events-none flex items-center gap-2.5 rounded-xl px-2.5 py-1 text-[11px] tabular-nums text-ink-dim large:whitespace-nowrap">
       <span className="flex items-center gap-1.5">
         <span ref={barRef} className="inline-block h-1.5 border-x border-b border-ink-dim" style={{ width: 56 }} />
         <span ref={labelRef} className="min-w-[34px]" />

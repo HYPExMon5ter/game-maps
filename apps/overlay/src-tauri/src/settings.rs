@@ -115,6 +115,8 @@ pub struct AppSettings {
     /// games); `None` turns it off.
     pub back_key: Option<Hotkey>,
     pub action_keys: ActionKeys,
+    /// Holding both of a controller's sticks down opens the map (all games).
+    pub controller_opens_map: bool,
     pub auto_update: bool,
     /// Monitor (by name) the map window is kept open on; `None` when it's off.
     pub map_window: Option<String>,
@@ -137,6 +139,7 @@ impl Default for AppSettings {
             zoom_keys: ZoomKeys::default(),
             back_key: Some(default_back_key()),
             action_keys: ActionKeys::default(),
+            controller_opens_map: true,
             auto_update: true,
             map_window: None,
             analytics: None,

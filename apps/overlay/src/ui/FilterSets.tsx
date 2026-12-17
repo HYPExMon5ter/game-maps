@@ -48,7 +48,7 @@ export function FilterSets() {
               right beside the name. */}
           <button
             type="button"
-            className="hidden cursor-pointer pr-1.5 touch:py-2 touch:pl-1 touch:pr-2.5 text-ink-faint hover:text-ink touch:group-data-active:inline-flex group-hover:inline-flex group-has-focus-visible:inline-flex"
+            className="hidden cursor-pointer pr-1.5 touch:py-2 touch:pl-1 touch:pr-2.5 text-ink-faint hover:text-ink touch:group-data-active:inline-flex group-hover:inline-flex group-has-focus-visible:inline-flex controller:group-focus-within:inline-flex"
             aria-label={t('Delete {{name}}', { name: set.name })}
             title={t('Delete {{name}}', { name: set.name })}
             onClick={() => deleteFilterSet(set.id)}

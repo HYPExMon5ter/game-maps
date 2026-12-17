@@ -4,6 +4,7 @@
 import { activeLocale, t } from '../i18n'
 import { Check, ChevronDown, Globe } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
+import { useControllerFocus } from '../lib/focusNav'
 import { pickWorld } from '../state/useWorlds'
 import { useDismiss } from './useDismiss'
 import { useStore } from '../state/store'
@@ -23,6 +24,8 @@ export function WorldMenu() {
   const root = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
   useDismiss(open, root, close)
+  const menu = useRef<HTMLDivElement>(null)
+  useControllerFocus(menu, open)
   // Games that don't report worlds only ever have the default world: nothing to show.
   if (index.worlds.length === 0 && world.id === 'default') return null
   const listed = pickerWorlds(index, world.id === 'default' ? hasData(user) : !index.claimed)
@@ -45,7 +48,7 @@ export function WorldMenu() {
       </button>
       {open && (
         // Solid: inside the top bar's glass, its own blur doesn't hide what it covers.
-        <div data-menu className="glass surface-in scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5" style={{ background: 'var(--color-panel-solid)' }}>
+        <div ref={menu} data-menu className="glass surface-in scroll-thin absolute left-0 top-9 z-20 max-h-[400px] w-[300px] cursor-default overflow-y-auto rounded-xl p-1.5" style={{ background: 'var(--color-panel-solid)' }}>
           <p className="px-2 pb-1.5 pt-1 text-[11px] text-ink-faint">
             {locked
               ? t('Each world keeps its own pins, found items and explored areas. The map follows the world loaded in the game.')

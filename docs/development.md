@@ -44,6 +44,12 @@ finger down does what a right click does. To see it on a PC, turn on the dev too
 device toolbar at 1280x800 and reload. Style for it with `touch:` classes, and give
 whatever only shows on hover another way in.
 
+A controller moves between anything that can have the keyboard's focus, so use real buttons
+and inputs, and give a new panel a `data-area` (`lib/focusNav.ts`) to make **LB** and **RB**
+stop at it. `controller:` classes apply while a controller was used last, `tv:` ones on a
+television and `large:` ones for either and for touch. On a television the page is zoomed to
+720 CSS pixels high, so 1280x720 in the device toolbar shows how much fits.
+
 ### On Linux
 
 The app needs WebKitGTK to build, and the games are Windows programs there too: the agent

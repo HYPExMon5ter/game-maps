@@ -128,7 +128,7 @@ export function FogTip() {
   const setUi = useSettings((s) => s.setUi)
   if (!shown) return null
   return (
-    <div className="glass surface-in pointer-events-auto absolute left-1/2 top-16 z-20 w-[380px] max-w-[90%] -translate-x-1/2 rounded-2xl p-3.5">
+    <div data-area="notice" className="glass surface-in pointer-events-auto absolute left-1/2 top-16 z-20 w-[380px] max-w-[90%] -translate-x-1/2 rounded-2xl p-3.5">
       <p className="flex gap-2.5 text-[13px] leading-snug">
         <MapIcon className="mt-0.5 size-4 shrink-0 text-accent" />
         <span>

@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Pin } from './game'
-import type { AgentLog, CompanionOrderOption, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportNote, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
+import type { AgentLog, CompanionOrderOption, ControllerState, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportNote, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
 
 /** A supported game as bundled with the app (subset of `game.json`). */
 export interface GameEntry {
@@ -20,6 +20,9 @@ export interface GameEntry {
   /** Pins and pings can go on the game's own map. */
   gameMap?: boolean
 }
+
+/** What the player looks at. The last two are Steam's Game mode (see `lib/screen`). */
+export type ScreenKind = 'desktop' | 'handheld' | 'tv'
 
 export type HookMode = 'auto' | 'manual'
 
@@ -47,6 +50,8 @@ export interface AppSettings {
   back_key: Hotkey | null
   /** Keys for what the map does itself (all games); null = off. */
   action_keys: ActionKeys
+  /** Holding both of a controller's sticks down opens the map. */
+  controller_opens_map: boolean
   auto_update: boolean
   /** Monitor the map window is kept open on; null when it's off. */
   map_window: string | null
@@ -165,6 +170,8 @@ export const backend = {
   setBackKey: (key: Hotkey | null) => invoke<AppSettings>('set_back_key', { key }),
   /** `null` turns the action's key off. */
   setActionKey: (action: HotkeyAction, key: Hotkey | null) => invoke<AppSettings>('set_action_key', { action, key }),
+  setControllerOpensMap: (enabled: boolean) => invoke<AppSettings>('set_controller_opens_map', { enabled }),
+  screenKind: () => invoke<ScreenKind>('screen_kind'),
   /** Asks where to save a text file; false when the user cancels. */
   saveTextFile: (name: string, contents: string) => invoke<boolean>('save_text_file', { name, contents }),
   saveReport: (ui: string) => invoke<boolean>('save_report', { ui }),
@@ -247,6 +254,9 @@ export const events = {
     listen<{ error: string | null; note: TeleportNote | null }>('teleport-back', (e) => cb(e.payload)),
   /** A key for something the map does itself was pressed in the game. */
   hotkeyAction: (cb: (action: HotkeyAction) => void): Promise<UnlistenFn> => listen<HotkeyAction>('hotkey-action', (e) => cb(e.payload)),
+  /** The player's controller, while the map is open. */
+  controller: (cb: (state: ControllerState) => void): Promise<UnlistenFn> =>
+    getCurrentWebviewWindow().listen<ControllerState>('controller', (e) => cb(e.payload)),
   /** A zoom key was pressed in the game while the mini-map is shown; `steps` is +1 or -1. */
   mapZoom: (cb: (steps: number) => void): Promise<UnlistenFn> => listen<number>('map-zoom', (e) => cb(e.payload)),
 }

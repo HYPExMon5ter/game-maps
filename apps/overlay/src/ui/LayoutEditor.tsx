@@ -5,12 +5,13 @@
 import { t } from '../i18n'
 import { Maximize2, Minimize2, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { useControllerFocus } from '../lib/focusNav'
 import { HUD_MARGIN } from '../lib/hudLayout'
 import { anchoredRect, anchorOf, fitRect, HANDLES, moveRect, resizeRect, scaleRect, toFractions, type Handle, type Rect, type Size } from '../lib/layout'
 import { maxMinimapSize, MIN_MINIMAP_SIZE, minimapSize } from '../lib/minimap'
 import { useUiScale } from '../lib/uiScale'
 import { DEFAULT_SETTINGS } from '../settings/model'
-import { setMinimapLayout, useGameHud, useSettings } from '../settings/store'
+import { setMinimapLayout, useGameHud, useMapFills, useSettings } from '../settings/store'
 import { useStore } from '../state/store'
 import { Button } from './controls'
 import { applyRect, trackDrag } from './dragRect'
@@ -125,7 +126,9 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
   const { setUi } = useSettings.getState()
   const gameId = useStore((s) => s.game?.id)
   const hud = useGameHud(gameId)
-  const maximized = useSettings((s) => s.ui.mapMaximized)
+  const maximized = useMapFills()
+  const controls = useRef<HTMLDivElement>(null)
+  useControllerFocus(controls)
   const close = () => useStore.getState().setEditingLayout(false)
   const miniRef = useRef<HTMLDivElement>(null)
   const size = minimapSize(hud, screen)
@@ -150,7 +153,7 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
   }, [])
 
   const reset = () => {
-    setUi({ mapPanel: DEFAULT_SETTINGS.mapPanel, mapMaximized: false })
+    setUi({ mapPanel: DEFAULT_SETTINGS.mapPanel, mapMaximized: DEFAULT_SETTINGS.mapMaximized })
     setMinimapLayout(gameId, { anchor: DEFAULT_SETTINGS.hud.anchor, width: DEFAULT_SETTINGS.hud.width, height: DEFAULT_SETTINGS.hud.height })
   }
 
@@ -162,7 +165,7 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
         <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label={t('Mini-map')} onCommit={saveMini} />
       </div>
       {/* Outside the map's own scaled layer, so it takes the interface size itself. */}
-      <div className="glass pointer-events-auto absolute bottom-6 left-1/2 flex -translate-x-1/2 items-end gap-5 touch:w-max touch:max-w-[calc(100%-24px)] touch:flex-wrap touch:justify-center touch:gap-x-4 touch:gap-y-2 rounded-2xl px-5 py-3.5" style={{ zoom: uiScale }}>
+      <div ref={controls} data-modal className="glass pointer-events-auto absolute bottom-6 controller:bottom-16 left-1/2 flex -translate-x-1/2 items-end gap-5 large:w-max large:max-w-[calc(100%-24px)] large:flex-wrap large:justify-center large:gap-x-4 large:gap-y-2 rounded-2xl px-5 py-3.5" style={{ zoom: uiScale }}>
         {!maximized && (
           <SizeSlider
             label={t('Map size')}

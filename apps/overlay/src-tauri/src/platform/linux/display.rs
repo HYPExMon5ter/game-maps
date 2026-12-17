@@ -28,6 +28,7 @@ x11rb::atom_manager! {
         GAMESCOPE_FOCUSED_APP_GFX,
         GAMESCOPE_FOCUSABLE_APPS,
         GAMESCOPE_EXTERNAL_OVERLAY,
+        STEAM_GAME,
         STEAM_OVERLAY,
         STEAM_INPUT_FOCUS,
     }

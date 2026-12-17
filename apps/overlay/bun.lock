@@ -5,6 +5,7 @@
     "": {
       "name": "game-maps-overlay",
       "dependencies": {
+        "@bbc/tv-lrud-spatial": "0.0.18",
         "@dnd-kit/dom": "^0.5.4",
         "@dnd-kit/react": "^0.5.4",
         "@tauri-apps/api": "^2",
@@ -38,6 +39,8 @@
     },
   },
   "packages": {
+    "@bbc/tv-lrud-spatial": ["@bbc/tv-lrud-spatial@0.0.18", "", {}, "sha512-vHz3lCGU3IwSIe8ZwXUvviU1HRY03wCVFw9A9EZIEIDfeMNIeSKYzFJm2ODkQB2oNoQ+4kYu50s3dQb7Vuzs3w=="],
+
     "@dimforge/rapier3d-compat": ["@dimforge/rapier3d-compat@0.12.0", "", {}, "sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow=="],
 
     "@dnd-kit/abstract": ["@dnd-kit/abstract@0.5.4", "", { "dependencies": { "@dnd-kit/geometry": "^0.5.4", "@dnd-kit/state": "^0.5.4", "tslib": "^2.6.2" } }, "sha512-5lrYqX/AI86jI2xoSdWET2fmGNkOpS7h59fRNSE8QxL4r1b0dFHkDpvgOZSY1hz66haBJHr/2QClWcGhdy8euA=="],

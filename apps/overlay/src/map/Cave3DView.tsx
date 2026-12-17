@@ -16,14 +16,13 @@ import { resolveTracked } from '../lib/tracking'
 import { trackPath } from '../lib/route'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
-import type { Vec3 } from '../lib/protocol'
 import type { GameDefinition } from '../lib/game'
 import { clipHeight, useView3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { badgeKey, getBadgeImage } from './badges'
-import { mapHandle, view3dHandle } from './handle'
+import { mapHandle, view3dHandle, type View3DHandle } from './handle'
 import type { Insets } from '../lib/layout'
 import type { MapContextMenuEvent } from './MapView'
 import type { Cave3D, PinMarker } from './cave3d'
@@ -158,24 +157,6 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     frame()
     return () => abort.abort()
   }, [cave, game, gameMap, data])
-
-  // Actions elsewhere (center on me, a pin picked in a list, zoom keys) move this view.
-  useEffect(() => {
-    if (!cave) return
-    const handle = {
-      show: (position: Vec3) => {
-        const target = cave.toScene(position)
-        // Close enough to see where it is, never further than now.
-        const now = cave.distance
-        cave.lookAt(target, Math.min(now, SHOW_DISTANCE))
-      },
-      zoom: (steps: number) => cave.zoomBy(steps),
-    }
-    view3dHandle.current = handle
-    return () => {
-      if (view3dHandle.current === handle) view3dHandle.current = null
-    }
-  }, [cave])
 
   // A cave picked from the list.
   const focus = useView3D((s) => s.focus)
@@ -324,7 +305,9 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     const onMove = (e: PointerEvent) => {
       if (down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > (isTouch() ? TOUCH_SLOP : CLICK_SLOP)) moved = true
       if (down || e.pointerType === 'touch') return hideTip()
-      const { offsetX: x, offsetY: y } = e
+      hoverAt(e.offsetX, e.offsetY)
+    }
+    const hoverAt = (x: number, y: number) => {
       cancelAnimationFrame(hover)
       hover = requestAnimationFrame(() => {
         const name = cave.hoverName(x, y)
@@ -344,8 +327,10 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
       const click = down && down.button === 0 && e.button === 0 && !moved
       down = null
       if (menu) openMenu(menu)
-      if (!click) return
-      const hit = markerAt(e.offsetX, e.offsetY)
+      if (click) choose(e.offsetX, e.offsetY)
+    }
+    const choose = (x: number, y: number) => {
+      const hit = markerAt(x, y)
       const s = useStore.getState()
       if (hit?.kind === 'pin' && hit.id) s.selectPin(hit.id)
       else if (hit?.kind === 'player' && hit.id) s.selectLive(hit.id)
@@ -365,13 +350,33 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     }
     const openMenu = (e: MouseEvent) => {
       menu = null
-      if (moved) return
-      const hit = markerAt(e.offsetX, e.offsetY) ?? cave.pick(e.offsetX, e.offsetY, false)
+      if (!moved) openMenuAt(e.offsetX, e.offsetY)
+    }
+    const openMenuAt = (x: number, y: number) => {
+      const hit = markerAt(x, y) ?? cave.pick(x, y, false)
       if (!hit) return
       const lngLat = toLngLat(gameMap.projection, hit.position)
-      if (hit.kind === 'pin') menuRef.current?.({ lngLat, x: e.offsetX, y: e.offsetY, pinId: hit.id })
-      else if (hit.kind === 'ground') menuRef.current?.({ lngLat, x: e.offsetX, y: e.offsetY, world: hit.position })
+      if (hit.kind === 'pin') menuRef.current?.({ lngLat, x, y, pinId: hit.id })
+      else if (hit.kind === 'ground') menuRef.current?.({ lngLat, x, y, world: hit.position })
     }
+    // Actions elsewhere (center on me, a pin picked in a list, zoom keys, the controller)
+    // move this view.
+    const handle: View3DHandle = {
+      show: (position) => {
+        const target = cave.toScene(position)
+        // Close enough to see where it is, never further than now.
+        const now = cave.distance
+        cave.lookAt(target, Math.min(now, SHOW_DISTANCE))
+      },
+      zoom: (steps) => cave.zoomBy(steps),
+      pan: (right, up) => cave.pan(right, up),
+      turn: (around, tilt) => cave.turn((around * Math.PI) / 180, (tilt * Math.PI) / 180),
+      canvas,
+      hover: hoverAt,
+      choose,
+      openMenu: openMenuAt,
+    }
+    view3dHandle.current = handle
     canvas.addEventListener('pointerdown', onDown)
     canvas.addEventListener('pointermove', onMove)
     canvas.addEventListener('pointerup', onUp)
@@ -380,6 +385,7 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     canvas.addEventListener('contextmenu', onMenu)
     canvas.addEventListener('pointerleave', hideTip)
     return () => {
+      if (view3dHandle.current === handle) view3dHandle.current = null
       cancelAnimationFrame(hover)
       hideTip()
       canvas.removeEventListener('pointerdown', onDown)
