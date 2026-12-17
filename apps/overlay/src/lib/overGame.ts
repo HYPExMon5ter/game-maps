@@ -6,6 +6,7 @@ import { useStoreWhile } from '../state/live'
 import { useStore } from '../state/store'
 import { useEffect, useState } from 'react'
 import { hasNearbyHostile, nearbyHostiles } from './danger'
+import { moversCount } from './movers'
 import type { CameraView, Vec3, WorldSnapshot } from './protocol'
 import { hasSyncNotice, useSyncStore } from './sync/sync'
 import { labelSide, projectToScreen } from './waypoint'
@@ -92,7 +93,7 @@ export interface OverGame {
   danger: boolean
   /** A friend's track request or a playing-together notice. */
   notice: boolean
-  /** Other players to mark over the game. */
+  /** Other players or companions to mark over the game. */
   friends: boolean
   /**
    * Whether the HUD window should cover the game's screen. Set by what could be drawn,
@@ -113,7 +114,7 @@ export function useOverGame(): OverGame {
   const inSession = useSyncStore((s) => s.session !== null)
   const notice = useSyncStore(hasSyncNotice)
   const friendsOn = useGameSetting(gameId, 'friendMarkers')
-  const friends = useStore((s) => friendsOn && (s.snapshot?.others.length ?? 0) > 0)
+  const friends = useStore((s) => friendsOn && moversCount(s.snapshot) > 0)
   const dangerOn = useGameSetting(gameId, 'dangerAlert')
   const dangerMeters = useGameSetting(gameId, 'dangerMeters')
   const danger = useStore((s) => dangerOn && hasNearbyHostile(s.snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1)))
