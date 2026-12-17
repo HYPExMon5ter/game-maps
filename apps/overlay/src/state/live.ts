@@ -1,9 +1,16 @@
 // Following the game's snapshots, 30 a second, without a React render for each.
 
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { Glide } from '../lib/glide'
 import { useStore } from './store'
 
 type State = ReturnType<typeof useStore.getState>
+
+/** Everyone in the snapshots, followed between them. */
+const glide = new Glide()
+useStore.subscribe((s, prev) => {
+  if (s.snapshot !== prev.snapshot) glide.take(s.snapshot, performance.now())
+})
 
 const never = () => () => {}
 
@@ -31,6 +38,33 @@ export function useDrawn(draw: (s: State) => void) {
       useStore.subscribe((s, prev) => {
         if (s.snapshot !== prev.snapshot) latest.current(s)
       }),
+    [],
+  )
+}
+
+/**
+ * `useDrawn` for what's drawn over the game, where a snapshot now and then isn't enough: while
+ * `draw` says it has something on screen, it's called for every frame of the screen, with
+ * everyone where they are by then (see `lib/glide`).
+ */
+export function useGliding(draw: (s: State) => boolean) {
+  const frame = useRef(0)
+  const step = useRef(() => {})
+  useLayoutEffect(() => {
+    step.current = () => {
+      const s = useStore.getState()
+      const shown = draw({ ...s, snapshot: glide.at(performance.now()) })
+      frame.current = shown ? requestAnimationFrame(() => step.current()) : 0
+    }
+  })
+  useDrawn(() => {
+    if (!frame.current) step.current()
+  })
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current)
+      frame.current = 0
+    },
     [],
   )
 }

@@ -133,6 +133,8 @@ export interface WorldSnapshot {
   visited?: Vec3[]
   /** The colors of the game's own interface, for games that expose them. */
   palette?: Palette
+  /** The last update's (see `SnapshotUpdate.moves`): `creatures` are where its list had them. */
+  moves?: CreatureMove[]
 }
 
 /** Colors of a game's interface, each as "#rrggbb". */
@@ -143,6 +145,12 @@ export interface Palette {
   surface?: string
   /** Text on them. */
   ink?: string
+}
+
+/** Where a creature is now. */
+export interface CreatureMove {
+  id: string
+  position: Vec3
 }
 
 /**
@@ -162,6 +170,9 @@ export interface SnapshotUpdate {
   indoors?: boolean
   progress?: string[]
   visited?: Vec3[]
+  /** Creatures near the player that moved since they were last sent, in between two of the
+   * `creatures` lists, which only come once something has moved about a meter. */
+  moves?: CreatureMove[]
 }
 
 export interface CompanionStat {
@@ -294,6 +305,8 @@ export interface PinConfig {
   margin: number
   /** Cover the game's whole screen (click-through) to draw waypoints over it. */
   fullscreen: boolean
+  /** Something is drawn over the game that moves with its camera: sampled at its frame rate. */
+  over_game: boolean
 }
 
 /** What the player's controller is doing. Sticks and triggers are exactly 0 at rest. */

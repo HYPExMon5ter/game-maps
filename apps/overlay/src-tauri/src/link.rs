@@ -31,6 +31,9 @@ use crate::settings::{self, HookMode};
 use crate::worldmaps;
 
 pub const SNAPSHOT_HZ: u32 = 30;
+/// Sampling while something is drawn over the game: each of its frames, so that markers stay
+/// where they belong while the camera turns.
+pub const OVER_GAME_SNAPSHOT_HZ: u32 = 120;
 /// Sampling while nothing is on screen: the agent samples on the game's main thread.
 pub const HIDDEN_SNAPSHOT_HZ: u32 = 2;
 /// How often running games are looked for while none is. Mostly they're found as soon as
@@ -1669,6 +1672,7 @@ mod tests {
             others: Vec::new(),
             markers: None,
             creatures: None,
+            moves: Vec::new(),
             companions: Vec::new(),
             environment: None,
             dropped_bag: Some(Vec3 { x: 0.1, y: 2.0, z: -3.3 }),

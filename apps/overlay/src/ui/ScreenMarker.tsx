@@ -1,10 +1,10 @@
 // A marker over the game at a place in its world: an icon with a label under it, or an arrow
 // at the screen edge while the place is off screen. Moves with the camera, so it's placed
-// straight on the page with each snapshot (see `state/live`).
+// straight on the page with each frame (see `state/live`).
 
 import { useRef, type ReactNode } from 'react'
 import type { ScreenPoint } from '../lib/waypoint'
-import { setText, useDrawn } from '../state/live'
+import { setText, useGliding } from '../state/live'
 import type { useStore } from '../state/store'
 
 /** Where a marker goes right now and what it says there. */
@@ -35,12 +35,12 @@ export function ScreenMarker({
   const iconRef = useRef<HTMLDivElement>(null)
   const arrowRef = useRef<HTMLDivElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
-  useDrawn((s) => {
+  useGliding((s) => {
     const el = root.current
-    if (!el || !iconRef.current || !arrowRef.current) return
+    if (!el || !iconRef.current || !arrowRef.current) return false
     const at = place(s)
     el.style.display = at ? '' : 'none'
-    if (!at) return
+    if (!at) return false
     const { x, y, onScreen, angle } = at.screen
     el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`
     el.style.opacity = String(at.opacity ?? 1)
@@ -48,6 +48,7 @@ export function ScreenMarker({
     arrowRef.current.style.display = onScreen ? 'none' : ''
     if (!onScreen) arrowRef.current.style.transform = `rotate(${angle}deg)`
     setText(distanceRef.current, at.distance)
+    return true
   })
   return (
     <div ref={root} className={`pointer-events-none absolute left-0 top-0 flex flex-col items-center gap-1 ${className}`}>

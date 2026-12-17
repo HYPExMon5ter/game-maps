@@ -99,6 +99,8 @@ export interface OverGame {
    * not what is: moving and resizing the window as enemies come and go makes it flash.
    */
   cover: boolean
+  /** Whether something is drawn that moves with the game's camera. */
+  following: boolean
 }
 
 /** Which over-the-game layers have something to show (decides the HUD window's size). */
@@ -117,6 +119,16 @@ export function useOverGame(): OverGame {
   const danger = useStore((s) => dangerOn && hasNearbyHostile(s.snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1)))
   const playing = useHeld(useStore((s) => !!s.snapshot?.local), WORLD_HOLD_MS)
   const waypoint = tracking && waypointOn && playing
-  return { playing, waypoint, pings: hasPings && pingsOn, danger, notice, friends, cover: waypoint || dangerOn || inSession || hasPings || friends || notice }
+  const pings = hasPings && pingsOn
+  return {
+    playing,
+    waypoint,
+    pings,
+    danger,
+    notice,
+    friends,
+    cover: waypoint || dangerOn || inSession || hasPings || friends || notice,
+    following: waypoint || pings || danger || friends,
+  }
 }
 

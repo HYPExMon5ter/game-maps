@@ -199,6 +199,8 @@ pub struct Creatures {
     creature_classes: HashMap<Obj, bool>,
     /// What the game's character table says of each kind of creature, by its row.
     tempers: HashMap<TableRow, Temper>,
+    /// The LOD actors of the creatures last listed, in the same order.
+    listed: Vec<Obj>,
     /// The player's `TeamComponent` and `PetMasterComponent`, with the character they're of.
     team: Option<(Obj, Obj)>,
     pet_master: Option<(Obj, Obj)>,
@@ -230,6 +232,7 @@ impl Creatures {
         let mut is_creature = |class: Obj| *creature_classes.entry(class).or_insert_with(|| class != 0 && ue.derives(class, m.creature_lod));
         let creatures: Vec<Obj> = actors.as_slice().iter().copied().filter(|&lod| lod != 0 && is_creature(ue.class_of(lod)) && ue.alive(lod)).collect();
         let mut out = Vec::new();
+        self.listed.clear();
         for lod in creatures {
             if skip.is_some() && full_actor(cx, m, lod) == skip {
                 continue;
@@ -255,6 +258,7 @@ impl Creatures {
                     (name, species)
                 }
             };
+            self.listed.push(lod);
             out.push(Creature { id: format!("{lod:x}"), kind, name, species, position });
         }
         // Creatures come and go; forget names of ones no longer around.
@@ -262,6 +266,20 @@ impl Creatures {
             self.names.clear();
         }
         out
+    }
+
+    /// Moves `creatures`, as [`Creatures::nearby`] last listed them, to where they are now:
+    /// read from memory, so that it can be done for every sample.
+    ///
+    /// # Safety
+    /// Game thread only.
+    pub unsafe fn follow(&self, cx: &UeCx, m: &CreatureMembers, creatures: &mut [Creature]) {
+        for (creature, &lod) in creatures.iter_mut().zip(&self.listed) {
+            // One that's gone stays where it was until the next list is without it.
+            if let Some(position) = cx.ue.alive(lod).then(|| root_position(cx, m, lod)).flatten() {
+                creature.position = position;
+            }
+        }
     }
 
     /// What the game's character table says of this creature's kind.
@@ -284,6 +302,7 @@ impl Creatures {
         self.names.clear();
         self.pet_names.clear();
         self.tempers.clear();
+        self.listed.clear();
         self.team = None;
         self.pet_master = None;
     }

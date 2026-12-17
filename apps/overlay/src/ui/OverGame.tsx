@@ -2,7 +2,7 @@
 // the danger alert. Like the waypoint, they need the game camera and a HUD window that
 // covers the game's screen, which it only does while one of them has something to show.
 //
-// They move with the camera, so each snapshot goes straight to the page (see `state/live`);
+// They move with the camera, so each frame goes straight to the page (see `state/live`);
 // React only hears about who and what there is to mark.
 
 import { t } from '../i18n'
@@ -15,7 +15,7 @@ import { DANGER_EDGE, PING_EDGE, screenPoint } from '../lib/overGame'
 import { PING_MS, useSyncStore } from '../lib/sync/sync'
 import { labelSide } from '../lib/waypoint'
 import { useGameSetting, useSettings } from '../settings/store'
-import { setText, useDrawn } from '../state/live'
+import { setText, useGliding } from '../state/live'
 import { useStore } from '../state/store'
 import { ScreenMarker, type Placement } from './ScreenMarker'
 
@@ -142,7 +142,7 @@ export function DangerAlert() {
   const units = useSettings((s) => s.ui.units)
   const label = useRef<HTMLDivElement>(null)
   const parts = useRef<ThreatParts[]>(Array.from({ length: MAX_THREATS }, () => ({ here: null, glow: null, chevron: null })))
-  useDrawn(({ snapshot, game }) => {
+  useGliding(({ snapshot, game }) => {
     const radius = meters * (game?.unitsPerMeter ?? 1)
     const threats = enabled && game ? nearbyHostiles(snapshot, radius) : []
     show(label.current, threats.length > 0)
@@ -157,8 +157,9 @@ export function DangerAlert() {
       show(glow, !!screen && !screen.onScreen)
       show(chevron, !!screen && !screen.onScreen)
       if (!screen || !here || !glow || !chevron) return
-      // 0 at the edge of the alert distance, 1 right next to you.
-      const close = 1 - threat.distance / radius
+      // 0 at the edge of the alert distance, 1 right next to you. In steps too small to see:
+      // the glow is painted anew for each.
+      const close = Math.round((1 - threat.distance / radius) * 50) / 50
       const strength = 0.5 + 0.5 * close
       if (screen.onScreen) {
         here.style.transform = `translate3d(${screen.x}px, ${screen.y}px, 0) translate(-50%, -50%) rotate(45deg)`
@@ -176,6 +177,7 @@ export function DangerAlert() {
       chevron.style.transform = `translate3d(${screen.x - width / 2}px, ${screen.y - height / 2}px, 0) rotate(${screen.angle}deg)`
       chevron.style.opacity = String(strength)
     })
+    return threats.length > 0
   })
   return (
     <>

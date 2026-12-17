@@ -295,6 +295,11 @@ pub struct SnapshotUpdate {
     /// A late-game Enshrouded world has hundreds of these.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visited: Option<Vec<Vec3>>,
+    /// Creatures near the player that moved since they were last sent, in between two of the
+    /// `creatures` lists: those only come once something has moved far enough to matter on
+    /// the map, which is too coarse for markers over the game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<CreatureMove>,
 }
 
 impl SnapshotUpdate {
@@ -320,7 +325,20 @@ impl SnapshotUpdate {
         if let Some(creatures) = self.creatures {
             snapshot.creatures = creatures;
         }
+        for CreatureMove { id, position } in self.moves {
+            if let Some(creature) = snapshot.creatures.iter_mut().find(|c| c.id == id) {
+                creature.position = position;
+            }
+        }
     }
+}
+
+/// Where a creature is now (see [`SnapshotUpdate::moves`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatureMove {
+    /// `Creature::id`
+    pub id: String,
+    pub position: Vec3,
 }
 
 /// Colors of a game's interface, each as "#rrggbb", so the app can match it.
@@ -1034,9 +1052,13 @@ mod tests {
             indoors: false,
             progress: None,
             visited: Some(vec![]),
+            moves: vec![CreatureMove { id: "b".into(), position: Vec3::new(1.0, 0.0, 0.0) }, CreatureMove { id: "gone".into(), position: Vec3::ZERO }],
         };
+        let creature = |id: &str| Creature { id: id.into(), kind: CreatureKind::Hostile, name: "Ant".into(), species: None, position: Vec3::ZERO };
+        snapshot.creatures = vec![creature("a"), creature("b")];
         update.apply(&mut snapshot);
         assert_eq!((snapshot.frame, snapshot.indoors), (9, false));
+        assert_eq!(snapshot.creatures.iter().map(|c| c.position.x).collect::<Vec<_>>(), [0.0, 1.0]);
         assert_eq!(snapshot.progress, ["boss"]);
         assert!(snapshot.visited.is_empty());
     }
@@ -1089,8 +1111,10 @@ mod tests {
             indoors: false,
             progress: None,
             visited: None,
+            moves: vec![],
         };
-        assert!(!String::from_utf8_lossy(&encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())))).contains("visited"));
+        let line = encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())));
+        assert!(!String::from_utf8_lossy(&line).contains("visited") && !String::from_utf8_lossy(&line).contains("moves"));
         update.apply(&mut snap);
         assert_eq!(snap.visited.len(), 1);
     }

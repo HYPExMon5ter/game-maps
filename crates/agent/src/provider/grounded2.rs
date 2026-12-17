@@ -559,6 +559,10 @@ impl Provider<UnrealEngine> for Grounded2 {
                 }
             }
         }
+        // Where they are can be read from memory, so not only every half second.
+        if let Some(m) = &self.m.creatures {
+            self.creature_reader.follow(cx, m, &mut self.slow.creatures);
+        }
         let PlayerLook { color, character } = self.slow.look.clone();
         self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color, character });
         self.as_read(frame, self.dying)
