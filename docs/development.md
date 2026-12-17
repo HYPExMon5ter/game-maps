@@ -53,6 +53,12 @@ another checkout's `games` folder if this one has none. What the address can say
 | `world` | `hosted`, `joined` or `single_player` |
 | `app`, `answers` | Who uses Game Maps (`some`, `all`, `none`), and what they say when asked (`mixed`, `yes`, `no`, `none`) |
 | `requests` | How many of them ask you something |
+| `pings` | How many of them have pinged a place |
+| `creatures`, `markers` | How many creatures are around you; a companion who needs help and a locator |
+| `track` | What's tracked: a `place`, a `player` or a `companion` |
+| `look` | Which way you face, in degrees |
+| `behind` | A picture's address, to see what's over the game on top of it |
+| `screen` | `desktop`, `handheld` or `tv` |
 | `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |
 | `mode` | `open`, `pinned` (what's drawn over the game) or `hidden` |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
