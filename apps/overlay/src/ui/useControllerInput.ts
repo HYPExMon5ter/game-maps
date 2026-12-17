@@ -10,6 +10,7 @@ import type { ControllerState } from '../lib/protocol'
 import { checkScreen } from '../lib/screen'
 import { isTextField, keyboardInput, stopTyping, typeInto } from '../lib/typing'
 import { unlisten } from '../lib/unlisten'
+import { flyHandle } from '../map/handle'
 import { chooseOnMap, driveMap, menuOnMap, stepMap } from '../map/mapCursor'
 import { useStore } from '../state/store'
 
@@ -56,9 +57,11 @@ function handlers(): ControllerHandlers {
     bothSticks: () => void backend.closeOverlay(),
     move(state, ms) {
       if (keyboardInput.current) return
-      if (!inInterface()) driveMap(state, ms)
-      else if (state.right[1]) scrollFocused((-state.right[1] * SCROLL_SPEED * ms) / 1000)
+      if (!inInterface()) return driveMap(state, ms)
+      flyHandle.current?.drive(null)
+      if (state.right[1]) scrollFocused((-state.right[1] * SCROLL_SPEED * ms) / 1000)
     },
+    rest: () => flyHandle.current?.drive(null),
   }
 }
 

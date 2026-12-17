@@ -27,7 +27,6 @@ import {
   Raycaster,
   Scene,
   ShaderMaterial,
-  Spherical,
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
@@ -39,6 +38,7 @@ import {
   type Object3D,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { alongView, bearingPitch, flySpeed, keepInside, lookedAround, viewDirection, type Thrust } from '../lib/fly'
 import { NO_PADDING, type Insets } from '../lib/layout'
 import { CaveBadgeLayout, caveBadgeSize } from './caveBadges'
 import { caveViewport, frameDistance } from './caveFraming'
@@ -46,6 +46,7 @@ import type { AreaInfo, MeshData, MeshInfo } from '../lib/map3d'
 import type { Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
 import { MOVE_COLORS, moveRuns, type TrackPath } from '../lib/route'
+import type { FlyCamera } from './fly'
 import type { ModelsRenderer } from './models3d'
 
 export interface PinMarker {
@@ -80,6 +81,8 @@ export interface CameraHandlers {
   interact?: () => void
   /** The camera stopped moving. */
   moveEnd?: () => void
+  /** The camera was put somewhere: flying there ends. */
+  placed?: () => void
 }
 
 export interface Pick {
@@ -107,6 +110,16 @@ const TARGET_PADDING = 6
 const FRAME_TILT = 0.75
 /** Camera distance factor per zoom key step. */
 const ZOOM_STEP = 1.4
+/** How far the camera may look down and up while flying (degrees from straight down). Not quite
+ * straight down, which leaves which way it faces undefined. */
+const LEAST_PITCH = 0.5
+const MOST_PITCH = 150
+/** The camera's distance to what it looks at counts as a height above the ground this many times
+ * smaller, for how fast it flies (see `flySpeed`): it looks at a place from further away than
+ * it is above the ground. */
+const DISTANCE_PER_HEIGHT = 3
+/** How far the camera may fly outside of all the places there are, as a share of their size. */
+const BEYOND_PLACES = 0.25
 /** Route tube radius (meters) and lift above the floor. */
 const ROUTE_RADIUS = 0.35
 const ROUTE_LIFT = 0.6
@@ -246,7 +259,7 @@ interface LoadedMesh {
   high: number
 }
 
-export class Cave3D {
+export class Cave3D implements FlyCamera {
   readonly canvas: HTMLCanvasElement
   #renderer: WebGLRenderer
   #scene = new Scene()
@@ -281,6 +294,8 @@ export class Cave3D {
   #models: ModelsRenderer | null = null
   #disposed = false
   #handlers: CameraHandlers = {}
+  /** Where the camera may fly (scene axes). */
+  #bounds: { min: number[]; max: number[] } | null = null
 
   constructor(container: HTMLElement, projection: Projection) {
     this.#projection = projection
@@ -302,14 +317,15 @@ export class Cave3D {
     })
 
     const c = new OrbitControls(this.#camera, this.canvas)
-    // Like most 3D viewers: drag turns around the middle of the view, right-drag (or
-    // Shift-drag) moves, the wheel zooms to the cursor.
-    c.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }
+    // As on the surface: drag moves (Shift-drag turns around the middle of the view), the wheel
+    // zooms to the cursor. Right-drag looks around (see `lookWithMouse`).
+    c.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: null }
     c.screenSpacePanning = false
     c.zoomToCursor = true
     c.rotateSpeed = 0.5
     c.enableDamping = false
-    c.maxPolarAngle = Math.PI * 0.49
+    // Looking around, the camera may look up as well: its target is then above it.
+    c.maxPolarAngle = (MOST_PITCH * Math.PI) / 180
     c.minDistance = 4
     c.maxDistance = 3000
     c.keys = { LEFT: '', UP: '', RIGHT: '', BOTTOM: '' }
@@ -342,6 +358,23 @@ export class Cave3D {
     out[pr.up] = v.y
     out[pr.north] = -v.z
     return out
+  }
+
+  /** Keeps the camera from flying far outside of these places. */
+  setBounds(areas: AreaInfo[]) {
+    if (!areas.length) return void (this.#bounds = null)
+    const min = [Infinity, Infinity, Infinity]
+    const max = [-Infinity, -Infinity, -Infinity]
+    for (const { min: lo, max: hi } of areas) {
+      for (const corner of [this.toScene({ x: lo[0], y: lo[1], z: lo[2] }), this.toScene({ x: hi[0], y: hi[1], z: hi[2] })]) {
+        corner.toArray().forEach((v, i) => {
+          min[i] = Math.min(min[i], v)
+          max[i] = Math.max(max[i], v)
+        })
+      }
+    }
+    const margin = Math.max(...max.map((v, i) => v - min[i])) * BEYOND_PLACES
+    this.#bounds = { min: min.map((v) => v - margin), max: max.map((v) => v + margin) }
   }
 
   setInsets(insets: Insets) {
@@ -523,6 +556,7 @@ export class Cave3D {
     const azimuth = Math.atan2(offset.x, offset.z)
     const polar = tilt ?? Math.acos(Math.min(Math.max(offset.y / (offset.length() || 1), -1), 1))
     const d = distance ?? offset.length()
+    this.#handlers.placed?.()
     c.target.copy(target)
     this.#camera.position.copy(target).add(new Vector3(Math.sin(polar) * Math.sin(azimuth), Math.cos(polar), Math.sin(polar) * Math.cos(azimuth)).multiplyScalar(d))
     c.update()
@@ -533,6 +567,7 @@ export class Cave3D {
   setTilt(view: 'top' | 'angled') {
     const c = this.#controls
     const d = this.distance
+    this.#handlers.placed?.()
     if (view === 'top') {
       // Straight down would leave the turn undefined: a hair off it, north up.
       this.#camera.position.copy(c.target).add(new Vector3(0, d, 0.001 * d))
@@ -566,16 +601,45 @@ export class Cave3D {
     this.#handlers.moveEnd?.()
   }
 
-  /** Turns the camera around what it looks at, and tilts it, by radians. */
-  turn(around: number, tilt: number) {
-    const c = this.#controls
-    const offset = this.#camera.position.clone().sub(c.target)
-    const at = new Spherical().setFromVector3(offset)
-    at.theta += around
-    at.phi = Math.min(Math.max(at.phi + tilt, 0.001), c.maxPolarAngle)
-    this.#camera.position.copy(c.target).add(offset.setFromSpherical(at))
-    c.update()
-    this.requestRender()
+  // --- flying (see `fly.ts`) ---------------------------------------------------------
+
+  /** Where the camera looks. */
+  #looking() {
+    const d = this.#controls.target.clone().sub(this.#camera.position)
+    return bearingPitch({ east: d.x, north: -d.z, up: d.y })
+  }
+
+  speed(): number {
+    // Nearer to what it looks at, the view is of less.
+    return flySpeed(this.distance / DISTANCE_PER_HEIGHT, this.#controls.minDistance)
+  }
+
+  fly(by: Thrust) {
+    const { bearing, pitch } = this.#looking()
+    const way = alongView(bearing, pitch, by)
+    const at = this.#camera.position
+    const step = new Vector3(way.east, way.up, -way.north)
+    if (this.#bounds) step.fromArray(keepInside(at.toArray(), step.toArray(), this.#bounds.min, this.#bounds.max)).sub(at)
+    at.add(step)
+    this.#controls.target.add(step)
+    this.#controls.update()
+  }
+
+  look(turn: number, tilt: number) {
+    const now = this.#looking()
+    const { bearing, pitch } = lookedAround(now.bearing, now.pitch, turn, tilt, LEAST_PITCH, MOST_PITCH)
+    const d = viewDirection(bearing, pitch)
+    const distance = this.distance
+    this.#controls.target.copy(this.#camera.position).add(new Vector3(d.east, d.up, -d.north).multiplyScalar(distance))
+    this.#controls.update()
+  }
+
+  started() {
+    this.#handlers.interact?.()
+  }
+
+  stopped() {
+    this.#handlers.moveEnd?.()
   }
 
   /** Keeps the camera's offset while its target moves (following a player). */
