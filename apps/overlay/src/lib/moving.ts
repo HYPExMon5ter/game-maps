@@ -91,9 +91,10 @@ export function bringEveryone() {
   if (teleportPeers({ peers }).length > 0) bringToMe()
   const rest = others.filter((o) => !peerOf(o, teleportPeers({ peers })))
   const way = rest.length > 0 ? wayToMove(state, peers, rest[0]) : null
-  if (way?.kind !== 'move' && way?.kind !== 'relay') return
+  if (!way || way.kind === 'ask') return
   void onceWarned(undefined, here, () => {
     if (way.kind === 'move') return movePlayers(rest)
+    if (way.kind === 'gather') return gatherPlayers()
     shareMove(way.peerId, rest.map((o) => o.name), null)
   })
 }

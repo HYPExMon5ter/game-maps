@@ -3151,6 +3151,7 @@
   "the game doesn't have that order": "游戏不支持此命令",
   "the game has no player ping": "此游戏不支持玩家信号",
   "the game is not running": "游戏未运行",
+  "the game is running but the agent did not start; is it still loading?": "游戏正在运行，但代理未启动。游戏是否仍在加载？",
   "the game refused the teleport": "游戏拒绝了传送请求",
   "the game's fast travel destinations aren't known yet; try again in a few seconds": "游戏尚未加载快速旅行目的地。请稍后重试。",
   "the game's pathfinding was not found": "找不到游戏的寻路系统",

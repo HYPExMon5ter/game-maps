@@ -3151,6 +3151,7 @@
   "the game doesn't have that order": "Игра не поддерживает эту команду",
   "the game has no player ping": "В игре нет сигналов игроков",
   "the game is not running": "Игра не запущена",
+  "the game is running but the agent did not start; is it still loading?": "Игра запущена, но агент не запустился. Может быть, она ещё загружается?",
   "the game refused the teleport": "Игра отклонила телепортацию",
   "the game's fast travel destinations aren't known yet; try again in a few seconds": "Игра ещё не загрузила точки быстрого перемещения. Повторите попытку через несколько секунд.",
   "the game's pathfinding was not found": "не удалось найти систему поиска пути в игре",

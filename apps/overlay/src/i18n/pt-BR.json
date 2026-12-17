@@ -3151,6 +3151,7 @@
   "the game doesn't have that order": "O jogo não aceita essa ordem",
   "the game has no player ping": "O jogo não aceita sinais de jogadores",
   "the game is not running": "o jogo não está em execução",
+  "the game is running but the agent did not start; is it still loading?": "O jogo está em execução, mas o agente não iniciou. O jogo ainda está carregando?",
   "the game refused the teleport": "O jogo recusou o teletransporte",
   "the game's fast travel destinations aren't known yet; try again in a few seconds": "O jogo ainda não carregou os destinos de viagem rápida. Tente de novo em alguns segundos.",
   "the game's pathfinding was not found": "o sistema de rotas do jogo não foi encontrado",

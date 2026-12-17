@@ -101,6 +101,14 @@ describe('bringing players', () => {
     expect(shareMove).toHaveBeenCalledExactlyOnceWith('peer-Ana', ['Bo', 'Cy'], null)
   })
 
+  it('brings the only one listed while a friend with the app is not yet', () => {
+    play('host', 'joined', [bo], [peer('Ana')], true)
+    expect(all()).toBe('each')
+    bringEveryone()
+    expect(bringToMe).toHaveBeenCalledExactlyOnceWith()
+    expect(gatherPlayers).toHaveBeenCalledTimes(1)
+  })
+
   it('confirms a place the map warns about first', () => {
     play('anyone', 'joined', [bo, cy])
     const abyss = { x: 1947.14, y: -144.3, z: 1923.25 }
