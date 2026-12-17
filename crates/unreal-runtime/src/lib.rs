@@ -500,6 +500,20 @@ impl Unreal {
         Some(self.get::<usize>(obj, prop)).filter(|&o| o != 0 && self.alive(o))
     }
 
+    /// The data of a data table's row, which the game keeps for as long as the table is
+    /// loaded. `row_struct` is `DataTable.RowStruct`: the rows aren't a reflected property,
+    /// but they come right after it.
+    ///
+    /// # Safety
+    /// Game thread only.
+    pub unsafe fn table_row(&self, row: TableRow, row_struct: &Property) -> Option<usize> {
+        if row.table == 0 || !self.alive(row.table) {
+            return None;
+        }
+        let rows = mem::try_read(row.table + row_struct.offset + size_of::<Obj>())?;
+        types::find_row(&rows, row.name)
+    }
+
     // --- functions --------------------------------------------------------------------
 
     /// Function `name` of `class` or a class it derives from.

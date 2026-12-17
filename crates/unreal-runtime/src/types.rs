@@ -1,6 +1,6 @@
 //! Engine value types as they're laid out in memory (UE5, large world coordinates).
 
-use crate::mem;
+use crate::{mem, FName, Obj};
 
 /// `FVector`: centimeters, Z up.
 #[repr(C)]
@@ -104,9 +104,46 @@ impl OwnedFString {
     }
 }
 
+/// `FDataTableRowHandle`: a row of a data table, by name.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TableRow {
+    pub table: Obj,
+    pub name: FName,
+}
+
+/// An entry of a table's `TMap<FName, uint8*>` of rows: its set keeps them in an array, each
+/// with the two hash ids it's found by.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct RowEntry {
+    name: FName,
+    data: usize,
+    hash: [i32; 2],
+}
+
+/// Where the row `name` is among `rows`. An entry that was taken out has no name of its own,
+/// so nothing it's believed to hold is followed without looking.
+pub(crate) unsafe fn find_row(rows: &TArray<RowEntry>, name: FName) -> Option<usize> {
+    rows.as_slice().iter().find(|e| e.name == name).map(|e| e.data).filter(|&data| mem::readable(data, 8))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_rows_are_found_by_name() {
+        let name = |index| FName { index, number: 0 };
+        let row = [7u64; 4];
+        let entries = [(1, 0x10), (2, row.as_ptr() as usize)].map(|(i, data)| RowEntry { name: name(i), data, hash: [-1, 0] });
+        let rows = TArray { data: entries.as_ptr(), num: 2, max: 2 };
+        unsafe {
+            assert_eq!(find_row(&rows, name(2)), Some(row.as_ptr() as usize));
+            assert_eq!(find_row(&rows, name(1)), None, "nothing is mapped there");
+            assert_eq!(find_row(&rows, name(3)), None);
+        }
+    }
 
     fn close(a: FVector, b: FVector) -> bool {
         (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9 && (a.z - b.z).abs() < 1e-9
