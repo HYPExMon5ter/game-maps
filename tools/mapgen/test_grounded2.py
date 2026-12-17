@@ -81,6 +81,59 @@ class Terrain(unittest.TestCase):
             grounded2.terrain_grid(self.folder, self.data, 8)
 
 
+class Underground(unittest.TestCase):
+    def setUp(self):
+        world = dict(minX=0, minY=0, maxX=80000, maxY=80000)
+        # Ground at 0, with a pond's basin 20 m deep in the north-west.
+        ground = np.zeros((80, 80), dtype=np.float32)
+        ground[:10, :10] = -20
+        self.place = grounded2.Place(ground, np.zeros_like(ground), world, world, dict(world, minX=1e9))
+
+    def zone(self, zone, name, north, east, up, half=1000.0):
+        return dict(zone=zone, name=name, middle=[north, east, up], sides=[[half, 0, 0], [0, half * 2, 0], [0, 0, half / 2]])
+
+    def test_rooms_are_the_named_zones_below_the_ground(self):
+        rooms, names = grounded2.underground_rooms([
+            self.zone("Den_1", "Den", 40000, 40000, -2000),
+            self.zone("Den_Area", "Den", 40000, 40000, -2000),
+            self.zone("Hill", "Hill", 40000, 40000, 1000),
+            self.zone("Statue_Lab", "Lab", 40000, 40000, 1000),
+            self.zone("Yard", "Yard", 40000, 40000, -2000, half=30000),
+            self.zone("Pond", "Pond", 79000, 1000, -2100),
+        ], self.place)
+        self.assertEqual(names, ["Den", "Lab"])
+        self.assertEqual(rooms.middles[0].tolist(), [400, -20, 400])
+        self.assertEqual(rooms.half[0].tolist(), [10, 20, 5])
+
+    def test_a_turned_room_holds_what_is_in_its_box(self):
+        d = 0.5 ** 0.5
+        rooms = grounded2.Rooms(np.array([[0.0, 0.0, 0.0]]), np.array([[[50 * d, 0, 50 * d], [5 * d, 0, -5 * d], [0, 5.0, 0]]]))
+        points = np.array([[30.0, 0, 30], [30, 0, 0], [6, 0, 0], [8, 0, 0]])
+        self.assertEqual(rooms.contain(points).tolist(), [True, False, True, False])
+        self.assertEqual(rooms.contain(points, 1.0).tolist(), [True, False, True, True])
+
+    def test_places_are_listed_once_with_all_their_rooms(self):
+        rooms = grounded2.Rooms(np.array([[0.0, 0, 0], [100, -10, 0], [5, 5, 5]]), np.tile(np.eye(3) * 10, (3, 1, 1)))
+        den, lab = grounded2.areas(rooms, ["O.G.R.R. Lab", "O.G.R.R. Lab", "Den"])
+        self.assertEqual((den["id"], lab["id"], len(lab["rooms"])), ("den", "o-g-r-r-lab", 2))
+        self.assertEqual((lab["min"], lab["max"]), ([-10, -20, -10], [110, 10, 10]))
+        self.assertEqual(lab["rooms"][1], [100, -10, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10])
+
+    def test_water_is_cut_to_the_rooms_around_it(self):
+        rooms = grounded2.Rooms(np.array([[0.0, 0, 0]]), np.eye(3)[None] * 6)
+        positions, faces = grounded2.level_sheet(np.array([-90.0, -1, -90]), np.array([90.0, -1, 90]), rooms)
+        self.assertEqual((positions[:, [0, 2]].min(), positions[:, [0, 2]].max()), (-6, 6))
+        self.assertEqual((len(positions), len(faces)), (64, 32))
+        self.assertTrue((positions[:, 1] == -1).all())
+        self.assertEqual(len(grounded2.level_sheet(np.array([50.0, -1, 50]), np.array([90.0, -1, 90]), rooms)[1]), 0)
+
+    def test_open_water_is_above_the_ground_somewhere(self):
+        self.assertTrue(self.place.in_the_open(np.array([0.0, -5, 600]), np.array([50.0, -5, 800])))
+        self.assertFalse(self.place.in_the_open(np.array([300.0, -5, 300]), np.array([350.0, -5, 350])))
+        self.place.outside[:] = 1
+        self.assertFalse(self.place.in_the_open(np.array([0.0, -5, 600]), np.array([50.0, -5, 800])))
+
+
 class Compose(unittest.TestCase):
     def test_north_up_puts_unreal_x_at_the_top(self):
         # A painting with a mark at its +X edge (right) ends up with the mark at the top.

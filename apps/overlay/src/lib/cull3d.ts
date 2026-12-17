@@ -69,6 +69,18 @@ export function worldToClip(mercator: ArrayLike<number>, p: Projection, { height
   return out
 }
 
+/** Where the camera is, by its matrix: what's there is neither left nor right, up nor down, and
+ * at no distance. */
+export function eyeOf(m: ArrayLike<number>): [number, number, number] {
+  const row = (i: number) => [m[i], m[4 + i], m[8 + i]]
+  const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  const [x, y, w] = [row(0), row(1), row(3)]
+  const [yw, wx, xy] = [cross(y, w), cross(w, x), cross(x, y)]
+  const volume = x[0] * yw[0] + x[1] * yw[1] + x[2] * yw[2]
+  const at = (i: number) => -(m[12] * yw[i] + m[13] * wx[i] + m[15] * xy[i]) / volume
+  return [at(0), at(1), at(2)]
+}
+
 /** The sides of the view and its near and far ends: four numbers each, positive inside. */
 function frustum(m: Float64Array, out: Float64Array) {
   for (let i = 0; i < 6; i++) {

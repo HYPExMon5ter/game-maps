@@ -18,6 +18,15 @@ elevation tiles (`terrain`, as above) and the pictures on it (`pictures`, as a t
 and `objects`, the models: their `file` (format in `apps/overlay/scripts/pack-models.ts`),
 their `textures` (a sheet of tiles) and their `look`, which is how they're coloured.
 
+`water` next to these is the water seen from above: for each colour a mesh `file` with every
+surface of it at its real height (always east, up, north), its `color` (sRGB) and how much of
+what's under it it hides (`cover`, 0..1). Without it the app draws the sea of the `look`.
+
+A map whose underground is the game's own models too, rather than `meshes`, has it as
+`underground`: `objects` and `water` as above, and the `areas` in it, each with an `id`, a
+`name`, its bounds and the `rooms` it's made of. A room is a box, however it's turned: its
+middle, then half its extent along each of its own axes (12 numbers).
+
 Paths are relative to the game folder. Positions are game world units (Unity: x east,
 y up, z north).
 

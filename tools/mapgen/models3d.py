@@ -164,8 +164,13 @@ class Models:
         return sorted(blurred, key=blurred.get, reverse=True)[:SHARP]
 
     def write(self, layers: list[np.ndarray], out: str, map_id: str, look: dict) -> None:
-        """Packs everything collected into `out`'s `3d` folder. `layers` are the textures
-        the materials name, as `TopDownRenderer` has them (row 0 is v = 0)."""
+        """Packs everything collected as the map's `objects` (see `pack`)."""
+        mesh3d.update_index(out, map_id, objects=self.pack(layers, out, map_id, look))
+
+    def pack(self, layers: list[np.ndarray], out: str, map_id: str, look: dict, prefix: str = "") -> dict:
+        """Packs everything collected into `out`'s `3d` folder, in files whose names start with
+        `prefix`, and says which. `layers` are the textures the materials name, as
+        `TopDownRenderer` has them (row 0 is v = 0)."""
         folder = os.path.join(out, "3d")
         os.makedirs(folder, exist_ok=True)
         try:
@@ -190,7 +195,7 @@ class Models:
             def pack(some: list[dict], file: str, near: bool) -> None:
                 with open(os.path.join(self.folder, "models.json"), "w") as f:
                     json.dump({**({"near": self.far} if near else {}), "materials": materials, "models": some}, f)
-                subprocess.run(["bun", PACKER, self.folder, os.path.abspath(os.path.join(folder, file))], cwd=OVERLAY, check=True)
+                subprocess.run(["bun", PACKER, self.folder, os.path.abspath(os.path.join(folder, prefix + file))], cwd=OVERLAY, check=True)
 
             def sheet(some: list[int], side: int, columns: int, file: str) -> dict:
                 rows = -(-len(some) // columns)
@@ -198,8 +203,8 @@ class Models:
                 for slot, layer in enumerate(some):
                     y, x = slot // columns * side, slot % columns * side
                     pixels[y:y + side, x:x + side] = small_texture(layers[layer], side, cut[layer])
-                Image.fromarray(pixels).save(os.path.join(folder, file), "WEBP", quality=82, method=6)
-                return {"file": f"3d/{file}", "tile": side, "columns": columns, "count": len(some)}
+                Image.fromarray(pixels).save(os.path.join(folder, prefix + file), "WEBP", quality=82, method=6)
+                return {"file": f"3d/{prefix}{file}", "tile": side, "columns": columns, "count": len(some)}
 
             def placed(near: bool) -> list[dict]:
                 """The models with the copies that are only there close to the camera, or the others."""
@@ -211,16 +216,16 @@ class Models:
                 self._file.flush()
                 return out
 
-            info = {"file": "3d/objects.bin"}
+            info = {"file": f"3d/{prefix}objects.bin"}
             pack(placed(False), "objects.bin", False)
             if small := placed(True):
                 pack(small, "near.bin", True)
-                info["near"] = "3d/near.bin"
+                info["near"] = f"3d/{prefix}near.bin"
             if kept:
                 info["textures"] = sheet(list(kept), self.tile, TEXTURE_COLUMNS, "objects.webp")
                 if sharp:
                     info["textures"]["sharp"] = sheet(sharp, SHARP_TILE, SHARP_COLUMNS, "sharp.webp")
-            mesh3d.update_index(out, map_id, objects={**info, "look": look})
+            return {**info, "look": look}
         finally:
             self.discard()
 

@@ -27,6 +27,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Component;
 using CUE4Parse.UE4.Assets.Exports.Component.SplineMesh;
 using CUE4Parse.UE4.Assets.Exports.Component.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Material;
@@ -90,7 +91,36 @@ sealed class Models : IDisposable
             case UStaticMeshComponent component when export.Class?.Name.ToString() is not "LandscapeNaniteComponent":
                 if (Mesh(component) is { } one) Add(one, component.GetAbsoluteTransform());
                 break;
+            case { } actor when actor.Class?.Name.ToString() == "BP_WaterSurfaceMesh_C":
+                Add(Surface(actor), actor.Get<FPackageIndex>("RootComponent").Load<USceneComponent>()!.GetAbsoluteTransform());
+                break;
         }
+    }
+
+    /// The surface of a pond or a tank, which the game only makes when it runs: a mesh of its
+    /// own, or else a square a metre across, in the actor's colour.
+    (int Id, float Radius) Surface(UObject actor)
+    {
+        var shown = Inherited<FPackageIndex>(actor, "CustomWaterSurfaceMesh", i => !i.IsNull);
+        // The blueprint's own colour is grey.
+        var color = actor.GetOrDefault<FColor>("WaterColor", new FColor(124, 124, 124, 255));
+        var key = $"{shown} {color}";
+        if (meshIds.TryGetValue(key, out var known)) return known!.Value;
+        var material = materials.Count;
+        materials.Add(new { name = "BP_WaterSurfaceMesh", texture = "", kind = "water", color = new[] { color.R, color.G, color.B }.Select(Linear).ToArray(), mask = "", masked = (float[][]?)null, tiling = 1f, twoSided = true });
+        var (corners, triangles) = shown?.Load<UStaticMesh>() is { } own && Finest(own) is { } lod
+            ? (lod.PositionVertexBuffer!.Verts, Enumerable.Range(0, lod.IndexBuffer!.Length).Select(i => (uint)lod.IndexBuffer[i]).ToArray())
+            : ([new(-50, -50, 0), new(50, -50, 0), new(50, 50, 0), new(-50, 50, 0)], [0u, 1, 2, 0, 2, 3]);
+        var offset = meshBin.BaseStream.Position;
+        foreach (var corner in corners)
+            foreach (var value in new[] { corner.X, corner.Y, corner.Z, 0, 0 }) meshBin.Write(value);
+        foreach (var index in triangles) meshBin.Write(index);
+        var found = (meshes.Count, corners.Max(c => c.Size()));
+        meshes.Add(new { name = "Water", vertices = corners.Length, offset, parts = new[] { new { material, indices = triangles.Length } } });
+        meshIds[key] = found;
+        return found;
+
+        static float Linear(byte c) => Rounded(c <= 10 ? c / 255f / 12.92f : MathF.Pow((c / 255f + 0.055f) / 1.055f, 2.4f));
     }
 
     public void Dispose()
@@ -252,6 +282,7 @@ sealed class Models : IDisposable
             // Where the mask is of a tiled texture isn't known, and it's more to look at.
             if (picture is not null && mask == "") tiling = new[] { "UV Tiling", "UVTiling" }.Select(n => look.Scalars.TryGetValue(n, out var times) && times > 0 ? Rounded(times) : 1).Aggregate((a, b) => a * b);
         }
+        else if (kind == "water" && look.Colors.TryGetValue("WaterColorNear", out var near)) color = [Rounded(near.R), Rounded(near.G), Rounded(near.B)];
         if (kind == "masked" && picture is not { Gaps: true }) kind = "opaque";
         // Many only differ in what a map doesn't show, or are copies made for one place.
         var entry = new { texture = picture?.Name ?? "", kind, color, mask, masked, tiling, twoSided = TwoSided(material) };

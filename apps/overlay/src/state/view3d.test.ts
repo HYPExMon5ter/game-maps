@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PackStatus, RemotePack } from '../lib/backend'
-import { download3d } from './view3d'
+import type { Map3D } from '../lib/map3d'
+import type { LocalPlayer } from '../lib/protocol'
+import { download3d, isUnderground } from './view3d'
 
 const remote = (size: number, extras?: Record<string, RemotePack>): RemotePack => ({ version: '1', url: '', sha256: '', size, extras })
 
@@ -31,5 +33,22 @@ describe('download3d', () => {
   it('has nothing to offer without a published 3D map', () => {
     expect(download3d(pack({ available: remote(30) })).state).toBe('none')
     expect(download3d(undefined).state).toBe('none')
+  })
+})
+
+describe('isUnderground', () => {
+  const player = (y: number, layer: LocalPlayer['layer'] = 'surface'): LocalPlayer => ({ position: { x: 5, y, z: 5 }, forward: null, layer })
+  const area = { id: 'den', name: 'Den', min: [0, -40, 0] as [number, number, number], max: [10, -20, 10] as [number, number, number] }
+
+  it('goes by the layer the game says a player is in', () => {
+    expect(isUnderground({ meshes: [] }, player(-30))).toBe(false)
+    expect(isUnderground(null, player(0, 'caves'))).toBe(true)
+    expect(isUnderground(null, null)).toBe(false)
+  })
+
+  it('goes by the areas where the map has no such layer', () => {
+    const data: Map3D = { meshes: [], underground: { areas: [area], objects: { file: '', look: { gain: 1, gamma: 1 } } } }
+    expect(isUnderground(data, player(-30))).toBe(true)
+    expect(isUnderground(data, player(0))).toBe(false)
   })
 })

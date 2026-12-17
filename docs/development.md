@@ -199,7 +199,14 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
   `src/lib/pace3d.ts` coarsens that while the camera moves if frames take too long, and
   takes it back if they don't come sooner for it.
 - The models leave the graphics card once the map has been out of sight for 5 minutes, and
-  are loaded again when it opens (`useModelsRest` in `src/map/MapView.tsx`).
+  are loaded again when it opens (`src/map/modelsRest.ts`).
+- Water is meshes of its own (`water` in the index), or a level sea (`look.water`).
+  `src/map/water3d.ts` draws it over everything solid, so it ends where the ground rises out
+  of it.
+- `underground` in the index is a second set of models and water, for the places under the
+  ground. The cave view (`src/map/cave3d.ts`) shows them with the same renderer
+  (`src/map/models3d.ts`), or meshes of the caves alone as Sons of the Forest has. App
+  versions up to 0.12 know neither `water` nor `underground`, and leave them out.
 - The ground is `3d/ground-dem` (heights) and `3d/ground` (pictures). Where a picture is
   see-through, the 3D view has a hole (`src/map/terrainHoles.ts`).
 - `3d/dem`, the height of whatever is on top, is for teleporting, the cave view and app

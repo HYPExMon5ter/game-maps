@@ -8,7 +8,7 @@ import { pinName } from '../i18n/pins'
 import { useSettings } from '../settings/store'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { usePinFog } from '../state/fog'
-import { loadMesh, meshAt, meshContains, type Map3D, type MeshInfo } from '../lib/map3d'
+import { areaAt, areaContains, loadMesh, undergroundAreas, type Map3D, type MeshInfo } from '../lib/map3d'
 import { wholeMapTile } from '../lib/terrain'
 import { bearingOf, toLngLat, toWorld } from '../lib/projection'
 import { movers, findMover } from '../lib/movers'
@@ -16,8 +16,8 @@ import { resolveTracked } from '../lib/tracking'
 import { trackPath } from '../lib/route'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
-import type { GameDefinition } from '../lib/game'
-import { clipHeight, useView3D } from '../state/view3d'
+import type { GameDefinition, Pin } from '../lib/game'
+import { clipHeight, isUnderground, useView3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
@@ -25,6 +25,9 @@ import { badgeKey, getBadgeImage } from './badges'
 import { mapHandle, view3dHandle, type View3DHandle } from './handle'
 import type { Insets } from '../lib/layout'
 import type { MapContextMenuEvent } from './MapView'
+import { ModelsRenderer } from './models3d'
+import { useModelsRest } from './modelsRest'
+import { waterOf } from './water3d'
 import type { Cave3D, PinMarker } from './cave3d'
 
 /** Camera distance when looking at the player (meters). */
@@ -35,13 +38,18 @@ const PLAYER_VIEW_TILT = 0.8
 const SHOW_DISTANCE = 120
 /** Models loaded at once, after the first. */
 const PARALLEL_LOADS = 4
+/** How far outside of an area its pins may be (world units). */
+const PIN_MARGIN = 10
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
 
-/** The underground pins the 3D view shows: those inside a cave or bunker model. */
-function cavePins(game: GameDefinition, meshes: MeshInfo[], pins: ReturnType<typeof shownPins>): ReturnType<typeof shownPins> {
+/** The underground pins the 3D view shows: those inside a cave or bunker. */
+function cavePins(game: GameDefinition, data: Map3D, pins: ReturnType<typeof shownPins>): ReturnType<typeof shownPins> {
   const entrances = new Set(game.categories.filter((c) => c.entrance).map((c) => c.id))
-  return pins.filter(({ pin }) => (pin.layer === 'caves' || entrances.has(pin.category)) && meshes.some((m) => meshContains(m, pin.position, 10)))
+  const areas = undergroundAreas(data)
+  // On a map without a layer of caves, where a pin is says it all.
+  const below = (pin: Pin) => !!data.underground || pin.layer === 'caves' || entrances.has(pin.category)
+  return pins.filter(({ pin }) => below(pin) && areas.some((a) => areaContains(a, pin.position, PIN_MARGIN)))
 }
 
 export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; fitPadding: Insets; onContextMenu?: (e: MapContextMenuEvent) => void }) {
@@ -100,23 +108,25 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     const abort = new AbortController()
     const { snapshot } = useStore.getState()
     const local = snapshot?.local
-    const underground = local?.layer === 'caves'
+    const underground = isUnderground(data, local)
+    const areas = undergroundAreas(data)
     const center = mapHandle.current?.getCenter()
     // Where the player is underground, else under the middle of the 2D map.
     const first = underground && local
-      ? meshAt(data.meshes, local.position, gameMap.projection)
+      ? areaAt(areas, local.position, gameMap.projection)
       : center
-        ? meshAt(data.meshes, toWorld(gameMap.projection, center), gameMap.projection, false)
-        : data.meshes[0]
-    const order = first ? [first, ...data.meshes.filter((m) => m !== first)] : data.meshes
-    let framed = false
-    const frame = () => {
-      if (framed || !first || !cave.hasMesh(first.id)) return
-      framed = true
+        ? areaAt(areas, toWorld(gameMap.projection, center), gameMap.projection, false)
+        : areas[0]
+    if (first) {
       if (underground && local) cave.lookAt(cave.toScene(local.position), PLAYER_VIEW_DISTANCE, PLAYER_VIEW_TILT)
-      else cave.frameMesh(first.id)
+      else cave.frame(first)
       useView3D.getState().setCurrent(first.id)
     }
+    if (data.underground) {
+      const { objects, water } = data.underground
+      cave.setModels(new ModelsRenderer(game.id, objects, waterOf(game.id, water, undefined, gameMap.projection), gameMap.projection))
+    }
+    const order = [...data.meshes].sort((a, b) => Number(b.id === first?.id) - Number(a.id === first?.id))
     const load = async (queue: Iterator<MeshInfo>) => {
       for (let next = queue.next(); !next.done; next = queue.next()) {
         const info = next.value
@@ -139,7 +149,6 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
           if (!abort.signal.aborted) logUiError(`3D view: ${String(e)}`)
         }
         if (abort.signal.aborted) return
-        frame()
       }
     }
     void (async () => {
@@ -148,24 +157,28 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
       const queue = order.slice(1).values()
       for (let i = 0; i < PARALLEL_LOADS; i++) void load(queue)
     })()
-    if (data.terrain) {
-      void wholeMapTile(game.id, data.terrain, gameMap.projection).then((g) => {
+    const terrain = data.ground?.terrain ?? data.terrain
+    if (terrain) {
+      void wholeMapTile(game.id, terrain, gameMap.projection).then((g) => {
         const p = gameMap.projection
         if (g && !abort.signal.aborted) cave.setGround(g.heights, g.size, p.minEast, p.maxEast, p.minNorth, p.maxNorth)
       }, () => {})
     }
-    frame()
     return () => abort.abort()
   }, [cave, game, gameMap, data])
 
-  // A cave picked from the list.
+  useModelsRest(cave, active)
+
+  // A cave picked from the list, since this view is here.
   const focus = useView3D((s) => s.focus)
+  const [before] = useState(focus)
   useEffect(() => {
-    if (cave && focus) {
-      cave.frameMesh(focus.id)
-      useView3D.getState().setCurrent(focus.id)
+    const area = focus !== before && undergroundAreas(data).find((a) => a.id === focus?.id)
+    if (cave && area) {
+      cave.frame(area)
+      useView3D.getState().setCurrent(area.id)
     }
-  }, [cave, focus])
+  }, [cave, focus, before, data])
 
   // A camera angle picked in the controls.
   const tilt = useView3D((s) => s.tilt)
@@ -177,7 +190,7 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
   useEffect(() => {
     if (!cave || !gameMap) return
     cave.setHandlers({
-      moveEnd: () => useView3D.getState().setCurrent(meshAt(data.meshes, cave.toWorld(cave.target), gameMap.projection)?.id ?? null),
+      moveEnd: () => useView3D.getState().setCurrent(areaAt(undergroundAreas(data), cave.toWorld(cave.target), gameMap.projection)?.id ?? null),
       interact: () => {
         const s = useStore.getState()
         if (s.followPlayer) s.setFollowPlayer(false)
@@ -213,7 +226,7 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
   const clip = useView3D((s) => s.clip)
   const playerUp = useStore((s) => {
     const local = s.snapshot?.local
-    if (!local || local.layer !== 'caves' || !s.map) return null
+    if (!local || !s.map || !isUnderground(data, local)) return null
     // Whole meters: finer would redo this with every step.
     return Math.round(local.position[s.map.projection.up])
   })
@@ -242,7 +255,7 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const found = new Set(foundIds)
-    const shown = cavePins(game, data.meshes, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog }))
+    const shown = cavePins(game, data, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog }))
     const rank = pinRanks(game.categories)
     const markers: PinMarker[] = shown.map(({ pin, look }) => ({
       rank: rank(pin),
