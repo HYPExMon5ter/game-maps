@@ -1,6 +1,7 @@
 import type { Map as MlMap } from 'maplibre-gl'
 import type { WorldBounds } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
+import type { FlyControls } from './fly'
 
 type MapListener = (map: MlMap | null) => void
 const mapListeners = new Set<MapListener>()
@@ -30,8 +31,6 @@ export interface View3DHandle {
   zoom(steps: number): void
   /** Moves over the ground by screen pixels, right and up being positive. */
   pan(right: number, up: number): void
-  /** Turns and tilts around the middle, in degrees. */
-  turn(around: number, tilt: number): void
   canvas: HTMLCanvasElement
   /** What a mouse does at a point of the canvas: hover, click, right-click. */
   hover(x: number, y: number): void
@@ -40,3 +39,6 @@ export interface View3DHandle {
 }
 
 export const view3dHandle: { current: View3DHandle | null } = { current: null }
+
+/** Flying the 3D view that's shown, for the controller (see `fly.ts`). */
+export const flyHandle: { current: FlyControls | null } = { current: null }

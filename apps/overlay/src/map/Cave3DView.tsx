@@ -22,7 +22,8 @@ import { TOUCH_SLOP } from '../lib/longPress'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { badgeKey, getBadgeImage } from './badges'
-import { mapHandle, view3dHandle, type View3DHandle } from './handle'
+import { flyHandle, mapHandle, view3dHandle, type View3DHandle } from './handle'
+import { FlyControls, lookWithMouse } from './fly'
 import type { Insets } from '../lib/layout'
 import type { MapContextMenuEvent } from './MapView'
 import { ModelsRenderer } from './models3d'
@@ -65,6 +66,8 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
   const focusSize = useSettings((s) => s.ui.focusSize)
   const declutter = useSettings((s) => s.ui.declutter)
   const menuRef = useRef(onContextMenu)
+  /** Ends flying, as the camera is put somewhere. */
+  const placed = useRef<(() => void) | null>(null)
   useEffect(() => {
     menuRef.current = onContextMenu
   }, [onContextMenu])
@@ -186,10 +189,27 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
     if (cave && tilt) cave.setTilt(tilt.view)
   }, [cave, tilt])
 
+  // Flying, while the view is looked at.
+  useEffect(() => {
+    if (!cave || !active) return
+    const controls = new FlyControls(cave, cave.canvas)
+    const mouse = lookWithMouse(cave.canvas, cave)
+    flyHandle.current = controls
+    placed.current = () => controls.stop()
+    return () => {
+      if (flyHandle.current === controls) flyHandle.current = null
+      placed.current = null
+      controls.dispose()
+      mouse.dispose()
+    }
+  }, [cave, active])
+
   // Which cave is in view, for the controls.
   useEffect(() => {
     if (!cave || !gameMap) return
+    cave.setBounds(undergroundAreas(data))
     cave.setHandlers({
+      placed: () => placed.current?.(),
       moveEnd: () => useView3D.getState().setCurrent(areaAt(undergroundAreas(data), cave.toWorld(cave.target), gameMap.projection)?.id ?? null),
       interact: () => {
         const s = useStore.getState()
@@ -383,7 +403,6 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
       },
       zoom: (steps) => cave.zoomBy(steps),
       pan: (right, up) => cave.pan(right, up),
-      turn: (around, tilt) => cave.turn((around * Math.PI) / 180, (tilt * Math.PI) / 180),
       canvas,
       hover: hoverAt,
       choose,

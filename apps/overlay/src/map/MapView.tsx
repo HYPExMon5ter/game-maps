@@ -45,6 +45,7 @@ import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
 import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
+import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
 import { gameAssetUrl, trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
 import { heightMap } from '../lib/terrain'
@@ -121,6 +122,8 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   const gameMap = useStore((s) => s.map)
   const uiScale = useUiScale()
   const fitPaddingRef = useRef(fitPadding)
+  /** Whether the right button was last dragged to look around the 3D view, not clicked. */
+  const lookedRef = useRef<() => boolean>(() => false)
   useEffect(() => {
     fitPaddingRef.current = fitPadding
   }, [fitPadding])
@@ -158,10 +161,9 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       renderWorldCopies: false,
       attributionControl: false,
       interactive: full,
-      // Turning and tilting are for the 3D view only (see `useTerrain`); built in here
-      // because tilting with the turn can't be added later.
-      dragRotate: full,
-      pitchWithRotate: full,
+      // Turning and tilting are for the 3D view only (see `useTerrain`), where the mouse looks
+      // around instead (see `useSurfaceFlight`).
+      dragRotate: false,
       touchPitch: full,
       maxPitch: MAX_PITCH,
       // How far a click or long press may stray. MapLibre's own is meant for a mouse.
@@ -179,7 +181,6 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
     const gl = full && m.getCanvas().getContext('webgl2')
     if (gl) cutHoles(gl)
     m.touchZoomRotate.disableRotation()
-    m.dragRotate.disable()
     m.touchPitch.disable()
     m.keyboard.disable() // the overlay handles its own keys (M / Esc)
 
@@ -231,6 +232,8 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       // Unified rAF-throttled hover check: eliminates cursor flicker between overlapping
       // layers and previews zoomed-out or decluttered pins without triggering React renders.
       m.on('mousemove', (e) => {
+        // Looking around the 3D view.
+        if (e.originalEvent.buttons & 2) return
         const pt = e.point
         pointAt(pt)
         cancelAnimationFrame(hoverFrame)
@@ -279,6 +282,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       })
       m.on('contextmenu', (e) => {
         hideTip()
+        if (lookedRef.current()) return
         chooseAt(m, e.point, true)
       })
     }
@@ -309,6 +313,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   useRefitOnResize(map, variant, containerRef)
   const live = active ? map : null
   const relief = useTerrain(map, variant)
+  useSurfaceFlight(map, active && relief !== null, lookedRef)
   usePinsLayer(map, active, relief)
   useSelectedPinLayer(live, relief)
   usePinDisplay(map, relief)
@@ -1156,8 +1161,12 @@ function useMiniZoomKeys(map: MlMap | null, variant: 'full' | 'mini') {
 }
 
 const DEM_SOURCE = 'terrain'
-/** Steepest tilt of the 3D surface view (degrees from looking straight down). */
-const MAX_PITCH = 72
+/** Steepest tilt of the 3D surface view (degrees from looking straight down): close to the
+ * horizon, to fly low and look ahead. */
+const MAX_PITCH = 85
+/** Zoom levels the 3D surface view goes closer than the map's pictures do: from the closest
+ * the map shows to a few of the game's metres above the ground, to fly among its models. */
+const CLOSER_IN_3D = 6
 /** How far heights may be off before the terrain is made again at true scale, which draws the
  * whole map anew: rare at this much, and the models stay on the ground in the meantime. */
 const EXAGGERATION_SLACK = 0.1
@@ -1225,7 +1234,7 @@ function removeRelief(map: MlMap) {
 
 /**
  * 3D surface view: the map draped over the terrain at true scale with the game's own models
- * standing on it, free to turn and tilt (right-drag). Pins and players are at their real
+ * standing on it, to fly around in (see `useSurfaceFlight`). Pins and players are at their real
  * height, routes on the ground. Off again, the map goes back to flat and the game's default
  * orientation.
  */
@@ -1270,9 +1279,9 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null 
       heightsKnown = true
       setRelief({ models, above: (at) => Math.max(0, at[p.up] - (groundAt(at) ?? at[p.up])), raise: () => raiseMarks(map, exaggeration) })
     })
-    map.dragRotate.enable()
     map.touchPitch.enable()
     map.touchZoomRotate.enableRotation()
+    map.setMaxZoom(gameMap.tiles.maxZoom + CLOSER_IN_3D)
     if (map.getPitch() < 5) map.easeTo({ pitch: START_PITCH, duration: 500 })
     return () => {
       current = false
@@ -1301,7 +1310,7 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null 
   }, [map, flat])
   useEffect(() => {
     if (!map || !gameMap || !flat) return
-    map.dragRotate.disable()
+    map.setMaxZoom(gameMap.tiles.maxZoom)
     map.touchPitch.disable()
     map.touchZoomRotate.disableRotation()
     const bearing = mapBearing(gameMap, matchGame)

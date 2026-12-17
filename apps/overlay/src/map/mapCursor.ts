@@ -5,14 +5,12 @@
 import type { ControllerState } from '../lib/protocol'
 import type { Direction } from '../lib/controller'
 import { useStore } from '../state/store'
-import { mapHandle, view3dHandle } from './handle'
+import { flyHandle, mapHandle, view3dHandle } from './handle'
 import { PIN_LAYERS } from './style'
 
-/** At full tilt: screen heights, zoom levels and degrees per second. */
+/** At full tilt: screen heights and zoom levels a second. */
 const PAN_SPEED = 1
 const ZOOM_SPEED = 2
-const TURN_SPEED = 110
-const TILT_SPEED = 55
 /** Closer to the middle than this, a pin is where the cursor already is (CSS pixels). */
 const HERE = 8
 /** How much of the screen's height the D-pad moves by with no pin that way. */
@@ -46,33 +44,27 @@ export function stopHover() {
   for (const type of ['pointerleave', 'mouseout']) canvas?.dispatchEvent(new MouseEvent(type, { bubbles: true }))
 }
 
-/** Moves, zooms, turns and tilts the map as the sticks and triggers say. `ms`: for how long. */
-export function driveMap({ left, right, triggers }: ControllerState, ms: number) {
-  const s = ms / 1000
-  const zoom = (ease(triggers[1]) - ease(triggers[0])) * ZOOM_SPEED * s
-  const turn = -ease(right[0]) * TURN_SPEED * s
-  const tilt = -ease(right[1]) * TILT_SPEED * s
-  const cave = view3dHandle.current
-  if (cave) {
-    const px = cave.canvas.clientHeight * PAN_SPEED * s
-    if (left[0] || left[1]) cave.pan(ease(left[0]) * px, ease(left[1]) * px)
-    if (turn || tilt) cave.turn(turn, tilt)
-    if (zoom) cave.zoom(zoom * 2)
+/** Moves and zooms the map as the sticks and triggers say, or flies the 3D view (see `fly.ts`).
+ * `ms`: for how long. */
+export function driveMap(state: ControllerState, ms: number) {
+  const fly = flyHandle.current
+  if (fly) {
+    fly.drive(state)
     return hover()
   }
+  const { left, triggers } = state
   const map = mapHandle.current
   if (!map) return
+  const s = ms / 1000
+  const zoom = (ease(triggers[1]) - ease(triggers[0])) * ZOOM_SPEED * s
   const px = map.getCanvas().clientHeight * PAN_SPEED * s
   const moved = left[0] !== 0 || left[1] !== 0
+  if (!moved && !zoom) return
   if (moved) letGo()
   const at = map.project(map.getCenter())
-  // Only the 3D view turns (see `useTerrain`).
-  const turns = map.dragRotate.isEnabled()
-  if (!moved && !zoom && !(turns && (turn || tilt))) return
   map.jumpTo({
     ...(moved && { center: map.unproject([at.x + ease(left[0]) * px, at.y - ease(left[1]) * px]) }),
     zoom: map.getZoom() + zoom,
-    ...(turns && { bearing: map.getBearing() - turn, pitch: Math.min(Math.max(map.getPitch() - tilt, 0), map.getMaxPitch()) }),
   })
   hover()
 }

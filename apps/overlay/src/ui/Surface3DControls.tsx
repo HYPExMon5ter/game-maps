@@ -8,12 +8,13 @@ import type { Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
 import { mapHandle } from '../map/handle'
 import { START_PITCH, useUnderground } from '../state/view3d'
+import { FlyHint, FlyKeys } from './FlyKeys'
 import { useDismiss } from './useDismiss'
 
-/** How to get about, one line each: what to press, and what it does. */
+/** How to get about, one line each: what to press, and what it does. The keys to fly come after. */
 const SURFACE_HELP: readonly [keys: string, does: string][] = [
   ['Drag', 'Move the map'],
-  ['Right-drag', 'Turn and tilt'],
+  ['Right-drag', 'Look around'],
   ['Scroll', 'Zoom'],
   ['Click', "Open what's there"],
 ]
@@ -27,14 +28,16 @@ const BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 to
 
 export function Surface3DControls({ data }: { data: Map3D }) {
   const [, showUnderground] = useUnderground(data)
-  const help = useTouch() ? SURFACE_TOUCH_HELP : SURFACE_HELP
+  const touch = useTouch()
+  const help = touch ? SURFACE_TOUCH_HELP : SURFACE_HELP
   const [helpOpen, setHelpOpen] = useState(false)
   const helpRef = useRef<HTMLDivElement>(null)
   const closeHelp = useCallback(() => setHelpOpen(false), [])
   useDismiss(helpOpen, helpRef, closeHelp)
 
   return (
-    <div className="glass surface-in mb-1 flex items-center gap-2 rounded-card px-2.5 py-1.5 text-small">
+    <div className="glass surface-in relative mb-1 flex items-center gap-2 rounded-card px-2.5 py-1.5 text-small">
+      <FlyHint />
       <button
         type="button"
         className={BUTTON}
@@ -60,14 +63,21 @@ export function Surface3DControls({ data }: { data: Map3D }) {
           <Info className="size-3.5" />
         </button>
         {helpOpen && (
-          <dl className="glass surface-in absolute bottom-9 touch:bottom-11 left-0 z-20 grid w-max max-w-[280px] grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-card p-2.5 text-small">
-            {help.map(([keys, does]) => (
-              <div key={keys} className="contents">
-                <dt className="font-semibold text-ink">{t(keys)}</dt>
-                <dd className="text-ink-dim">{t(does)}</dd>
+          <div className="glass surface-in absolute bottom-9 touch:bottom-11 left-0 z-20 w-max max-w-[300px] rounded-card p-2.5 text-small">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              {help.map(([keys, does]) => (
+                <div key={keys} className="contents">
+                  <dt className="font-semibold text-ink">{t(keys)}</dt>
+                  <dd className="text-ink-dim">{t(does)}</dd>
+                </div>
+              ))}
+            </dl>
+            {!touch && (
+              <div className="mt-2 text-ink-dim">
+                <FlyKeys mouse={false} />
               </div>
-            ))}
-          </dl>
+            )}
+          </div>
         )}
       </div>
     </div>

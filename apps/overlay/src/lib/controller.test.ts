@@ -24,7 +24,7 @@ describe('ControllerInput', () => {
   const frames: FrameRequestCallback[] = []
   /** Runs the frame that's due, if any. */
   const frame = (now: number) => frames.shift()?.(now)
-  const handlers = () => ({ press: vi.fn(), step: vi.fn(), bothSticks: vi.fn(), move: vi.fn() }) satisfies ControllerHandlers
+  const handlers = () => ({ press: vi.fn(), step: vi.fn(), bothSticks: vi.fn(), move: vi.fn(), rest: vi.fn() }) satisfies ControllerHandlers
 
   beforeEach(() => {
     vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))
@@ -91,10 +91,22 @@ describe('ControllerInput', () => {
     // A hiccup doesn't make it jump.
     frame(5000)
     expect(on.move.mock.lastCall).toEqual([pulled, 50])
+    expect(on.rest).not.toHaveBeenCalled()
     input.receive(REST, 5010)
+    expect(on.rest).toHaveBeenCalledTimes(1)
     frame(5020)
     expect(on.move).toHaveBeenCalledTimes(2)
     expect(frames).toHaveLength(0)
+  })
+
+  it('says the sticks are at rest when the map closes with one pushed', () => {
+    const on = handlers()
+    const input = new ControllerInput(on)
+    input.receive({ ...REST, left: [0, 1] }, 0)
+    input.reset()
+    expect(on.rest).toHaveBeenCalledTimes(1)
+    input.reset()
+    expect(on.rest).toHaveBeenCalledTimes(1)
   })
 
   it('closes the map once both sticks were held in', () => {
