@@ -12,7 +12,7 @@ use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, Eve
 use x11rb::protocol::Event;
 
 use super::display::Display;
-use super::window;
+use super::{kwin, window};
 use crate::platform::Happened;
 
 /// Written to for ending the wait.
@@ -50,6 +50,7 @@ impl Events {
         if let Ok(wake) = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC) {
             let _ = WAKE.set(wake);
         }
+        kwin::listen();
         Self { display: Display::connect(None).ok().filter(listen_to_root), game: None }
     }
 
@@ -117,7 +118,13 @@ impl Events {
             match display.connection.poll_for_event() {
                 Ok(Some(Event::PropertyNotify(changed))) => {
                     let atoms = &display.atoms;
-                    let who_is_in_front = [atoms._NET_ACTIVE_WINDOW, atoms.GAMESCOPE_FOCUSED_APP, atoms.GAMESCOPE_FOCUSED_APP_GFX, atoms.STEAM_INPUT_FOCUS];
+                    let who_is_in_front = [
+                        atoms._NET_ACTIVE_WINDOW,
+                        atoms.GAMESCOPE_FOCUSED_APP,
+                        atoms.GAMESCOPE_FOCUSED_APP_GFX,
+                        atoms.GAMESCOPE_FOCUSED_WINDOW,
+                        atoms.STEAM_INPUT_FOCUS,
+                    ];
                     happened.front_changed |= who_is_in_front.contains(&changed.atom);
                 }
                 Ok(Some(Event::CreateNotify(created))) if display.gamescope.is_some() => listen_to_steam(display, created.window),

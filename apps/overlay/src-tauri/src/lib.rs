@@ -908,6 +908,7 @@ pub fn run() {
         .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {
                 worldmaps::save_all_remembered();
+                platform::stop_listening();
             }
         });
 }

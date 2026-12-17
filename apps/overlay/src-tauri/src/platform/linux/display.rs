@@ -26,7 +26,8 @@ x11rb::atom_manager! {
         GAMESCOPE_XWAYLAND_SERVER_ID,
         GAMESCOPE_FOCUSED_APP,
         GAMESCOPE_FOCUSED_APP_GFX,
-        GAMESCOPE_FOCUSABLE_APPS,
+        GAMESCOPE_FOCUSED_WINDOW,
+        GAMESCOPE_FOCUSABLE_WINDOWS,
         GAMESCOPE_EXTERNAL_OVERLAY,
         STEAM_OVERLAY,
         STEAM_INPUT_FOCUS,
@@ -142,11 +143,15 @@ impl Display {
     /// Whether see-through windows are drawn see-through. XWayland only exists inside a
     /// program that does.
     pub fn is_composited(&self) -> bool {
-        let is_xwayland = || self.connection.extension_information("XWAYLAND").is_ok_and(|found| found.is_some());
         let has_compositor = || {
             let selection = self.connection.intern_atom(false, format!("_NET_WM_CM_S{}", self.screen).as_bytes()).ok()?.reply().ok()?.atom;
             Some(self.connection.get_selection_owner(selection).ok()?.reply().ok()?.owner != x11rb::NONE)
         };
-        is_xwayland() || has_compositor().unwrap_or(false)
+        self.is_xwayland() || has_compositor().unwrap_or(false)
+    }
+
+    /// Whether the desktop itself is on Wayland.
+    pub fn is_xwayland(&self) -> bool {
+        self.connection.extension_information("XWAYLAND").is_ok_and(|found| found.is_some())
     }
 }

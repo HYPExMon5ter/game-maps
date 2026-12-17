@@ -18,7 +18,8 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, Window};
 
 use super::display::{display, Display};
-use super::process::{environment, uptime};
+use super::kwin;
+use super::process::uptime;
 use crate::lock;
 use crate::platform::Rect;
 
@@ -35,46 +36,62 @@ static OVER_GAME: AtomicBool = AtomicBool::new(false);
 /// The open map's window, and the one that was in front before it (see [`step_in_front`]).
 static IN_FRONT: Mutex<Option<(Window, Window)>> = Mutex::new(None);
 
-/// The game being followed and its Steam app id, which is what gamescope knows it by.
-static FOLLOWED: Mutex<Option<(u32, Option<u32>)>> = Mutex::new(None);
+/// The game being followed.
+static FOLLOWED: Mutex<Option<u32>> = Mutex::new(None);
 
 /// The game whose window matters from now on.
 pub fn follow(game: Option<u32>) {
-    *lock(&FOLLOWED) = game.map(|pid| (pid, steam_app(pid)));
-}
-
-fn steam_app(pid: u32) -> Option<u32> {
-    let variables = environment(pid).ok()?;
-    ["SteamAppId", "SteamGameId"].iter().find_map(|name| variables.iter().find(|(n, _)| n == name)?.1.to_str()?.parse().ok())
+    *lock(&FOLLOWED) = game;
+    kwin::follow(game);
 }
 
 /// The game's main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GameWindow(Window);
+pub enum GameWindow {
+    X(Window),
+    /// A window of this process that X knows nothing about (see `kwin`).
+    Wayland(u32),
+}
 
 impl GameWindow {
     pub fn find(pid: u32) -> Option<Self> {
         let display = display()?;
         if display.gamescope.is_some() {
             // Gamescope scales the game to the screen, which is what there is to draw on.
-            let apps = display.numbers(display.root, display.atoms.GAMESCOPE_FOCUSABLE_APPS);
-            return steam_app(pid).is_some_and(|app| apps.contains(&app)).then_some(Self(display.root));
+            return (!in_gamescope(display, pid).is_empty()).then_some(Self::X(display.root));
         }
         let area = |&window: &Window| display.rect(window).map_or(0, |(_, _, w, h)| w * h);
-        display.windows().into_iter().filter(|&window| display.owner(window) == Some(pid)).max_by_key(area).map(Self)
+        let on_x = display.windows().into_iter().filter(|&window| display.owner(window) == Some(pid)).max_by_key(area);
+        on_x.map(Self::X).or_else(|| kwin_window(pid).map(|_| Self::Wayland(pid)))
     }
 
     /// Whether it's still there. Games make another one on a display mode change.
     pub fn exists(&self) -> bool {
-        display().is_some_and(|display| display.exists(self.0))
+        match *self {
+            Self::X(window) => display().is_some_and(|display| display.exists(window)),
+            Self::Wayland(pid) => kwin_window(pid).is_some(),
+        }
     }
 
     pub fn is_minimized(&self) -> bool {
-        display().is_some_and(|display| display.numbers(self.0, display.atoms._NET_WM_STATE).contains(&display.atoms._NET_WM_STATE_HIDDEN))
+        let Self::X(window) = *self else {
+            // It's not in front either, which hides the overlay just the same.
+            return false;
+        };
+        display().is_some_and(|display| display.numbers(window, display.atoms._NET_WM_STATE).contains(&display.atoms._NET_WM_STATE_HIDDEN))
     }
 
     pub fn rect(&self) -> Option<Rect> {
-        display()?.rect(self.0)
+        let display = display()?;
+        match *self {
+            Self::X(window) => display.rect(window),
+            Self::Wayland(pid) => {
+                let (_, _, width, height) = display.rect(display.root)?;
+                let [x, y, w, h] = kwin_window(pid)?.area;
+                let pixels = |part: f64, whole: i32| (part * f64::from(whole)).round() as i32;
+                Some((pixels(x, width), pixels(y, height), pixels(w, width), pixels(h, height)))
+            }
+        }
     }
 
     /// The part of it the game draws on.
@@ -83,18 +100,41 @@ impl GameWindow {
     }
 
     pub fn focus(&self) {
-        let Some(display) = display().filter(|d| d.gamescope.is_none()) else { return };
+        let Some(display) = display() else { return };
+        if display.gamescope.is_some() {
+            // In Game mode, games are on a display of their own and never lost the keyboard
+            // there. In a gamescope without Steam they share this one.
+            let Some(game) = *lock(&FOLLOWED) else { return };
+            if let Some(window) = in_gamescope(display, game).into_iter().find(|&window| display.owner(window) == Some(game)) {
+                display.give_keyboard(window);
+            }
+            return;
+        }
+        // On Wayland, KWin goes back to the game by itself when the map's window closes.
+        let Self::X(window) = *self else { return };
         step_back(display);
-        if display.active_window().is_some_and(|active| active != self.0) {
+        if display.active_window().is_some_and(|active| active != window) {
             // Asked for by the player: "2" is for that, a game itself would say 1.
-            let message = ClientMessageEvent::new(32, self.0, display.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
+            let message = ClientMessageEvent::new(32, window, display.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
             let _ = display.connection.send_event(false, display.root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, message);
             let _ = display.connection.flush();
         } else {
             // The window manager never saw the map take the keyboard, so it has nothing to do.
-            display.give_keyboard(self.0);
+            display.give_keyboard(window);
         }
     }
+}
+
+/// What KWin has told about the process's window.
+fn kwin_window(pid: u32) -> Option<kwin::Front> {
+    kwin::game().or_else(kwin::front).filter(|window| window.pid == pid)
+}
+
+/// The windows and app ids by which gamescope knows the process. The id is Steam's, or the
+/// window's own in a gamescope that wasn't started by Steam.
+fn in_gamescope(display: &Display, pid: u32) -> Vec<u32> {
+    let windows = display.numbers(display.root, display.atoms.GAMESCOPE_FOCUSABLE_WINDOWS);
+    windows.as_chunks().0.iter().filter(|[_, _, owner]| *owner == pid).flat_map(|[window, app, _]| [*window, *app]).collect()
 }
 
 /// Puts the map's window in front of the game, for everyone to know. Taking the keyboard isn't
@@ -121,7 +161,7 @@ fn step_back(display: &Display) {
 }
 
 /// Whether a game has got as far as having a window. Not every one can be seen: Wine can put
-/// it on Wayland, or the game can run in a gamescope of its own.
+/// it on Wayland, and only KWin says more about that.
 pub fn has_window(pid: u32) -> bool {
     GameWindow::find(pid).is_some() || uptime(pid).is_some_and(|up| up >= WINDOWLESS_START)
 }
@@ -138,6 +178,7 @@ pub fn foreground_pid() -> Option<u32> {
     let focused = display.connection.get_input_focus().ok()?.reply().ok()?.focus;
     let nobody = focused == x11rb::NONE || focused == u32::from(InputFocus::POINTER_ROOT) || focused == display.root;
     let owner = if nobody { None } else { display.owner(focused) };
+    let owner = owner.filter(|&pid| !kwin::is_kwin(pid)).or_else(|| kwin::front().map(|window| window.pid));
     let mut since = lock(&NONE_SINCE);
     if owner.is_some() {
         *since = None;
@@ -148,7 +189,7 @@ pub fn foreground_pid() -> Option<u32> {
 }
 
 fn front_in_gamescope(display: &Display) -> Option<u32> {
-    let (game, app) = (*lock(&FOLLOWED))?;
+    let game = (*lock(&FOLLOWED))?;
     // The one says which app has the input, and the map isn't an app to gamescope. The other
     // says which is on screen, whatever is open over it.
     let map_open = MAP_HAS_INPUT.load(Ordering::Relaxed);
@@ -157,8 +198,9 @@ fn front_in_gamescope(display: &Display) -> Option<u32> {
         return Some(SOMEONE_ELSE);
     }
     let front = if map_open { display.atoms.GAMESCOPE_FOCUSED_APP_GFX } else { display.atoms.GAMESCOPE_FOCUSED_APP };
-    let front = display.numbers(display.root, front).first().copied()?;
-    Some(match Some(front) == app {
+    // Without Steam there are no apps, only windows.
+    let front = [front, display.atoms.GAMESCOPE_FOCUSED_WINDOW].iter().find_map(|&property| display.numbers(display.root, property).first().copied().filter(|&id| id != 0))?;
+    Some(match in_gamescope(display, game).contains(&front) {
         true if map_open => std::process::id(),
         true => game,
         false => SOMEONE_ELSE,
@@ -220,7 +262,9 @@ pub fn hud_must_cover_game() -> bool {
 pub fn show_overlay(win: &WebviewWindow, over_game: bool) {
     on_window(win, move |window| {
         let Some(surface) = window.window() else { return };
-        let over_game = over_game || display().is_some_and(|d| d.gamescope.is_some());
+        // On Wayland, KWin gives the keyboard only to windows it looks after.
+        let needs_manager = MAP_HAS_INPUT.load(Ordering::Relaxed) && (*lock(&FOLLOWED)).is_some_and(|pid| matches!(GameWindow::find(pid), Some(GameWindow::Wayland(_))));
+        let over_game = (over_game && !needs_manager) || display().is_some_and(|d| d.gamescope.is_some());
         if window.is_visible() && OVER_GAME.load(Ordering::Relaxed) != over_game {
             window.hide();
         }

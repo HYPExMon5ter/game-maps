@@ -46,6 +46,8 @@ webkit2gtk = { version = "2.0", features = ["v2_20"] }
 rustix = { version = "1", features = ["event", "param", "process", "system", "thread"] }
 tokio = { version = "1", features = ["process"] }
 x11rb = { version = "0.13", features = ["res"] }
+# The single-instance plugin uses it, too.
+zbus = "5.9"
 # Playing together: WebKitGTK comes without WebRTC.
 async-trait = "0.1"
 webrtc = "0.21"

@@ -44,6 +44,9 @@ pub fn launch_option(_app: &AppHandle) -> Option<String> {
 /// Quits the app when the game it was started with does. Steam doesn't start it here.
 pub fn quit_with_game(_app: &AppHandle, _args: &[String]) {}
 
+/// Called when the app ends. Nothing here outlasts it.
+pub fn stop_listening() {}
+
 /// The app was started once more while it runs.
 pub fn started_again(_app: &AppHandle, _args: &[String]) {}
 
