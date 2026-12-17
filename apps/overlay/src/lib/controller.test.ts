@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ControllerInput, stickDirection, type ControllerHandlers } from './controller'
+import { ControllerInput, controllerInUse, controllerUsed, stickDirection, watchOtherInput, type ControllerHandlers } from './controller'
 import type { ControllerState } from './protocol'
 
 const REST: ControllerState = { buttons: 0, left: [0, 0], right: [0, 0], triggers: [0, 0] }
@@ -116,5 +116,37 @@ describe('ControllerInput', () => {
     input.receive({ ...REST, left: [1, 0] }, 0)
     input.reset()
     expect(frames).toHaveLength(0)
+  })
+})
+
+describe('watchOtherInput', () => {
+  const heard = new Map<string, (e: unknown) => void>()
+  const page = { addEventListener: (type: string, f: (e: unknown) => void) => heard.set(type, f) } as unknown as Window
+  const moveTo = (screenX: number, timeStamp: number) =>
+    heard.get('pointermove')?.({ isTrusted: true, screenX, screenY: 0, timeStamp })
+
+  beforeEach(() => {
+    vi.stubGlobal('document', { documentElement: { toggleAttribute: vi.fn() } })
+    watchOtherInput(page)
+    controllerUsed({ ...REST, buttons: A })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('takes a mouse that is moved for another input', () => {
+    for (let i = 1; i <= 3; i++) moveTo(i, i * 10)
+    expect(controllerInUse()).toBe(true)
+    moveTo(4, 40)
+    expect(controllerInUse()).toBe(false)
+  })
+
+  it('ignores a mouse that lies still or was put elsewhere', () => {
+    for (let i = 1; i <= 10; i++) moveTo(500, i * 10)
+    for (let i = 1; i <= 10; i++) moveTo(i * 100, i * 1000)
+    expect(controllerInUse()).toBe(true)
+  })
+
+  it('takes a click at once', () => {
+    heard.get('pointerdown')?.({ isTrusted: true })
+    expect(controllerInUse()).toBe(false)
   })
 })

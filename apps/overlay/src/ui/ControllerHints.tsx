@@ -54,27 +54,33 @@ function nameOf(control: HTMLElement): string | null {
   return control.getAttribute('title') ?? control.getAttribute('aria-label') ?? control.closest('label')?.getAttribute('title') ?? null
 }
 
+/** In the on-screen keyboard, which can be anywhere over the map. */
+export function KeyboardHints() {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-ink">
+      <Hint of="a">{t('Type')}</Hint>
+      <Hint of="x">{t('Erase')}</Hint>
+      <Hint of="y">{t('Space')}</Hint>
+      <Hint of={['lb', 'rb']}>{t('Move the cursor')}</Hint>
+      <Hint of="b">{t('Done')}</Hint>
+    </div>
+  )
+}
+
 /** `turns`: the view can be turned and tilted. */
 export function ControllerHints({ turns }: { turns: boolean }) {
   const inUse = useController((s) => s.inUse)
   const control = useSyncExternalStore(subscribeFocus, focusedControl)
   const typing = useTyping((s) => s.field !== null)
   if (!inUse) return null
-  const name = control && !typing ? nameOf(control) : null
+  const name = control ? nameOf(control) : null
   const area = control?.closest<HTMLElement>('[data-area]')?.dataset.area
   return (
-    <div className="glass flex min-h-8 items-center justify-center gap-x-4 gap-y-1 rounded-xl px-3 py-1.5 text-[12.5px] text-ink">
+    // While typing the keyboard has its own. This one keeps its place, so the map stays still.
+    <div className={`glass flex min-h-8 items-center justify-center gap-x-4 gap-y-1 rounded-xl px-3 py-1.5 text-[12.5px] text-ink ${typing ? 'invisible' : ''}`}>
       {name && <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>}
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-        {typing ? (
-          <>
-            <Hint of="a">{t('Type')}</Hint>
-            <Hint of="x">{t('Erase')}</Hint>
-            <Hint of="y">{t('Space')}</Hint>
-            <Hint of={['lb', 'rb']}>{t('Move the cursor')}</Hint>
-            <Hint of="b">{t('Done')}</Hint>
-          </>
-        ) : control ? (
+        {control ? (
           <>
             <Hint of="a">{isTextField(control) ? t('Type') : t('Select')}</Hint>
             {area === 'sidebar' && <Hint of="x">{t('Menu')}</Hint>}

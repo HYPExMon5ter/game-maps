@@ -8,6 +8,7 @@ import { activeLocale, t, useLanguage } from '../i18n'
 import { useController, type Button } from '../lib/controller'
 import { eraseText, insertText, keyboardInput, keyRows, moveCaret, nextKey, stopTyping, useTyping, watchTyping, type Key, type KeyboardInput, type Layout, type TextField } from '../lib/typing'
 import { useUiScale } from '../lib/uiScale'
+import { KeyboardHints } from './ControllerHints'
 
 /** How wide a letter is (CSS pixels), and the space between keys. */
 const KEY_WIDTH = 46
@@ -88,7 +89,7 @@ function Keyboard({ field, input }: { field: TextField; input: Ref<KeyboardInput
 
   return (
     <div
-      className={`glass surface-in fixed left-1/2 z-60 flex -translate-x-1/2 flex-col items-center rounded-2xl p-2.5 ${onTop ? 'top-3 tv:top-6' : 'bottom-3 tv:bottom-6 controller:bottom-14 tv:controller:bottom-16'}`}
+      className={`glass surface-in fixed left-1/2 z-60 flex -translate-x-1/2 flex-col items-center rounded-2xl p-2.5 ${onTop ? 'top-3 tv:top-6' : 'bottom-3 tv:bottom-6'}`}
       style={{ zoom: uiScale, gap: KEY_GAP, background: 'var(--color-panel-solid)' }}
       role="group"
       aria-label={t('Keyboard')}
@@ -127,6 +128,7 @@ function Keyboard({ field, input }: { field: TextField; input: Ref<KeyboardInput
           ))}
         </div>
       ))}
+      {controller && <KeyboardHints />}
     </div>
   )
 }

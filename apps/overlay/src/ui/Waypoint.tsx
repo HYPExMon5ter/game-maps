@@ -4,7 +4,7 @@ import { formatDistance } from '../lib/compass'
 import type { CameraView, GroundPoint, Vec3 } from '../lib/protocol'
 import { breadcrumbs, type Crumb } from '../lib/route'
 import { resolveTracked } from '../lib/tracking'
-import { projectPoint, projectToScreen } from '../lib/waypoint'
+import { EDGE, labelSide, projectPoint, projectToScreen } from '../lib/waypoint'
 import { useStore } from '../state/store'
 import { useSettings } from '../settings/store'
 import { ScreenMarker, type Placement } from './ScreenMarker'
@@ -43,7 +43,7 @@ export function Waypoint() {
     const p = local.position
     const meters = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) / game.unitsPerMeter
     return {
-      screen: projectToScreen(local.camera, t, window.innerWidth, window.innerHeight),
+      screen: projectToScreen(local.camera, t, window.innerWidth, window.innerHeight, EDGE, labelSide(EDGE)),
       distance: formatDistance(meters, units),
       opacity: meters < ARRIVED_METERS ? meters / ARRIVED_METERS : 1,
     }

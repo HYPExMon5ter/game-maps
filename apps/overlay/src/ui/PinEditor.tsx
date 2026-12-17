@@ -56,7 +56,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
   }
 
   return (
-    <div ref={dialog} data-modal className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35" role="dialog" aria-modal="true" onMouseDown={onClose}>
+    <div ref={dialog} data-modal className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35 controller:pb-12" role="dialog" aria-modal="true" onMouseDown={onClose}>
       {/* Focusable, so a click on its background keeps the keys here: on the page behind,
           Esc would close the whole map with this still open. */}
       <div

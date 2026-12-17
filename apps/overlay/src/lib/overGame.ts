@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { hasNearbyHostile, nearbyHostiles } from './danger'
 import type { CameraView, Vec3, WorldSnapshot } from './protocol'
 import { hasSyncNotice, useSyncStore } from './sync/sync'
-import { projectToScreen } from './waypoint'
+import { labelSide, projectToScreen } from './waypoint'
 
 /** How far in from the screen edge danger chevrons and ping arrows sit (CSS pixels). */
 export const DANGER_EDGE = 26
@@ -33,7 +33,7 @@ export function pointNear(p: { x: number; y: number } | null, rect: Rect, pad: n
 }
 
 /** A screen point for `p`, from the camera when there is one, else the player's facing. */
-export function screenPoint(snapshot: WorldSnapshot, p: Vec3, margin: number) {
+export function screenPoint(snapshot: WorldSnapshot, p: Vec3, margin: number, side = margin) {
   const local = snapshot.local
   if (!local) return null
   const camera: CameraView | null =
@@ -42,7 +42,7 @@ export function screenPoint(snapshot: WorldSnapshot, p: Vec3, margin: number) {
       ? // No camera from the agent: look along the player's facing, from about eye height.
         { position: { ...local.position, y: local.position.y + 1.6 }, forward: local.forward, up: { x: 0, y: 1, z: 0 }, fov_y: 60, aspect: window.innerWidth / window.innerHeight }
       : null)
-  return camera ? projectToScreen(camera, p, window.innerWidth, window.innerHeight, margin) : null
+  return camera ? projectToScreen(camera, p, window.innerWidth, window.innerHeight, margin, side) : null
 }
 
 /**
@@ -65,7 +65,7 @@ export function useObscured(rect: Rect, enabled: boolean): boolean {
     }
     if (pingsOn) {
       for (const p of pings) {
-        if (pointNear(screenPoint(snapshot, p.position, PING_EDGE), rect, OBSCURE_PAD)) return true
+        if (pointNear(screenPoint(snapshot, p.position, PING_EDGE, labelSide(PING_EDGE)), rect, OBSCURE_PAD)) return true
       }
     }
     return false

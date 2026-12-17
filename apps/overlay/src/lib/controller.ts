@@ -161,19 +161,24 @@ export function controllerUsed(state: ControllerState) {
   if (!isNeutral(state)) setInUse(true)
 }
 
+/** A mouse is being moved once it was this many times, no further apart than this. */
+const MOVES = 4
+const MOVING_MS = 100
+
 /** Notices the player going back to a mouse, a finger or the keyboard. */
 export function watchOtherInput(page: Window = window): () => void {
-  let x: number | null = null
-  let y: number | null = null
+  let moves = 0
+  let last = { x: 0, y: 0, at: -Infinity }
   const other = (e: Event) => {
     if (e.isTrusted) setInUse(false)
   }
   const moved = (e: PointerEvent) => {
-    // Browsers report a mouse that lies still when the page moves under it.
-    const still = x === null || (e.screenX === x && e.screenY === y)
-    x = e.screenX
-    y = e.screenY
-    if (!still) other(e)
+    // Browsers report a mouse that lies still when the page moves under it, and gamescope
+    // puts it elsewhere as windows open: only a hand moves it several times in a row.
+    if (e.screenX === last.x && e.screenY === last.y) return
+    moves = e.timeStamp - last.at < MOVING_MS ? moves + 1 : 1
+    last = { x: e.screenX, y: e.screenY, at: e.timeStamp }
+    if (moves >= MOVES) other(e)
   }
   page.addEventListener('pointermove', moved, true)
   for (const type of OTHER_INPUT) page.addEventListener(type, other, true)

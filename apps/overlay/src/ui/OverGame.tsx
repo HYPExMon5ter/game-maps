@@ -13,6 +13,7 @@ import { MAX_THREATS, nearbyHostiles } from '../lib/danger'
 import type { Vec3 } from '../lib/protocol'
 import { DANGER_EDGE, PING_EDGE, screenPoint } from '../lib/overGame'
 import { PING_MS, useSyncStore } from '../lib/sync/sync'
+import { labelSide } from '../lib/waypoint'
 import { useGameSetting, useSettings } from '../settings/store'
 import { setText, useDrawn } from '../state/live'
 import { useStore } from '../state/store'
@@ -62,7 +63,7 @@ function FriendMarker({ id }: { id: string }) {
     const at = s.snapshot?.others.find((o) => o.id === id)?.position
     const meters = at ? metersAway(s, at) : null
     if (!at || meters === null || !s.snapshot || !s.game) return null
-    const screen = screenPoint(s.snapshot, { ...at, y: at.y + FRIEND_HEAD_METERS * s.game.unitsPerMeter }, PING_EDGE)
+    const screen = screenPoint(s.snapshot, { ...at, y: at.y + FRIEND_HEAD_METERS * s.game.unitsPerMeter }, PING_EDGE, labelSide(PING_EDGE))
     return screen && { screen, distance: formatDistance(meters, units) }
   }
   return (
@@ -94,7 +95,7 @@ export function PingMarkers() {
       key={ping.id}
       place={(s) => {
         const meters = metersAway(s, ping.position)
-        const screen = meters !== null && s.snapshot ? screenPoint(s.snapshot, ping.position, PING_EDGE) : null
+        const screen = meters !== null && s.snapshot ? screenPoint(s.snapshot, ping.position, PING_EDGE, labelSide(PING_EDGE)) : null
         if (meters === null || !screen) return null
         return { screen, distance: formatDistance(meters, units), opacity: Math.max(0.2, 1 - (Date.now() - ping.at) / PING_MS) }
       }}

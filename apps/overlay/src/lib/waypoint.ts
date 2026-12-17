@@ -2,6 +2,7 @@
 // waypoints drawn over the game.
 
 import type { CameraView, Vec3 } from './protocol'
+import { isTv } from './screen'
 
 export interface ScreenPoint {
   /** CSS pixels from the screen's top-left. */
@@ -12,6 +13,14 @@ export interface ScreenPoint {
   /** Direction from the screen center towards the target, degrees clockwise from up. */
   angle: number
 }
+
+/** How far in from the screen's edge the tracked target's marker stays (CSS pixels). */
+export const EDGE = 48
+/** Half of the widest label on a television, where the text is large, and some air. */
+const TV_LABEL_SIDE = 124
+
+/** How far in from the sides a marker with a label stays, so a television shows all of it. */
+export const labelSide = (edge: number): number => (isTv() ? TV_LABEL_SIDE : edge)
 
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z
 const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
@@ -40,9 +49,9 @@ export function projectPoint(camera: CameraView, p: Vec3, width: number, height:
 /**
  * Screen position of `target` for a `width` x `height` screen (Unity cameras: +Y up,
  * +Z forward). Targets off screen or behind the camera are pinned to the screen edge,
- * `margin` pixels in, in their direction.
+ * `margin` pixels in (`side` at the left and right), in their direction.
  */
-export function projectToScreen(camera: CameraView, target: Vec3, width: number, height: number, margin = 48): ScreenPoint {
+export function projectToScreen(camera: CameraView, target: Vec3, width: number, height: number, margin = EDGE, side = margin): ScreenPoint {
   const forward = norm(camera.forward)
   const up = norm(camera.up)
   const right = norm(cross(up, forward))
@@ -60,13 +69,13 @@ export function projectToScreen(camera: CameraView, target: Vec3, width: number,
   if (cz > 0.01) {
     const x = halfW + (cx / (cz * tanX)) * halfW
     const y = halfH - (cy / (cz * tanY)) * halfH
-    if (x >= margin && x <= width - margin && y >= margin && y <= height - margin) {
+    if (x >= side && x <= width - side && y >= margin && y <= height - margin) {
       return { x, y, onScreen: true, angle }
     }
   }
   // Off screen or behind: on the edge, along the direction from the screen center.
   const dx = Math.sin((angle * Math.PI) / 180)
   const dy = -Math.cos((angle * Math.PI) / 180)
-  const scale = Math.min((halfW - margin) / Math.max(Math.abs(dx), 1e-6), (halfH - margin) / Math.max(Math.abs(dy), 1e-6))
+  const scale = Math.min((halfW - side) / Math.max(Math.abs(dx), 1e-6), (halfH - margin) / Math.max(Math.abs(dy), 1e-6))
   return { x: halfW + dx * scale, y: halfH + dy * scale, onScreen: false, angle }
 }

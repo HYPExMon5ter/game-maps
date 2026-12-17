@@ -26,6 +26,14 @@
 @custom-variant controller (html[data-controller] &);
 /* Any of them: controls are large, so there's room for fewer of them. */
 @custom-variant large (html:is([data-touch], [data-tv], [data-controller]) &);
+/* Tailwind's own, but for the mouse that was left lying somewhere while a controller is used. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover:where(html:not([data-controller]) *) {
+      @slot;
+    }
+  }
+}
 
 /* From across the room, small and faint text is the first to go. With the page's and the
    interface's scale, 13 px here are 24 on a 1080p television: the size Steam asks of games. */
@@ -40,6 +48,12 @@ html[data-tv] :is([class*='text-[9'], [class*='text-[10'], [class*='text-[11'], 
 
 html[data-tv] .player-remote-label {
   font-size: 15px;
+}
+
+/* WebKit hands a line width down from an `<svg>` already multiplied by the page's zoom, and
+   then scales the drawing as well. One on the shapes themselves comes out right. */
+html[data-tv] .lucide > * {
+  stroke-width: 2;
 }
 
 /* The map zooms with two fingers, the page around it doesn't. */

@@ -165,7 +165,7 @@ export function LayoutEditor({ panelRef, panel, screen, minPanel }: { panelRef: 
         <EditBox rect={mini} screen={screen} min={miniMin} max={miniMax} label={t('Mini-map')} onCommit={saveMini} />
       </div>
       {/* Outside the map's own scaled layer, so it takes the interface size itself. */}
-      <div ref={controls} data-modal className="glass pointer-events-auto absolute bottom-6 left-1/2 flex -translate-x-1/2 items-end gap-5 large:w-max large:max-w-[calc(100%-24px)] large:flex-wrap large:justify-center large:gap-x-4 large:gap-y-2 rounded-2xl px-5 py-3.5" style={{ zoom: uiScale }}>
+      <div ref={controls} data-modal className="glass pointer-events-auto absolute bottom-6 controller:bottom-16 left-1/2 flex -translate-x-1/2 items-end gap-5 large:w-max large:max-w-[calc(100%-24px)] large:flex-wrap large:justify-center large:gap-x-4 large:gap-y-2 rounded-2xl px-5 py-3.5" style={{ zoom: uiScale }}>
         {!maximized && (
           <SizeSlider
             label={t('Map size')}

@@ -2,6 +2,7 @@ import { t } from '../i18n'
 import { Backpack, Check, MapPin, Navigation, Skull, Timer, Users, X, Zap, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { hotkeyLabel } from '../lib/keys'
+import { useGameMode } from '../lib/screen'
 import { acceptRequest, dismissRequest, hasSyncNotice, keyRequest, requestText, useSyncStore, type NoticeKind, type SyncRequest } from '../lib/sync/sync'
 import { setTrusted } from '../lib/sync/trust'
 import { useTouch } from '../lib/touch'
@@ -90,8 +91,9 @@ function RequestNotice({ request, next }: { request: SyncRequest; next: boolean 
   const accept = useSettings((s) => s.app?.action_keys.accept_request ?? null)
   const dismiss = useSettings((s) => s.app?.action_keys.dismiss_request ?? null)
   const counting = request.goesAt !== undefined
-  // Nobody with only a touch screen has those keys: the map has the same as buttons.
+  // Without a keyboard nobody has those keys: the map has the same as buttons.
   const touch = useTouch()
+  const gameMode = useGameMode()
   const Icon = request.kind === 'teleport' ? Zap : Navigation
   const key = (text: string) => <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 font-sans text-[11px] font-semibold">{text}</kbd>
   return (
@@ -99,7 +101,7 @@ function RequestNotice({ request, next }: { request: SyncRequest; next: boolean 
       <Icon className="size-4 shrink-0 text-accent" />
       <p>{requestText(request)}</p>
       {counting && <span className="font-display text-[17px] font-semibold leading-none tabular-nums text-accent">{seconds}</span>}
-      {next && !touch && (accept || dismiss) ? (
+      {next && !touch && !gameMode && (accept || dismiss) ? (
         <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-ink-dim">
           {accept && <>{key(hotkeyLabel(accept))} {counting ? t('Now') : t('Accept')}</>}
           {dismiss && <>{key(hotkeyLabel(dismiss))} {counting ? t('Cancel') : t('Ignore')}</>}
