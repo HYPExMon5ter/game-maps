@@ -379,10 +379,11 @@ export class ModelsLayer implements CustomLayerInterface {
   }
 
   onRemove(map: MlMap) {
+    map.off('resize', this.#measure)
+    // Before letting go: a map that's being removed can't draw once more.
+    this.#map = null
     this.release()
     const gpu = this.#gpu
-    map.off('resize', this.#measure)
-    this.#map = null
     this.#gpu = null
     if (!gpu) return
     const { gl } = gpu
