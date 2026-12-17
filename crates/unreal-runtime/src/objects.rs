@@ -4,12 +4,16 @@
 //! the executable's data whose counts agree with each other, and whose objects know their
 //! own index.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::mem::{self, Image};
 
 /// Objects per chunk (`NumElementsPerChunk`).
 const CHUNK: usize = 64 * 1024;
 /// `UObjectBase::InternalIndex`.
 pub const OBJECT_INDEX: usize = 0xC;
+/// Chunks whose place is remembered: 4 million objects, a few times what a big game has.
+const KNOWN_CHUNKS: usize = 64;
 
 pub struct Objects {
     /// Address of `FChunkedFixedUObjectArray` (`GUObjectArray.ObjObjects`).
@@ -19,6 +23,9 @@ pub struct Objects {
     /// Where an item keeps its object: first, or after a 64-bit flags and reference
     /// count (UE 5.5 and later).
     object_at: usize,
+    /// Chunks found readable, by number: the engine keeps a chunk for as long as it runs,
+    /// so it's checked once instead of on every look at a slot in it.
+    known_chunks: [AtomicUsize; KNOWN_CHUNKS],
 }
 
 fn ceil_div(a: usize, b: usize) -> usize {
@@ -57,7 +64,7 @@ impl Objects {
         [(24, 0), (24, 8), (16, 0), (32, 0), (32, 8)]
             .into_iter()
             .find(|&(stride, object_at)| items_know_their_index(first, stride, object_at))
-            .map(|(stride, object_at)| Self { array, stride, object_at })
+            .map(|(stride, object_at)| Self { array, stride, object_at, known_chunks: [const { AtomicUsize::new(0) }; KNOWN_CHUNKS] })
     }
 
     /// How many slots are in use (some may be empty).
@@ -76,14 +83,25 @@ impl Objects {
         if index >= self.len() {
             return None;
         }
-        let chunk = mem::try_read::<usize>(self.chunks() + index / CHUNK * 8).filter(|&c| c != 0)?;
+        let c = index / CHUNK;
+        let known = self.known_chunks.get(c).map_or(0, |k| k.load(Ordering::Relaxed));
+        let chunk = if known != 0 {
+            known
+        } else {
+            let chunk = mem::try_read::<usize>(self.chunks() + c * 8).filter(|&chunk| chunk != 0 && mem::readable(chunk, CHUNK * self.stride))?;
+            if let Some(k) = self.known_chunks.get(c) {
+                k.store(chunk, Ordering::Relaxed);
+            }
+            chunk
+        };
         Some(chunk + index % CHUNK * self.stride)
     }
 
     /// The object in slot `index`, if any.
     pub fn get(&self, index: usize) -> Option<usize> {
         let item = self.item(index)?;
-        mem::try_read::<usize>(item + self.object_at).filter(|&o| o != 0)
+        // In a chunk checked as a whole.
+        Some(unsafe { mem::read::<usize>(item + self.object_at) }).filter(|&o| o != 0)
     }
 
     /// The objects in slots `from..to`, in order. For walks over many slots, on the game's
@@ -133,7 +151,8 @@ mod tests {
         for (i, o) in objects.iter_mut().enumerate() {
             o[OBJECT_INDEX..OBJECT_INDEX + 4].copy_from_slice(&(i as i32).to_le_bytes());
         }
-        let mut items = vec![0u8; count * stride];
+        // A whole chunk, as the engine allocates them.
+        let mut items = vec![0u8; CHUNK * stride];
         for (i, o) in objects.iter().enumerate() {
             let at = i * stride + object_at;
             items[at..at + 8].copy_from_slice(&(o.as_ptr() as usize).to_le_bytes());

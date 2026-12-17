@@ -207,10 +207,10 @@ impl Unreal {
     /// Whether an object held since an earlier frame still exists: its slot still holds
     /// it, and it isn't being destroyed.
     pub fn alive(&self, obj: Obj) -> bool {
-        let Some(index) = mem::try_read::<i32>(obj + objects::OBJECT_INDEX) else { return false };
-        index >= 0
-            && self.objects.get(index as usize) == Some(obj)
-            && mem::try_read::<u32>(obj + OBJECT_FLAGS).is_some_and(|f| f & (RF_BEGIN_DESTROYED | RF_FINISH_DESTROYED) == 0)
+        // The flags come right before the index: checked as one.
+        const _: () = assert!(objects::OBJECT_INDEX == OBJECT_FLAGS + 4);
+        let Some([flags, index]) = mem::try_read::<[u32; 2]>(obj + OBJECT_FLAGS) else { return false };
+        (index as i32) >= 0 && self.objects.get(index as usize) == Some(obj) && flags & (RF_BEGIN_DESTROYED | RF_FINISH_DESTROYED) == 0
     }
 
     // --- classes and structs ----------------------------------------------------------
