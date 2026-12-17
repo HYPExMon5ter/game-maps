@@ -134661,7 +134661,8 @@
    "#ce8588",
    "#f4f1d6",
    "#6c6663"
-  ]
+  ],
+  "frame": "T_UI_LoserWeeper"
  },
  "playerIcons": {
   "Max": "game:T_UI_PlayerIcon_Max",
