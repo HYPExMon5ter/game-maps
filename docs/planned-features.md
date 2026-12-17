@@ -20,7 +20,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Maps on demand | Built | A game's map downloads only when it's needed: Play, Connect, opening its map, a Download button, or the first run of a game set to connect automatically. |
 | Completion tracker | Built | Progress per collectible category with what's left, per world. |
 | Map on a second monitor | Built | An always-on, interactive map window on a chosen monitor that follows you live while you play on the main screen. |
-| 3D map | Built | Optional. The ground of Grounded 2, Sunkenland, Sons of the Forest and Subnautica 2 with the game's own models on it, and Enshrouded's heights. Sons of the Forest also includes explorable cave and bunker models. The mini-map stays 2D. |
+| 3D map | Built | Optional. The ground of Grounded 2, Sunkenland, Sons of the Forest and Subnautica 2 with the game's own models on it, and Enshrouded's heights. Sons of the Forest also includes explorable cave and bunker models, and Grounded 2 its anthills, burrows and labs with everything in them. The mini-map stays 2D. |
 | Path history | Built | A trail of where you walked since the app started, on the map and mini-map. |
 | Death marker | Built | A pin where you last died, to recover your gear. In Sons of the Forest it moves to your dropped bag, and goes when you pick that up. In Valheim and Enshrouded it marks your grave, in Grounded 2 your backpack, in Subnautica 2 your black box (not seen in play yet). Death detection is per game (every game with live features has it; Sunkenland's is the newest and least tested); the pin is shared code. |
 | Pin menu | Built | Right-click a pin, on the map or in a list, to track, edit or delete it, or mark it found. |
@@ -189,7 +189,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Pings | Built | Become your waypoint in the game. |
 | Routes | Built | The game's navigation mesh. |
 | Chat | Built | Hotkeys pause while chat is open. Single player has no chat. |
-| Underground layer | Idea | The facility under the cooler and the labs under the outposts share the park's map for now. The game has no separate painting of them. |
+| Underground layer | 3D only | Anthills, burrows and labs are in the 3D view. On the 2D map they share the park's painting, as the game has no other. |
 | Time on the mini-map | Built | The game's clock and day. Weather isn't read yet. |
 
 ## Enshrouded

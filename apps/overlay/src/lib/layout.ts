@@ -70,6 +70,20 @@ export function resizeRect(start: Rect, handle: Handle, dx: number, dy: number, 
   return { left, top, width, height }
 }
 
+/**
+ * A square `start` resized like `resizeRect`, staying square: the side follows the axis the
+ * drag moved most, and the edges opposite the handle stay put.
+ */
+export function resizeSquare(start: Rect, handle: Handle, dx: number, dy: number, min: Size, max: Size, bounds: Size): Rect {
+  const right = start.left + start.width
+  const bottom = start.top + start.height
+  const free = resizeRect(start, handle, dx, dy, min, max, bounds)
+  const wanted = Math.abs(free.width - start.width) >= Math.abs(free.height - start.height) ? free.width : free.height
+  const room = Math.min(max.width, max.height, handle.includes('w') ? right : bounds.width - start.left, handle.includes('n') ? bottom : bounds.height - start.top)
+  const side = clamp(wanted, Math.max(min.width, min.height), room)
+  return { left: handle.includes('w') ? right - side : start.left, top: handle.includes('n') ? bottom - side : start.top, width: side, height: side }
+}
+
 /** `start` at `scale` times its size around its center, kept on the screen. */
 export function scaleRect(start: Rect, width: number, height: number, bounds: Size): Rect {
   const cx = start.left + start.width / 2

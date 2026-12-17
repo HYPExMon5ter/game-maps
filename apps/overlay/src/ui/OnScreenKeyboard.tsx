@@ -89,8 +89,8 @@ function Keyboard({ field, input }: { field: TextField; input: Ref<KeyboardInput
 
   return (
     <div
-      className={`glass surface-in fixed left-1/2 z-60 flex -translate-x-1/2 flex-col items-center rounded-2xl p-2.5 ${onTop ? 'top-3 tv:top-6' : 'bottom-3 tv:bottom-6'}`}
-      style={{ zoom: uiScale, gap: KEY_GAP, background: 'var(--color-panel-solid)' }}
+      className={`glass surface-in fixed left-1/2 z-60 flex -translate-x-1/2 flex-col items-center rounded-panel p-2.5 ${onTop ? 'top-3 tv:top-6' : 'bottom-3 tv:bottom-6'}`}
+      style={{ zoom: uiScale, gap: KEY_GAP }}
       role="group"
       aria-label={t('Keyboard')}
       // The field keeps the focus.
@@ -106,16 +106,16 @@ function Keyboard({ field, input }: { field: TextField; input: Ref<KeyboardInput
               tabIndex={-1}
               aria-label={keyName(key)}
               title={keyName(key)}
-              className={`grid h-10 cursor-pointer place-items-center rounded-lg text-[17px] transition-colors active:bg-accent ${
+              className={`grid h-10 cursor-pointer place-items-center rounded-lg border-b-2 border-line-strong text-title transition-colors active:bg-accent active:text-accent-ink ${
                 controller && r === at.row && k === at.key
-                  ? 'bg-accent text-accent-ink outline-3 outline-white'
+                  ? 'bg-accent text-accent-ink outline-3 outline-offset-1 outline-focus'
                   : key.action === 'done'
-                    ? 'bg-accent/30 hover:bg-accent/45'
+                    ? 'bg-accent text-accent-ink hover:bg-accent-strong'
                     : key.action === 'shift' && layout.shift
-                      ? 'bg-white/30'
+                      ? 'bg-ink text-panel'
                       : key.action
-                        ? 'bg-white/12 hover:bg-white/20'
-                        : 'bg-panel-raised hover:bg-white/15'
+                        ? 'bg-well-strong hover:bg-raised'
+                        : 'bg-raised hover:bg-well'
               }`}
               style={{ width: key.wide * KEY_WIDTH + (key.wide - 1) * KEY_GAP }}
               onClick={() => {
@@ -170,11 +170,11 @@ function KeyFace({ of: { id, action }, latin }: { of: Key; latin: boolean }) {
     case 'shift':
       return <ArrowBigUp className="size-5" />
     case 'symbols':
-      return <span className="text-[14px]">?!#</span>
+      return <span className="text-body">?!#</span>
     case 'letters':
-      return <span className="text-[14px]">{activeLocale() === 'ru' && !latin ? 'АБВ' : 'ABC'}</span>
+      return <span className="text-body">{activeLocale() === 'ru' && !latin ? 'АБВ' : 'ABC'}</span>
     case 'alphabet':
-      return <span className="text-[14px]">{latin ? 'АБВ' : 'ABC'}</span>
+      return <span className="text-body">{latin ? 'АБВ' : 'ABC'}</span>
     case 'left':
       return <ChevronLeft className="size-5" />
     case 'right':
@@ -184,6 +184,6 @@ function KeyFace({ of: { id, action }, latin }: { of: Key; latin: boolean }) {
     case 'space':
       return <Space className="size-5" />
     default:
-      return <span className="text-[14px] font-semibold">{t('Done')}</span>
+      return <span className="text-body font-semibold">{t('Done')}</span>
   }
 }

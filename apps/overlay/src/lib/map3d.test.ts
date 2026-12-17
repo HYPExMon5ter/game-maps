@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { decodeMesh, load3d, meshAt, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
+import { areaAt, areaContains, decodeMesh, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
 import type { Projection } from './projection'
 
 const SOTF: Projection = { east: 'x', north: 'z', up: 'y', minEast: -2000, maxEast: 2000, minNorth: -2000, maxNorth: 2000, tileZoom: 3, tileX: 3, tileY: 3 }
@@ -34,9 +34,11 @@ describe('load3d', () => {
     const terrain = { url: '3d/dem/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 5, minHeight: 0, maxHeight: 9 }
     const ground = { terrain, pictures: { url: '3d/ground/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 8 } }
     const objects = { file: '3d/objects.bin', look: { gain: 1, gamma: 1 } }
-    serve({ version: 1, maps: { new: { terrain, ground, objects }, old: { terrain } } })
-    expect(await load3d('test', 'new')).toEqual({ terrain, ground, objects, meshes: [] })
-    expect(await load3d('test', 'old')).toEqual({ terrain, ground: undefined, objects: undefined, meshes: [] })
+    const water = [{ file: '3d/water-0.bin', color: [1, 2, 3], cover: 0.5 }]
+    const underground = { areas: [], objects: { file: '3d/underground-objects.bin', look: { gain: 1, gamma: 1 } } }
+    serve({ version: 1, maps: { new: { terrain, ground, objects, water, underground }, old: { terrain } } })
+    expect(await load3d('test', 'new')).toEqual({ terrain, ground, objects, water, meshes: [], underground })
+    expect(await load3d('test', 'old')).toEqual({ terrain, meshes: [] })
     expect(await load3d('test', 'none')).toBeNull()
   })
 
@@ -75,24 +77,45 @@ describe('decodeMesh', () => {
 
 const mesh = (id: string, min: [number, number, number], max: [number, number, number]): MeshInfo => ({ id, name: id, file: `${id}.bin`, min, max, triangles: 1 })
 
-describe('meshAt', () => {
+describe('areaAt', () => {
   const bigCave = mesh('cave', [0, 0, 0], [1000, 100, 1000])
   const bunker = mesh('bunker', [400, 40, 400], [500, 60, 500])
   const other = mesh('other', [2000, 0, 2000], [2100, 50, 2100])
   const all = [bigCave, bunker, other]
 
   it('picks the smallest model around a position', () => {
-    expect(meshAt(all, { x: 450, y: 50, z: 450 }, SOTF)?.id).toBe('bunker')
-    expect(meshAt(all, { x: 100, y: 50, z: 100 }, SOTF)?.id).toBe('cave')
+    expect(areaAt(all, { x: 450, y: 50, z: 450 }, SOTF)?.id).toBe('bunker')
+    expect(areaAt(all, { x: 100, y: 50, z: 100 }, SOTF)?.id).toBe('cave')
   })
 
   it('takes height into account only when asked', () => {
-    expect(meshAt(all, { x: 450, y: 90, z: 450 }, SOTF)?.id).toBe('cave')
-    expect(meshAt(all, { x: 450, y: 0, z: 450 }, SOTF, false)?.id).toBe('bunker')
+    expect(areaAt(all, { x: 450, y: 90, z: 450 }, SOTF)?.id).toBe('cave')
+    expect(areaAt(all, { x: 450, y: 0, z: 450 }, SOTF, false)?.id).toBe('bunker')
   })
 
   it('falls back to the nearest model', () => {
-    expect(meshAt(all, { x: 1900, y: 0, z: 1900 }, SOTF, false)?.id).toBe('other')
+    expect(areaAt(all, { x: 1900, y: 0, z: 1900 }, SOTF, false)?.id).toBe('other')
+  })
+})
+
+describe('an area of rooms', () => {
+  // A level corridor from corner to corner, 100 long and 10 wide, 10 high.
+  const d = Math.SQRT1_2
+  const corridor = { ...mesh('corridor', [0, 0, 0], [80, 10, 80]), rooms: [[40, 5, 40, 50 * d, 0, 50 * d, 5 * d, 0, -5 * d, 0, 5, 0]] }
+  const cave = mesh('cave', [0, 0, 0], [200, 100, 200])
+
+  it('is only where its rooms are', () => {
+    expect(areaContains(corridor, { x: 60, y: 5, z: 60 }, 0)).toBe(true)
+    expect(areaContains(corridor, { x: 60, y: 5, z: 20 }, 0)).toBe(false)
+    expect(areaContains(corridor, { x: 46, y: 5, z: 40 }, 0)).toBe(true)
+    expect(areaContains(corridor, { x: 49, y: 5, z: 40 }, 0)).toBe(false)
+    expect(areaContains(corridor, { x: 49, y: 5, z: 40 }, 2)).toBe(true)
+  })
+
+  it('is the one a position is in, or not', () => {
+    expect(areaAt([cave, corridor], { x: 60, y: 5, z: 60 }, SOTF)?.id).toBe('corridor')
+    expect(areaAt([cave, corridor], { x: 60, y: 5, z: 20 }, SOTF)?.id).toBe('cave')
+    expect(areaAt([cave, corridor], { x: 60, y: 900, z: 60 }, SOTF, false)?.id).toBe('corridor')
   })
 })
 

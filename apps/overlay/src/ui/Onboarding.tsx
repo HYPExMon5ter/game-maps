@@ -26,14 +26,14 @@ function LanguageChoice() {
   }, [])
   const language = LANGUAGE_IDS[step] ?? 'en'
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="language-title">
-      <div className="glass surface-in max-h-full w-full max-w-xs overflow-y-auto rounded-2xl p-5">
-        <h2 id="language-title" lang={language} className="mb-3 text-center font-display text-[17px] font-semibold">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-shade p-4" role="dialog" aria-modal="true" aria-labelledby="language-title">
+      <div className="glass surface-in max-h-full w-full max-w-xs overflow-y-auto rounded-panel p-5">
+        <h2 id="language-title" lang={language} className="mb-3 text-center font-display text-heading leading-tight font-semibold">
           {CHOOSE_LANGUAGE[language]}
         </h2>
         <div className="grid gap-1.5">
           {LANGUAGE_IDS.map((id) => (
-            <button key={id} lang={id} className="cursor-pointer rounded-lg border border-line bg-panel-raised px-3 py-2 text-[14px] transition-colors hover:border-accent focus-visible:outline-accent" onClick={() => setUi({ language: id })}>
+            <button key={id} lang={id} className="min-h-10 cursor-pointer rounded-control bg-well px-3 py-2 text-name font-semibold transition-colors hover:bg-well-strong touch:min-h-12" onClick={() => setUi({ language: id })}>
               {LANGUAGES[id]}
             </button>
           ))}
@@ -53,20 +53,20 @@ export function Welcome() {
   if (language === null) return <LanguageChoice />
   if (welcomed) return null
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-      <div className="glass surface-in max-h-full w-full max-w-md overflow-y-auto rounded-2xl p-5">
-        <h2 id="welcome-title" className="font-display text-[17px] font-semibold">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-shade p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <div className="glass surface-in max-h-full w-full max-w-md overflow-y-auto rounded-panel p-5">
+        <h2 id="welcome-title" className="font-display text-heading leading-tight font-semibold">
           {t('How do you want to play?')}
         </h2>
-        <p className="mt-1 text-[13px] text-ink-dim">{t('This sets up the map for you. You can change it any time in Settings.')}</p>
+        <p className="mt-1.5 text-body text-ink-dim">{t('This sets up the map for you. You can change it any time in Settings.')}</p>
         <div className="mt-3.5 grid gap-2">
           {PLAY_STYLES.map((style) => (
-            <button key={style.id} className="cursor-pointer rounded-xl border border-line bg-panel-raised px-3.5 py-2.5 text-left transition-colors hover:border-accent hover:bg-white/[0.08]" onClick={() => choose(style)}>
-              <span className="flex items-center gap-2 text-[14px] font-semibold">
+            <button key={style.id} className="cursor-pointer rounded-popover bg-well px-3.5 py-3 text-left transition-colors hover:bg-well-strong" onClick={() => choose(style)}>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-name font-semibold">
                 {t(style.title)}
-                {style.recommended && <span className="rounded bg-accent/20 px-1.5 py-px text-[10px] font-semibold text-accent">{t('Recommended')}</span>}
+                {style.recommended && <span className="rounded-md bg-live-wash px-1.5 py-px text-small font-semibold text-live">{t('Recommended')}</span>}
               </span>
-              <span className="mt-0.5 block text-[12.5px] text-ink-dim">{t(style.text)}</span>
+              <span className="mt-0.5 block text-body text-ink-dim">{t(style.text)}</span>
             </button>
           ))}
         </div>
@@ -92,20 +92,20 @@ export function AnalyticsChoice() {
   const open = (page: Promise<void>) => {
     void page.catch((e: unknown) => logUiError(`could not open the page: ${String(e)}`))
   }
-  const link = 'touch:py-2 text-accent underline underline-offset-2'
+  const link = 'cursor-pointer rounded-sm font-semibold text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink touch:py-2'
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="analytics-title">
-      <div className="glass surface-in max-h-full w-full max-w-md overflow-y-auto rounded-2xl p-5">
-        <h2 id="analytics-title" className="font-display text-[17px] font-semibold">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-shade p-4" role="dialog" aria-modal="true" aria-labelledby="analytics-title">
+      <div className="glass surface-in max-h-full w-full max-w-md overflow-y-auto rounded-panel p-5">
+        <h2 id="analytics-title" className="font-display text-heading leading-tight font-semibold">
           {t('Share anonymous usage counts?')}
         </h2>
-        <p className="mt-1 text-[13px] leading-snug text-ink-dim">
+        <p className="mt-1.5 text-body leading-snug text-ink-dim">
           {t('Game Maps can send PostHog which games you play, for how long, which features you use and what went wrong, with a random ID. It never sends your name, location, pins or worlds.')}
         </p>
-        <p className="mt-2 text-[13px] leading-snug text-ink-dim">
+        <p className="mt-2 text-body leading-snug text-ink-dim">
           {t('Nothing is sent unless you choose Share. You can change this any time in Settings.')}
         </p>
-        <p className="mt-2 flex flex-wrap gap-x-3 text-[12px]">
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-body">
           <button className={link} onClick={() => open(backend.openPosthogPage())}>
             {t('About PostHog')}
           </button>
@@ -128,11 +128,11 @@ export function FogTip() {
   const setUi = useSettings((s) => s.setUi)
   if (!shown) return null
   return (
-    <div data-area="notice" className="glass surface-in pointer-events-auto absolute left-1/2 top-16 z-20 w-[380px] max-w-[90%] -translate-x-1/2 rounded-2xl p-3.5">
-      <p className="flex gap-2.5 text-[13px] leading-snug">
-        <MapIcon className="mt-0.5 size-4 shrink-0 text-accent" />
+    <div data-area="notice" className="glass surface-in pointer-events-auto absolute left-1/2 top-16 z-20 w-[380px] max-w-[90%] -translate-x-1/2 rounded-card p-3.5">
+      <p className="flex gap-2.5 text-body leading-snug">
+        <MapIcon className="mt-0.5 size-4 shrink-0" />
         <span>
-          <span className="font-semibold">{t('Clouds hide what you haven\'t explored.')}</span> {t('They clear as you play. You can turn this off under Settings, Full map.')}
+          <span className="font-semibold">{t('Clouds hide what you haven\'t explored.')}</span> {t('They clear as you play. You can turn this off under Settings, Map.')}
         </span>
       </p>
       <div className="mt-2.5 flex justify-end gap-2">
@@ -161,8 +161,8 @@ export function StarPrompt({ gameRunning, className }: { gameRunning: boolean; c
     void backend.openProjectPage().catch((e: unknown) => logUiError(`could not open the project page: ${String(e)}`))
   }
   return (
-    <div className={`glass surface-in pointer-events-auto flex w-[360px] max-w-[calc(100%-24px)] items-center gap-2.5 rounded-2xl py-2.5 pl-3.5 pr-2 ${className}`}>
-      <p className="min-w-0 flex-1 text-[12.5px] leading-snug text-ink-dim">
+    <div className={`glass surface-in pointer-events-auto flex w-[360px] max-w-[calc(100%-24px)] items-center gap-2.5 rounded-card py-2.5 pr-2 pl-3.5 ${className}`}>
+      <p className="min-w-0 flex-1 text-small leading-snug text-ink-dim">
         <span className="font-semibold text-ink">{t('Game Maps is free.')}</span> {t('A star on GitHub costs nothing and really helps me out.')}
       </p>
       <Button tone="primary" className="shrink-0" onClick={star}>

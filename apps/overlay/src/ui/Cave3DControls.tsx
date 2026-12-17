@@ -1,13 +1,13 @@
-// Controls of the underground 3D view: which cave to look at, how much to cut away from
+// Controls of the underground 3D view: which place to look at, how much to cut away from
 // above (to see the levels under the one you're on), and the ground surface.
 
 import { t, useNameOrder } from '../i18n'
-import { Box, Info, RotateCcw, Square } from 'lucide-react'
+import { Box, Info, Mountain, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { Map3D } from '../lib/map3d'
+import { undergroundAreas, type Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
 import { useStore } from '../state/store'
-import { clipHeight, useView3D, type Clip } from '../state/view3d'
+import { clipHeight, isUnderground, useUnderground, useView3D, type Clip } from '../state/view3d'
 import { Segmented, Switch } from './controls'
 import { useDismiss } from './useDismiss'
 
@@ -19,14 +19,16 @@ export const SHORT_HELP = 'Drag to turn · Right-drag to move'
 const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-well hover:text-ink'
 
 export function Cave3DControls({ data }: { data: Map3D }) {
-  const { clip, ground, current, tilt, setClip, setGround, focusMesh, tiltTo } = useView3D()
+  const { clip, ground, current, tilt, setClip, setGround, focusArea, tiltTo } = useView3D()
+  const [, showUnderground] = useUnderground(data)
   const up = useStore((s) => s.map?.projection.up ?? 'y')
-  const mesh = data.meshes.find((m) => m.id === current) ?? null
+  const areas = undergroundAreas(data)
+  const area = areas.find((a) => a.id === current) ?? null
   const axis = { x: 0, y: 1, z: 2 }[up]
-  const low = mesh ? Math.floor(mesh.min[axis]) : 0
-  const high = mesh ? Math.ceil(mesh.max[axis]) : 0
+  const low = area ? Math.floor(area.min[axis]) : 0
+  const high = area ? Math.ceil(area.max[axis]) : 0
   const compare = useNameOrder()
-  const sorted = useMemo(() => [...data.meshes].sort((a, b) => compare(t(a.name), t(b.name))), [data.meshes, compare])
+  const sorted = useMemo(() => [...areas].sort((a, b) => compare(t(a.name), t(b.name))), [areas, compare])
   const help = t(useTouch() ? TOUCH_HELP : HELP)
   const [helpOpen, setHelpOpen] = useState(false)
   const helpRef = useRef<HTMLDivElement>(null)
@@ -35,27 +37,42 @@ export function Cave3DControls({ data }: { data: Map3D }) {
 
   const setMode = (mode: Clip['mode']) => {
     if (mode !== 'height') return setClip({ mode })
-    // Start the slider where the cut is now, else halfway down the cave in view.
+    // Start the slider where the cut is now, else halfway down the area in view.
     const { snapshot, game } = useStore.getState()
-    const player = snapshot?.local?.layer === 'caves' ? snapshot.local.position[up] : null
+    const local = snapshot?.local
+    const player = local && isUnderground(data, local) ? local.position[up] : null
     const from = (clip.mode === 'auto' ? clipHeight(clip, player, game?.unitsPerMeter ?? 1) : null) ?? (low + high) / 2
     setClip({ mode: 'height', height: Math.round(Math.min(Math.max(from, low), high)) })
+  }
+
+  const look = (id: string) => {
+    focusArea(id)
+    // A height from one place can cut all of another away.
+    const top = areas.find((a) => a.id === id)?.max[axis]
+    if (clip.mode === 'height' && id !== current && top !== undefined) setClip({ mode: 'height', height: Math.ceil(top) })
   }
 
   const activeTilt = tilt?.view ?? 'angled'
 
   return (
     <div className="glass surface-in relative mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card px-3 py-2 text-small">
+      {/* Elsewhere the map's own layers are what's switched (see the view tab). */}
+      {data.underground && (
+        <button type="button" className={VIEW_BUTTON} title={t('Back above the ground')} onClick={() => showUnderground(false)}>
+          <Mountain className="size-3.5" /> {t('Surface')}
+        </button>
+      )}
+
       <select
         value={current ?? ''}
-        onChange={(e) => e.target.value && focusMesh(e.target.value)}
-        aria-label={t('Cave or bunker to look at')}
+        onChange={(e) => e.target.value && look(e.target.value)}
+        aria-label={t('Place to look at')}
         className="max-w-[180px] cursor-pointer rounded-md bg-well px-1.5 py-1 touch:py-2 text-small text-ink outline-none"
       >
-        {!current && <option value="">{t('Pick a cave…')}</option>}
-        {sorted.map((m) => (
-          <option key={m.id} value={m.id} className="bg-panel">
-            {t(m.name)}
+        {!current && <option value="">{t('Pick a place…')}</option>}
+        {sorted.map((a) => (
+          <option key={a.id} value={a.id} className="bg-panel">
+            {t(a.name)}
           </option>
         ))}
       </select>
@@ -72,7 +89,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
             { id: 'off', label: 'Nothing', title: 'Show every level' },
           ]}
         />
-        {clip.mode === 'height' && mesh && (
+        {clip.mode === 'height' && area && (
           <div className="flex items-center gap-1.5">
             <input
               type="range"
@@ -120,8 +137,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         type="button"
         className={`${VIEW_BUTTON} disabled:cursor-not-allowed disabled:opacity-40`}
         disabled={!current}
-        title={t('Back to the whole cave')}
-        onClick={() => current && focusMesh(current)}
+        title={t('Back to the whole place')}
+        onClick={() => current && focusArea(current)}
       >
         <RotateCcw className="size-3.5" /> {t('Reset')}
       </button>

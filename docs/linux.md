@@ -236,7 +236,7 @@ game uses.
 **It doesn't connect because of anti-cheat.** That's checked as on Windows. If Game Maps can't
 read the game's folder, it can't check, and doesn't connect.
 
-**Where's the log?** In `~/.local/share/com.gamemaps.overlay/logs`. Settings → Advanced →
+**Where's the log?** In `~/.local/share/com.gamemaps.overlay/logs`. Settings → App →
 **Report a problem** puts it in a report, with the log from inside the game.
 
 **What does it leave in the game?** Nothing in the game's folder. In its Proton prefix, Game

@@ -19,8 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
-from typing import NamedTuple
+from typing import Iterator, NamedTuple
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -70,9 +71,29 @@ HIDES, HIDES_SIZE = 15.0, 60.0
 # lamps in the Abyss. Measured by what it makes of the models' own colours.
 SUNLIGHT = (3.2, 2.4, 1.5)
 CAVE_LIGHT = (1.4, 1.2, 1.4)
+# Under the ground, where it's dark in the game.
+LAMPLIGHT = (2.8, 2.5, 2.3)
 # How many times brighter than white a glow is when it has mostly turned white itself.
 GLOW = 10.0
 LOOK = {"gain": 1.0, "gamma": 1.0}
+# The kinds of surface there's something to see of (see Models.cs).
+SOLID = ("opaque", "masked")
+# How much water hides of what's in it, seen from straight above.
+WATER_COVER = 0.55
+
+# The underground: the level's named zones this far (metres) under the ground, and those of
+# labs inside of something. Zones larger than REGION are parts of the park.
+DEEP = 3.0
+REGION = 400.0
+INDOORS = {"Statue_Lab", "Statue_Lab_NoMusic", "Statue_Checkpoint", "PumpkinPatch_Facility", "PumpkinPatch_Scarecrow",
+           "IceCart_Cart", "IceCart_Tunnels", "Picnic_Cooler", "PineHill_Tarantula_Corridor", "Abyss_Facility"}
+# How far outside a zone (metres) the middle of one of its walls or floors may be.
+WALLS = 8.0
+SMALLEST_BURIED = 3.0
+# Spots looked for in all rooms in one go.
+AT_ONCE = 4096
+# The squares (metres) water under the ground is cut into, to leave out what's in the rock.
+SHEET_CELL = 3.0
 
 
 def union(bounds: list[dict]) -> dict:
@@ -246,6 +267,18 @@ class Place(NamedTuple):
         near = self.outside[at] <= NEXT_TO + np.where(height > TREE, height / 2, 0)
         return near & (high[:, 1] > level + BURIED) & (over(self.park) | (over(self.abyss) & (low[:, 1] < level + ROOF)))
 
+    def in_park(self, north):
+        """Rather than in the Abyss."""
+        return north < self.abyss["minX"] / CM
+
+    def in_the_open(self, low: np.ndarray, high: np.ndarray) -> bool:
+        """Whether a level sheet with these corners is over the ground anywhere, and in the
+        middle of what the map shows: sheets run on past its edge, where nothing's under them."""
+        if self.outside[self.cells((low[0] + high[0]) / 2, (low[2] + high[2]) / 2)] > 0:
+            return False
+        (top, bottom), (left, right) = self.cells(np.array([low[0], high[0]]), np.array([high[2], low[2]]))
+        return bool((self.ground[top:bottom + 1, left:right + 1] < high[1]).any())
+
 
 def outside_paintings(image: Image.Image, side: int, cell: float) -> np.ndarray:
     """How far (metres) each cell of a grid is from what the composed paintings show."""
@@ -302,79 +335,218 @@ def scattered(vertices: np.ndarray, triangles: np.ndarray, matrices: np.ndarray,
     return points @ matrices[:, :, :3].transpose(0, 2, 1) + matrices[:, None, :, 3]
 
 
-def stand_models(folder: str, place: Place) -> tuple[Models, list[np.ndarray], np.ndarray, np.ndarray, np.ndarray]:
-    """The models on the ground, the textures their materials name, the ground with the water
-    on it, where the paintings show one of them, and where the park's shows a tall one, with
-    its branches, rather than the ground."""
-    with open(os.path.join(folder, "meshes.json"), encoding="utf-8") as f:
-        listed = json.load(f)
-    copies = np.fromfile(os.path.join(folder, "instances.bin"), dtype=np.dtype([("mesh", "<i4"), ("matrix", "<f4", (4, 3))]))
-    copies = copies[np.argsort(copies["mesh"], kind="stable")]
-    ends = np.searchsorted(copies["mesh"], np.arange(len(listed["meshes"])), side="right")
-    blob = np.memmap(os.path.join(folder, "meshes.bin"), dtype=np.uint8, mode="r")
-    models = Models(SMALLEST_MODEL, TEXTURE_SIDE, FAR_MODEL)
-    layers: list[np.ndarray] = []
-    known: dict[str, int] = {}
+class Mesh(NamedTuple):
+    """One of the level's models, with its copies."""
+    index: int
+    vertices: np.ndarray  # [n, 5]: position, texture coordinates
+    matrices: np.ndarray
+    parts: list[tuple[str, np.ndarray, int]]  # what kind of surface, its triangles, its material
 
-    def picture(name: str, mode: str, side: int = 0) -> np.ndarray:
-        with Image.open(os.path.join(folder, "textures", f"{name}.png")) as image:
+    @property
+    def low(self) -> np.ndarray:
+        return self.vertices[:, :3].min(axis=0)
+
+    @property
+    def high(self) -> np.ndarray:
+        return self.vertices[:, :3].max(axis=0)
+
+    @property
+    def solid(self) -> np.ndarray:
+        """The triangles there's something to see of, other than water."""
+        return np.concatenate([np.empty((0, 3), np.uint32), *(t for kind, t, _ in self.parts if kind in SOLID)])
+
+    def water(self, level: Level) -> list[tuple[np.ndarray, list[float]]]:
+        """The triangles that are a water surface, and its (linear) colour."""
+        return [(t, level.materials[material]["color"]) for kind, t, material in self.parts if kind == "water"]
+
+
+class Level:
+    """The models the extract found in the level, and their materials (see Models.cs)."""
+
+    def __init__(self, folder: str):
+        self.folder = folder
+        with open(os.path.join(folder, "meshes.json"), encoding="utf-8") as f:
+            listed = json.load(f)
+        self.listed, self.materials = listed["meshes"], listed["materials"]
+
+    def meshes(self) -> Iterator[Mesh]:
+        copies = np.fromfile(os.path.join(self.folder, "instances.bin"), dtype=np.dtype([("mesh", "<i4"), ("matrix", "<f4", (4, 3))]))
+        copies = copies[np.argsort(copies["mesh"], kind="stable")]
+        ends = np.searchsorted(copies["mesh"], np.arange(len(self.listed)), side="right")
+        blob = np.memmap(os.path.join(self.folder, "meshes.bin"), dtype=np.uint8, mode="r")
+        for index, mesh in enumerate(self.listed):
+            parts, at = [], mesh["offset"] + mesh["vertices"] * 20
+            for part in mesh["parts"]:
+                kind = self.materials[part["material"]]["kind"] if part["material"] >= 0 else "unseen"
+                parts.append((kind, np.frombuffer(blob, "<u4", part["indices"], at).reshape(-1, 3), part["material"]))
+                at += part["indices"] * 4
+            yield Mesh(index, np.frombuffer(blob, "<f4", mesh["vertices"] * 5, mesh["offset"]).reshape(-1, 5),
+                       map_matrices(copies["matrix"][ends[index - 1] if index else 0:ends[index]]), parts)
+
+    def picture(self, name: str, mode: str, side: int = 0) -> np.ndarray:
+        with Image.open(os.path.join(self.folder, "textures", f"{name}.png")) as image:
             image = image.convert(mode)
             return np.asarray(image.resize((side, side), Image.BILINEAR) if side else image)
 
-    def painted(m: dict, light) -> np.ndarray:
-        texture = picture(m["texture"], "RGBA")
-        # A mask is all in its colours: resized with its alpha they'd be weighed by it.
-        return dyed(texture, m, picture(m["mask"], "RGB", len(texture)) if m["mask"] else None, light)
 
-    def material(index: int, light) -> int:
-        m = listed["materials"][index]
+class Shown:
+    """The models one view shows, in the colours they have in the light there, and the
+    textures their materials name."""
+
+    def __init__(self, level: Level, smallest: float, far: float = 0.0):
+        self.level = level
+        self.models = Models(smallest, TEXTURE_SIDE, far)
+        self.layers: list[np.ndarray] = []
+        self._known: dict[str, int] = {}
+
+    def add(self, mesh: Mesh, matrices: np.ndarray, light) -> None:
+        parts = [(t[:, ::-1], material) for kind, t, material in mesh.parts if kind in SOLID]
+        if parts and len(matrices):
+            self.models.add((mesh.index, light), matrices, lambda: (mesh.vertices[:, :3], mesh.vertices[:, 3:], [(t, self._material(m, light)) for t, m in parts]))
+
+    def _material(self, index: int, light) -> int:
+        m = self.level.materials[index]
         if not m["texture"]:
-            return models.material(-1, lit(m["color"], light), None, solid=not m["twoSided"])
+            return self.models.material(-1, lit(m["color"], light), None, solid=not m["twoSided"])
         # Many only differ in how see-through they are.
         key = json.dumps([light, *(m[k] for k in ("texture", "color", "mask", "masked"))])
-        if key not in known:
-            known[key] = len(layers)
-            layers.append(painted(m, light))
-        return models.material(known[key], (1.0, 1.0, 1.0), CUT_OUT if m["kind"] == "masked" else None, (m["tiling"], m["tiling"], 0, 0), solid=not m["twoSided"])
+        if key not in self._known:
+            self._known[key] = len(self.layers)
+            self.layers.append(self._painted(m, light))
+        return self.models.material(self._known[key], (1.0, 1.0, 1.0), CUT_OUT if m["kind"] == "masked" else None, (m["tiling"], m["tiling"], 0, 0), solid=not m["twoSided"])
 
-    surface = place.ground.copy()
-    covered, hidden = np.zeros(surface.shape, dtype=bool), np.zeros(surface.shape, dtype=bool)
-    cell = (place.world["maxX"] - place.world["minX"]) / CM / len(surface)
-    for index, mesh in enumerate(listed["meshes"]):
-        matrices = map_matrices(copies["matrix"][ends[index - 1] if index else 0:ends[index]])
-        vertices = np.frombuffer(blob, "<f4", mesh["vertices"] * 5, mesh["offset"]).reshape(-1, 5)
-        low, high = vertices[:, :3].min(axis=0), vertices[:, :3].max(axis=0)
-        matrices = matrices[models.standing(low, high, matrices)]
-        lowest, highest = boxes(low, high, matrices)
-        seen = place.in_sight(lowest, highest)
-        matrices = matrices[seen]
-        if not len(matrices):
+    def _painted(self, m: dict, light) -> np.ndarray:
+        texture = self.level.picture(m["texture"], "RGBA")
+        # A mask is all in its colours: resized with its alpha they'd be weighed by it.
+        return dyed(texture, m, self.level.picture(m["mask"], "RGB", len(texture)) if m["mask"] else None, light)
+
+
+class Water:
+    """The surfaces of ponds and tanks, by their colour."""
+
+    def __init__(self) -> None:
+        self._found: dict[tuple[int, ...], list[tuple[np.ndarray, np.ndarray]]] = {}
+
+    def add(self, color, positions: np.ndarray, faces: np.ndarray) -> None:
+        if len(faces):
+            self._found.setdefault(tuple(int(c) for c in np.round(np.asarray(color) * 255)), []).append((positions, faces))
+
+    def write(self, out: str, name: str) -> list[dict]:
+        """Writes them into `out`'s `3d` folder, and says how the app has to show them."""
+        listed = []
+        for i, (color, pieces) in enumerate(sorted(self._found.items())):
+            file = f"3d/{name}-{i}.bin"
+            mesh3d.write_mesh(os.path.join(out, file), *mesh3d.merge(pieces))
+            listed.append({"file": file, "color": color, "cover": WATER_COVER})
+        return listed
+
+
+class Rooms:
+    """Boxes in the level, however they're turned: their middles [n, 3] and half their extent
+    along each of their own axes [n, 3, 3], on the map's axes in metres."""
+
+    def __init__(self, middles: np.ndarray, sides: np.ndarray):
+        self.middles, self.sides = middles, sides
+        self.half = np.linalg.norm(sides, axis=2)
+
+    def __getitem__(self, which) -> Rooms:
+        return Rooms(self.middles[which], self.sides[which])
+
+    def contain(self, points: np.ndarray, margin: float = 0.0) -> np.ndarray:
+        """Which points are in one of them, or this close to one."""
+        inside = np.zeros(len(points), dtype=bool)
+        for some in range(0, len(points), AT_ONCE):
+            away = points[some:some + AT_ONCE, None] - self.middles
+            along = np.abs(np.einsum("prk,rsk->prs", away, self.sides))
+            inside[some:some + AT_ONCE] = (along <= self.half * (self.half + margin)).all(axis=2).any(axis=1)
+        return inside
+
+
+def underground_rooms(zones: list[dict], place: Place) -> tuple[Rooms, list[str]]:
+    """The level's named zones that the map's ground or a wall hides, and what the game calls
+    each: burrows, the levels of anthills, labs. Not the regions, which are zones too."""
+    middles, sides = np.array([z["middle"] for z in zones]), np.array([z["sides"] for z in zones])
+    rooms = Rooms(middles[:, [1, 2, 0]] / CM, sides[..., [1, 2, 0]] / CM)
+    ground = place.ground[place.cells(rooms.middles[:, 0], rooms.middles[:, 2])]
+    region = np.array([z["zone"].endswith("_Area") for z in zones]) | (rooms.half.max(axis=1) > REGION / 2)
+    indoors = np.array([z["zone"] in INDOORS for z in zones])
+    kept = np.flatnonzero(~region & (indoors | (rooms.middles[:, 1] < ground - DEEP)))
+    return rooms[kept], [zones[i]["name"] for i in kept]
+
+
+def areas(rooms: Rooms, names: list[str]) -> list[dict]:
+    """The underground's places as the app lists them (`underground` in index.json)."""
+    out = []
+    for name in sorted(set(names)):
+        own = rooms[[i for i, n in enumerate(names) if n == name]]
+        reach = np.abs(own.sides).sum(axis=1)
+        out.append({
+            "id": re.sub(r"\W+", "-", name.lower()).strip("-"), "name": name,
+            "min": (own.middles - reach).min(axis=0).round(1).tolist(), "max": (own.middles + reach).max(axis=0).round(1).tolist(),
+            "rooms": [[round(float(v), 1) for v in (*middle, *side.ravel())] for middle, side in zip(own.middles, own.sides)],
+        })
+    return out
+
+
+def level_sheet(low: np.ndarray, high: np.ndarray, rooms: Rooms) -> tuple[np.ndarray, np.ndarray]:
+    """What's in `rooms` of a level sheet with these corners, as squares: the game has many
+    run on far into the rock around the water."""
+    east, north = np.arange(low[0], high[0], SHEET_CELL), np.arange(low[2], high[2], SHEET_CELL)
+    corners = np.stack([np.repeat(east, len(north)), np.full(len(east) * len(north), high[1]), np.tile(north, len(east))], axis=1)
+    corners = corners[rooms.contain(corners + [SHEET_CELL / 2, 0, SHEET_CELL / 2])]
+    square = np.array([[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]]) * SHEET_CELL
+    positions = np.minimum((corners[:, None] + square).reshape(-1, 3), high)
+    return positions, (np.arange(len(corners))[:, None, None] * 4 + [[0, 1, 2], [0, 2, 3]]).reshape(-1, 3)
+
+
+def write_underground(level: Level, data: dict, place: Place, out: str, map_id: str) -> None:
+    """The rooms under the ground, with the game's own models."""
+    rooms, names = underground_rooms(data["zones"], place)
+    shown, water = Shown(level, SMALLEST_BURIED), Water()
+    for mesh in level.meshes():
+        matrices = mesh.matrices[shown.models.standing(mesh.low, mesh.high, mesh.matrices)]
+        lowest, highest = boxes(mesh.low, mesh.high, matrices)
+        middle = (lowest + highest) / 2
+        inside = rooms.contain(middle, WALLS) & ((highest - lowest).max(axis=1) < REGION)
+        shown.add(mesh, matrices[inside], LAMPLIGHT)
+        for _, color in mesh.water(level):
+            for low, high in zip(lowest, highest):
+                if high[1] - low[1] < SHEET_CELL:
+                    water.add(lit(color, LAMPLIGHT), *level_sheet(low, high, rooms))
+    mesh3d.update_index(out, map_id, underground={
+        "areas": areas(rooms, names),
+        "objects": shown.models.pack(shown.layers, out, map_id, LOOK, "underground-"),
+        "water": water.write(out, "underground-water"),
+    })
+
+
+def stand_models(level: Level, place: Place) -> tuple[Shown, Water, np.ndarray, np.ndarray]:
+    """The models on the ground, the water, where the paintings show one of the models, and
+    where the park's shows a tall one, with its branches, rather than the ground."""
+    shown, water = Shown(level, SMALLEST_MODEL, FAR_MODEL), Water()
+    covered, hidden = np.zeros(place.ground.shape, dtype=bool), np.zeros(place.ground.shape, dtype=bool)
+    cell = (place.world["maxX"] - place.world["minX"]) / CM / len(place.ground)
+    for mesh in level.meshes():
+        matrices = mesh.matrices[shown.models.standing(mesh.low, mesh.high, mesh.matrices)]
+        lowest, highest = boxes(mesh.low, mesh.high, matrices)
+        for triangles, color in mesh.water(level):
+            for m, low, high in zip(matrices, lowest, highest):
+                if place.in_the_open(low, high):
+                    light = SUNLIGHT if place.in_park(m[2, 3]) else CAVE_LIGHT
+                    water.add(lit(color, light), mesh.vertices[:, :3] @ m[:, :3].T + m[:, 3], triangles)
+        matrices = matrices[place.in_sight(lowest, highest)]
+        triangles = mesh.solid
+        if not len(matrices) or not len(triangles):
             continue
-        kinds = [listed["materials"][part["material"]]["kind"] if part["material"] >= 0 else "unseen" for part in mesh["parts"]]
-        if "water" in kinds:
-            # Level sheets: the paintings show the pond from above, so they lie on its water.
-            top, left = place.cells(lowest[seen, 0], highest[seen, 2])
-            bottom, right = place.cells(highest[seen, 0], lowest[seen, 2])
-            for y0, x0, y1, x1, level in zip(top, left, bottom, right, highest[seen, 1]):
-                sheet = np.s_[y0:y1 + 1, x0:x1 + 1]
-                surface[sheet] = np.maximum(surface[sheet], level)
-        parts, at = [], mesh["offset"] + mesh["vertices"] * 20
-        for part, kind in zip(mesh["parts"], kinds):
-            if kind in ("opaque", "masked"):
-                parts.append((np.frombuffer(blob, "<u4", part["indices"], at).reshape(-1, 3), part["material"]))
-            at += part["indices"] * 4
-        if not parts:
-            continue
-        in_park = matrices[:, 2, 3] < place.abyss["minX"] / CM
+        in_park = place.in_park(matrices[:, 2, 3])
         for there, light in ((in_park, SUNLIGHT), (~in_park, CAVE_LIGHT)):
-            if there.any():
-                models.add((index, light), matrices[there], lambda: (vertices[:, :3], vertices[:, 3:], [(t[:, ::-1], material(m, light)) for t, m in parts]))
-        points = scattered(vertices[:, :3], np.concatenate([t for t, _ in parts]), matrices, cell)
+            shown.add(mesh, matrices[there], light)
+        points = scattered(mesh.vertices[:, :3], triangles, matrices, cell)
         row, column = place.cells(points[..., 0], points[..., 2])
         covered[row, column] = True
-        tall = (points[..., 1] > place.ground[row, column] + HIDES) & (in_park & (sizes(low, high, matrices) > HIDES_SIZE))[:, None]
+        tall = (points[..., 1] > place.ground[row, column] + HIDES) & (in_park & (sizes(mesh.low, mesh.high, matrices) > HIDES_SIZE))[:, None]
         hidden[row[tall], column[tall]] = True
-    return models, layers, surface, covered, hidden
+    return shown, water, covered, hidden
 
 
 def uncovered(image: Image.Image, hidden: np.ndarray) -> Image.Image:
@@ -428,11 +600,14 @@ def write_3d(folder: str, data: dict, image: Image.Image, out: str, map_id: str)
     square = world(data)
     span = (square["maxX"] - square["minX"]) / CM
     place = Place(heights, outside_paintings(image, heights.shape[0], span / heights.shape[0]), square, data["mapBounds"], data["abyssBounds"])
-    models, layers, surface, covered, hidden = stand_models(os.path.join(folder, "models"), place)
-    models.write(layers, out, map_id, LOOK)
+    level = Level(os.path.join(folder, "models"))
+    shown, water, covered, hidden = stand_models(level, place)
+    shown.models.write(shown.layers, out, map_id, LOOK)
+    mesh3d.update_index(out, map_id, water=water.write(out, "water"))
+    write_underground(level, data, place, out, map_id)
     cell = span / image.width
     ground = faded_rim(uncovered(image, hidden), round(RIM / cell))
-    write_ground(under_models(ground, covered, cell), ground, surface, 0.0, span, out, map_id, TILE_ZOOM, TILE_X, TILE_Y, max_zoom, bare_zooms=2)
+    write_ground(under_models(ground, covered, cell), ground, heights, 0.0, span, out, map_id, TILE_ZOOM, TILE_X, TILE_Y, max_zoom, bare_zooms=2)
 
 
 def main() -> None:

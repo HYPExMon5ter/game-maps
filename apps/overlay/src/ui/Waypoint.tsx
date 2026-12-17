@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { findPin } from '../lib/actions'
 import { backend } from '../lib/backend'
 import { formatDistance } from '../lib/compass'
+import { markerLook } from '../lib/markers'
+import { findMover } from '../lib/movers'
 import type { CameraView, GroundPoint, Vec3 } from '../lib/protocol'
 import { breadcrumbs, type Crumb } from '../lib/route'
 import { resolveTracked } from '../lib/tracking'
 import { EDGE, labelSide, projectPoint, projectToScreen } from '../lib/waypoint'
-import { useStore } from '../state/store'
+import { useStore, type TrackTarget } from '../state/store'
 import { useSettings } from '../settings/store'
+import { MarkerPicture, PersonPicture } from './MarkerLook'
 import { ScreenMarker, type Placement } from './ScreenMarker'
 
 /** Distance (meters) under which the waypoint fades out: the target is right there. */
@@ -55,23 +59,29 @@ export function Waypoint() {
         // Another target is another marker: it doesn't fade from where the last one was.
         key={tracked.kind === 'point' ? tracked.name : tracked.id}
         place={place}
+        tone="place"
         name={name}
-        className="transition-opacity will-change-transform"
-        labelClassName="max-w-[220px] px-2.5 text-center text-[12px] touch:text-[15px] tv:text-[16px]"
-        icon={
-          <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
-            <path d="M13 33 C13 33 2 19 2 12 A11 11 0 0 1 24 12 C24 19 13 33 13 33 Z" fill="var(--color-route)" stroke="#fff" strokeWidth="2" />
-            <circle cx="13" cy="12" r="4" fill="#fff" />
-          </svg>
-        }
-        arrow={
-          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
-            <path d="M15 2 L26 26 L15 20 L4 26 Z" fill="var(--color-route)" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
-          </svg>
-        }
+        picture={<TrackedPicture tracked={tracked} />}
       />
     </>
   )
+}
+
+/** The picture of what's tracked: the pin's, the player's, or of whatever the game marks. */
+function TrackedPicture({ tracked }: { tracked: TrackTarget }) {
+  const person = useStore((s) => {
+    const kind = tracked.kind === 'live' ? findMover(s.snapshot, tracked.id)?.kind : undefined
+    return kind === 'player' || kind === 'companion'
+  })
+  const icon = useStore((s) => {
+    if (tracked.kind === 'live') {
+      const marker = s.snapshot?.markers?.find((m) => m.id === tracked.id)
+      return marker && markerLook(marker, s.game?.markerArt).icon
+    }
+    const pin = tracked.kind === 'pin' ? findPin(tracked.id) : undefined
+    return pin && (pin.icon ?? s.game?.categories.find((c) => c.id === pin.category)?.icon)
+  })
+  return person && tracked.kind === 'live' ? <PersonPicture id={tracked.id} /> : <MarkerPicture icon={icon} glyph="target" />
 }
 
 /** The breadcrumbs ahead of the player, redrawn with every snapshot. */

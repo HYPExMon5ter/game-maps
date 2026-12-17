@@ -1,6 +1,8 @@
 // What the made-up game is like, from the page's address or `window.fixture({ … })`.
 
+import type { UpdateState } from '../lib/backend'
 import type { SavedSettings } from '../settings/model'
+import type { ScreenKind } from '../lib/backend'
 import type { OverlayMode, Palette, WorldKind } from '../lib/protocol'
 
 export interface Options {
@@ -19,13 +21,34 @@ export interface Options {
   clock: string | null
   palette: Palette | null
   mode: OverlayMode
+  /** How far the app is with the game. `waiting`: it isn't running. */
+  link: 'connected' | 'connecting' | 'ready' | 'error' | 'waiting'
+  /** The games' maps: all there, or each in another state. */
+  packs: 'here' | 'mixed'
+  update: UpdateState['state']
+  /** What's in the way of the game, with commas between: `needs_admin`, `map_outdated`… */
+  checks: string[]
+  /** How many creatures are around the player. */
+  creatures: number
+  /** Companions with a tracker of their own, and other markers on the game's map. */
+  markers: boolean
+  /** How many pings friends made. */
+  pings: number
+  /** What's tracked from the start: the nearest place, a player or a companion. */
+  track: 'place' | 'player' | 'companion' | null
+  /** Which way the game's camera looks, in degrees; null: with the player. */
+  look: number | null
+  /** The address of a picture behind what's drawn over the game. */
+  behind: string | null
+  /** What it's looked at on, as the system says. The app only asks on Linux (see `lib/screen`). */
+  screen: ScreenKind
   /** Nobody moves. */
   still: boolean
   /** Saved UI settings (see `settings/model`). */
   settings: SavedSettings
 }
 
-const one = <T extends string>(value: string | null, of: readonly T[], otherwise: T): T => of.find((o) => o === value) ?? otherwise
+const one = <T extends string | null>(value: string | null, of: readonly T[], otherwise: T): T => of.find((o) => o === value) ?? otherwise
 
 /** "30e0a0,10202a,e8f4f0" (accent, surface, ink), with or without "#". */
 function palette(text: string | null): Palette | null {
@@ -47,6 +70,17 @@ export function readOptions(search: string): Options {
     clock: q.get('clock') ?? '12:00',
     palette: palette(q.get('palette')),
     mode,
+    link: one(q.get('link'), ['connected', 'connecting', 'ready', 'error', 'waiting'], 'connected'),
+    packs: one(q.get('packs'), ['here', 'mixed'], 'here'),
+    update: one(q.get('update'), ['available', 'downloading', 'installing', 'checking', 'error', 'disabled'], 'up_to_date'),
+    checks: q.get('checks')?.split(',') ?? [],
+    creatures: Number(q.get('creatures') ?? 0),
+    markers: q.has('markers'),
+    pings: Number(q.get('pings') ?? 0),
+    track: one(q.get('track'), ['place', 'player', 'companion', null], null),
+    look: q.has('look') ? Number(q.get('look')) : null,
+    behind: q.get('behind'),
+    screen: one(q.get('screen'), ['desktop', 'handheld', 'tv'], 'desktop'),
     still: q.has('still'),
     settings: {
       onboarding: { welcomed: true, fogTip: true, star: true },

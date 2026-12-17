@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchoredRect, anchorOf, fitRect, minMapPanel, moveRect, resizeRect, scaleRect, toFractions, toPixels } from './layout'
+import { anchoredRect, anchorOf, fitRect, minMapPanel, moveRect, resizeRect, resizeSquare, scaleRect, toFractions, toPixels } from './layout'
 
 const screen = { width: 1000, height: 800 }
 const min = { width: 100, height: 100 }
@@ -36,6 +36,22 @@ describe('resizeRect', () => {
   it('stays within the size limits and the screen', () => {
     expect(resizeRect(rect, 'se', 2000, 2000, min, max, screen)).toEqual({ left: 200, top: 200, width: 600, height: 500 })
     expect(resizeRect({ ...rect, left: 700 }, 'e', 900, 0, min, max, screen).width).toBe(300)
+  })
+})
+
+describe('resizeSquare', () => {
+  const square = { left: 200, top: 200, width: 200, height: 200 }
+
+  it('follows the axis the drag moved most', () => {
+    expect(resizeSquare(square, 'e', 50, 0, min, max, screen)).toEqual({ left: 200, top: 200, width: 250, height: 250 })
+    expect(resizeSquare(square, 'n', 0, -50, min, max, screen)).toEqual({ left: 200, top: 150, width: 250, height: 250 })
+    expect(resizeSquare(square, 'nw', 30, 60, min, max, screen)).toEqual({ left: 260, top: 260, width: 140, height: 140 })
+  })
+
+  it('stays square at the size limits and the screen edge', () => {
+    expect(resizeSquare(square, 'se', 2000, 900, min, max, screen)).toEqual({ left: 200, top: 200, width: 500, height: 500 })
+    expect(resizeSquare(square, 'e', -500, 0, min, max, screen)).toEqual({ left: 200, top: 200, width: 100, height: 100 })
+    expect(resizeSquare({ ...square, top: 550 }, 'se', 300, 0, min, max, screen)).toEqual({ left: 200, top: 550, width: 250, height: 250 })
   })
 })
 

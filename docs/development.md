@@ -53,8 +53,17 @@ another checkout's `games` folder if this one has none. What the address can say
 | `world` | `hosted`, `joined` or `single_player` |
 | `app`, `answers` | Who uses Game Maps (`some`, `all`, `none`), and what they say when asked (`mixed`, `yes`, `no`, `none`) |
 | `requests` | How many of them ask you something |
+| `pings` | How many of them have pinged a place |
+| `creatures`, `markers` | How many creatures are around you; a companion who needs help and a locator |
+| `track` | What's tracked: a `place`, a `player` or a `companion` |
+| `look` | Which way you face, in degrees |
+| `behind` | A picture's address, to see what's over the game on top of it |
+| `screen` | `desktop`, `handheld` or `tv` |
 | `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |
 | `mode` | `open`, `pinned` (what's drawn over the game) or `hidden` |
+| `link` | `connected`, `connecting`, `ready`, `error` or `waiting` (no game is running) |
+| `packs`, `update` | `mixed` for maps in every state of download; `available`, `downloading` or `error` for an update of the app |
+| `checks` | What's in the way of the game, such as `needs_admin,map_outdated` |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
 | `still` | Nobody moves, for screenshots |
 
@@ -190,14 +199,21 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
   `src/lib/pace3d.ts` coarsens that while the camera moves if frames take too long, and
   takes it back if they don't come sooner for it.
 - The models leave the graphics card once the map has been out of sight for 5 minutes, and
-  are loaded again when it opens (`useModelsRest` in `src/map/MapView.tsx`).
+  are loaded again when it opens (`src/map/modelsRest.ts`).
+- Water is meshes of its own (`water` in the index), or a level sea (`look.water`).
+  `src/map/water3d.ts` draws it over everything solid, so it ends where the ground rises out
+  of it.
+- `underground` in the index is a second set of models and water, for the places under the
+  ground. The cave view (`src/map/cave3d.ts`) shows them with the same renderer
+  (`src/map/models3d.ts`), or meshes of the caves alone as Sons of the Forest has. App
+  versions up to 0.12 know neither `water` nor `underground`, and leave them out.
 - The ground is `3d/ground-dem` (heights) and `3d/ground` (pictures). Where a picture is
   see-through, the 3D view has a hole (`src/map/terrainHoles.ts`).
 - `3d/dem`, the height of whatever is on top, is for teleporting, the cave view and app
   versions before 0.11. A map without models is drawn from it.
 
 Pins and cave layouts come from an in-game export. Start a **new** game (so nothing
-has been picked up yet), open **Settings → Advanced → Export world data** (about 30 seconds; it scans every cave), then:
+has been picked up yet), open **Settings → App → For developers → Export world data** (about 30 seconds; it scans every cave), then:
 
 ```sh
 python -I tools/pins/sotf.py --out games/sons-of-the-forest "%LOCALAPPDATA%/com.gamemaps.overlay/exports/<export>.json"
@@ -247,7 +263,7 @@ dotnet run -c Release --project tools/mapgen/grounded2-extract -- --game "D:/Ste
 pass it for a map you publish: without it the park is blurred close up.
 
 Most pins come from an in-game export: start a **new** game, wait for the first scene to
-end, then **Settings → Advanced → Export world data** (a couple of seconds with a release
+end, then **Settings → App → For developers → Export world data** (a couple of seconds with a release
 build of the agent), and:
 
 ```sh

@@ -81,10 +81,12 @@ function compassText(s: State, units: Units) {
 }
 
 /**
- * Direction + distance to the tracked pin or player, relative to the camera. While not
- * `active` (kept on the page out of sight) it stays as it was.
+ * Direction + distance to the tracked pin or player, relative to the camera. A card of its own
+ * with a button, or with `hud` the lines for the plate under the mini-map; there it needs no
+ * name (`named`) while the marker over the game has it. While not `active` (kept on the page
+ * out of sight) it stays as it was.
  */
-export function Compass({ compact = false, interactive = true, active = true }: { compact?: boolean; interactive?: boolean; active?: boolean }) {
+export function Compass({ hud = false, named = true, active = true }: { hud?: boolean; named?: boolean; active?: boolean }) {
   const units = useSettings((s) => s.ui.units)
   const setTracked = useStore((s) => s.setTracked)
   const text = useStoreWhile(active, useShallow((s: State) => compassText(s, units)))
@@ -109,41 +111,41 @@ export function Compass({ compact = false, interactive = true, active = true }: 
   if (!text) return null
   const { name, state, points, north, distance, walk, climb, up, step, move, short, viaEntrance } = text
   const nearby = state === 'nearby'
-  const dial = compact ? 52 : 76
+  const small = hud ? 'text-small' : 'text-body'
 
   return (
-    <div className={`glass flex items-center gap-3 rounded-2xl ${compact ? 'p-2 pr-3' : 'p-3 pr-4'}`}>
-      <div className="relative grid shrink-0 place-items-center rounded-full border border-line bg-well" style={{ width: dial, height: dial }}>
+    <div className={`flex min-w-0 items-center ${hud ? 'max-w-full gap-2' : 'glass gap-3 rounded-card p-3 pr-4'}`}>
+      <div className={`relative grid shrink-0 place-items-center ${hud ? 'size-7' : 'size-13 rounded-full bg-route-wash'}`}>
         {nearby ? (
-          <span className="size-1/2 rounded-full bg-route" />
+          <span className="size-3.5 rounded-full bg-route" />
         ) : points ? (
-          <svg ref={arrowRef} viewBox="0 0 40 40" className="size-[78%] transition-transform duration-150" aria-hidden="true">
-            <path d="M20 3 L31 33 L20 26 L9 33 Z" fill="var(--color-route)" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+          <svg ref={arrowRef} viewBox="0 0 40 40" className={`transition-transform duration-150 ${hud ? 'size-7' : 'size-9'}`} aria-hidden="true">
+            <path d="M20 3 L31 33 L20 26 L9 33 Z" fill="var(--color-route)" stroke="var(--color-panel)" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
         ) : (
-          <span className="text-[10px] text-ink-faint">…</span>
+          <span className="size-2 rounded-full bg-well-strong" />
         )}
-        {north && <span className="absolute -top-0.5 text-[9px] font-bold text-ink-faint">{t('N')}</span>}
+        {north && <span className="absolute -top-1 text-[10px] leading-none font-bold text-ink-dim">{t('N')}</span>}
       </div>
-      <div className={`min-w-0 ${compact ? 'touch:leading-tight tv:leading-tight' : ''}`}>
-        <div className={`truncate font-semibold ${compact ? 'max-w-[150px] text-[13px] touch:text-[15px] tv:text-[16px]' : 'max-w-[200px] text-[15px]'}`}>{name}</div>
-        <div className={`flex items-center gap-2 text-[12px] text-ink-dim ${compact ? 'touch:text-[14px] tv:text-[15px]' : ''}`}>
+      <div className="min-w-0 leading-tight">
+        {(named || state !== 'away') && <div className={`truncate font-semibold ${hud ? 'text-body' : 'max-w-[220px] font-display text-title'}`}>{name}</div>}
+        <div className={`flex flex-wrap items-center gap-x-2 ${small}`}>
           {state === 'waiting' ? (
             t('Waiting for location…')
           ) : state === 'lost' ? (
             t('Target unavailable')
           ) : nearby ? (
-            t('You are here')
+            <span className="font-semibold text-route-ink">{t('You are here')}</span>
           ) : (
             <>
-              <span className="tabular-nums">{distance}</span>
+              <span className="font-semibold tabular-nums text-route-ink">{distance}</span>
               {walk && (
-                <span className="tabular-nums text-ink-faint" title={t('Along the route')}>
+                <span className="tabular-nums text-ink-dim" title={t('Along the route')}>
                   {walk} {t('by route')}
                 </span>
               )}
               {climb && (
-                <span className="flex items-center tabular-nums text-ink-faint">
+                <span className="flex items-center tabular-nums text-ink-dim">
                   {up ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
                   {climb}
                 </span>
@@ -152,21 +154,21 @@ export function Compass({ compact = false, interactive = true, active = true }: 
           )}
         </div>
         {step && move && (
-          <div className="flex items-center gap-1.5 text-[11px] text-ink-dim">
+          <div className={`flex items-center gap-1.5 text-ink-dim ${small}`}>
             <span className="size-2 shrink-0 rounded-full" style={{ background: MOVE_COLORS[move] }} aria-hidden="true" />
             {step}
           </div>
         )}
         {short && (
           <div
-            className="text-[11px] text-ink-faint"
+            className={`text-ink-dim ${small}`}
             title={viaEntrance ? t('The route leads to the way in; inside, it carries on from there') : t('There\'s no walking route the rest of the way: it may take a climb, a rope or a jump')}
           >
             {viaEntrance ? t('Via the cave entrance') : t('Route ends short of it')}
           </div>
         )}
       </div>
-      {interactive && <CloseButton className="-mr-1 -mt-1 ml-1 self-start" label={t('Stop tracking')} onClick={() => setTracked(null)} />}
+      {!hud && <CloseButton className="-mr-1 -mt-1 ml-1 self-start" label={t('Stop tracking')} onClick={() => setTracked(null)} />}
     </div>
   )
 }

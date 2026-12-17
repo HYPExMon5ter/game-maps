@@ -119,8 +119,8 @@ The **mini-map** replaces the game's own while Game Maps is connected:
 
 ### Danger alert
 
-Enemies close by are marked over the game, with a count at the top of the screen and
-arrows at the screen edge for those out of view.
+Enemies close by are marked over the game, at the screen edge and pointing their way for
+those out of view.
 
 <table>
 <tr>

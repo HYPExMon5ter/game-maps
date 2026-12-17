@@ -1,5 +1,6 @@
-// The underground 3D view: caves and bunkers as the game's own collision meshes, with
-// the player, other players, pins and the route at their real heights.
+// The underground 3D view: caves and bunkers as the game's own collision meshes, or rooms with
+// the game's own models in them, with the player, other players, pins and the route at their
+// real heights.
 //
 // Loaded on demand (three.js is only fetched once 3D is turned on) and drawn only when
 // something changes: the camera moving, a snapshot, a setting. There is no render loop.
@@ -41,10 +42,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { NO_PADDING, type Insets } from '../lib/layout'
 import { CaveBadgeLayout, caveBadgeSize } from './caveBadges'
 import { caveViewport, frameDistance } from './caveFraming'
-import type { MeshData, MeshInfo } from '../lib/map3d'
+import type { AreaInfo, MeshData, MeshInfo } from '../lib/map3d'
 import type { Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
 import { MOVE_COLORS, moveRuns, type TrackPath } from '../lib/route'
+import type { ModelsRenderer } from './models3d'
 
 export interface PinMarker {
   id: string
@@ -215,6 +217,8 @@ const groundFragmentShader = /* glsl */ `
   }
 `
 
+const NORTH_IS_BACK = new Matrix4().makeScale(1, 1, -1)
+
 /** The scene axes for a game's world axes, as a matrix (game xyz -> scene xyz). */
 function axesMatrix(p: Projection): Matrix4 {
   const col = { x: 0, y: 1, z: 2 } as const
@@ -274,6 +278,7 @@ export class Cave3D {
   #ground: Mesh | null = null
   #groundVisible = true
   #water = new Map<string, Mesh<BufferGeometry, ShaderMaterial>>()
+  #models: ModelsRenderer | null = null
   #disposed = false
   #handlers: CameraHandlers = {}
 
@@ -288,7 +293,13 @@ export class Cave3D {
     container.appendChild(this.canvas)
     // three.js gives a new context everything it needs with the next draw, but nothing
     // here draws on its own.
-    this.canvas.addEventListener('webglcontextrestored', () => this.requestRender())
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      // Those have to be sent to it once more.
+      this.#models?.detach()
+      this.#models?.load()
+      this.#attachModels()
+      this.requestRender()
+    })
 
     const c = new OrbitControls(this.#camera, this.canvas)
     // Like most 3D viewers: drag turns around the middle of the view, right-drag (or
@@ -344,6 +355,7 @@ export class Cave3D {
     this.canvas.style.width = `${width}px`
     this.canvas.style.height = `${height}px`
     this.#view = caveViewport(this.#camera, width, height, this.#insets)
+    this.#models?.measure()
     this.#rescaleMarkers()
     this.requestRender()
   }
@@ -388,6 +400,37 @@ export class Cave3D {
     this.#scene.add(mesh)
     this.#meshes.set(info.id, { info, mesh, low, high })
     this.requestRender()
+  }
+
+  /** The game's own models, and the water among them: this view's from here on. */
+  setModels(models: ModelsRenderer) {
+    if (this.#disposed) return models.dispose()
+    this.#dropModels()
+    this.#models = models
+    models.setCeiling(this.#clip)
+    this.#attachModels()
+    this.requestRender()
+  }
+
+  load() {
+    this.#models?.load()
+  }
+
+  /** Lets go of the models until the next `load`. */
+  release() {
+    this.#models?.release()
+  }
+
+  #attachModels() {
+    // three.js has used nothing older than WebGL 2 for years.
+    this.#models?.attach(this.#renderer.getContext() as WebGL2RenderingContext, { canvas: this.canvas, requestRender: () => this.requestRender() })
+    this.#renderer.resetState()
+  }
+
+  #dropModels() {
+    this.#models?.detach()
+    this.#models?.dispose()
+    this.#models = null
   }
 
   /** An area's water surfaces, drawn over its floors (after them, without hiding them). */
@@ -456,17 +499,15 @@ export class Cave3D {
     this.#clip = clip
     for (const m of this.#meshes.values()) m.mesh.material.uniforms.uClip.value = clip
     for (const w of this.#water.values()) w.material.uniforms.uClip.value = clip
+    this.#models?.setCeiling(clip)
     this.#layoutDirty = true
     this.requestRender()
   }
 
-  /** Moves the camera to look at a mesh from above at an angle. */
-  frameMesh(id: string) {
-    const m = this.#meshes.get(id)
-    const info = m?.info
-    if (!info) return
-    const a = this.toScene({ x: info.min[0], y: info.min[1], z: info.min[2] })
-    const b = this.toScene({ x: info.max[0], y: info.max[1], z: info.max[2] })
+  /** Moves the camera to look at an area from above at an angle. */
+  frame({ min, max }: AreaInfo) {
+    const a = this.toScene({ x: min[0], y: min[1], z: min[2] })
+    const b = this.toScene({ x: max[0], y: max[1], z: max[2] })
     const center = a.clone().add(b).multiplyScalar(0.5)
     const d = frameDistance(a, b, FRAME_TILT, this.#controls.getAzimuthalAngle(), this.#view)
     this.lookAt(center, d, FRAME_TILT)
@@ -865,6 +906,11 @@ export class Cave3D {
     // The cave surface, skipping what's cut away above the clip height.
     const hits = this.#raycaster.intersectObjects([...this.#meshes.values()].map((m) => m.mesh), false)
     const hit = hits.find((h) => h.point.y <= this.#clip)
+    if (!hit && this.#models) {
+      const at = this.#models.placeAt(x, y)
+      this.#renderer.resetState()
+      return at && { kind: 'ground', position: this.toWorld(new Vector3(at[0], at[1], -at[2])) }
+    }
     return hit ? { kind: 'ground', position: this.toWorld(hit.point) } : null
   }
 
@@ -894,12 +940,30 @@ export class Cave3D {
       const h = this.#local.heading
       this.#local.arrow.material.rotation = h === null ? 0 : cameraHeading - (h * Math.PI) / 180
     }
+    if (this.#models) this.#drawModels(this.#models)
     this.#renderer.render(this.#scene, this.#camera)
+  }
+
+  /** Before everything else, which then goes on with their depth. */
+  #drawModels(models: ModelsRenderer) {
+    const renderer = this.#renderer
+    const camera = this.#camera
+    camera.updateMatrixWorld()
+    renderer.autoClear = false
+    renderer.clear()
+    // The models have north where the scene has south.
+    const clip = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(NORTH_IS_BACK)
+    const gl = renderer.getContext()
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    models.draw(new Float64Array(clip.elements), this.distance)
+    renderer.resetState()
   }
 
   dispose() {
     this.#disposed = true
     cancelAnimationFrame(this.#frame)
+    this.#dropModels()
     this.#controls.dispose()
     for (const id of [...this.#players.keys()]) this.#removePlayer(id)
     this.#scene.traverse((o) => {

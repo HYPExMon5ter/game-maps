@@ -19,9 +19,10 @@ import { centeredPanel } from '../settings/model'
 import { useMapFills, useSettings } from '../settings/store'
 import { closeList, stopPlacing, useMapUi, type PeopleDrag } from '../state/mapUi'
 import { selectHasCard, useStore } from '../state/store'
-import { use3DMode, useMap3D, useView3D } from '../state/view3d'
+import { use3DMode, use3DUpdateToast, useMap3D, useView3D } from '../state/view3d'
 import { MapCard } from './cards/MapCard'
 import { Cave3DControls } from './Cave3DControls'
+import { Surface3DControls } from './Surface3DControls'
 import { Button, Kbd } from './controls'
 import { ControllerCursor, ControllerHints } from './ControllerHints'
 import { applyRect, trackDrag } from './dragRect'
@@ -180,10 +181,11 @@ export function FullMap() {
   }, [])
   useDismissals(editing, closeEditor, settingsOpen, closeSettings)
 
-  const wide = rect.width / uiScale >= SETTINGS_BESIDE
-  const beside = settingsOpen && wide
-  const left = (legendOpen ? LEGEND : INSET) * uiScale
-  const right = (beside ? SETTINGS + 2 * INSET : INSET) * uiScale
+  // The settings are always beside the map: what they change is on it. Without room for both,
+  // they take the legend's room.
+  const legendShown = legendOpen && !(settingsOpen && rect.width / uiScale < SETTINGS_BESIDE)
+  const left = (legendShown ? LEGEND : INSET) * uiScale
+  const right = (settingsOpen ? SETTINGS + 2 * INSET : INSET) * uiScale
   const room = (rect.width - left - right) / uiScale
   const fitPadding = useMemo(() => ({ top: TABS.top * uiScale, bottom: TABS.bottom * uiScale, left: TABS.left * uiScale, right: TABS.right * uiScale }), [uiScale])
   const drag = usePanelDrag(panelRef, rect, screen, minPanel)
@@ -195,19 +197,20 @@ export function FullMap() {
   const mode3d = use3DMode()
   const data3d = useMap3D()
   const caves = mode3d === 'caves' && !!data3d
+  use3DUpdateToast(shown && mode3d !== null)
 
   return (
     <div className="relative h-full w-full">
       <div ref={panelRef} className="absolute overflow-hidden bg-panel text-ink shadow-[0_12px_50px_var(--color-shade)]" style={{ ...rect, opacity, borderRadius: fills ? 0 : 20 * uiScale }}>
         <Activity mode={shown ? 'visible' : 'hidden'}>
-          {legendOpen && (
+          {legendShown && (
             <div data-interface data-area="sidebar" className="absolute inset-y-0 left-0" style={{ width: LEGEND * uiScale }}>
               <div className="h-full w-[290px]" style={{ zoom: uiScale }}>
                 <Sidebar onEditPin={setEditing} />
               </div>
             </div>
           )}
-          {beside && (
+          {settingsOpen && (
             <div data-interface className="absolute flex" style={{ top: INSET * uiScale, right: INSET * uiScale, bottom: INSET * uiScale, width: SETTINGS * uiScale }}>
               <div className="flex h-full w-[620px] [&>*]:h-full!" style={{ zoom: uiScale }}>
                 <SettingsPanel onClose={closeSettings} />
@@ -236,6 +239,11 @@ export function FullMap() {
                   <Cave3DControls data={data3d} />
                 </div>
               )}
+              {mode3d === 'surface' && data3d && (
+                <div data-area="tools" className="pointer-events-auto absolute bottom-24 left-3">
+                  <Surface3DControls data={data3d} />
+                </div>
+              )}
               <div className="absolute inset-x-0 bottom-[112px] flex flex-col items-center gap-2 px-4 [&>*]:max-w-[min(100%,480px)]">
                 <SyncRequests />
                 <Toast />
@@ -251,13 +259,6 @@ export function FullMap() {
         </div>
 
         <div data-interface className="pointer-events-none absolute inset-0" style={{ zoom: uiScale }}>
-          {settingsOpen && !wide && (
-            <div data-modal className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-shade p-3" onMouseDown={closeSettings}>
-              <div className="h-[min(600px,100%)] w-[min(620px,100%)]" onMouseDown={(e) => e.stopPropagation()}>
-                <SettingsPanel onClose={closeSettings} />
-              </div>
-            </div>
-          )}
           {editing && (
             <Suspense fallback={null}>
               <PinEditor pin={editing} onClose={closeEditor} />

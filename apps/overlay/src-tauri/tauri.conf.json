@@ -31,13 +31,13 @@
         "create": false,
         "title": "Game Maps",
         "url": "launcher.html",
-        "width": 500,
-        "height": 560,
+        "width": 1000,
+        "height": 690,
         "minWidth": 420,
         "minHeight": 360,
         "center": true,
         "visible": false,
-        "backgroundColor": "#0e1216"
+        "backgroundColor": "#18211e"
       }
     ],
     "security": {

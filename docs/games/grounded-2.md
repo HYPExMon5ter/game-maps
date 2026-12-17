@@ -85,8 +85,19 @@ On it stand the level's own models, read by `grounded2-extract/Models.cs`
 - What glows is many times brighter than white, like the pools of Raw Science in the Abyss.
   `lit` washes it out towards white, as the game's painting of them does.
 
-Places under the park (the facility under the cooler, the labs under the outposts) share
-the park's painting: there's no separate underground layer yet.
+Water is the level's water materials, drawn as see-through surfaces at their own height: the
+ponds (`BP_WaterSurfaceMesh_C`, which make their mesh when the level loads), puddles, spills
+and tanks. Most run on far under the ground around them, or past the edge of the map.
+
+Places under the park (anthills, burrows, labs) share the park's painting on the 2D map. The
+3D view has an underground of its own, with the level's models:
+
+- The game names its places with convex boxes (`GameZoneVolume`, named by `Table_Zones`).
+  Those whose middle is more than 3 m under the ground are the rooms, and so are a few labs
+  inside of things above it (`INDOORS`). The large zones named `_Area` are parts of the park.
+- A model belongs to a room with its middle in it, or within 8 m of it. What's shorter than
+  3 m is left out, which keeps the download small.
+- The game doesn't say that a player is underground. The app goes by the same rooms.
 
 ## Pins
 

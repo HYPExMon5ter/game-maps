@@ -2,7 +2,8 @@
 //
 //   map.png    the in-game map's painting (4096 x 4096)
 //   data.json  the map's world bounds, points of interest with their names, the
-//              landmarks, resource nodes, what fixed chests and bodies hold, item and creature names
+//              landmarks, resource nodes, the level's named zones, what fixed chests and bodies
+//              hold, item and creature names
 //   icons/     inventory and map symbols for the pin builder
 //   previews/  the inspection photos of the places in the level
 //   terrain/   raw landscape height grids for the optional 3D map
@@ -23,6 +24,7 @@ using CUE4Parse.Compression;
 using CUE4Parse.FileProvider;
 using CUE4Parse.MappingsProvider.Usmap;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Component;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.UObject;
@@ -307,6 +309,34 @@ void ReadSpawns(UObject spawner)
     }
 }
 
+// The level's named zones: which region, burrow, anthill level or lab a place belongs to.
+// Each volume is made of convex pieces; a piece is given as the box around it: its middle,
+// then half its extent along the box's own three axes.
+var zones = new List<object>();
+var zoneNames = Json(provider.LoadPackage("Augusta/Content/Blueprints/Table_Zones").GetExports()).EnumerateArray()
+    .First(e => e.TryGetProperty("Rows", out _)).GetProperty("Rows").EnumerateObject()
+    .ToDictionary(row => row.Name, row => row.Value.TryGetProperty("DisplayName", out var name) ? Text(name) : null);
+void ReadZone(UObject volume)
+{
+    var row = Json(volume).GetProperty("Properties").GetProperty("ZoneData").GetProperty("RowName").GetString()!;
+    if (!volume.TryGetValue(out FPackageIndex brush, "BrushComponent") || brush.Load<USceneComponent>() is not { } component
+        || !component.TryGetValue(out FPackageIndex body, "BrushBodySetup") || body.Load<UObject>() is not { } setup
+        || !Json(setup).GetProperty("Properties").TryGetProperty("AggGeom", out var shape) || !shape.TryGetProperty("ConvexElems", out var pieces)) return;
+    static FVector Corner(JsonElement v) => new(v.GetProperty("X").GetSingle(), v.GetProperty("Y").GetSingle(), v.GetProperty("Z").GetSingle());
+    static float[] Numbers(FVector v) => [v.X, v.Y, v.Z];
+    var at = component.GetAbsoluteTransform();
+    foreach (var box in pieces.EnumerateArray().Select(p => p.GetProperty("ElemBox")))
+    {
+        var (low, high) = (Corner(box.GetProperty("Min")), Corner(box.GetProperty("Max")));
+        var half = (high - low) / 2;
+        zones.Add(new
+        {
+            zone = row, name = zoneNames.GetValueOrDefault(row), middle = Numbers(at.TransformPosition((low + high) / 2)),
+            sides = new[] { new FVector(half.X, 0, 0), new FVector(0, half.Y, 0), new FVector(0, 0, half.Z) }.Select(side => Numbers(at.TransformVector(side))),
+        });
+    }
+}
+
 var pois = new List<object>();
 var placeRows = new HashSet<string>();
 var landmarks = new List<object>();
@@ -328,6 +358,7 @@ foreach (var level in levels)
         if (cls == "FoliageInstancedStaticMeshComponent") ReadFoliage(actor);
         if (cls == "SurvivalWorldSettings" && level.Path.StartsWith(MainLevel + ".", StringComparison.OrdinalIgnoreCase)) ReadSurvey(actor);
         if (cls == "BP_ItemSpawnManager_C") ReadSpawns(actor);
+        if (cls == "GameZoneVolume") ReadZone(actor);
         if (cls != "BP_POI_Actor_C" && !landmarkClasses.Contains(cls)) continue;
         if (Location(actor) is not { } at) continue;
         if (cls == "BP_POI_Actor_C")
@@ -503,7 +534,7 @@ var markerArt = new { flags, palette };
 
 var characters = strings.TryGetValue("game/characters", out var chars) ? chars : new();
 
-File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, containers, icons, itemSymbols, names }, new JsonSerializerOptions { WriteIndented = true }));
+File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, zones, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, containers, icons, itemSymbols, names }, new JsonSerializerOptions { WriteIndented = true }));
 Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {containers.Count} containers, {molars.Values.Sum(m => m.Count)} Milk Molars, {creatureIcons.Count} creature cards");
 return 0;
 

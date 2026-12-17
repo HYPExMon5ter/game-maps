@@ -3,14 +3,15 @@
 // stands in for friends' copies of the app. Only loaded by development builds outside Tauri.
 
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
-import type { AppSettings, GameEntry, PackStatus } from '../lib/backend'
+import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
-import type { Capabilities, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
+import type { CameraView, Capabilities, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
 import { SYNC_VERSION } from '../lib/sync/messages'
 import { attachRoom, handlers } from '../lib/sync/sync'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { selectCanTeleport, useStore } from '../state/store'
+import { makeCreatures } from './creatures'
 import { readOptions, type Options } from './options'
 import { makePeople, stroll, type MadeUp } from './people'
 
@@ -31,11 +32,13 @@ const CAPABILITIES: Record<string, Partial<Capabilities>> = {
 
 const key = (action: HotkeyAction, vk: number): Hotkey => ({ action, vk })
 
+const ZOOM_KEYS: ZoomKeys = { zoom_in: [key('zoom_in', 0x6b), key('zoom_in', 0xbb)], zoom_out: [key('zoom_out', 0x6d), key('zoom_out', 0xbd)] }
+
 const appSettings: AppSettings = {
   default_hook_mode: 'auto',
   hook_modes: {},
   map_hotkeys: {},
-  zoom_keys: { zoom_in: [key('zoom_in', 0x6b), key('zoom_in', 0xbb)], zoom_out: [key('zoom_out', 0x6d), key('zoom_out', 0xbd)] },
+  zoom_keys: ZOOM_KEYS,
   back_key: key('teleport_back', 0x74),
   action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78), bring_everyone: key('bring_everyone', 0x79) },
   controller_opens_map: true,
@@ -64,13 +67,18 @@ function tell(event: string, payload: unknown) {
 
 // The world -------------------------------------------------------------------------------
 
-const status = (): LinkStatus => ({
-  state: 'connected',
-  game_id: options.game,
-  pid: 1,
-  capabilities: { live_location: true, teleport: true, other_players: true, hotkeys: true, move_players: 'nobody', ...CAPABILITIES[options.game] },
-  message: null,
-})
+const status = (): LinkStatus => {
+  const off = { pid: null, capabilities: null, message: null }
+  if (options.link === 'waiting') return { state: 'waiting_for_game', game_id: null, ...off }
+  if (options.link !== 'connected') return { state: options.link, game_id: options.game, ...off, message: options.link === 'error' ? 'The game closed the connection' : null }
+  return {
+    state: 'connected',
+    game_id: options.game,
+    pid: 1,
+    capabilities: { live_location: true, teleport: true, other_players: true, hotkeys: true, move_players: 'nobody', ...CAPABILITIES[options.game] },
+    message: null,
+  }
+}
 
 function environment(): WorldSnapshot['environment'] {
   if (!options.clock) return undefined
@@ -78,16 +86,54 @@ function environment(): WorldSnapshot['environment'] {
   return { day: 11, hour, minute, season: null, weather: null }
 }
 
+/** Looking from behind the player's eyes, or wherever `look` says. */
+function camera(position: Vec3, forward: Vec3): CameraView {
+  const turn = options.look === null ? null : (options.look * Math.PI) / 180
+  return {
+    position: { ...position, y: position.y + 1.7 },
+    forward: turn === null ? forward : { x: Math.sin(turn), y: 0, z: Math.cos(turn) },
+    up: { x: 0, y: 1, z: 0 },
+    fov_y: 60,
+    aspect: window.innerWidth / window.innerHeight,
+  }
+}
+
+/** Kelvin, who needs help, and something left in the world. */
+function markers(): Pick<WorldSnapshot, 'markers' | 'companions'> {
+  const at = (x: number, z: number) => ({ x: here.x + x, y: here.y, z: here.z + z })
+  return {
+    markers: [
+      { id: 'm-kelvin', kind: 'companion', label: 'Kelvin', icon: null, position: at(-14, 32) },
+      { id: 'm-locator', kind: 'locator', label: 'Made-up locator', icon: 'builtin:flag', position: at(30, 12) },
+    ],
+    companions: [{ id: 'm-kelvin', name: 'Kelvin', position: at(-14, 32), alive: true, injured: true, activity: null, stats: [] }],
+  }
+}
+
 function world(): WorldSnapshot {
   const seconds = options.still ? 0 : performance.now() / 1000
+  const { position, forward } = stroll(here, seconds / 2, 0)
+  const view = camera(position, forward)
   return {
     frame: ++frame,
-    local: { ...stroll(here, seconds / 2, 0), layer: 'surface' },
+    local: { position, forward: view.forward, camera: view, layer: 'surface' },
     others: others.map(({ home, usesApp: _usesApp, ...person }, i) => ({ ...person, ...stroll(home, seconds, i + 1) })),
     world: { id: 'fixture', name: 'Made-up world', kind: options.world },
     ...(options.clock && { environment: environment() }),
     ...(options.palette && { palette: options.palette }),
+    creatures: makeCreatures(options.game, options.creatures, here, seconds),
+    ...(options.markers && markers()),
   }
+}
+
+/** Tracks what `track` says, once the map has it. */
+function track() {
+  const { gamePins, snapshot, setTracked } = useStore.getState()
+  const away = (p: { position: Vec3 }) => Math.hypot(p.position.x - here.x, p.position.z - here.z)
+  const id = { place: gamePins.filter((p) => away(p) > 20).toSorted((a, b) => away(a) - away(b))[0]?.id, player: others[0]?.id, companion: snapshot?.creatures?.find((c) => c.kind === 'friendly')?.id }
+  if (!options.track) return setTracked(null)
+  const target = id[options.track]
+  if (target) setTracked({ kind: options.track === 'place' ? 'pin' : 'live', id: target })
 }
 
 /** Somewhere worth looking at: the pin nearest the middle of them all. */
@@ -149,12 +195,67 @@ function connectFriends() {
     const target = { name: 'Marked spot', position: from.home, layer: 'surface' as const }
     handlers.onMessage(peerOf(from), i % 3 === 2 ? { type: 'track', target } : { type: 'teleport', target, toSender: i % 2 === 0, ask: `fixture-${frame}-${i}` })
   }
+  for (let i = 0; i < options.pings && friends.length; i++) {
+    const from = friends[i % friends.length]
+    handlers.onMessage(peerOf(from), { type: 'ping', position: { ...from.home, x: from.home.x + 15 + i * 50 }, layer: 'surface' })
+  }
+}
+
+/** Something behind what's drawn over the game. */
+function showBehind() {
+  document.documentElement.style.background = options.behind ? `center / cover url("${options.behind}")` : 'linear-gradient(#7d97a6, #a9b49b 45%, #3f4a35)'
 }
 
 // What the pages ask ----------------------------------------------------------------------
 
 const saved = new Map<string, unknown>()
-const packs = (): PackStatus[] => GAME_IDS.map((game_id) => ({ game_id, installed: 'development', available: null, downloading: null, error: null, extras: { '3d': { installed: 'development', downloading: null, error: null } } }))
+const MB = 1024 * 1024
+const newest = (size: number) => ({ version: '2', url: '', sha256: '', size: size * MB })
+/** `packs=mixed`: one map is old, one missing, one on its way, one failed and one isn't made yet. */
+const MIXED: Record<string, Partial<PackStatus>> = {
+  'sons-of-the-forest': { installed: '1', available: newest(42) },
+  'subnautica-2': { installed: null, available: newest(310) },
+  enshrouded: { installed: null, available: newest(88), downloading: { received: 35 * MB, total: 88 * MB } },
+  sunkenland: { installed: null, available: newest(12), error: 'The download stopped. Check your connection.' },
+  'stranded-deep': { installed: null },
+}
+/** Downloaded while the page is open. */
+const downloads: Record<string, Partial<PackStatus>> = {}
+const packs = (): PackStatus[] =>
+  GAME_IDS.map((game_id) => ({
+    game_id,
+    installed: 'development',
+    available: null,
+    downloading: null,
+    error: null,
+    extras: { '3d': { installed: 'development', downloading: null, error: null } },
+    ...(options.packs === 'mixed' && MIXED[game_id]),
+    ...downloads[game_id],
+  }))
+
+async function download(gameId: string) {
+  const total = 80 * MB
+  for (let received = 0; received < total; received += 4 * MB) {
+    downloads[gameId] = { downloading: { received, total }, error: null }
+    tell('map-packs', packs())
+    await wait(150)
+  }
+  downloads[gameId] = { installed: '2', available: newest(80), downloading: null, error: null }
+  tell('map-packs', packs())
+}
+
+function updateState(): UpdateState {
+  const { update: state } = options
+  if (state === 'available') return { state, version: '1.0.0', notes: 'The map, the launcher and the settings look new.\n\n- Settings have five pages\n- The game you played last comes first' }
+  if (state === 'downloading') return { state, received: 24 * MB, total: 60 * MB }
+  if (state === 'error') return { state, message: 'Could not check for updates' }
+  return { state }
+}
+
+function setupChecks(): SetupChecks {
+  const has = (check: string) => options.checks.includes(check)
+  return { needs_admin: has('needs_admin'), exclusive_fullscreen: has('exclusive_fullscreen'), map_outdated: has('map_outdated'), no_compositor: has('no_compositor'), linux_build: has('linux_build') ? 'valheim' : null }
+}
 
 function setMode(mode: OverlayMode) {
   options.mode = mode
@@ -181,13 +282,19 @@ const commands: Record<string, (args: any) => unknown> = {
   get_overlay_mode: () => options.mode,
   get_app_settings: () => appSettings,
   get_map_packs: packs,
-  get_setup_checks: () => ({ needs_admin: false, exclusive_fullscreen: false, map_outdated: false, no_compositor: false, linux_build: null }),
-  get_update_state: () => ({ state: 'up_to_date' }),
+  install_map_pack: ({ gameId }: { gameId: string }) => void download(gameId),
+  get_setup_checks: setupChecks,
+  get_update_state: updateState,
   get_autostart: () => false,
+  set_autostart: ({ enabled }: { enabled: boolean }) => enabled,
+  launch_option: () => 'game-maps --with-game %command%',
+  launch_game: () => change({ link: 'connected' }),
+  connect_game: () => change({ link: 'connected' }),
+  disconnect_game: () => change({ link: 'ready' }),
   list_games: () => games,
   list_monitors: () => [{ name: 'Made-up monitor', width: screen.width, height: screen.height, primary: true }],
   system_locale: () => navigator.language,
-  screen_kind: () => 'desktop',
+  screen_kind: () => options.screen,
   load_fog: () => new ArrayBuffer(0),
   close_overlay: () => setMode('pinned'),
   open_map: () => setMode('open'),
@@ -222,6 +329,12 @@ const SETTERS: Record<string, (args: never) => Partial<AppSettings>> = {
   set_analytics: ({ enabled }: { enabled: boolean }) => ({ analytics: enabled }),
   set_controller_opens_map: ({ enabled }: { enabled: boolean }) => ({ controller_opens_map: enabled }),
   set_back_key: ({ key }: { key: Hotkey | null }) => ({ back_key: key }),
+  set_map_hotkey: ({ gameId, hotkey }: { gameId: string; hotkey: Hotkey | null }) => {
+    const { [gameId]: _old, ...others } = appSettings.map_hotkeys
+    return { map_hotkeys: hotkey ? { ...others, [gameId]: hotkey } : others }
+  },
+  set_zoom_keys: ({ keys }: { keys: ZoomKeys | null }) => ({ zoom_keys: keys ?? ZOOM_KEYS }),
+  set_action_key: ({ action, key }: { action: HotkeyAction; key: Hotkey | null }) => ({ action_keys: { ...appSettings.action_keys, [action]: key } }),
   set_map_window: ({ monitor }: { monitor: string | null }) => ({ map_window: monitor }),
   set_hook_mode: ({ gameId, mode }: { gameId: string; mode: AppSettings['default_hook_mode'] }) => ({ hook_modes: { ...appSettings.hook_modes, [gameId]: mode } }),
   set_all_hook_modes: ({ mode }: { mode: AppSettings['default_hook_mode'] }) => ({ default_hook_mode: mode, hook_modes: {} }),
@@ -257,7 +370,9 @@ async function change(to: Partial<Options>) {
   Object.assign(options, to)
   if (gone) here = await start(options.game)
   if (gone || to.people || to.app || to.world) gather()
-  if (gone || to.people || to.app || to.world || to.requests) connectFriends()
+  if (gone || to.people || to.app || to.world || to.requests || to.pings) connectFriends()
+  if ('track' in to) track()
+  if ('behind' in to) showBehind()
   tell('agent-status', status())
   tell('overlay-mode', options.mode)
   tell('world-snapshot', world())
@@ -270,8 +385,7 @@ export async function startFixture() {
   mockIPC((name, args) => answerCommand(name, args))
   ;[games, here] = await Promise.all([listGames(), start(options.game)])
   gather()
-  // Something behind what's drawn over the game.
-  document.documentElement.style.background = 'linear-gradient(#7d97a6, #a9b49b 45%, #3f4a35)'
+  showBehind()
   Object.assign(window, { fixture: change })
   // The world comes as often as from the app; friends connect once the map shows it.
   let friends = false
@@ -280,6 +394,7 @@ export async function startFixture() {
     if (!friends && selectCanTeleport(useStore.getState())) {
       friends = true
       connectFriends()
+      track()
     }
     const { world: _world, ...update } = world()
     tell('world-update', update)
