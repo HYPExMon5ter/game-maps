@@ -51,6 +51,8 @@ export interface ControllerHandlers {
   bothSticks(): void
   /** Every frame while a stick or trigger is off its rest; `ms` since the last one. */
   move(state: ControllerState, ms: number): void
+  /** The sticks and triggers are back at rest, or the map was closed. */
+  rest(): void
 }
 
 const atRest = (s: ControllerState) => s.left[0] === 0 && s.left[1] === 0 && s.right[0] === 0 && s.right[1] === 0 && s.triggers[0] === 0 && s.triggers[1] === 0
@@ -86,6 +88,7 @@ export class ControllerInput {
 
   receive(state: ControllerState, now = performance.now()) {
     const before = this.#state?.buttons ?? 0
+    if (this.#state && !atRest(this.#state) && atRest(state)) this.#handlers.rest()
     if (!this.#state) this.#ignored = state.buttons
     this.#ignored &= state.buttons
     this.#state = state
@@ -116,6 +119,7 @@ export class ControllerInput {
   reset() {
     cancelAnimationFrame(this.#frame)
     this.#frame = 0
+    if (this.#state && !atRest(this.#state)) this.#handlers.rest()
     this.#state = this.#held = this.#stick = this.#sticksAt = null
     this.#ignored = 0
   }
