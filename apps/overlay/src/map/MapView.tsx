@@ -38,13 +38,14 @@ import { badgeKey, ensureBadge, withBadges } from './badges'
 import { fitMapHandle, mapHandle, setMapHandle } from './handle'
 import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './models3d'
-import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks, twinId } from './style'
+import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, PIN_LAYERS, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { mapZoom } from '../lib/projection'
 import { gameAssetUrl, trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
 import { heightMap } from '../lib/terrain'
 import { START_PITCH, use3DMode, useMap3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
+import { controllerInUse } from '../lib/controller'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { useGameSetting, useSettings } from '../settings/store'
@@ -215,10 +216,8 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
         if (s.followId) s.setFollow(null)
         fitIsland(m, gameMap, fitPaddingRef.current, area)
       }
-      const dots = ['pin-dots', twinId('pin-dots')]
-      const interactiveLayers = ['selected-pin', 'focus-markers', 'pins', ...dots, 'markers']
       const hitAt = (point: Parameters<typeof m.queryRenderedFeatures>[0]) =>
-        m.queryRenderedFeatures(point, { layers: interactiveLayers.filter((id) => m.getLayer(id)) })[0]
+        m.queryRenderedFeatures(point, { layers: PIN_LAYERS.filter((id) => m.getLayer(id)) })[0]
       const tappedAt = (point: { x: number; y: number }) => {
         for (const spot of tapPoints(point.x, point.y)) {
           const hit = hitAt(spot)
@@ -245,13 +244,14 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
         const pt = e.point
         cancelAnimationFrame(hoverFrame)
         hoverFrame = requestAnimationFrame(() => {
-          const hit = hitAt(pt)
+          // With a controller, what pressing A would open.
+          const hit = controllerInUse() ? tappedAt(pt) : hitAt(pt)
           const canvas = m.getCanvas()
           canvas.style.cursor = hit ? 'pointer' : ''
           const name = hit?.properties?.name as string | undefined
           const { declutter, pinLabels } = useSettings.getState().ui
           const minZoom = declutter && hit?.layer.id === 'pins' ? Number(hit.properties?.nameZoom ?? LABEL_ZOOM) : LABEL_ZOOM
-          const showTip = hit && name && (dots.includes(hit.layer.id) || !pinLabels || Math.floor(m.getZoom()) < mapZoom(p, minZoom))
+          const showTip = hit && name && (DOT_LAYERS.includes(hit.layer.id) || !pinLabels || Math.floor(m.getZoom()) < mapZoom(p, minZoom))
           const el = tipRef.current
           if (!el) return
           if (!showTip) {

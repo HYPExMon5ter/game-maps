@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { centerOnPlayer, teleportBack } from '../lib/actions'
 import { backend } from '../lib/backend'
 import { formatDistance } from '../lib/compass'
+import { useControllerFocus } from '../lib/focusNav'
 import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { findMover, movers, moversCount } from '../lib/movers'
@@ -61,11 +62,11 @@ function StatusChip() {
   return (
     <div className="flex min-w-0 items-center gap-2 px-1" title={text}>
       <span className={`size-2 shrink-0 rounded-full ${tone}`} />
-      {/* For fingers the buttons are larger and leave less room for what there is to read. */}
+      {/* Where the buttons are larger, they leave less room for what there is to read. */}
       <span className="font-display min-w-0 truncate text-[14px] font-semibold touch:@max-[940px]:hidden">{game?.name ?? 'Game Maps'}</span>
       <WorldMenu />
-      <span className="hidden min-w-0 truncate text-[12px] text-ink-faint @[760px]:inline touch:hidden touch:@[1240px]:inline">{text}</span>
-      {environment && <span className="hidden shrink-0 text-[12px] tabular-nums text-ink-dim @[620px]:inline touch:hidden touch:@[1100px]:inline">{environment}</span>}
+      <span className="hidden min-w-0 truncate text-[12px] text-ink-faint @[760px]:inline large:hidden large:@[1240px]:inline">{text}</span>
+      {environment && <span className="hidden shrink-0 text-[12px] tabular-nums text-ink-dim @[620px]:inline large:hidden large:@[1100px]:inline">{environment}</span>}
     </div>
   )
 }
@@ -99,8 +100,10 @@ function PlayersList({ onClose }: { onClose: () => void }) {
   const peers = useSyncStore((s) => s.peers)
   const way = useStore((s) => wayToBringAll(s, peers))
   const asks = teleportPeers({ peers }).length > 0
+  const menu = useRef<HTMLDivElement>(null)
+  useControllerFocus(menu)
   return (
-    <div data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[310px] cursor-default overflow-y-auto rounded-xl p-1.5 touch:bg-panel-solid!">
+    <div ref={menu} data-menu className="glass surface-in scroll-thin absolute right-0 top-11 z-20 max-h-[360px] w-[310px] cursor-default overflow-y-auto rounded-xl p-1.5 large:bg-panel-solid!">
       {ids.map((id) => (
         <PlayerRow key={id} id={id} onClose={onClose} />
       ))}
@@ -235,7 +238,7 @@ export function TopBar({
   }, [has3d, map3d, pick3d])
 
   return (
-    <header className={`glass @container flex h-12 items-center gap-1 rounded-2xl px-2 ${onMove ? 'cursor-move touch-none' : ''}`} onPointerDown={onMove} onDoubleClick={onToggleFill}>
+    <header data-area="bar" className={`glass @container flex h-12 items-center gap-1 rounded-2xl px-2 ${onMove ? 'cursor-move touch-none' : ''}`} onPointerDown={onMove} onDoubleClick={onToggleFill}>
       <IconButton label={sidebarOpen ? t('Hide sidebar ([)') : t('Show sidebar ([)')} active={!sidebarOpen} onClick={onToggleSidebar}>
         {sidebarOpen ? <PanelLeftClose className="size-[18px]" /> : <PanelLeftOpen className="size-[18px]" />}
       </IconButton>

@@ -100,8 +100,8 @@ export interface Settings {
   opacity: number
   /** Where the floating map sits on the screen. */
   mapPanel: FractionRect
-  /** The map fills the screen instead of floating. */
-  mapMaximized: boolean
+  /** The map fills the screen instead of floating; null: only in Steam's Game mode. */
+  mapMaximized: boolean | null
   /** Interface scale; null picks one from the screen size. */
   uiScale: number | null
   /** Pin badge size multiplier (1 = default; badges also scale with zoom). */
@@ -177,7 +177,7 @@ export const DEFAULT_SETTINGS: Settings = {
   teleport: true,
   opacity: 0.96,
   mapPanel: centeredPanel(0.8),
-  mapMaximized: false,
+  mapMaximized: null,
   uiScale: null,
   pinSize: 1,
   focusSize: 1.35,

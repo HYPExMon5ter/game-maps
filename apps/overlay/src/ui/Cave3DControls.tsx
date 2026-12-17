@@ -127,8 +127,9 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       </button>
 
       {/* On a small screen the controls wrap and the button can be at their left end: there the
-          text goes by the whole panel, or the sidebar would cover it. */}
-      <div ref={helpRef} className="relative touch:static">
+          text goes by the whole panel, or the sidebar would cover it. With a controller, the bar
+          at the bottom says this. */}
+      <div ref={helpRef} className="relative touch:static controller:hidden">
         <button
           type="button"
           className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}

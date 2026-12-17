@@ -1,11 +1,12 @@
 // Over the map once the player picks 3D without having the 3D data yet: what it is and
 // how big, then the download's progress. The 3D view turns on by itself when it's done.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { t } from '../i18n'
 import { Box, Download } from 'lucide-react'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
+import { useControllerFocus } from '../lib/focusNav'
 import { formatSize } from '../launcher/view'
 import { useSettings } from '../settings/store'
 import { useStore } from '../state/store'
@@ -22,6 +23,8 @@ export function Download3D() {
   useEffect(() => {
     if (offer && (offer !== gameId || download.state === 'installed')) setOffer(null)
   }, [offer, gameId, download.state, setOffer])
+  const card = useRef<HTMLDivElement>(null)
+  useControllerFocus(card, offer)
   if (!gameId || offer !== gameId || (download.state !== 'available' && download.state !== 'downloading')) return null
 
   const start = () => {
@@ -35,7 +38,7 @@ export function Download3D() {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-      <div className="glass pointer-events-auto w-[340px] rounded-2xl p-4 text-center" role="dialog" aria-label={t('Download the 3D map')}>
+      <div ref={card} data-area="card" className="glass pointer-events-auto w-[340px] rounded-2xl p-4 text-center" role="dialog" aria-label={t('Download the 3D map')}>
         <Box className="mx-auto size-5 text-accent" />
         {download.state === 'downloading' ? (
           <>

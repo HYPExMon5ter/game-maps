@@ -26,6 +26,7 @@ import {
   Raycaster,
   Scene,
   ShaderMaterial,
+  Spherical,
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
@@ -507,6 +508,31 @@ export class Cave3D {
     const offset = this.#camera.position.clone().sub(c.target)
     const d = Math.min(Math.max(offset.length() * ZOOM_STEP ** -steps, c.minDistance), c.maxDistance)
     this.#camera.position.copy(c.target).addScaledVector(offset.normalize(), d)
+    c.update()
+    this.requestRender()
+  }
+
+  /** Moves the view over the ground by screen pixels, as dragging it the other way does. */
+  pan(right: number, up: number) {
+    const c = this.#controls
+    const offset = this.#camera.position.clone().sub(c.target)
+    const azimuth = Math.atan2(offset.x, offset.z)
+    // What a pixel covers in the middle of the view.
+    const k = (2 * offset.length()) / this.#camera.projectionMatrix.elements[5] / this.canvas.clientHeight
+    const move = new Vector3(Math.cos(azimuth) * right - Math.sin(azimuth) * up, 0, -Math.sin(azimuth) * right - Math.cos(azimuth) * up).multiplyScalar(k)
+    this.#handlers.interact?.()
+    this.follow(c.target.clone().add(move))
+    this.#handlers.moveEnd?.()
+  }
+
+  /** Turns the camera around what it looks at, and tilts it, by radians. */
+  turn(around: number, tilt: number) {
+    const c = this.#controls
+    const offset = this.#camera.position.clone().sub(c.target)
+    const at = new Spherical().setFromVector3(offset)
+    at.theta += around
+    at.phi = Math.min(Math.max(at.phi + tilt, 0.001), c.maxPolarAngle)
+    this.#camera.position.copy(c.target).add(offset.setFromSpherical(at))
     c.update()
     this.requestRender()
   }

@@ -2,6 +2,8 @@ import { errorText, t } from '../i18n'
 import { ImagePlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
+import { controllerInUse } from '../lib/controller'
+import { useControllerFocus } from '../lib/focusNav'
 import { ASSET_BASE, type Pin } from '../lib/game'
 import { isTouch } from '../lib/touch'
 import { useStore } from '../state/store'
@@ -33,6 +35,8 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
   const [draft, setDraft] = useState<Pin>(pin)
   const icons = useGameIcons(game?.id)
   const fileRef = useRef<HTMLInputElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
+  useControllerFocus(dialog)
   if (!game) return null
   const category = game.categories.find((c) => c.id === draft.category)
 
@@ -52,7 +56,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
   }
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35" role="dialog" aria-modal="true" onMouseDown={onClose}>
+    <div ref={dialog} data-modal className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35" role="dialog" aria-modal="true" onMouseDown={onClose}>
       {/* Focusable, so a click on its background keeps the keys here: on the page behind,
           Esc would close the whole map with this still open. */}
       <div
@@ -76,7 +80,8 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         <label className="mb-3 block">
           <span className="mb-1 block text-[12px] text-ink-dim">{t('Name')}</span>
           <input
-            autoFocus={!isTouch()}
+            autoFocus={!isTouch() && !controllerInUse()}
+            data-first
             value={draft.name}
             onFocus={(e) => e.target.select()}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -127,8 +132,9 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
                 onClick={() => setDraft({ ...draft, color: c })}
               />
             ))}
+            {/* The system's own dialogs, here and for a file, don't work with a controller. */}
             <label
-              className="relative size-6 touch:size-9 cursor-pointer overflow-hidden rounded-full ring-1 ring-line transition-transform hover:scale-105"
+              className="relative size-6 touch:size-9 controller:hidden cursor-pointer overflow-hidden rounded-full ring-1 ring-line transition-transform hover:scale-105"
               title={t('Custom color')}
               style={{ background: draft.color ?? category?.color ?? '#ffffff' }}
             >
@@ -174,7 +180,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
             ))}
             <button
               title={t('Upload an image')}
-              className={`grid aspect-square place-items-center rounded-lg ring-1 ${draft.icon?.startsWith('user:') ? 'ring-accent' : 'ring-line'}`}
+              className={`grid controller:hidden aspect-square place-items-center rounded-lg ring-1 ${draft.icon?.startsWith('user:') ? 'ring-accent' : 'ring-line'}`}
               onClick={() => fileRef.current?.click()}
             >
               <ImagePlus className="size-4 text-ink-dim" />

@@ -6,6 +6,7 @@ import { useMemo } from 'react'
 import { create } from 'zustand'
 import type { AppSettings, GameEntry, HookMode } from '../lib/backend'
 import type { Hotkey } from '../lib/protocol'
+import { useGameMode } from '../lib/screen'
 import { DEFAULT_SETTINGS, gameHud, gameSettings, withGameSettings, type GameSettings, type HudSettings, type MinimapLayout, type Onboarding, type Settings } from './model'
 
 interface SettingsState {
@@ -36,6 +37,12 @@ export const useSettings = create<SettingsState>((set) => ({
   setApp: (app) => set({ app }),
   setAutostart: (autostart) => set({ autostart }),
 }))
+
+/** Whether the map fills the screen: as the player chose, else where there's nothing beside it to see. */
+export function useMapFills(): boolean {
+  const gameMode = useGameMode()
+  return useSettings((s) => s.ui.mapMaximized ?? gameMode)
+}
 
 /** One of a game's settings (no game: the default). */
 export function useGameSetting<K extends keyof GameSettings>(gameId: string | null | undefined, key: K): GameSettings[K] {

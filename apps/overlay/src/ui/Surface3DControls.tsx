@@ -28,7 +28,8 @@ export function Surface3DControls() {
       >
         <RotateCcw className="size-3.5" /> {t('Reset view')}
       </button>
-      <div ref={helpRef} className="relative">
+      {/* With a controller, the bar at the bottom says this. */}
+      <div ref={helpRef} className="relative controller:hidden">
         <button
           type="button"
           className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}

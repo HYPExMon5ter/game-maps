@@ -18,6 +18,8 @@ import { CategoryIcon } from './Sidebar'
 
 const MAX_MATCHES = 6
 
+/** Nothing of it is on the map. Where the controller is has to be seen all the same. */
+const HIDDEN_ROW = 'opacity-45 controller:focus-within:opacity-100'
 /** At the end of a row. For fingers it reaches to the row's edges. */
 const EYE_BUTTON = 'ml-2 touch:ml-0 touch:-mr-2 touch:px-3 touch:py-2.5 cursor-pointer text-ink-faint hover:text-ink'
 
@@ -69,7 +71,7 @@ function Line({ row, gameId, indent, visible, partly, open, onClick, onToggle }:
   const toggle = t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name })
   const heading = open !== undefined
   return (
-    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${visible ? '' : 'opacity-45'}`}>
+    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${visible ? '' : HIDDEN_ROW}`}>
       <button
         type="button"
         className={`flex min-w-0 flex-1 cursor-pointer items-center py-1.5 touch:py-2.5 text-left ${heading ? 'gap-1.5' : 'gap-2'} ${indent}`}
@@ -82,7 +84,7 @@ function Line({ row, gameId, indent, visible, partly, open, onClick, onToggle }:
       </button>
       <button
         type="button"
-        className={`shrink-0 cursor-pointer px-1.5 touch:px-2 touch:py-2.5 text-[11px] hover:underline touch:inline-flex group-hover/item:inline-flex group-has-focus-visible/item:inline-flex ${
+        className={`shrink-0 cursor-pointer px-1.5 touch:px-2 touch:py-2.5 text-[11px] hover:underline touch:inline-flex group-hover/item:inline-flex group-has-focus-visible/item:inline-flex controller:group-focus-within/item:inline-flex ${
           solo ? 'inline-flex font-semibold text-accent' : 'hidden text-ink-dim hover:text-ink'
         }`}
         onClick={() => (solo ? showAllAgain() : showOnly(row))}
@@ -194,7 +196,7 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
   const partly = shown > 0 && shown < group.items.length
   return (
     <li>
-      <div className={`flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${shown > 0 ? '' : 'opacity-45'}`}>
+      <div className={`flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${shown > 0 ? '' : HIDDEN_ROW}`}>
         <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 touch:py-2.5 pl-1.5 text-left" onClick={() => toggleGroupOpen(group.id)} aria-expanded={open}>
           <ChevronRight className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-90' : ''}`} />
           <CategoryIcon gameId={gameId} category={group.categories[0]} />

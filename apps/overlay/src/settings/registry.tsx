@@ -215,6 +215,12 @@ function Analytics({ label, hint, ctx }: ControlProps) {
   return <Toggle label={label} hint={hint} checked={enabled} onChange={(on) => void save(() => backend.setAnalytics(on))} />
 }
 
+function ControllerOpensMap({ label, hint, ctx }: ControlProps) {
+  const enabled = useSettings((s) => s.app?.controller_opens_map ?? true)
+  const save = useSaveApp(ctx)
+  return <Toggle label={label} hint={hint} checked={enabled} onChange={(on) => void save(() => backend.setControllerOpensMap(on))} />
+}
+
 function AutoUpdate({ label, hint, ctx }: ControlProps) {
   const enabled = useSettings((s) => s.app?.auto_update ?? true)
   const save = useSaveApp(ctx)
@@ -349,7 +355,8 @@ function PinFiles({ label, hint, ctx }: ControlProps) {
   }
   return (
     <Row label={label} hint={hint}>
-      <div className="flex gap-1.5">
+      {/* Picking a file happens in a window of the system's, which a controller can't use. */}
+      <div className="flex gap-1.5 controller:hidden">
         <Button onClick={() => void save()}>{t('Export')}</Button>
         <Button onClick={() => fileRef.current?.click()}>{t('Import')}</Button>
       </div>
@@ -725,6 +732,7 @@ export const SETTINGS: SettingDef[] = [
 
   // Keys
   { id: 'map-key', category: 'keys', scope: 'game', label: 'Open / close map', hint: "While Game Maps runs, the game doesn't see this key", keywords: 'hotkey keybind toggle', Control: MapKey },
+  { id: 'controller-map', category: 'keys', scope: 'all', label: 'Open the map with a controller', hint: 'Hold both sticks in for a moment; the same closes it', keywords: 'gamepad xbox steam deck playstation thumbstick', Control: ControllerOpensMap },
   { id: 'back-key', category: 'keys', scope: 'all', label: 'Teleport back', hint: 'Back to where you were before your last teleport; press again to go further back', keywords: 'hotkey keybind undo return', Control: BackKey },
   { id: 'quick-mark-key', category: 'keys', scope: 'all', label: 'Quick mark', hint: 'Drops a pin where you stand, without opening the map', keywords: 'hotkey keybind pin marker', Control: actionKey('quick_mark') },
   { id: 'nearest-key', category: 'keys', scope: 'all', label: 'Track nearest', hint: "Tracks the closest thing you haven't found, in the categories shown on the map", keywords: 'hotkey keybind unfound collectible closest', Control: actionKey('nearest_unfound') },

@@ -128,6 +128,11 @@ function shapeSize(shape: typeof DISC | typeof RING, radius: unknown): number | 
 
 export const twinId = (layer: string) => `${layer}-raised`
 
+/** Where pins that gave way to others are drawn. */
+export const DOT_LAYERS = ['pin-dots', twinId('pin-dots')]
+/** What can be picked on the map, the topmost first. */
+export const PIN_LAYERS = ['selected-pin', 'focus-markers', 'pins', ...DOT_LAYERS, 'markers']
+
 /**
  * MapLibre draws circles on the ground, whatever is under the thing they mark. In the 3D
  * view this layer takes the place of one, with a symbol that can be raised. A `RING` takes

@@ -28,6 +28,15 @@ export interface View3DHandle {
   show(position: Vec3): void
   /** Zooms in (positive) or out by steps, as the map's zoom keys do. */
   zoom(steps: number): void
+  /** Moves over the ground by screen pixels, right and up being positive. */
+  pan(right: number, up: number): void
+  /** Turns and tilts around the middle, in degrees. */
+  turn(around: number, tilt: number): void
+  canvas: HTMLCanvasElement
+  /** What a mouse does at a point of the canvas: hover, click, right-click. */
+  hover(x: number, y: number): void
+  choose(x: number, y: number): void
+  openMenu(x: number, y: number): void
 }
 
 export const view3dHandle: { current: View3DHandle | null } = { current: null }
