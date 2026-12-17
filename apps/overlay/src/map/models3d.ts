@@ -12,7 +12,7 @@ import { changedCells, isExplored, type CellRect, type Fog } from '../lib/fog'
 import { gameAssetUrl } from '../lib/map3d'
 import type { ObjectsInfo, ObjectsLook, TextureSheet } from '../lib/objects3d'
 import type { ObjectsReply, ObjectsRequest, Pictures } from '../lib/objects3d.worker'
-import { COPIES_PER_ROW, NORMAL_OFFSET, UV_STEPS, VERTEX_BYTES, type MeshPart } from '../lib/objects3d'
+import { COPIES_PER_ROW, NORMAL_OFFSET, UV_STEPS, VERTEX_BYTES } from '../lib/objects3d'
 import { Pace } from '../lib/pace3d'
 import type { Projection } from '../lib/projection'
 import { CopyChooser, GROWN, worldToClip, type Draw, type TerrainScale, type View } from '../lib/cull3d'
@@ -94,7 +94,6 @@ precision highp sampler2DArray;
 uniform sampler2DArray u_textures;
 uniform sampler2DArray u_sharp; // larger pictures of the first textures, which u_textures is without
 uniform float u_sharpCount;
-uniform vec2 u_tile; // pixels a side of the textures of either
 uniform sampler2D u_ramp;
 uniform sampler2D u_fog;
 uniform vec3 u_tone; // gain, gamma, contrast
@@ -118,6 +117,7 @@ flat in vec3 v_surface; // texture, clip, whether its back is left out
 #ifdef GAPS
 uniform vec2 u_cut; // things are whole from this far from the camera, and how fast they go before that
 uniform float u_shown; // how much of things shows
+uniform vec2 u_steps; // how many times the textures of either can be halved
 #endif
 in float v_open; // how much light gets between the leaves here: less further down
 out vec4 color;
@@ -137,9 +137,11 @@ void main() {
     bool sharp = v_surface.x < u_sharpCount;
     vec4 t = sharp ? textureGrad(u_sharp, vec3(v_uv, v_surface.x), dx, dy) : textureGrad(u_textures, vec3(v_uv, v_surface.x - u_sharpCount), dx, dy);
 #ifdef GAPS
-    // A cut-out's smaller pictures are fainter: without this, far leaves would vanish.
-    float level = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + log2(sharp ? u_tile.y : u_tile.x));
-    if (clipped > 0.0 && t.a * (1.0 + level * 0.3) < clipped) discard;
+    if (clipped > 0.0) {
+      // A cut-out's smaller pictures are fainter: without this, far leaves would vanish.
+      float level = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + (sharp ? u_steps.y : u_steps.x));
+      if (t.a * (1.0 + level * 0.3) < clipped) discard;
+    }
 #endif
     base *= t.rgb / max(t.a, 0.004);
   }
@@ -190,6 +192,10 @@ type Loaded = Exclude<ObjectsReply, { error: string }>
 interface Program {
   program: WebGLProgram
   uniforms: Record<string, WebGLUniformLocation | null>
+  /** The frame its uniforms are of (0: it has none yet). */
+  frame: number
+  /** The `u_shown` it has. */
+  shown: number
 }
 
 interface Gpu {
@@ -203,6 +209,10 @@ interface Gpu {
   arrays: Map<number, WebGLVertexArrayObject>
   textures: Record<'copies' | 'ids' | 'materials' | 'plain' | 'sharp' | 'ramp' | 'fog' | 'tint', WebGLTexture>
 }
+
+/** Which of a mesh's triangles: those without a back, those that show from both sides, and
+ * those with gaps. */
+type Kind = 'solid' | 'open' | 'gaps'
 
 /** Draws a game's models, if its map has any, and knows where heights are on screen. It's put
  * on a map once: what it loads goes to the graphics card and isn't kept. */
@@ -244,6 +254,7 @@ export class ModelsLayer implements CustomLayerInterface {
   #drawn = false
   /** The same for the graphics card. */
   #clip32 = new Float32Array(16)
+  #frame = 0
   /** What each draw has of its own (`u_draw`). */
   #own = new Float32Array(8)
   /** What the copies were last chosen for. */
@@ -433,6 +444,7 @@ export class ModelsLayer implements CustomLayerInterface {
 
   #draw(gpu: Gpu, draws: Draw[], fov: number) {
     const { gl } = gpu
+    this.#frame++
     const clip = this.#clip
     /** How far away what the camera looks at is, as clip space has it. */
     const focus = this.#size.height / 2 / Math.tan(fov / 2)
@@ -463,22 +475,23 @@ export class ModelsLayer implements CustomLayerInterface {
     let used: Program | null = null
     let vertices = -1
     let mirrored = false
-    let shownBefore = 1
     const own = this.#own
-    /** Draws `count` of each mesh's indices, from `from` on. */
-    const pass = (of: (mesh: MeshPart) => [from: number, count: number], gaps: boolean) => {
+    const hides = this.#fog?.hide === true
+    const pass = (kind: Kind) => {
       for (const { mesh, size, smallest, shown, mirrored: turned, distance, first, count } of draws) {
-        const [from, indices] = of(mesh)
+        const from = kind === 'solid' ? 0 : kind === 'open' ? mesh.solid : mesh.solid + mesh.open
+        const indices = kind === 'solid' ? mesh.solid : kind === 'open' ? mesh.open : mesh.count - from
         if (!indices) continue
-        const program = gaps || shown < 1 || this.#fog?.hide || distance < CUT[1] * focus ? gpu.gaps : gpu.whole
+        const program = kind === 'gaps' || shown < 1 || hides || distance < CUT[1] * focus ? gpu.gaps : gpu.whole
         if (program !== used) {
           gl.useProgram(program.program)
-          this.#setUniforms(gl, program, focus)
+          if (!program.frame) this.#setLook(gl, program)
+          if (program.frame !== this.#frame) this.#setView(gl, program, focus)
+          program.frame = this.#frame
           used = program
-          shownBefore = 1
         }
-        if (shown !== shownBefore) gl.uniform1f(program.uniforms.u_shown, shown)
-        shownBefore = shown
+        if (shown !== program.shown) gl.uniform1f(program.uniforms.u_shown, shown)
+        program.shown = shown
         if (turned !== mirrored) gl.frontFace(turned ? gl.CW : gl.CCW)
         mirrored = turned
         if (mesh.vertices !== vertices) gl.bindVertexArray(this.#arrayOf(gpu, mesh.vertices))
@@ -493,23 +506,21 @@ export class ModelsLayer implements CustomLayerInterface {
     }
     gl.frontFace(gl.CCW)
     gl.enable(gl.CULL_FACE)
-    pass((mesh) => [0, mesh.solid], false)
+    pass('solid')
     gl.disable(gl.CULL_FACE)
-    pass((mesh) => [mesh.solid, mesh.open], false)
-    pass((mesh) => [mesh.solid + mesh.open, mesh.count - mesh.solid - mesh.open], true)
+    pass('open')
+    pass('gaps')
     gl.frontFace(gl.CCW)
     gl.bindVertexArray(null)
   }
 
-  /** What's the same for everything a program draws in a frame. */
-  #setUniforms(gl: WebGL2RenderingContext, { uniforms: u }: Program, focus: number) {
+  /** The uniforms that never change. */
+  #setLook(gl: WebGL2RenderingContext, { uniforms: u }: Program) {
     const look = this.#look
     for (const [unit, sampler] of ['u_copies', 'u_materials', 'u_textures', 'u_ramp', 'u_fog', 'u_tint', 'u_sharp', 'u_ids'].entries()) gl.uniform1i(u[sampler], unit)
-    if (u.u_shown) gl.uniform1f(u.u_shown, 1)
-    gl.uniformMatrix4fv(u.u_clip, false, this.#clip32)
     gl.uniform3f(u.u_tone, look.gain, look.gamma, look.contrast ?? look.gamma)
     gl.uniform1f(u.u_sharpCount, this.#textures?.sharp?.count ?? 0)
-    gl.uniform2f(u.u_tile, this.#textures?.tile ?? 1, this.#textures?.sharp?.tile ?? 1)
+    if (u.u_steps) gl.uniform2f(u.u_steps, Math.log2(this.#textures?.tile ?? 1), Math.log2(this.#textures?.sharp?.tile ?? 1))
     const [low, high] = look.ramp ? [look.ramp[0][0], look.ramp[look.ramp.length - 1][0]] : [0, 1]
     gl.uniform3f(u.u_rampRange, low, 1 / (high - low), look.ramp ? 1 : 0)
     const { from, fade, color } = look.snow ?? { from: 0, fade: Infinity, color: [0, 0, 0] }
@@ -519,9 +530,14 @@ export class ModelsLayer implements CustomLayerInterface {
     gl.uniform4f(u.u_water, level, 1 / deepest, 1 / clear, most)
     gl.uniform3f(u.u_shallow, shallow[0] / 255, shallow[1] / 255, shallow[2] / 255)
     gl.uniform3f(u.u_deep, deep[0] / 255, deep[1] / 255, deep[2] / 255)
-    gl.uniform2f(u.u_cut, CUT[1] * focus, 1 / ((CUT[1] - CUT[0]) * focus))
     const { minEast, maxEast, minNorth, maxNorth } = this.#projection
     gl.uniform4f(u.u_tintPlace, minEast, maxNorth, 1 / (maxEast - minEast), 1 / (maxNorth - minNorth))
+  }
+
+  /** The uniforms that are the same for everything in a frame. */
+  #setView(gl: WebGL2RenderingContext, { uniforms: u }: Program, focus: number) {
+    gl.uniformMatrix4fv(u.u_clip, false, this.#clip32)
+    if (u.u_cut) gl.uniform2f(u.u_cut, CUT[1] * focus, 1 / ((CUT[1] - CUT[0]) * focus))
     gl.uniform1f(u.u_tintShare, this.#tintShare)
     gl.uniform2f(u.u_fogUse, this.#fog ? 1 : 0, this.#fog?.hide ? 1 : 0)
     if (!this.#fog) return
@@ -608,7 +624,7 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Pro
     const { name } = gl.getActiveUniform(program, i)!
     uniforms[name] = gl.getUniformLocation(program, name)
   }
-  return { program, uniforms }
+  return { program, uniforms, frame: 0, shown: 0 }
 }
 
 function plain(gl: WebGL2RenderingContext, target: number, filter: number) {
