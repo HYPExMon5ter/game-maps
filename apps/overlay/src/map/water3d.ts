@@ -1,0 +1,182 @@
+// The water of the 3D views: ponds, tanks and the sea as see-through surfaces at their real
+// height, drawn after everything solid. What's above them hides them, and so does the ground
+// they run on under, which is what gives a pond its shore.
+
+import { logUiError } from '../lib/errors'
+import { loadMesh, type MeshData, type WaterInfo } from '../lib/map3d'
+import type { ObjectsLook } from '../lib/objects3d'
+import type { Projection } from '../lib/projection'
+import { link, type Program } from './program'
+
+/** How much of what's under it the sea of `ObjectsLook.water` hides: the models and pictures
+ * down there have its colour already. */
+const SEA_COVER = 0.3
+
+/** A map's water: what its pack has, or else its sea, as a sheet all over the map. */
+export interface Water {
+  color: [number, number, number]
+  cover: number
+  mesh: () => Promise<MeshData>
+}
+
+export function waterOf(gameId: string, water: WaterInfo[] | undefined, sea: ObjectsLook['water'], p: Projection): Water[] {
+  if (water) return water.map(({ file, color, cover }) => ({ color, cover, mesh: () => loadMesh(gameId, file) }))
+  if (!sea) return []
+  const mesh: MeshData = {
+    positions: new Uint16Array([0, 0, 0, 65535, 0, 0, 65535, 0, 65535, 0, 0, 65535]),
+    normals: new Int8Array(8),
+    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+    min: [p.minEast, sea.level, p.minNorth],
+    max: [p.maxEast, sea.level, p.maxNorth],
+  }
+  return [{ color: sea.shallow, cover: SEA_COVER, mesh: () => Promise.resolve(mesh) }]
+}
+
+const VERTEX = `#version 300 es
+precision highp float;
+uniform mat4 u_clip;
+uniform vec3 u_low;
+uniform vec3 u_span;
+layout(location = 0) in vec3 a_share;
+out vec3 v_world;
+void main() {
+  v_world = u_low + a_share * u_span;
+  gl_Position = u_clip * vec4(v_world, 1.0);
+}`
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec3 u_eye;
+uniform vec4 u_color; // and how much of what's under it it hides from straight above
+uniform float u_ceiling; // nothing above this height is drawn
+uniform sampler2D u_fog;
+uniform vec4 u_fogPlace; // west, south, 1 / width, 1 / height
+uniform vec4 u_fogColor; // and how much of it
+uniform vec2 u_fogUse; // whether there is any, whether it hides
+in vec3 v_world;
+out vec4 color;
+const vec3 SUN = vec3(-0.4494, 0.7989, 0.3995);
+const vec3 SKY = vec3(0.5, 0.72, 0.86);
+// How steep ripples of about this length (metres) are here: none where they'd be too small to see.
+vec2 ripples(vec2 at, float wave, float pixel) {
+  vec2 p = at * 6.2832 / wave;
+  vec2 slope = vec2(cos(p.x + 1.7 * sin(p.y * 0.63)), cos(p.y * 1.13 + 1.9 * sin(p.x * 0.71)));
+  return slope * (1.0 - smoothstep(0.1, 0.35, pixel / wave));
+}
+void main() {
+  if (v_world.y > u_ceiling) discard;
+  float unexplored = 0.0;
+  if (u_fogUse.x > 0.0) unexplored = 1.0 - texture(u_fog, (v_world.xz - u_fogPlace.xy) * u_fogPlace.zw).r;
+  if (u_fogUse.y > 0.0 && unexplored > 0.5) discard;
+  vec3 toEye = normalize(u_eye - v_world);
+  vec2 across = fwidth(v_world.xz);
+  float pixel = max(across.x, across.y);
+  vec2 slope = 0.055 * ripples(v_world.xz, 37.0, pixel) + 0.05 * ripples(v_world.zx + 11.0, 13.0, pixel) + 0.04 * ripples(v_world.xz * mat2(0.8, 0.6, -0.6, 0.8), 4.7, pixel);
+  vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
+  // The flatter it's looked at, the more of the sky it mirrors and the less shows through.
+  float mirrored = 0.16 + 0.7 * pow(1.0 - abs(dot(n, toEye)), 2.5);
+  float glint = pow(max(dot(reflect(-toEye, n), SUN), 0.0), 90.0);
+  vec3 c = mix(u_color.rgb, SKY, mirrored) + glint * 0.5;
+  float cover = min(1.0, mix(u_color.a, 0.95, mirrored) + glint * 0.5);
+  c = mix(c, u_fogColor.rgb, unexplored * u_fogColor.a);
+  color = vec4(c * cover, cover);
+}`
+
+interface Surface {
+  array: WebGLVertexArrayObject
+  buffers: WebGLBuffer[]
+  data: MeshData
+  water: Water
+}
+
+/** What a frame's water shares with its models. */
+export interface WaterView {
+  /** From the game's world (east, up, north) to clip space. */
+  clip: Float32Array
+  eye: [number, number, number]
+  ceiling: number
+  /** Sets `u_fog*` of a program. */
+  setFog: (uniforms: Program['uniforms']) => void
+}
+
+export class WaterSurfaces {
+  #waters: Water[]
+  #gpu: { gl: WebGL2RenderingContext; program: Program } | null = null
+  #surfaces: Surface[] = []
+
+  constructor(waters: Water[]) {
+    this.#waters = waters
+  }
+
+  /** `loaded` is called whenever there's more to draw. */
+  attach(gl: WebGL2RenderingContext, loaded: () => void) {
+    if (!this.#waters.length) return
+    const gpu = { gl, program: link(gl, VERTEX, FRAGMENT) }
+    this.#gpu = gpu
+    for (const water of this.#waters) {
+      void water.mesh().then(
+        (data) => {
+          if (this.#gpu !== gpu) return
+          this.#surfaces.push(surface(gl, data, water))
+          loaded()
+        },
+        (e) => logUiError(`3D water: ${String(e)}`),
+      )
+    }
+  }
+
+  detach() {
+    const gpu = this.#gpu
+    this.#gpu = null
+    if (!gpu) return
+    for (const { array, buffers } of this.#surfaces) {
+      gpu.gl.deleteVertexArray(array)
+      for (const buffer of buffers) gpu.gl.deleteBuffer(buffer)
+    }
+    this.#surfaces = []
+    gpu.gl.deleteProgram(gpu.program.program)
+  }
+
+  /** Over what's been drawn so far, whose depth has to be there still. */
+  draw({ clip, eye, ceiling, setFog }: WaterView) {
+    if (!this.#gpu || !this.#surfaces.length) return
+    const { gl, program } = this.#gpu
+    const u = program.uniforms
+    gl.useProgram(program.program)
+    gl.uniformMatrix4fv(u.u_clip, false, clip)
+    gl.uniform3fv(u.u_eye, eye)
+    gl.uniform1f(u.u_ceiling, ceiling)
+    setFog(u)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.depthMask(false)
+    gl.disable(gl.CULL_FACE)
+    for (const { array, data, water } of this.#surfaces) {
+      const [r, g, b] = water.color
+      gl.uniform4f(u.u_color, r / 255, g / 255, b / 255, water.cover)
+      gl.uniform3fv(u.u_low, data.min)
+      gl.uniform3f(u.u_span, data.max[0] - data.min[0], data.max[1] - data.min[1], data.max[2] - data.min[2])
+      gl.bindVertexArray(array)
+      gl.drawElements(gl.TRIANGLES, data.indices.length, data.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0)
+    }
+    gl.bindVertexArray(null)
+    gl.depthMask(true)
+    gl.disable(gl.BLEND)
+  }
+}
+
+function surface(gl: WebGL2RenderingContext, data: MeshData, water: Water): Surface {
+  const array = gl.createVertexArray()
+  const positions = gl.createBuffer()
+  const indices = gl.createBuffer()
+  gl.bindVertexArray(array)
+  gl.bindBuffer(gl.ARRAY_BUFFER, positions)
+  gl.bufferData(gl.ARRAY_BUFFER, data.positions, gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(0)
+  gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 0, 0)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW)
+  gl.bindVertexArray(null)
+  gl.bindBuffer(gl.ARRAY_BUFFER, null)
+  return { array, buffers: [positions, indices], data, water }
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CopyChooser, GROWN, type View } from './cull3d'
+import { CopyChooser, eyeOf, GROWN, type View } from './cull3d'
+import { Matrix4, PerspectiveCamera } from 'three'
 import type { MeshPart, Unpacked } from './objects3d'
 
 /** Numbers from 0 to 1, the same ones every time. */
@@ -148,5 +149,16 @@ describe('CopyChooser', () => {
     // The views are ones that put it to the test: some of the map in them, and some not.
     expect(drawn).toBeGreaterThan(map.scales.length * 3)
     expect(left).toBeGreaterThan(map.scales.length * 3)
+  })
+})
+
+describe('eyeOf', () => {
+  it('finds the camera in its matrix', () => {
+    const camera = new PerspectiveCamera(45, 1.6, 0.5, 12000)
+    camera.position.set(120, 340, -56)
+    camera.lookAt(3, -20, 40)
+    camera.updateMatrixWorld()
+    const eye = eyeOf(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements)
+    expect(eye.map((v) => Math.round(v * 1000) / 1000)).toEqual([120, 340, -56])
   })
 })

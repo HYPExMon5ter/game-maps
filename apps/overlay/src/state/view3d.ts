@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { PackStatus } from '../lib/backend'
-import { load3d, type Map3D } from '../lib/map3d'
+import { areaContains, load3d, undergroundAreas, type Map3D } from '../lib/map3d'
+import type { LocalPlayer, Vec3 } from '../lib/protocol'
 import { useSettings } from '../settings/store'
 import { useInstalledExtra, useMapPacks } from './backendState'
 import { selectViewLayer, useStore } from './store'
@@ -23,22 +24,26 @@ interface View3DState {
   clip: Clip
   /** The translucent ground surface over the caves. */
   ground: boolean
-  /** A cave to bring into view, picked from the list (bumped to repeat a pick). */
+  /** An area to bring into view, picked from the list (bumped to repeat a pick). */
   focus: { id: string; seq: number } | null
   /** A camera angle to turn to (bumped to repeat it). */
   tilt: { view: 'top' | 'angled'; seq: number } | null
-  /** The cave or bunker in the middle of the view. */
+  /** The area in the middle of the view. */
   current: string | null
   /** The game the player explicitly asked to download 3D for. */
   offer: string | null
+  /** What's shown of a map whose underground is only in its 3D data, as picked by hand. It
+   * holds until the player, who was `below` at the time or wasn't, goes in or comes out. */
+  pick: { underground: boolean; below: boolean } | null
   /** Bumped when new 3D data was installed, to load it again. */
   dataVersion: number
   setCurrent(id: string | null): void
   setClip(clip: Clip): void
   setGround(ground: boolean): void
-  focusMesh(id: string): void
+  focusArea(id: string): void
   tiltTo(view: 'top' | 'angled'): void
   setOffer(offer: string | null): void
+  setPick(pick: View3DState['pick']): void
   reloadData(): void
 }
 
@@ -49,13 +54,15 @@ export const useView3D = create<View3DState>((set, get) => ({
   tilt: null,
   current: null,
   offer: null,
+  pick: null,
   dataVersion: 0,
   setOffer: (offer) => set({ offer }),
+  setPick: (pick) => set({ pick }),
   reloadData: () => set({ dataVersion: get().dataVersion + 1 }),
   setCurrent: (current) => set({ current }),
   setClip: (clip) => set({ clip }),
   setGround: (ground) => set({ ground }),
-  focusMesh: (id) => set({ focus: { id, seq: (get().focus?.seq ?? 0) + 1 } }),
+  focusArea: (id) => set({ focus: { id, seq: (get().focus?.seq ?? 0) + 1 } }),
   tiltTo: (view) => set({ tilt: { view, seq: (get().tilt?.seq ?? 0) + 1 } }),
 }))
 
@@ -93,12 +100,35 @@ export function useMap3D(): Map3D | null {
   return data?.key === key ? data.map : null
 }
 
+/** The last answer of `isUnderground`: each part of the map asks with every snapshot. */
+let asked: { data: Map3D; position: Vec3; below: boolean } | null = null
+
+/** Whether a player is under the ground, or in one of the places the underground view shows. */
+export function isUnderground(data: Map3D | null, player: LocalPlayer | null | undefined): boolean {
+  if (!player) return false
+  if (!data?.underground) return player.layer === 'caves'
+  const { position } = player
+  if (asked?.data !== data || asked.position !== position) asked = { data, position, below: undergroundAreas(data).some((a) => areaContains(a, position)) }
+  return asked.below
+}
+
+/** Which of the two a map shows whose underground is only in its 3D data, and the switch. */
+export function useUnderground(data: Map3D | null): [boolean, (underground: boolean) => void] {
+  const below = useStore((s) => !!data?.underground && isUnderground(data, s.snapshot?.local))
+  const pick = useView3D((s) => s.pick)
+  const setPick = useView3D((s) => s.setPick)
+  const shown = !!data?.underground && (pick?.below === below ? pick.underground : below)
+  return [shown, (underground) => setPick({ underground, below })]
+}
+
 /** What the full map shows in 3D right now: the tilted surface, the caves, or nothing. */
 export function use3DMode(): 'surface' | 'caves' | null {
   const on = useSettings((s) => s.ui.map3d)
   const layer = useStore(selectViewLayer)
   const data = useMap3D()
+  const [underground] = useUnderground(data)
   if (!on || !data) return null
+  if (underground) return 'caves'
   if (layer === 'caves') return data.meshes.length ? 'caves' : null
   return layer === 'surface' && data.terrain ? 'surface' : null
 }

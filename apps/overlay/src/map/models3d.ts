@@ -1,11 +1,10 @@
-// The game's own models, standing on the ground of the 3D surface view: a MapLibre custom
-// layer that shares the terrain's depth, so hills hide what's behind them and the other way
-// round. The data is packed by `scripts/pack-models.ts` (see `lib/objects3d.ts`).
+// The game's own models in the 3D views, and the water around them: on the ground of the
+// surface (`modelsLayer.ts`), or in the rooms under it (`cave3d.ts`). The data is packed by
+// `scripts/pack-models.ts` (see `lib/objects3d.ts`).
 //
 // A model is drawn in one go for all its copies in view. Which those are, and at which level
 // of detail, is worked out here, and only when the camera has moved.
 
-import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from 'maplibre-gl'
 import { CLOUD_COLOR } from '../lib/clouds'
 import { logUiError } from '../lib/errors'
 import { changedCells, isExplored, type CellRect, type Fog } from '../lib/fog'
@@ -15,10 +14,10 @@ import type { ObjectsReply, ObjectsRequest, Pictures } from '../lib/objects3d.wo
 import { COPIES_PER_ROW, NORMAL_OFFSET, UV_STEPS, VERTEX_BYTES } from '../lib/objects3d'
 import { Pace } from '../lib/pace3d'
 import type { Projection } from '../lib/projection'
-import { CopyChooser, GROWN, worldToClip, type Draw, type TerrainScale, type View } from '../lib/cull3d'
+import { CopyChooser, eyeOf, GROWN, type Draw, type View } from '../lib/cull3d'
+import { link, type Program as Linked } from './program'
 import { FOG_SHADE } from './style'
-
-export const MODELS_LAYER = 'models'
+import { WaterSurfaces, type Water } from './water3d'
 
 /** How long a frame may take over sending the models to the graphics card (milliseconds). */
 const UPLOAD_MS = 4
@@ -90,8 +89,9 @@ void main() {
 }`
 
 /** With `GAPS` it leaves out pixels: the gaps in a leaf, what's unexplored, what's too close to
- * the camera. A graphics card that has to work out a pixel to know whether it's there can't
- * skip those behind it early on, so most things are drawn without. */
+ * the camera, what's cut away. A graphics card that has to work out a pixel to know whether
+ * it's there can't skip those behind it early on, so most things are drawn without. With
+ * `PLACE` as well it says where in the world things are, rather than what they look like. */
 const FRAGMENT = `precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray u_textures;
@@ -121,6 +121,7 @@ flat in vec3 v_surface; // texture, clip, whether its back is left out
 uniform vec2 u_cut; // things are whole from this far from the camera, and how fast they go before that
 uniform float u_shown; // how much of things shows
 uniform vec2 u_steps; // how many times the textures of either can be halved
+uniform float u_ceiling; // what's above this height is cut away
 #endif
 in float v_open; // how much light gets between the leaves here: less further down
 out vec4 color;
@@ -129,7 +130,7 @@ void main() {
   float clipped = v_surface.y;
 #ifdef GAPS
   // The axes are left-handed, so what's called the front here is the back.
-  if (v_surface.z > 0.0 && gl_FrontFacing) discard;
+  if (v_surface.z > 0.0 && gl_FrontFacing || v_world.y > u_ceiling) discard;
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (max((u_cut.x - 1.0 / gl_FragCoord.w) * u_cut.y, 1.0 - u_shown) > grain) discard;
 #endif
@@ -152,6 +153,10 @@ void main() {
   if (u_fogUse.x > 0.0) unexplored = 1.0 - texture(u_fog, (v_world.xz - u_fogPlace.xy) * u_fogPlace.zw).r;
 #ifdef GAPS
   if (u_fogUse.y > 0.0 && unexplored > 0.5) discard;
+#endif
+#ifdef PLACE
+  color = vec4(v_world, 1.0);
+  return;
 #endif
   // The face's own normal, on the side that's looked at (the axes are left-handed), and the
   // vertices' smooth one, which hides the facets. Where they differ a lot there's an edge.
@@ -185,6 +190,9 @@ const CUT = [0.3, 0.38]
 const SMALLEST = 9
 const SMALLEST_NEAR = 24
 
+/** A height above everything, for shaders, which needn't know infinity. */
+const HIGHEST = 1e9
+
 /** How long the camera is still before the models get all their detail (milliseconds). */
 const STILL_AFTER = 150
 
@@ -192,9 +200,14 @@ const NO_WATER: NonNullable<ObjectsLook['water']> = { level: 0, shallow: [0, 0, 
 
 type Loaded = Exclude<ObjectsReply, { error: string }>
 
-interface Program {
-  program: WebGLProgram
-  uniforms: Record<string, WebGLUniformLocation | null>
+/** What the models are drawn on. */
+export interface Host {
+  canvas: HTMLCanvasElement
+  /** Has another frame drawn. */
+  requestRender: () => void
+}
+
+interface Program extends Linked {
   /** The frame its uniforms are of (0: it has none yet). */
   frame: number
   /** The `u_shown` it has. */
@@ -206,6 +219,8 @@ interface Gpu {
   /** What's drawn whole, and what has parts left out. */
   whole: Program
   gaps: Program
+  /** The one that says where things are, once it's been asked. */
+  place: Program | null
   fog: WebGLTexture
   tint: WebGLTexture
 }
@@ -223,18 +238,17 @@ interface Models {
  * those with gaps. */
 type Kind = 'solid' | 'open' | 'gaps'
 
-/** Draws a game's models, if its map has any, and knows where heights are on screen. It's put
- * on a map once. What it loads goes to the graphics card and isn't kept: after a `release` it's
- * loaded again. */
-export class ModelsLayer implements CustomLayerInterface {
-  readonly id = MODELS_LAYER
-  readonly type = 'custom' as const
-  readonly renderingMode = '3d' as const
+/** Draws a game's models and water, if its map has any, and knows where heights are on screen.
+ * It's put on a host once. What it loads goes to the graphics card and isn't kept: after a
+ * `release` it's loaded again. */
+export class ModelsRenderer {
   readonly hasModels: boolean
 
   #projection: Projection
   #look: ObjectsLook
-  #terrain: () => TerrainScale
+  #water: WaterSurfaces
+  /** Nothing above this height is drawn. */
+  #ceiling = HIGHEST
   /** What to load (null: there are no models). */
   #request: ObjectsRequest | null
   #worker: Worker | null = null
@@ -252,7 +266,7 @@ export class ModelsLayer implements CustomLayerInterface {
   #still: ReturnType<typeof setTimeout> | undefined
   #resting = false
   #textures: ObjectsInfo['textures']
-  #map: MlMap | null = null
+  #host: Host | null = null
   #gpu: Gpu | null = null
   #fog: { fog: Fog; hide: boolean } | null = null
   /** The explored cells the graphics card has (null: none, all counts as explored), and
@@ -262,24 +276,25 @@ export class ModelsLayer implements CustomLayerInterface {
   /** Colours over the ground that are yet to be sent (null: none, undefined: they have been). */
   #tint: HTMLCanvasElement | null | undefined = null
   #tintShare = 0
-  /** The map's size on the page, kept here as asking the page for it every frame is slow. */
+  /** The host's size on the page, kept here as asking the page for it every frame is slow. */
   #size = { width: 1, height: 1 }
   /** From the game's world to clip space, as last drawn, and whether it has been. */
   #clip = new Float64Array(16)
   #drawn = false
   /** The same for the graphics card. */
   #clip32 = new Float32Array(16)
+  /** How far away what the camera looks at is, as clip space has it. */
+  #focus = 1
   #frame = 0
   /** What each draw has of its own (`u_draw`). */
   #own = new Float32Array(8)
   /** What the copies were last chosen for. */
   #chosenFor = new Float64Array(16)
 
-  /** `terrain`: how it's drawn right now. */
-  constructor(gameId: string, info: ObjectsInfo | undefined, projection: Projection, terrain: () => TerrainScale) {
+  constructor(gameId: string, info: ObjectsInfo | undefined, water: Water[], projection: Projection) {
     this.#projection = projection
     this.#look = info?.look ?? { gain: 1, gamma: 1 }
-    this.#terrain = terrain
+    this.#water = new WaterSurfaces(water)
     this.hasModels = info !== undefined
     this.#textures = info?.textures
     const url = (file: string) => new URL(gameAssetUrl(gameId, file), location.href).href
@@ -328,7 +343,13 @@ export class ModelsLayer implements CustomLayerInterface {
     // Most of it goes now, also if the window is hidden and nothing is drawn for a while.
     gl.flush()
     this.#emptying = EMPTYING_FRAMES
-    this.#map?.triggerRepaint()
+    this.#host?.requestRender()
+  }
+
+  /** Cuts away everything above this height (Infinity: nothing). */
+  setCeiling(height: number) {
+    this.#ceiling = Math.min(height, HIGHEST)
+    this.#host?.requestRender()
   }
 
   /** The fog of war over the models; call it again when more has been explored. `hide`:
@@ -336,7 +357,7 @@ export class ModelsLayer implements CustomLayerInterface {
   setFog(fog: Fog | null, hide: boolean) {
     this.#fog = fog && { fog, hide }
     this.#fogStale = true
-    this.#map?.triggerRepaint()
+    this.#host?.requestRender()
   }
 
   /** Colours that lie over the ground, for the models to take as well: a picture of the
@@ -344,7 +365,7 @@ export class ModelsLayer implements CustomLayerInterface {
   setTint(picture: HTMLCanvasElement | null, share: number) {
     this.#tint = picture
     this.#tintShare = picture ? share : 0
-    this.#map?.triggerRepaint()
+    this.#host?.requestRender()
   }
 
   /** Where a spot in the world is on screen (CSS pixels), or null behind the camera. */
@@ -357,42 +378,48 @@ export class ModelsLayer implements CustomLayerInterface {
     return w > 0 ? { x: ((at(0) / w + 1) / 2) * width, y: ((1 - at(1) / w) / 2) * height } : null
   }
 
-  /** Stops loading. The graphics card's part is let go in `onRemove`. */
+  /** Stops loading. The graphics card's part is let go in `detach`. */
   dispose() {
     this.#worker?.terminate()
     this.#worker = null
   }
 
-  onAdd(map: MlMap, context: WebGLRenderingContext | WebGL2RenderingContext) {
-    const gl = context as WebGL2RenderingContext
-    this.#map = map
+  attach(gl: WebGL2RenderingContext, host: Host) {
+    this.#host = host
     this.#gpu = {
       gl,
-      whole: link(gl, VERTEX, `#version 300 es\n${FRAGMENT}`),
-      gaps: link(gl, VERTEX, `#version 300 es\n#define GAPS\n${FRAGMENT}`),
+      whole: program(gl, ''),
+      gaps: program(gl, '#define GAPS\n'),
+      place: null,
       fog: gl.createTexture(),
       tint: gl.createTexture(),
     }
-    map.on('resize', this.#measure)
-    this.#measure()
+    this.measure()
     this.#startUpload()
+    this.#water.attach(gl, host.requestRender)
   }
 
-  onRemove(map: MlMap) {
-    map.off('resize', this.#measure)
+  detach() {
     // Before letting go: a map that's being removed can't draw once more.
-    this.#map = null
+    this.#host = null
     this.release()
+    this.#water.detach()
     const gpu = this.#gpu
     this.#gpu = null
     if (!gpu) return
     const { gl } = gpu
-    for (const { program } of [gpu.whole, gpu.gaps]) gl.deleteProgram(program)
+    for (const used of [gpu.whole, gpu.gaps, gpu.place]) gl.deleteProgram(used && used.program)
     for (const texture of [gpu.fog, gpu.tint]) gl.deleteTexture(texture)
   }
 
-  #measure = () => {
-    const { clientWidth, clientHeight } = this.#map!.getCanvas()
+  /** Of the host (CSS pixels). */
+  get height(): number {
+    return this.#size.height
+  }
+
+  /** Call it when the host has another size. */
+  measure = () => {
+    const { clientWidth, clientHeight } = this.#host!.canvas
     this.#size = { width: clientWidth || 1, height: clientHeight || 1 }
   }
 
@@ -417,7 +444,7 @@ export class ModelsLayer implements CustomLayerInterface {
       },
     }
     this.#uploads = upload(gl, this.#models, loaded, this.#chooser.ids.length / IDS_PER_ROW, this.#look)
-    this.#map?.triggerRepaint()
+    this.#host?.requestRender()
   }
 
   /** Whether the graphics card has everything, after sending it some more if not. */
@@ -428,18 +455,34 @@ export class ModelsLayer implements CustomLayerInterface {
     let done = false
     while (!done && performance.now() < until) done = this.#uploads.next().done === true
     if (done) this.#uploads = null
-    else this.#map?.triggerRepaint()
+    else this.#host?.requestRender()
     return done
   }
 
-  render(gl: WebGLRenderingContext | WebGL2RenderingContext, { defaultProjectionData, fov }: CustomRenderMethodInput) {
-    const clip = worldToClip(defaultProjectionData.mainMatrix as Float64Array, this.#projection, this.#terrain(), this.#clip)
+  /** Draws the models and the water, with the depth of what's there already. `clip`: from the
+   * game's world (east, up, north) to clip space. `focus`: how far away what the camera looks
+   * at is, as that has it. */
+  draw(clip: Float64Array, focus: number) {
+    this.#clip.set(clip)
+    this.#clip32.set(clip)
+    this.#focus = focus
     this.#drawn = true
-    if (this.#emptying && --this.#emptying) this.#map?.triggerRepaint()
+    if (this.#emptying && --this.#emptying) this.#host?.requestRender()
     const gpu = this.#gpu
+    if (!gpu) return
+    this.#frame++
+    this.#updateFog(gpu)
+    this.#updateTint(gpu)
+    this.#drawModels(gpu)
+    this.#drawWater(gpu)
+  }
+
+  #drawModels(gpu: Gpu) {
+    const { gl } = gpu
     const models = this.#models
     const chooser = this.#chooser
-    if (!gpu || !models || !chooser || !this.#uploaded(gpu)) return
+    if (!models || !chooser || !this.#uploaded(gpu)) return
+    const clip = this.#clip
     // MapLibre may have fewer pixels than the screen: it keeps very large maps in bounds.
     const ratio = gl.drawingBufferWidth / this.#size.width
     const chosenFor = this.#chosenFor
@@ -447,7 +490,7 @@ export class ModelsLayer implements CustomLayerInterface {
     if (moved || this.#resting) {
       chosenFor.set(clip)
       if (moved) this.#resting = false
-      else if ((this.#resting = this.#pace.rest())) this.#map?.triggerRepaint()
+      else if ((this.#resting = this.#pace.rest())) this.#host?.requestRender()
       const { coarseness } = this.#pace
       const view: View = {
         clip,
@@ -458,12 +501,66 @@ export class ModelsLayer implements CustomLayerInterface {
       }
       const count = chooser.choose(view)
       if (moved) this.#keepPace(chooser.triangles)
-      plainPixels(gpu.gl)
+      plainPixels(gl)
       gl.activeTexture(gl.TEXTURE7)
       gl.bindTexture(gl.TEXTURE_2D, models.textures.ids)
-      gpu.gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, IDS_PER_ROW, Math.ceil(count / IDS_PER_ROW), gpu.gl.RED_INTEGER, gl.UNSIGNED_INT, chooser.ids)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, IDS_PER_ROW, Math.ceil(count / IDS_PER_ROW), gl.RED_INTEGER, gl.UNSIGNED_INT, chooser.ids)
     }
-    if (chooser.draws.length) this.#draw(gpu, models, chooser.draws, fov)
+    if (chooser.draws.length) this.#paint(gpu, models, chooser.draws)
+  }
+
+  #drawWater({ gl, fog }: Gpu) {
+    this.#water.draw({
+      clip: this.#clip32,
+      eye: eyeOf(this.#clip),
+      ceiling: this.#ceiling,
+      setFog: (u) => {
+        gl.activeTexture(gl.TEXTURE4)
+        gl.bindTexture(gl.TEXTURE_2D, fog)
+        gl.uniform1i(u.u_fog, 4)
+        this.#setFogUniforms(gl, u)
+      },
+    })
+  }
+
+  /** The spot in the world (east, up, north) that's drawn at a point of the host (CSS pixels):
+   * the nearest model's there, or null. */
+  placeAt(x: number, y: number): [number, number, number] | null {
+    const gpu = this.#gpu
+    const models = this.#models
+    const draws = this.#chooser?.draws
+    if (!gpu || !models || this.#uploads || !draws?.length || !gpu.gl.getExtension('EXT_color_buffer_float')) return null
+    const { gl } = gpu
+    gpu.place ??= program(gl, '#define GAPS\n#define PLACE\n')
+    const target = gl.createFramebuffer()
+    const [place, depth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target)
+    for (const [buffer, format, at] of [
+      [place, gl.RGBA32F, gl.COLOR_ATTACHMENT0],
+      [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT],
+    ] as const) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+      gl.renderbufferStorage(gl.RENDERBUFFER, format, 1, 1)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
+    }
+    // The whole picture, of which only that one pixel is kept.
+    const { width, height } = this.#size
+    const ratio = gl.drawingBufferWidth / width
+    gl.viewport(-Math.floor(x * ratio), -Math.floor((height - y) * ratio), gl.drawingBufferWidth, gl.drawingBufferHeight)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
+    gl.clearBufferfv(gl.DEPTH, 0, [1])
+    this.#frame++
+    this.#paint(gpu, models, draws, gpu.place)
+    const out = new Float32Array(4)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, out)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+    gl.deleteFramebuffer(target)
+    gl.deleteRenderbuffer(place)
+    gl.deleteRenderbuffer(depth)
+    return out[3] ? [out[0], out[1], out[2]] : null
   }
 
   /** After a frame with the camera moving: how long it takes until there can be another, and
@@ -477,22 +574,17 @@ export class ModelsLayer implements CustomLayerInterface {
     if (!coarser) return
     this.#still = setTimeout(() => {
       this.#resting = true
-      this.#map?.triggerRepaint()
+      this.#host?.requestRender()
     }, STILL_AFTER)
   }
 
-  #draw(gpu: Gpu, models: Models, draws: Draw[], fov: number) {
+  /** `only`: the program to draw all of it with. */
+  #paint(gpu: Gpu, models: Models, draws: Draw[], only?: Program) {
     const { gl } = gpu
-    this.#frame++
     const clip = this.#clip
-    /** How far away what the camera looks at is, as clip space has it. */
-    const focus = this.#size.height / 2 / Math.tan(fov / 2)
     const perMetre = (Math.hypot(clip[0], clip[4], clip[8]) * this.#size.width) / 2
     /** Pixels of the picture to one of the page's. */
     const ratio = gl.drawingBufferWidth / this.#size.width
-    this.#clip32.set(clip)
-    this.#updateFog(gpu)
-    this.#updateTint(gpu)
     gl.disable(gl.BLEND)
     gl.cullFace(gl.FRONT)
     const { textures } = models
@@ -515,17 +607,17 @@ export class ModelsLayer implements CustomLayerInterface {
     let vertices = -1
     let mirrored = false
     const own = this.#own
-    const hides = this.#fog?.hide === true
+    const hides = this.#fog?.hide === true || this.#ceiling < HIGHEST
     const pass = (kind: Kind) => {
       for (const { mesh, size, smallest, shown, mirrored: turned, distance, first, count } of draws) {
         const from = kind === 'solid' ? 0 : kind === 'open' ? mesh.solid : mesh.solid + mesh.open
         const indices = kind === 'solid' ? mesh.solid : kind === 'open' ? mesh.open : mesh.count - from
         if (!indices) continue
-        const program = kind === 'gaps' || shown < 1 || hides || distance < CUT[1] * focus ? gpu.gaps : gpu.whole
+        const program = only ?? (kind === 'gaps' || shown < 1 || hides || distance < CUT[1] * this.#focus ? gpu.gaps : gpu.whole)
         if (program !== used) {
           gl.useProgram(program.program)
           if (!program.frame) this.#setLook(gl, program)
-          if (program.frame !== this.#frame) this.#setView(gl, program, focus)
+          if (program.frame !== this.#frame) this.#setView(gl, program)
           program.frame = this.#frame
           used = program
         }
@@ -574,10 +666,15 @@ export class ModelsLayer implements CustomLayerInterface {
   }
 
   /** The uniforms that are the same for everything in a frame. */
-  #setView(gl: WebGL2RenderingContext, { uniforms: u }: Program, focus: number) {
+  #setView(gl: WebGL2RenderingContext, { uniforms: u }: Program) {
     gl.uniformMatrix4fv(u.u_clip, false, this.#clip32)
-    if (u.u_cut) gl.uniform2f(u.u_cut, CUT[1] * focus, 1 / ((CUT[1] - CUT[0]) * focus))
+    if (u.u_cut) gl.uniform2f(u.u_cut, CUT[1] * this.#focus, 1 / ((CUT[1] - CUT[0]) * this.#focus))
+    if (u.u_ceiling) gl.uniform1f(u.u_ceiling, this.#ceiling)
     gl.uniform1f(u.u_tintShare, this.#tintShare)
+    this.#setFogUniforms(gl, u)
+  }
+
+  #setFogUniforms(gl: WebGL2RenderingContext, u: Program['uniforms']) {
     gl.uniform2f(u.u_fogUse, this.#fog ? 1 : 0, this.#fog?.hide ? 1 : 0)
     if (!this.#fog) return
     const { fog } = this.#fog
@@ -624,29 +721,9 @@ export class ModelsLayer implements CustomLayerInterface {
   }
 }
 
-function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Program {
-  const program = gl.createProgram()
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vertex],
-    [gl.FRAGMENT_SHADER, fragment],
-  ] as const) {
-    const shader = gl.createShader(type)!
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    gl.attachShader(program, shader)
-    gl.deleteShader(shader)
-  }
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const logs = (gl.getAttachedShaders(program) ?? []).map((s) => gl.getShaderInfoLog(s))
-    logUiError(`3D models: ${[gl.getProgramInfoLog(program), ...logs].join(' ')}`)
-  }
-  const uniforms: Program['uniforms'] = {}
-  for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
-    const { name } = gl.getActiveUniform(program, i)!
-    uniforms[name] = gl.getUniformLocation(program, name)
-  }
-  return { program, uniforms, frame: 0, shown: 0 }
+/** `defines`: what the fragment shader is made with. */
+function program(gl: WebGL2RenderingContext, defines: string): Program {
+  return { ...link(gl, VERTEX, `#version 300 es\n${defines}${FRAGMENT}`), frame: 0, shown: 0 }
 }
 
 function arrayOf(gl: WebGL2RenderingContext, models: Models, vertices: number): WebGLVertexArrayObject {

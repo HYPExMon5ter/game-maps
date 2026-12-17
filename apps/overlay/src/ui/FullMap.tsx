@@ -465,9 +465,9 @@ export function FullMap() {
                     <Cave3DControls data={data3d} />
                   </div>
                 )}
-                {mode3d === 'surface' && (
+                {mode3d === 'surface' && data3d && (
                   <div data-area="tools" className="pointer-events-auto">
-                    <Surface3DControls />
+                    <Surface3DControls data={data3d} />
                   </div>
                 )}
               </div>

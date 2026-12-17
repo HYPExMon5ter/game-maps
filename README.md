@@ -338,8 +338,9 @@ objective size**, **Pin names**, **Declutter pins** and **Pin previews**.
 
 Choose **3D** on a supported map to see the download size before installing the terrain.
 You can return to **2D** at any time. Sons of the Forest also has 3D cave and bunker
-models. Surface terrain shows the shape of the land and can omit buildings, plants and
-underground spaces. The mini-map stays in 2D.
+models, and Grounded 2 its anthills, burrows and labs: pick **Underground** below the map, or
+walk into one. Surface terrain shows the shape of the land and can omit buildings and plants.
+The mini-map stays in 2D.
 
 ### Pins and tracking
 

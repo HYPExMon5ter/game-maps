@@ -1,6 +1,6 @@
 // A game's 3D map data (`games/<id>/3d/index.json`, written by tools/mapgen/mesh3d.py):
-// terrain elevation tiles for tilting the surface map, and meshes (caves, bunkers) for
-// the underground 3D view. Every part is optional; a map pack without it has no 3D.
+// terrain elevation tiles for tilting the surface map, and meshes (caves, bunkers) or models
+// for the underground 3D view. Every part is optional; a map pack without it has no 3D.
 
 import { ASSET_BASE } from './game'
 import type { ObjectsInfo } from './objects3d'
@@ -17,14 +17,21 @@ export interface TerrainInfo {
   maxHeight: number
 }
 
-export interface MeshInfo {
+/** A cave, bunker or burrow. */
+export interface AreaInfo {
   id: string
   name: string
-  /** Mesh file, relative to the game folder. */
-  file: string
   /** World bounds (game axes). */
   min: [number, number, number]
   max: [number, number, number]
+  /** The boxes it's made of, if that's known: a middle, then half its extent along each of the
+   * box's own axes (12 numbers, game axes). Without them it fills its bounds. */
+  rooms?: number[][]
+}
+
+export interface MeshInfo extends AreaInfo {
+  /** Mesh file, relative to the game folder. */
+  file: string
   triangles: number
   /** The area's water surfaces (same mesh format), if it has any. */
   water?: string
@@ -37,12 +44,37 @@ export interface GroundInfo {
   pictures: { url: string; tileSize: number; minNativeZoom: number; maxNativeZoom: number }
 }
 
+/** Water of one kind, seen from above. */
+export interface WaterInfo {
+  /** Its surfaces, at their real height and wherever they are on the map (mesh format, axes
+   * east, up, north). They may run on under the ground around them. */
+  file: string
+  color: [number, number, number]
+  /** How much of what's under it it hides, seen from straight above (0..1). */
+  cover: number
+}
+
+/** What's under the ground of a map, with the game's own models. */
+export interface UndergroundInfo {
+  areas: AreaInfo[]
+  objects: ObjectsInfo
+  water?: WaterInfo[]
+}
+
 export interface Map3D {
   /** The ground with everything on it, as high as a fall from the sky would end. */
   terrain?: TerrainInfo
   ground?: GroundInfo
   objects?: ObjectsInfo
+  water?: WaterInfo[]
+  /** The underground is one or the other: meshes of its own, or models. */
   meshes: MeshInfo[]
+  underground?: UndergroundInfo
+}
+
+/** The places there are under the ground. */
+export function undergroundAreas(map: Map3D): AreaInfo[] {
+  return map.underground?.areas ?? map.meshes
 }
 
 const indexes = new Map<string, Promise<Record<string, Map3D>>>()
@@ -60,7 +92,7 @@ export async function load3d(gameId: string, mapId: string): Promise<Map3D | nul
       .then((d) => {
         const out: Record<string, Map3D> = {}
         if (d?.version !== 1) return out
-        for (const [id, m] of Object.entries(d.maps ?? {})) out[id] = { terrain: m.terrain, ground: m.ground, objects: m.objects, meshes: m.meshes ?? [] }
+        for (const [id, m] of Object.entries(d.maps ?? {})) out[id] = { terrain: m.terrain, ground: m.ground, objects: m.objects, water: m.water, meshes: m.meshes ?? [], underground: m.underground }
         return out
       })
       .catch(() => ({}))
@@ -121,36 +153,58 @@ export async function loadMesh(gameId: string, file: string, signal?: AbortSigna
   return decodeMesh(await r.arrayBuffer())
 }
 
-/** Whether a world position is inside a mesh's bounds (grown by `margin`). */
-export function meshContains(m: MeshInfo, p: Vec3, margin = 4): boolean {
-  return (
-    p.x >= m.min[0] - margin &&
-    p.x <= m.max[0] + margin &&
-    p.y >= m.min[1] - margin &&
-    p.y <= m.max[1] + margin &&
-    p.z >= m.min[2] - margin &&
-    p.z <= m.max[2] + margin
-  )
+/** Whether a world position is inside an area (grown by `margin`). */
+export function areaContains(a: AreaInfo, p: Vec3, margin = 4): boolean {
+  const inside =
+    p.x >= a.min[0] - margin &&
+    p.x <= a.max[0] + margin &&
+    p.y >= a.min[1] - margin &&
+    p.y <= a.max[1] + margin &&
+    p.z >= a.min[2] - margin &&
+    p.z <= a.max[2] + margin
+  return inside && (!a.rooms || a.rooms.some((room) => roomContains(room, p, margin)))
+}
+
+function roomContains(room: number[], p: Vec3, margin: number): boolean {
+  return outsideRoom(room, p.x - room[0], p.y - room[1], p.z - room[2]) <= margin
+}
+
+/** How far a spot, as seen from a room's middle, is outside of it. */
+function outsideRoom(room: number[], x: number, y: number, z: number): number {
+  let furthest = 0
+  for (let i = 3; i < 12; i += 3) {
+    const half = Math.hypot(room[i], room[i + 1], room[i + 2])
+    furthest = Math.max(furthest, Math.abs(x * room[i] + y * room[i + 1] + z * room[i + 2]) / half - half)
+  }
+  return furthest
 }
 
 /**
- * The mesh a position is in, or else the nearest one. Where bounds overlap (a bunker
+ * The area a position is in, or else the nearest one. Where bounds overlap (a bunker
  * inside a big cave's box) the smaller one wins. `withHeight: false` compares only
  * map positions (a point picked on the 2D map has no height).
  */
-export function meshAt(meshes: MeshInfo[], p: Vec3, pr: Projection, withHeight = true): MeshInfo | undefined {
+export function areaAt<A extends AreaInfo>(areas: A[], p: Vec3, pr: Projection, withHeight = true): A | undefined {
   const axis = { x: 0, y: 1, z: 2 } as const
   const e = axis[pr.east]
   const n = axis[pr.north]
   const u = axis[pr.up]
-  const outside = (m: MeshInfo, i: number, v: number) => Math.max(m.min[i] - v, 0, v - m.max[i])
-  const gap = (m: MeshInfo) =>
-    Math.max(0, Math.hypot(outside(m, e, p[pr.east]), outside(m, n, p[pr.north]), withHeight ? outside(m, u, p[pr.up]) : 0) - CONTAIN_MARGIN)
-  const area = (m: MeshInfo) => (m.max[e] - m.min[e]) * (m.max[n] - m.min[n])
-  return [...meshes].sort((a, b) => gap(a) - gap(b) || area(a) - area(b))[0]
+  const outside = (a: A, i: number, v: number) => Math.max(a.min[i] - v, 0, v - a.max[i])
+  const toRoom = (room: number[]) => {
+    const away = [p.x - room[0], p.y - room[1], p.z - room[2]]
+    if (!withHeight) away[u] = 0
+    return outsideRoom(room, away[0], away[1], away[2])
+  }
+  const toBounds = (a: A) => Math.hypot(outside(a, e, p[pr.east]), outside(a, n, p[pr.north]), withHeight ? outside(a, u, p[pr.up]) : 0)
+  const ranked = areas.map((area) => ({
+    area,
+    gap: Math.max(0, (area.rooms ? Math.min(...area.rooms.map(toRoom)) : toBounds(area)) - CONTAIN_MARGIN),
+    size: (area.max[e] - area.min[e]) * (area.max[n] - area.min[n]),
+  }))
+  return ranked.sort((a, b) => a.gap - b.gap || a.size - b.size)[0]?.area
 }
 
-/** Slack around mesh bounds when finding the mesh a position is in (world units). */
+/** Slack around an area's bounds when finding the one a position is in (world units). */
 const CONTAIN_MARGIN = 4
 
 /** Equator circumference of MapLibre's Web Mercator world, in meters. */

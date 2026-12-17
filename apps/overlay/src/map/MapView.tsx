@@ -37,7 +37,9 @@ import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPortrait, sele
 import { badgeKey, ensureBadge, withBadges } from './badges'
 import { fitMapHandle, mapHandle, setMapHandle } from './handle'
 import { PlayerMarkers, type Portrait } from './players'
-import { MODELS_LAYER, ModelsLayer } from './models3d'
+import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
+import { useModelsRest } from './modelsRest'
+import { waterOf } from './water3d'
 import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, PIN_LAYERS, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { mapZoom } from '../lib/projection'
@@ -329,7 +331,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   useCreatures(live, relief)
   useFogLayer(map, active, variant, relief)
   useModelsFog(relief, active)
-  useModelsRest(relief, shown)
+  useModelsRest(relief?.models, shown)
   usePings(live, relief)
   useLayerShading(map)
   useTrackLine(live, relief)
@@ -892,20 +894,6 @@ function useModelsFog(relief: Relief | null, active: boolean) {
   }, [relief, active, enabled, hideMap])
 }
 
-/** How long the map is out of sight before its models are let go of: the game being played
- * can use their hundreds of megabytes of graphics memory. */
-const MODELS_KEPT_MS = 5 * 60_000
-
-/** Lets go of the 3D models while nobody looks at them, and loads them again. */
-function useModelsRest(relief: Relief | null, shown: boolean) {
-  useEffect(() => {
-    if (!relief) return
-    if (shown) return relief.models.load()
-    const id = setTimeout(() => relief.models.release(), MODELS_KEPT_MS)
-    return () => clearTimeout(id)
-  }, [relief, shown])
-}
-
 /** Underground view: dims the surface imagery and shows the cave layouts on top. */
 function useLayerShading(map: MlMap | null) {
   const underground = useStore(selectViewLayer) === 'caves'
@@ -1269,7 +1257,8 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null 
     // across the map's Mercator tile: kept near true scale wherever the view settles.
     let exaggeration = 0
     const trueScale = () => trueScaleExaggeration(p, map.getCenter().lat)
-    const models = new ModelsLayer(game.id, surface.ground && surface.objects, p, () => ({ heightScale: exaggeration / trueScale(), datum: terrainDatum(terrain) }))
+    const water = waterOf(game.id, surface.water, surface.objects?.look.water, p)
+    const models = new ModelsLayer(game.id, surface.ground && surface.objects, water, p, () => ({ heightScale: exaggeration / trueScale(), datum: terrainDatum(terrain) }))
     addRelief(map, game.id, p, terrain, surface.ground, models)
     // Until it's known how high the marks are, they're on the ground.
     let heightsKnown = false
