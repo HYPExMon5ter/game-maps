@@ -1,0 +1,5 @@
+# Message catalogs: branches add lines, `bun run messages` puts them in order after a merge.
+apps/overlay/src/i18n/es.json merge=union
+apps/overlay/src/i18n/pt-BR.json merge=union
+apps/overlay/src/i18n/ru.json merge=union
+apps/overlay/src/i18n/zh-CN.json merge=union
