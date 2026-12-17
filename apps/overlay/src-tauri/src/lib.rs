@@ -423,10 +423,9 @@ fn set_controller_opens_map(app: AppHandle, link: State<'_, Arc<AgentLink>>, ena
     Ok(saved)
 }
 
-/// Whether this is Steam's Game mode: a screen of its own, with a controller in hand.
 #[tauri::command]
-fn in_game_mode() -> bool {
-    platform::in_game_mode()
+fn screen_kind() -> platform::ScreenKind {
+    platform::screen_kind()
 }
 
 #[tauri::command]
@@ -867,7 +866,7 @@ pub fn run() {
             set_map_hotkey,
             set_zoom_keys,
             set_controller_opens_map,
-            in_game_mode,
+            screen_kind,
             set_auto_update,
             set_analytics,
             count_feature,

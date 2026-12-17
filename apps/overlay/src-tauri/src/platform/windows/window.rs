@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOZORDER,
 };
 
-use crate::platform::Rect;
+use crate::platform::{Rect, ScreenKind};
 
 /// The game's main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,9 +107,9 @@ pub fn hud_must_cover_game() -> bool {
     false
 }
 
-/// Whether this is Steam's Game mode.
-pub fn in_game_mode() -> bool {
-    false
+/// What the player looks at. Windows has no mode of its own for a television.
+pub fn screen_kind() -> ScreenKind {
+    ScreenKind::Desktop
 }
 
 pub fn show_overlay(win: &WebviewWindow, _over_game: bool) {
