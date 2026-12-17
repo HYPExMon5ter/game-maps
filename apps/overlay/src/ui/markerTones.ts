@@ -12,14 +12,17 @@ const CORNERED = 'M0 -33 L19.5 -12 L19.5 10 L0 23 L-19.5 10 L-19.5 -12 Z'
 
 const DARK = 'rgb(10 16 13 / 0.6)'
 
-/** What each kind of marker looks like. The colours stay the same over any game and theme, but for the paper. */
+/**
+ * What each kind of marker looks like. The colours stay the same over any game and theme, but for
+ * the paper. `tint` colours the game's own frame where a pack has one (see `MarkerLook`).
+ */
 export const TONES = {
   /** Players and companions. */
-  person: { path: ROUND, fill: DARK, line: '#ffffff', label: 'bg-[#0c1411]/85 text-white', distance: 'text-white/80' },
+  person: { path: ROUND, fill: DARK, line: '#ffffff', tint: '#ffffff', label: 'bg-[#0c1411]/85 text-white', distance: 'text-white/80' },
   /** What's tracked. */
-  place: { path: ROUND, fill: 'var(--color-route)', line: '#ffffff', label: 'bg-panel text-ink', distance: 'text-route-ink font-semibold' },
-  ping: { path: ROUND, fill: DARK, line: '#6ad5f7', label: 'bg-[#0c1411]/85 text-white', distance: 'text-white/80' },
-  enemy: { path: CORNERED, fill: '#b92613', line: '#ffffff', label: 'bg-[#b92613] text-white', distance: 'text-white' },
+  place: { path: ROUND, fill: 'var(--color-route)', line: '#ffffff', tint: 'var(--color-route)', label: 'bg-panel text-ink', distance: 'text-route-ink font-semibold' },
+  ping: { path: ROUND, fill: DARK, line: '#6ad5f7', tint: '#6ad5f7', label: 'bg-[#0c1411]/85 text-white', distance: 'text-white/80' },
+  enemy: { path: CORNERED, fill: '#b92613', line: '#ffffff', tint: null, label: 'bg-[#b92613] text-white', distance: 'text-white' },
 } as const
 
 export type Tone = keyof typeof TONES

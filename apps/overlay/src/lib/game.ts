@@ -78,6 +78,8 @@ export interface Category {
 export interface MarkerArt {
   flags: Record<string, (string | null)[]>
   palette: string[]
+  /** The gray frame the game's HUD draws a marker's picture in and tints, by its name in `icons/game`. */
+  frame?: string
 }
 
 export interface GameDefinition {
