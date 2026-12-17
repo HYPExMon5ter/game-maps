@@ -14,14 +14,14 @@ import { filterGroups, isItemVisible, isSection, type FilterGroup, type FilterIt
 import { GAME_MARKERS_CATEGORY, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { useStore } from '../state/store'
-import { CategoryIcon } from './Sidebar'
+import { CategoryIcon } from './CategoryIcon'
 
 const MAX_MATCHES = 6
 
 /** Nothing of it is on the map. Where the controller is has to be seen all the same. */
 const HIDDEN_ROW = 'opacity-45 controller:focus-within:opacity-100'
 /** At the end of a row. For fingers it reaches to the row's edges. */
-const EYE_BUTTON = 'ml-2 touch:ml-0 touch:-mr-2 touch:px-3 touch:py-2.5 cursor-pointer text-ink-faint hover:text-ink'
+const EYE_BUTTON = 'ml-2 touch:ml-0 touch:-mr-2 touch:px-3 touch:py-2.5 cursor-pointer text-ink-dim hover:text-ink'
 
 function useGroups(pins: Pin[], gameMarkers: number): FilterGroup[] {
   const game = useStore((s) => s.game)
@@ -71,21 +71,21 @@ function Line({ row, gameId, indent, visible, partly, open, onClick, onToggle }:
   const toggle = t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name })
   const heading = open !== undefined
   return (
-    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${visible ? '' : HIDDEN_ROW}`}>
+    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-well ${visible ? '' : HIDDEN_ROW}`}>
       <button
         type="button"
         className={`flex min-w-0 flex-1 cursor-pointer items-center py-1.5 touch:py-2.5 text-left ${heading ? 'gap-1.5' : 'gap-2'} ${indent}`}
         onClick={onClick}
         {...(heading ? { 'aria-expanded': open } : { 'aria-pressed': visible })}
       >
-        {heading && <ChevronRight className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-90' : ''}`} />}
+        {heading && <ChevronRight className={`size-3.5 shrink-0 text-ink-dim transition-transform ${open ? 'rotate-90' : ''}`} />}
         <CategoryIcon gameId={gameId} category={row.category} icon={row.icon} color={row.color} size={16} />
-        <span className={`truncate text-[12.5px] ${heading ? 'ml-0.5' : ''}`}>{name}</span>
+        <span className={`truncate text-small ${heading ? 'ml-0.5' : ''}`}>{name}</span>
       </button>
       <button
         type="button"
-        className={`shrink-0 cursor-pointer px-1.5 touch:px-2 touch:py-2.5 text-[11px] hover:underline touch:inline-flex group-hover/item:inline-flex group-has-focus-visible/item:inline-flex controller:group-focus-within/item:inline-flex ${
-          solo ? 'inline-flex font-semibold text-accent' : 'hidden text-ink-dim hover:text-ink'
+        className={`shrink-0 cursor-pointer px-1.5 touch:px-2 touch:py-2.5 text-small hover:underline touch:inline-flex group-hover/item:inline-flex group-has-focus-visible/item:inline-flex controller:group-focus-within/item:inline-flex ${
+          solo ? 'inline-flex font-semibold text-ink' : 'hidden text-ink-dim hover:text-ink'
         }`}
         onClick={() => (solo ? showAllAgain() : showOnly(row))}
         aria-label={only}
@@ -93,8 +93,8 @@ function Line({ row, gameId, indent, visible, partly, open, onClick, onToggle }:
       >
         {t('Only')}
       </button>
-      <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
-        {partly && <span className="text-accent">{partly} · </span>}
+      <span className="shrink-0 text-small tabular-nums text-ink-dim">
+        {partly && <span className="text-ink">{partly} · </span>}
         {counted(row)}
       </span>
       <button type="button" className={EYE_BUTTON} onClick={onToggle} aria-label={toggle} title={toggle}>
@@ -163,7 +163,7 @@ export function GameMarkerRows({ query = '', empty = false }: { query?: string; 
   }, [hasMarkers])
   if (!game || !map) return null
   const markers = matchingMarkers(live, query)
-  if (!markers.length) return empty ? <li className="px-2 py-6 text-center text-[13px] text-ink-faint">{t('No matches')}</li> : null
+  if (!markers.length) return empty ? <li className="px-2 py-6 text-center text-body text-ink-dim">{t('No matches')}</li> : null
   return (
     <>
       {markers.map((marker) => {
@@ -174,13 +174,13 @@ export function GameMarkerRows({ query = '', empty = false }: { query?: string; 
           <li key={marker.id}>
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 touch:py-2.5 pl-[30px] pr-2 text-left hover:bg-panel-raised"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 touch:py-2.5 pl-[30px] pr-2 text-left hover:bg-well"
               onClick={() => openGameMarker(marker.id)}
               title={name}
             >
               <CategoryIcon gameId={game.id} color={marker.kind === 'objective' ? '#78f2e1' : look.color} icon={look.icon} shape={look.shape} size={18} />
-              <span className="min-w-0 flex-1 truncate text-[12.5px]">{name}</span>
-              {distance !== null && <span className="text-[11px] tabular-nums text-ink-dim">{formatDistance(distance, units)}</span>}
+              <span className="min-w-0 flex-1 truncate text-small">{name}</span>
+              {distance !== null && <span className="text-small tabular-nums text-ink-dim">{formatDistance(distance, units)}</span>}
             </button>
           </li>
         )
@@ -196,14 +196,14 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
   const partly = shown > 0 && shown < group.items.length
   return (
     <li>
-      <div className={`flex items-center rounded-lg pr-2 transition-colors hover:bg-panel-raised ${shown > 0 ? '' : HIDDEN_ROW}`}>
+      <div className={`flex items-center rounded-lg pr-2 transition-colors hover:bg-well ${shown > 0 ? '' : HIDDEN_ROW}`}>
         <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 touch:py-2.5 pl-1.5 text-left" onClick={() => toggleGroupOpen(group.id)} aria-expanded={open}>
-          <ChevronRight className={`size-3.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-90' : ''}`} />
+          <ChevronRight className={`size-3.5 shrink-0 text-ink-dim transition-transform ${open ? 'rotate-90' : ''}`} />
           <CategoryIcon gameId={gameId} category={group.categories[0]} />
-          <span className="truncate text-[13px]">{t(group.name)}</span>
+          <span className="truncate text-body">{t(group.name)}</span>
         </button>
-        <span className="shrink-0 text-[11px] tabular-nums text-ink-faint">
-          {partly && <span className="text-accent">{shown}/{group.items.length}</span>}
+        <span className="shrink-0 text-small tabular-nums text-ink-dim">
+          {partly && <span className="text-ink">{shown}/{group.items.length}</span>}
           {partly && counted(group) ? ' · ' : ''}
           {counted(group)}
         </span>
@@ -247,7 +247,7 @@ export function OnlyBanner() {
   const showAllAgain = useStore((s) => s.showAllAgain)
   if (!only) return null
   return (
-    <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-accent/20 px-2.5 py-1.5 text-[12px]">
+    <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-well-strong px-2.5 py-1.5 text-small">
       <span className="min-w-0 truncate">
         {t('Only showing')} <b className="font-semibold">{t(only.label)}</b>
       </span>
@@ -278,7 +278,7 @@ export function CategoryMatches({ pins, gameMarkers, query }: { pins: Pin[]; gam
         <li key={item.key}>
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 touch:py-2 text-left transition-colors hover:bg-panel-raised"
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 touch:py-2 text-left transition-colors hover:bg-well"
             onClick={() => {
               showOnly(item)
               setQuery('')
@@ -286,10 +286,10 @@ export function CategoryMatches({ pins, gameMarkers, query }: { pins: Pin[]; gam
           >
             <CategoryIcon gameId={gameId} category={item.category} icon={item.icon} color={item.color} size={18} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px]">{t(item.label)}</span>
-              <span className="block truncate text-[11px] text-ink-faint">{t(group.name)}</span>
+              <span className="block truncate text-small">{t(item.label)}</span>
+              <span className="block truncate text-small text-ink-dim">{t(group.name)}</span>
             </span>
-            <span className="text-[11px] text-ink-dim">{t('Only')}</span>
+            <span className="text-small text-ink-dim">{t('Only')}</span>
           </button>
         </li>
       ))}

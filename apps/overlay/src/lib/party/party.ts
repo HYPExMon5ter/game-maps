@@ -7,12 +7,12 @@
 
 import { create } from 'zustand'
 import { t } from '../../i18n'
-import { useStore } from '../../state/store'
-import { gatherPlayers, movePlayers, onceWarned, pinDestination, teleportBack, travelTo, worldDestination, type Destination, type MoveResult } from '../actions'
+import { selectViewLayer, useStore, type Spot } from '../../state/store'
+import { findPin, gatherPlayers, mapPointDestination, moverDestination, movePlayers, onceWarned, pinDestination, teleportBack, travelTo, worldDestination, type Destination, type MoveResult } from '../actions'
 import type { Pin } from '../game'
-import { findMover } from '../movers'
+import { eachMover, findMover } from '../movers'
 import { wayToBringAll, wayToMove } from '../moving'
-import type { Vec3 } from '../protocol'
+import type { Vec3, WorldSnapshot } from '../protocol'
 import type { SharedTarget } from '../sync/messages'
 import { bringToMe, cancelTeleport, REQUEST_MS, shareMove, shareTeleport, useSyncStore, WHERE_THEY_WERE } from '../sync/sync'
 import { travelWarning } from '../teleport'
@@ -29,6 +29,36 @@ export function pinPlace(pin: Pin): Place {
     destination: pinDestination(pin),
     target: { name: pin.name, position: pin.position, layer: pin.layer ?? 'surface', pinId: pin.id, ...(pin.snapToGround && { snapToGround: true }) },
   }
+}
+
+export function spotPlace({ lngLat, position, layer, exact }: Spot): Place {
+  return {
+    destination: exact ? worldDestination(position, layer) : { ...mapPointDestination(lngLat), position },
+    target: { name: 'Marked spot', position, layer, ...(!exact && { snapToGround: true }) },
+  }
+}
+
+/** Where someone is right now, in the game or on their way; `null` when the game doesn't say. */
+export function personPlace(id: string): Place | null {
+  const s = useStore.getState()
+  const mover = findMover(s.snapshot, id)
+  return mover ? { destination: moverDestination(id, mover.name), target: { name: mover.name, position: mover.position, layer: selectViewLayer(s) } } : null
+}
+
+/** A pin, someone or something live, or a spot, as a place. */
+export function placeOf(target: { kind: 'pin' | 'live'; id: string } | { kind: 'spot'; spot: Spot }): Place | null {
+  if (target.kind === 'spot') return spotPlace(target.spot)
+  if (target.kind === 'live') return personPlace(target.id)
+  const pin = findPin(target.id)
+  return pin ? pinPlace(pin) : null
+}
+
+/** The place the open card is about; `null` for one that isn't somewhere to go, like the player's own. */
+export function openPlace(): Place | null {
+  const { selectedPinId, selectedLiveId, selectedSpot } = useStore.getState()
+  if (selectedPinId) return placeOf({ kind: 'pin', id: selectedPinId })
+  if (selectedSpot) return spotPlace(selectedSpot)
+  return selectedLiveId ? personPlace(selectedLiveId) : null
 }
 
 export type MoveState =
@@ -130,7 +160,22 @@ let tripId = 0
 const OPEN: readonly MoveState[] = ['asked', 'soon', 'going']
 export const isOpen = (move: Move | undefined): boolean => !!move && OPEN.includes(move.state)
 
-const positionOf = (id: string): Vec3 | undefined => findMover(useStore.getState().snapshot, id)?.position
+const positions = new WeakMap<WorldSnapshot, Map<string, Vec3>>()
+
+/** Where someone is in a snapshot. Everyone is looked up once a snapshot, not once a question. */
+export function positionIn(snapshot: WorldSnapshot | null, id: string): Vec3 | undefined {
+  if (!snapshot) return undefined
+  let byId = positions.get(snapshot)
+  if (!byId) {
+    const found = new Map<string, Vec3>()
+    // The first of several with one id, as `findMover` has it.
+    eachMover(snapshot, (moverId, _name, _kind, _color, position) => void (found.has(moverId) || found.set(moverId, position)))
+    positions.set(snapshot, (byId = found))
+  }
+  return byId.get(id) ?? findMover(snapshot, id)?.position
+}
+
+const positionOf = (id: string): Vec3 | undefined => positionIn(useStore.getState().snapshot, id)
 
 function meters(a: Vec3 | undefined, b: Vec3 | undefined): number | null {
   if (!a || !b) return null
@@ -138,6 +183,9 @@ function meters(a: Vec3 | undefined, b: Vec3 | undefined): number | null {
 }
 
 const goal = (to: Place | null): Vec3 | undefined => (to ? to.destination.position : useStore.getState().snapshot?.local?.position)
+
+/** Where someone on the way is headed; nothing when it's to the player. */
+export const goalOf = (id: string): Vec3 | undefined => legs.get(id)?.to?.destination.position
 
 /** Whether someone is at `to` already, or with the player. */
 export function isThere(id: string, to: Place | null): boolean {

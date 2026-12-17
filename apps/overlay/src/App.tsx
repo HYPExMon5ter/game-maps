@@ -41,6 +41,7 @@ import { errorText, selectGameTerms, t, useLanguage } from './i18n'
 import { startSettings } from './settings/sync'
 import { IS_MAP_WINDOW } from './lib/view'
 import { ErrorBoundary } from './ui/ErrorBoundary'
+import { mapKey } from './ui/mapKeys'
 import { useControllerInput } from './ui/useControllerInput'
 
 /** A new map pack arrived while the full map was open. */
@@ -486,7 +487,8 @@ function zoomKeySteps(e: KeyboardEvent): number {
 /**
  * While the full map has focus: `/` and Ctrl+F go to the search, Esc dismisses open cards
  * and panels before closing the overlay, the zoom keys zoom it, and single-key shortcuts
- * (`C` center, `F` follow, `[` sidebar, `0` fit, `L` layer, `3` 2D/3D) control the map.
+ * (`C` center, `F` follow, `[` sidebar, `0` fit, `L` layer, `3` 2D/3D) control the map. The
+ * keys about what's on it are in `ui/mapKeys`.
  */
 function useOverlayKeys(closes: boolean) {
   const mode = useStore((s) => s.mode)
@@ -505,7 +507,10 @@ function useOverlayKeys(closes: boolean) {
     }
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable], dialog[open]')) return
+      if (target.closest('dialog[open]')) return
+      const typing = target.closest('input, textarea, select, [contenteditable]')
+      // Esc in a field closes what the field sits in, or else leaves the field; it never closes the map.
+      if (typing && e.key !== 'Escape') return
       if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
         e.preventDefault()
         openSearch((field) => field.focus())
@@ -516,6 +521,10 @@ function useOverlayKeys(closes: boolean) {
         window.dispatchEvent(dismiss)
         if (dismiss.defaultPrevented) {
           e.preventDefault()
+          return
+        }
+        if (typing) {
+          ;(typing as HTMLElement).blur()
           return
         }
         if (closes) {
@@ -544,6 +553,10 @@ function useOverlayKeys(closes: boolean) {
       }
       if (e.ctrlKey || e.altKey || e.metaKey) return
       const key = e.key.toLowerCase()
+      if (mapKey(key)) {
+        e.preventDefault()
+        return
+      }
       if (key === '=' || key === '+') {
         if (zoomBy(1, e.repeat)) e.preventDefault()
       } else if (key === '-') {

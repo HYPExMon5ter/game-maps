@@ -30,7 +30,7 @@ export function TravelPrompt() {
       aria-labelledby="travel-title"
       aria-describedby="travel-warning"
       onCancel={cancel}
-      className="glass pointer-events-auto m-auto w-[380px] max-w-[90%] rounded-2xl p-5 text-ink backdrop:bg-black/45"
+      className="glass pointer-events-auto m-auto w-[380px] max-w-[90%] rounded-card p-5 text-ink backdrop:bg-shade"
     >
       <h2 id="travel-title" className="flex items-center gap-2 font-display text-[17px] font-semibold">
         <TriangleAlert className="size-5 shrink-0 text-amber-300" /> {t('Teleport to {{area}}?', { area: t(prompt.area) })}

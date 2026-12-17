@@ -30,15 +30,18 @@ import { biomeFeatures, biomePicture, loadBiomeOutlines, type BiomeOutlines } fr
 import { MOVE_COLORS, moveRuns, trackPath } from '../lib/route'
 import { steppedZoom } from '../lib/zoom'
 import { unlisten } from '../lib/unlisten'
+import { useMapUi } from '../state/mapUi'
 import { useTrailStore } from '../state/trail'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { pinRanks, shownPins, type PinLook, type ShownPin } from '../lib/filters'
 import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPortrait, selectViewLayer, useStore } from '../state/store'
 import { badgeKey, ensureBadge, withBadges } from './badges'
 import { fitMapHandle, mapHandle, setMapHandle } from './handle'
+import { chooseAt, featureAt, pointAt, tappedAt } from './hit'
+import { MapPeople } from './MapPeople'
 import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './models3d'
-import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, PIN_LAYERS, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
+import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { mapZoom } from '../lib/projection'
 import { gameAssetUrl, trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
@@ -46,10 +49,11 @@ import { heightMap } from '../lib/terrain'
 import { START_PITCH, use3DMode, useMap3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
 import { controllerInUse } from '../lib/controller'
-import { isTouch, tapPoints } from '../lib/touch'
+import { isTouch } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { useGameSetting, useSettings } from '../settings/store'
 
+/** A right click in the 3D view of the caves, which finds out itself what's there. */
 export interface MapContextMenuEvent {
   lngLat: LngLat
   x: number
@@ -63,7 +67,6 @@ export interface MapContextMenuEvent {
 
 interface Props {
   variant: 'full' | 'mini'
-  onContextMenu?: (e: MapContextMenuEvent) => void
   /** Screen space covered by interface panels; the island is fitted into the rest. */
   fitPadding?: Insets
 }
@@ -102,7 +105,7 @@ export function MapView(props: Props) {
   return waiting ? null : <GameMapView key={gameId} {...props} />
 }
 
-function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props) {
+function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   // Both maps stay mounted while out of sight, so coming back is instant. Nothing keeps
   // them up to date meanwhile: they would be redrawing for nobody.
   const shown = useStore((s) => IS_MAP_WINDOW || s.mode === (variant === 'mini' ? 'pinned' : 'open'))
@@ -115,12 +118,10 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const uiScale = useUiScale()
-  const contextMenuRef = useRef(onContextMenu)
   const fitPaddingRef = useRef(fitPadding)
   useEffect(() => {
-    contextMenuRef.current = onContextMenu
     fitPaddingRef.current = fitPadding
-  }, [onContextMenu, fitPadding])
+  }, [fitPadding])
 
   // MapLibre can't initialize in a zero-size container; wait for real layout.
   const [hasSize, setHasSize] = useState(false)
@@ -203,6 +204,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       logUiError(`map (${variant}): ${e.error?.message ?? 'unknown error'}`)
     })
     let hoverFrame = 0
+    let dragging = false
     const hideTip = () => {
       const el = tipRef.current
       if (el) el.style.display = 'none'
@@ -216,38 +218,27 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
         if (s.followId) s.setFollow(null)
         fitIsland(m, gameMap, fitPaddingRef.current, area)
       }
-      const hitAt = (point: Parameters<typeof m.queryRenderedFeatures>[0]) =>
-        m.queryRenderedFeatures(point, { layers: PIN_LAYERS.filter((id) => m.getLayer(id)) })[0]
-      const tappedAt = (point: { x: number; y: number }) => {
-        for (const spot of tapPoints(point.x, point.y)) {
-          const hit = hitAt(spot)
-          if (hit) return hit
-        }
-      }
       m.on('click', (e) => {
         if (isTouch()) {
           // A finger doesn't stay over what it tapped, so neither does its name.
           cancelAnimationFrame(hoverFrame)
           hideTip()
         }
-        if (e.defaultPrevented || (e.originalEvent.target as HTMLElement | null)?.closest('.player-remote')) return
-        const hit = tappedAt(e.point)
-        const id = hit?.properties?.id as string | undefined
-        if (!id) return
-        if (hit?.source === 'markers') useStore.getState().selectLive(id)
-        else useStore.getState().selectPin(id)
-        e.preventDefault()
+        chooseAt(m, e.point, false)
       })
       // Unified rAF-throttled hover check: eliminates cursor flicker between overlapping
       // layers and previews zoomed-out or decluttered pins without triggering React renders.
       m.on('mousemove', (e) => {
         const pt = e.point
+        pointAt(pt)
         cancelAnimationFrame(hoverFrame)
+        // A drag hides the name and has nothing to point at.
+        if (dragging) return
         hoverFrame = requestAnimationFrame(() => {
           // With a controller, what pressing A would open.
-          const hit = controllerInUse() ? tappedAt(pt) : hitAt(pt)
+          const hit = controllerInUse() ? tappedAt(m, pt) : featureAt(m, pt)
           const canvas = m.getCanvas()
-          canvas.style.cursor = hit ? 'pointer' : ''
+          canvas.style.cursor = useMapUi.getState().placing ? 'crosshair' : hit ? 'pointer' : ''
           const name = hit?.properties?.name as string | undefined
           const { declutter, pinLabels } = useSettings.getState().ui
           const minZoom = declutter && hit?.layer.id === 'pins' ? Number(hit.properties?.nameZoom ?? LABEL_ZOOM) : LABEL_ZOOM
@@ -273,26 +264,20 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
       m.on('mouseout', () => {
         cancelAnimationFrame(hoverFrame)
         m.getCanvas().style.cursor = ''
+        pointAt(null)
         hideTip()
       })
+      m.on('dragend', () => void (dragging = false))
       m.on('dragstart', () => {
+        dragging = true
         hideTip()
         const s = useStore.getState()
         if (s.followPlayer) s.setFollowPlayer(false)
         if (s.followId) s.setFollow(null)
       })
-      m.on('click', (e) => {
-        // Player and companion markers are HTML elements and handle their own clicks.
-        if (e.defaultPrevented || (e.originalEvent.target as HTMLElement | null)?.closest('.player-remote')) return
-        useStore.getState().selectPin(null)
-        useStore.getState().selectLive(null)
-      })
       m.on('contextmenu', (e) => {
         hideTip()
-        const hit = tappedAt(e.point)
-        const id = hit?.properties?.id as string | undefined
-        const entity = hit?.source === 'markers' ? { liveId: id } : { pinId: id }
-        contextMenuRef.current?.({ lngLat: e.lngLat, x: e.point.x, y: e.point.y, ...entity })
+        chooseAt(m, e.point, true)
       })
     }
     return () => {
@@ -335,18 +320,21 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   useTrackLine(live, relief)
   useTrailLine(live)
   useBiomeLayer(map, active, relief)
-  usePlayers(map, active, variant, relief)
+  useFollowing(map, active, variant)
+  useMiniPlayers(variant === 'mini' ? map : null, active)
+  const project = useMemo(() => (relief && gameMap ? projectRaised(relief, gameMap.projection) : undefined), [relief, gameMap])
   useMiniZoomKeys(map, variant)
   // MapLibre's CSS forces `position: relative` on its container, so size it from a wrapper.
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" />
+      {variant === 'full' && live && gameMap && <MapPeople map={live} projection={gameMap.projection} project={project} />}
       {variant === 'full' && (
         <div
           ref={tipRef}
           // Not `zoom`: it would scale where the tip is put as well.
-          style={{ display: 'none', left: 0, top: 0, fontSize: 12 * uiScale }}
-          className="glass pointer-events-none absolute z-10 rounded-lg px-[0.8em] py-[0.3em] font-medium whitespace-nowrap"
+          style={{ display: 'none', left: 0, top: 0, fontSize: 13 * uiScale }}
+          className="glass pointer-events-none absolute z-10 rounded-control px-[0.8em] py-[0.3em] font-medium whitespace-nowrap"
         />
       )}
     </div>
@@ -1080,10 +1068,12 @@ function portraitOf(character: string): Portrait | null {
   return icon && url ? { url, tinted: iconStyle(icon) === 'tinted' } : null
 }
 
-function usePlayers(map: MlMap | null, active: boolean, variant: 'full' | 'mini', relief: Relief | null) {
+/** In 3D, people are where they are, which may be far above the ground: swimming or flying. */
+const projectRaised = (relief: Relief, p: Projection) => (at: Vec3) => relief.models.project(at[p.east], at[p.up], at[p.north])
+
+/** The player and the others on the mini-map. The full map has faces (see `MapPeople`). */
+function useMiniPlayers(map: MlMap | null, active: boolean) {
   const gameMap = useStore((s) => s.map)
-  const gameId = useStore((s) => s.game?.id)
-  const matchGame = useGameSetting(gameId, 'gameOrientation')
   // They can arrive after the first markers.
   const pictures = useStore((s) => s.creatureIcons)
   const markers = useRef<PlayerMarkers | null>(null)
@@ -1091,36 +1081,37 @@ function usePlayers(map: MlMap | null, active: boolean, variant: 'full' | 'mini'
   // Kept while the map is out of sight, so they're there the moment it's back.
   useEffect(() => {
     if (!map || !gameMap) return
-    const pm = new PlayerMarkers(map, gameMap.projection, variant === 'mini', portraitOf, variant === 'full' ? (id) => useStore.getState().selectLive(id) : undefined)
+    const pm = new PlayerMarkers(map, gameMap.projection, portraitOf)
     markers.current = pm
     return () => {
       pm.remove()
       markers.current = null
     }
-  }, [map, gameMap, variant, pictures])
-
-  // In 3D they're where they are, which may be far above the ground: swimming or flying.
-  useEffect(() => {
-    if (!map || !gameMap || !relief) return
-    const p = gameMap.projection
-    const lift = () => markers.current?.lift((at) => relief.models.project(at[p.east], at[p.up], at[p.north]))
-    map.on('render', lift)
-    return () => {
-      map.off('render', lift)
-      markers.current?.lift(null)
-    }
-  }, [map, gameMap, relief])
+  }, [map, gameMap, pictures])
 
   useEffect(() => {
     const pm = markers.current // made by the effect above for the same map
     if (!map || !gameMap || !pm || !active) return
+    pm.update(useStore.getState().snapshot)
+    return useStore.subscribe((s, prev) => {
+      if (s.snapshot !== prev.snapshot) pm.update(s.snapshot)
+    })
+  }, [map, gameMap, active, pictures])
+}
+
+/** Keeps the mini-map around the player, and the full map on whoever it follows. */
+function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'mini') {
+  const gameMap = useStore((s) => s.map)
+  const gameId = useStore((s) => s.game?.id)
+  const matchGame = useGameSetting(gameId, 'gameOrientation')
+  useEffect(() => {
+    if (!map || !gameMap || !active) return
     // Where the mini-map last moved to: a camera move on the same spot, with the map not
     // turning with the player, isn't worth a repaint.
     let view = ''
     const apply = () => {
       const { snapshot, followPlayer } = useStore.getState()
       const { hud } = useSettings.getState().ui
-      pm.update(snapshot)
       const local = snapshot?.local
       if (variant === 'mini') {
         const zoom = miniBaseZoom(gameMap.projection) + hud.zoom
@@ -1157,8 +1148,9 @@ function usePlayers(map: MlMap | null, active: boolean, variant: 'full' | 'mini'
       unsubscribe()
       unsubscribeHud()
     }
-  }, [map, gameMap, variant, active, matchGame, pictures])
+  }, [map, gameMap, variant, active, matchGame])
 }
+
 
 /** Zoom keys pressed in the game zoom the mini-map; the zoom is saved with the settings. */
 function useMiniZoomKeys(map: MlMap | null, variant: 'full' | 'mini') {

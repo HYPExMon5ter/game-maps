@@ -23,19 +23,19 @@ const KEYS: Record<ControllerKey, { text: string; className: string }> = {
   b: { text: 'B', className: 'bg-[#c43c3c] rounded-full' },
   x: { text: 'X', className: 'bg-[#2f74c8] rounded-full' },
   y: { text: 'Y', className: 'bg-[#b98a1d] rounded-full' },
-  lb: { text: 'LB', className: 'bg-white/20 rounded-md' },
-  rb: { text: 'RB', className: 'bg-white/20 rounded-md' },
-  start: { text: '☰', className: 'bg-white/20 rounded-full' },
-  view: { text: '⧉', className: 'bg-white/20 rounded-full' },
+  lb: { text: 'LB', className: 'bg-raised rounded-md' },
+  rb: { text: 'RB', className: 'bg-raised rounded-md' },
+  start: { text: '☰', className: 'bg-raised rounded-full' },
+  view: { text: '⧉', className: 'bg-raised rounded-full' },
   left: { text: 'L', className: 'rounded-full border-2 border-white/60' },
   right: { text: 'R', className: 'rounded-full border-2 border-white/60' },
-  triggers: { text: 'LT RT', className: 'bg-white/20 rounded-md' },
-  dpad: { text: '✚', className: 'bg-white/20 rounded-md' },
+  triggers: { text: 'LT RT', className: 'bg-raised rounded-md' },
+  dpad: { text: '✚', className: 'bg-raised rounded-md' },
 }
 
 function ControllerKeyCap({ of }: { of: ControllerKey }) {
   const { text, className } = KEYS[of]
-  return <kbd className={`grid h-5 min-w-5 place-items-center px-1 font-sans text-[11px] font-bold leading-none whitespace-nowrap text-white ${className}`}>{text}</kbd>
+  return <kbd className={`grid h-5 min-w-5 place-items-center px-1 font-sans text-small font-bold leading-none whitespace-nowrap text-white ${className}`}>{text}</kbd>
 }
 
 function Hint({ of, children }: { of: ControllerKey | ControllerKey[]; children: ReactNode }) {
@@ -57,7 +57,7 @@ function nameOf(control: HTMLElement): string | null {
 /** In the on-screen keyboard, which can be anywhere over the map. */
 export function KeyboardHints() {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-ink">
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-small text-ink">
       <Hint of="a">{t('Type')}</Hint>
       <Hint of="x">{t('Erase')}</Hint>
       <Hint of="y">{t('Space')}</Hint>
@@ -77,7 +77,7 @@ export function ControllerHints({ turns }: { turns: boolean }) {
   const area = control?.closest<HTMLElement>('[data-area]')?.dataset.area
   return (
     // While typing the keyboard has its own. This one keeps its place, so the map stays still.
-    <div className={`glass flex min-h-8 items-center justify-center gap-x-4 gap-y-1 rounded-xl px-3 py-1.5 text-[12.5px] text-ink ${typing ? 'invisible' : ''}`}>
+    <div className={`glass flex min-h-8 items-center justify-center gap-x-4 gap-y-1 rounded-field px-3 py-1.5 text-small text-ink ${typing ? 'invisible' : ''}`}>
       {name && <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>}
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
         {control ? (

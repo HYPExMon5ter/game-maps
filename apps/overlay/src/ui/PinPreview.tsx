@@ -38,7 +38,7 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
         disabled={!loaded}
         onClick={() => dialog.current?.showModal()}
         style={photo ? { aspectRatio: shape } : undefined}
-        className={`group relative mt-3 grid w-full cursor-zoom-in place-items-center overflow-hidden rounded-xl border border-line bg-radial from-white/10 to-black/30 focus-visible:outline-accent ${photo ? 'max-h-[clamp(92px,calc(100vh-525px),310px)]' : 'h-[clamp(74px,15vh,130px)] py-2'}`}
+        className={`group relative grid w-full shrink cursor-zoom-in place-items-center overflow-hidden rounded-t-card bg-well ${photo ? 'max-h-[clamp(92px,calc(100vh-525px),240px)] min-h-20' : 'h-[clamp(74px,15vh,130px)] py-2'}`}
       >
         {photo && loaded && <img src={url} alt="" draggable={false} className="absolute size-full scale-125 object-cover opacity-50 blur-lg" />}
         <img
@@ -56,7 +56,7 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
           onError={() => setFailed(true)}
           className={`absolute size-full object-contain ${photo ? '' : 'p-2.5 drop-shadow-lg'} ${loaded ? '' : 'invisible'}`}
         />
-        <span className="absolute right-2 bottom-2 rounded-md bg-black/55 p-1.5 text-white/80 group-hover:text-white">
+        <span className="absolute bottom-2.5 left-2.5 rounded-control bg-panel p-1.5 text-ink-dim group-hover:text-ink">
           <Expand className="size-3.5" />
         </span>
       </button>
@@ -67,7 +67,7 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
           if (e.target === e.currentTarget) dialog.current?.close()
         }}
         onKeyDown={(e) => e.stopPropagation()}
-        className="glass pointer-events-auto m-auto max-h-[90vh] max-w-[90vw] rounded-2xl text-ink backdrop:bg-black/65"
+        className="glass pointer-events-auto m-auto max-h-[90vh] max-w-[90vw] rounded-card text-ink backdrop:bg-shade"
       >
         <div className="flex items-center justify-between gap-4 px-4 py-2">
           <h3 className="min-w-0 truncate font-display font-semibold">{name}</h3>

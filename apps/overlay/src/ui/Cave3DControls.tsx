@@ -16,7 +16,7 @@ const TOUCH_HELP = 'Drag to turn · Two fingers to move and zoom · Double-tap t
 /** The controls, kept exported for reference. */
 export const SHORT_HELP = 'Drag to turn · Right-drag to move'
 
-const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-white/10 hover:text-ink'
+const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-well hover:text-ink'
 
 export function Cave3DControls({ data }: { data: Map3D }) {
   const { clip, ground, current, tilt, setClip, setGround, focusMesh, tiltTo } = useView3D()
@@ -45,16 +45,16 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const activeTilt = tilt?.view ?? 'angled'
 
   return (
-    <div className="glass surface-in relative mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2 text-[12.5px]">
+    <div className="glass surface-in relative mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card px-3 py-2 text-small">
       <select
         value={current ?? ''}
         onChange={(e) => e.target.value && focusMesh(e.target.value)}
         aria-label={t('Cave or bunker to look at')}
-        className="max-w-[180px] cursor-pointer rounded-md bg-black/30 px-1.5 py-1 touch:py-2 text-[12.5px] text-ink outline-none"
+        className="max-w-[180px] cursor-pointer rounded-md bg-well px-1.5 py-1 touch:py-2 text-small text-ink outline-none"
       >
         {!current && <option value="">{t('Pick a cave…')}</option>}
         {sorted.map((m) => (
-          <option key={m.id} value={m.id} className="bg-panel-solid">
+          <option key={m.id} value={m.id} className="bg-panel">
             {t(m.name)}
           </option>
         ))}
@@ -85,7 +85,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
               value={Math.min(Math.max(clip.height, low), high)}
               onChange={(e) => setClip({ mode: 'height', height: Number(e.target.value) })}
             />
-            <span className="w-9 text-right text-[11.5px] tabular-nums text-ink-dim">{Math.round(clip.height)}</span>
+            <span className="w-9 text-right text-small tabular-nums text-ink-dim">{Math.round(clip.height)}</span>
           </div>
         )}
       </div>
@@ -95,10 +95,10 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         <Switch checked={ground} onChange={setGround} label={t('Show the ground surface')} />
       </label>
 
-      <div className="flex items-center gap-1 rounded-lg bg-black/30 p-0.5">
+      <div className="flex items-center gap-1 rounded-lg bg-well p-0.5">
         <button
           type="button"
-          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 touch:py-2 transition-colors ${activeTilt === 'top' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 touch:py-2 transition-colors ${activeTilt === 'top' ? 'bg-raised text-ink' : 'text-ink-dim hover:text-ink'}`}
           title={t('Look straight down, north up')}
           aria-pressed={activeTilt === 'top'}
           onClick={() => tiltTo('top')}
@@ -107,7 +107,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         </button>
         <button
           type="button"
-          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 touch:py-2 transition-colors ${activeTilt === 'angled' ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
+          className={`flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 touch:py-2 transition-colors ${activeTilt === 'angled' ? 'bg-raised text-ink' : 'text-ink-dim hover:text-ink'}`}
           title={t('Look at an angle, to see the levels')}
           aria-pressed={activeTilt === 'angled'}
           onClick={() => tiltTo('angled')}
@@ -132,7 +132,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       <div ref={helpRef} className="relative touch:static controller:hidden">
         <button
           type="button"
-          className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-white/15 text-ink' : 'text-ink-faint hover:bg-white/10 hover:text-ink'}`}
+          className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:bg-well hover:text-ink'}`}
           title={help}
           aria-label={t('3D controls help')}
           aria-expanded={helpOpen}
@@ -141,7 +141,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
           <Info className="size-3.5" />
         </button>
         {helpOpen && (
-          <div className="glass surface-in absolute bottom-9 touch:bottom-full right-0 z-20 touch:mb-2 w-[260px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
+          <div className="glass surface-in absolute bottom-9 touch:bottom-full right-0 z-20 touch:mb-2 w-[260px] rounded-field p-2.5 text-small leading-relaxed text-ink-dim">
             {help}
           </div>
         )}

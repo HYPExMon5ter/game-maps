@@ -32,8 +32,8 @@ export function FilterSets() {
         <span
           key={set.id}
           data-active={set.id === active?.id || undefined}
-          className={`group flex items-center rounded-full text-[12px] ring-1 transition-colors ${
-            set.id === active?.id ? 'bg-accent/20 text-ink ring-accent' : 'text-ink-dim ring-line hover:text-ink'
+          className={`group flex items-center rounded-full text-small ring-1 transition-colors ${
+            set.id === active?.id ? 'bg-well-strong text-ink ring-accent' : 'text-ink-dim ring-line hover:text-ink'
           }`}
         >
           <button
@@ -48,7 +48,7 @@ export function FilterSets() {
               right beside the name. */}
           <button
             type="button"
-            className="hidden cursor-pointer pr-1.5 touch:py-2 touch:pl-1 touch:pr-2.5 text-ink-faint hover:text-ink touch:group-data-active:inline-flex group-hover:inline-flex group-has-focus-visible:inline-flex controller:group-focus-within:inline-flex"
+            className="hidden cursor-pointer pr-1.5 touch:py-2 touch:pl-1 touch:pr-2.5 text-ink-dim hover:text-ink touch:group-data-active:inline-flex group-hover:inline-flex group-has-focus-visible:inline-flex controller:group-focus-within:inline-flex"
             aria-label={t('Delete {{name}}', { name: set.name })}
             title={t('Delete {{name}}', { name: set.name })}
             onClick={() => deleteFilterSet(set.id)}
@@ -58,10 +58,10 @@ export function FilterSets() {
         </span>
       ))}
       {naming ? (
-        <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full bg-panel-raised pl-2.5 pr-1 ring-1 ring-accent">
+        <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full bg-well pl-2.5 pr-1 ring-1 ring-accent">
           <input
             autoFocus
-            className="min-w-0 flex-1 bg-transparent py-0.5 touch:py-1.5 text-[12px] outline-none placeholder:text-ink-faint"
+            className="min-w-0 flex-1 bg-transparent py-0.5 touch:py-1.5 text-small outline-none placeholder:text-ink-dim"
             placeholder={t('Name this view')}
             maxLength={MAX_NAME}
             value={name}
@@ -78,7 +78,7 @@ export function FilterSets() {
           />
           <button
             type="button"
-            className="grid size-5 touch:size-8 shrink-0 cursor-pointer place-items-center rounded-full text-accent hover:bg-accent/20"
+            className="grid size-5 touch:size-8 shrink-0 cursor-pointer place-items-center rounded-full text-ink hover:bg-well-strong"
             aria-label={t('Save view')}
             title={t('Save view')}
             onMouseDown={(e) => e.preventDefault()}
@@ -90,7 +90,7 @@ export function FilterSets() {
       ) : (
         <button
           type="button"
-          className="flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 touch:py-1.5 text-[12px] text-ink-dim transition-colors hover:bg-panel-raised hover:text-ink"
+          className="flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 touch:py-1.5 text-small text-ink-dim transition-colors hover:bg-well hover:text-ink"
           title={t('Save the categories shown now, to come back to in one click')}
           onClick={() => setNaming(true)}
         >

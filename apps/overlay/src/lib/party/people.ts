@@ -6,7 +6,8 @@ import { selectGathersPlayers, selectMovesPlayers, useStore, type AppState } fro
 import { eachMover } from '../movers'
 import { wayToMove, type Way } from '../moving'
 import { companionNeedsHelp, companionStatus } from '../companions'
-import { teleportPeers, useSyncStore, type Peer } from '../sync/sync'
+import { t } from '../../i18n'
+import { myName, teleportPeers, useSyncStore, type Peer } from '../sync/sync'
 
 export interface Person {
   id: string
@@ -25,6 +26,9 @@ export interface Person {
   /** A companion who's hurt or running out of something. */
   needsHelp: boolean
 }
+
+/** The player themselves, where an id stands for someone on the map. */
+export const YOU = 'you'
 
 /** A friend with the app whom the game doesn't list: there, but nobody knows where. */
 export const isPeerOnly = (id: string) => id.startsWith('peer:')
@@ -116,6 +120,20 @@ export function selectPeople(s: Source): Person[] {
 export function usePeople(): Person[] {
   useSyncStore((s) => s.peers)
   return useStore(selectPeople)
+}
+
+/** Where the game has no colour for the player: the one of `--color-you`. */
+const YOUR_COLOR = '#1f86ff'
+let you: Person | null = null
+
+/** The player themselves as a face, also while the game isn't running. The same until it changes. */
+export function selectYou(s: Pick<AppState, 'snapshot'>): Person {
+  const local = s.snapshot?.local
+  const color = local?.color ? `rgb(${local.color.join()})` : YOUR_COLOR
+  const name = myName() ?? t('You')
+  const character = local?.character ?? undefined
+  if (you?.color !== color || you.name !== name || you.character !== character) you = { id: YOU, name, nth: null, kind: 'player', color, ...(character && { character }), way: null, needsHelp: false }
+  return you
 }
 
 // The order --------------------------------------------------------------------------
