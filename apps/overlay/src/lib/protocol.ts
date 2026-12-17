@@ -131,6 +131,18 @@ export interface WorldSnapshot {
   progress?: string[]
   /** Places the game counts as discovered. */
   visited?: Vec3[]
+  /** The colors of the game's own interface, for games that expose them. */
+  palette?: Palette
+}
+
+/** Colors of a game's interface, each as "#rrggbb". */
+export interface Palette {
+  /** What the game highlights with. */
+  accent: string
+  /** What its panels are filled with. */
+  surface?: string
+  /** Text on them. */
+  ink?: string
 }
 
 /**

@@ -109,9 +109,9 @@ fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
 }
 
 /// Whether this needs a whole snapshot: entering or leaving a world (the app starts over
-/// from the one it gets then) or changing session.
+/// from the one it gets then), changing session, or the game's interface in other colors.
 fn world_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
-    prev.local.is_some() != next.local.is_some() || prev.session != next.session || prev.world != next.world
+    prev.local.is_some() != next.local.is_some() || prev.session != next.session || prev.world != next.world || prev.palette != next.palette
 }
 
 /// Whether something that may or may not be there came, went or moved more than `epsilon`.

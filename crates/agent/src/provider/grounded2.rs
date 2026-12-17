@@ -8,7 +8,7 @@ mod world;
 
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, Palette, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
 use unreal_runtime::{Args, FRotator, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
@@ -150,6 +150,7 @@ struct Slow {
     environment: Option<Environment>,
     world: Option<GameWorld>,
     session: Option<MultiplayerSession>,
+    palette: Option<Palette>,
     /// Whether no one else can be in this world, so there's no chat to type in.
     standalone: bool,
 }
@@ -358,6 +359,7 @@ impl Grounded2 {
             environment: self.slow.environment.clone(),
             dropped_bag: self.slow.backpack,
             dying,
+            palette: self.slow.palette.clone(),
             ..Default::default()
         }
     }
@@ -470,6 +472,7 @@ impl Grounded2 {
         if let Some(m) = &self.m.markers {
             let read = self.marker_reader.read(cx, m, state, player_state, player_name.as_deref(), self.slow.look.color);
             self.slow.markers = read.markers;
+            self.slow.palette = self.marker_reader.palette(cx, m, state);
             self.slow.backpack = read.backpack;
             let guid = player_state.zip(m.player_guid.as_ref()).map(|(s, p)| cx.ue.get::<[u32; 4]>(s, p));
             if let (None, Some(c), Some(g)) = (read.backpack, &self.m.creatures, guid) {

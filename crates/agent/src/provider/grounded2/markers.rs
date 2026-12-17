@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use game_maps_protocol::{Marker, MarkerAppearance, MarkerKind, Vec3};
+use game_maps_protocol::{Marker, MarkerAppearance, MarkerKind, Palette, Vec3};
 use unreal_runtime::{Args, FName, FString, FVector, Function, Obj, Property, TArray, Unreal};
 
 use crate::unreal::{from_proto, to_proto, UeCx};
@@ -95,6 +95,16 @@ fn theme_color(kind: u8) -> &'static str {
         RESTING_SPOT | MOUNT_DROPPED_BACKPACK => "SCABOSAccentThree",
         _ => "Augusta_MapColorMarker",
     }
+}
+
+/// The theme's colors that the SCA.B's screens are drawn in: what's highlighted, the panels,
+/// and the text on them.
+const PALETTE: [&str; 3] = ["SCABOSAccentThree", "Augusta_MapColorBg", "HeaderText"];
+
+/// A color as the app takes them. One the theme doesn't have comes back black (the high
+/// contrast theme leaves out most of the newer ones).
+fn hex(color: Option<[u8; 3]>) -> Option<String> {
+    color.filter(|c| *c != [0; 3]).map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))
 }
 
 /// An `FLinearColor` as the sRGB color it's shown as.
@@ -298,6 +308,16 @@ impl Markers {
         let color = global_color(cx, m, context, self.theme_names[name]);
         self.theme.insert(name, color);
         color
+    }
+
+    /// The colors of the player's current SCA.B theme, as fresh as the markers': `context`
+    /// is anything in the world.
+    ///
+    /// # Safety
+    /// Game thread only.
+    pub unsafe fn palette(&mut self, cx: &UeCx, m: &MarkerMembers, context: Obj) -> Option<Palette> {
+        let [accent, surface, ink] = PALETTE.map(|name| hex(self.theme_color(cx, m, context, name)));
+        Some(Palette { accent: accent?, surface, ink })
     }
 
     /// The game's markers worth showing on the map.

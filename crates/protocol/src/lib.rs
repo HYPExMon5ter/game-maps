@@ -235,6 +235,9 @@ pub struct WorldSnapshot {
     /// Places the game counts as discovered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub visited: Vec<Vec3>,
+    /// The colors of the game's own interface right now, for games that expose them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<Palette>,
 }
 
 impl WorldSnapshot {
@@ -318,6 +321,19 @@ impl SnapshotUpdate {
             snapshot.creatures = creatures;
         }
     }
+}
+
+/// Colors of a game's interface, each as "#rrggbb", so the app can match it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Palette {
+    /// What the game highlights with.
+    pub accent: String,
+    /// What its panels are filled with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    /// Text on them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<String>,
 }
 
 /// One of a companion's stats, as the game names it.
@@ -880,6 +896,7 @@ mod tests {
                 indoors: false,
                 progress: vec![],
                 visited: Default::default(),
+                palette: Some(Palette { accent: "#ffe88d".into(), surface: Some("#172e38".into()), ink: None }),
             })),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ToggleMap },
             AgentMessage::HotkeyPressed { action: HotkeyAction::QuickMark },
