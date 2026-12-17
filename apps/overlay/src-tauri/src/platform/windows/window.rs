@@ -120,8 +120,11 @@ pub fn hide_overlay(win: &WebviewWindow) {
     let _ = win.hide();
 }
 
-/// Whether clicks go through the overlay to what's under it.
+/// Whether clicks go through the overlay to what's under it. The focus stays there then,
+/// too: otherwise Windows hands it to a window just for being shown, and the game would
+/// lose it whenever the HUD comes up.
 pub fn set_click_through(win: &WebviewWindow, through: bool) {
+    let _ = win.set_focusable(!through);
     let _ = win.set_ignore_cursor_events(through);
 }
 
