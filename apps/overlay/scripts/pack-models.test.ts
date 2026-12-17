@@ -31,6 +31,22 @@ function needles(count: number): Triangle[] {
   })
 }
 
+/** A frame of four 200 m beams, with a lot of loose 6 m plates along them. */
+function frame(): Triangle[] {
+  const at = (p: number[], turned: boolean) => (turned ? [p[2], p[1], p[0]] : p) as [number, number, number]
+  const out: Triangle[] = []
+  for (const turned of [false, true]) {
+    for (const side of [0, 180]) {
+      const corner = (i: number) => [i & 1 ? 200 : 0, i & 2 ? 20 : 0, side + (i & 4 ? 20 : 0)]
+      for (const [a, b, c, d] of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]) {
+        out.push([a, b, c].map((i) => at(corner(i), turned)) as Triangle, [a, c, d].map((i) => at(corner(i), turned)) as Triangle)
+      }
+      for (let i = 0; i < 200; i++) out.push([[i * 0.9, 21, side], [i * 0.9 + 6, 21, side], [i * 0.9, 21, side + 6]].map((p) => at(p, turned)) as Triangle)
+    }
+  }
+  return out
+}
+
 const cross = ([a, b, c]: Triangle) => {
   const e = b.map((v, k) => v - a[k])
   const f = c.map((v, k) => v - a[k])
@@ -74,6 +90,7 @@ beforeAll(async () => {
     model(needles(4000), 1, Array.from({ length: 5 }, (_, i) => standing(0, i * 100))),
     // Once, mirrored: it's put in place.
     model(ball(12), 0, [standing(5000, 5000, -1)]),
+    model(frame(), 1, [standing(9000, 9000)]),
   ]
   writeFileSync(join(folder, 'models.json'), JSON.stringify({ materials, models }))
   writeFileSync(join(folder, 'models.bin'), Buffer.concat(bytes))
@@ -108,11 +125,21 @@ describe('pack-models', () => {
   })
 
   it('puts what is there once in place, and its fronts stay its fronts when mirrored', () => {
-    expect(objects.merged).toHaveLength(1)
     const [{ levels, box }] = objects.merged
     expect([...box].map(Math.round)).toEqual([4999, -1, 4999, 5001, 1, 5001])
     const middle = read(levels[0]).map((t) => t.map(([x, y, z]) => [x - 5000, y, z - 5000])) as Triangle[]
     expect(volume(middle)).toBeGreaterThan(3)
+  })
+
+  it("doesn't take the many parts of a structure for leaves", () => {
+    const [, { levels }] = objects.merged
+    for (const level of levels) {
+      for (const k of [0, 2]) {
+        const along = read(level).flat().map((p) => p[k] - 9000)
+        expect(Math.abs(Math.min(...along))).toBeLessThan(level.error + 0.01)
+        expect(Math.abs(Math.max(...along) - 200)).toBeLessThan(level.error + 0.01)
+      }
+    }
   })
 
   it('says which materials have no back', () => {

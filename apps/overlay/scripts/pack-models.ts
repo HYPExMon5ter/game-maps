@@ -74,6 +74,9 @@ const SHAPED_LEAF_TRIANGLES = [1600, 700, 270, 100]
 /** This many pieces, of so many triangles on average, are leaves or needles. */
 const LOOSE_PIECES = 40
 const LOOSE_TRIANGLES = 16
+/** Unless one is longer than any leaf (metres): that's a structure with many parts. Far over
+ * the 20 m of the largest plants' stems, as Grounded 2's world is seen from an ant's height. */
+const LONGEST_LEAF = 100
 /** The most a leaf may grow to make up for those that were dropped. */
 const LEAF_GROWTH = 3.2
 /** A level of detail has to save this share of the triangles to be worth having. */
@@ -195,13 +198,18 @@ function pieces({ vertices, indices }: Soup): number[][] {
   return [...cards.values()]
 }
 
-/** Whether a part is leaves: cut out of a picture, or a lot of loose little pieces. */
-function isFoliage(soup: Soup, clip: number): boolean {
+/** Whether a part is leaves: cut out of a picture, or a lot of loose little pieces.
+ * `scale`: how large its copies are. */
+function isFoliage(soup: Soup, clip: number, scale: number): boolean {
   if (clip > 0) return true
   const triangles = soup.indices.length / 3
   if (triangles < LOOSE_PIECES) return false
-  const count = pieces(soup).length
-  return count >= LOOSE_PIECES && triangles / count <= LOOSE_TRIANGLES
+  const list = pieces(soup)
+  if (list.length < LOOSE_PIECES || triangles / list.length > LOOSE_TRIANGLES) return false
+  return list.every((at) => {
+    const { min, max } = bounds(compact({ ...soup, indices: new Uint32Array(at.flatMap((t) => [...soup.indices.subarray(t, t + 3)])) }))
+    return Math.max(...max.map((v, k) => v - min[k])) * scale <= LONGEST_LEAF
+  })
 }
 
 /**
@@ -409,7 +417,7 @@ for (const model of models) {
   const parts = model.parts.map((p) => {
     const { clip } = materials[p.material]
     const soup = part(model, p)
-    return { soup, leaves: isFoliage(soup, clip) ? (clip > 0 ? LEAF_TRIANGLES : SHAPED_LEAF_TRIANGLES) : null }
+    return { soup, leaves: isFoliage(soup, clip, scale) ? (clip > 0 ? LEAF_TRIANGLES : SHAPED_LEAF_TRIANGLES) : null }
   })
   const whole = bounds(joined(parts.map((p) => p.soup)))
   const size = Math.max(...whole.max.map((v, k) => v - whole.min[k])) * scale
