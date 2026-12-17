@@ -145,6 +145,16 @@ class Export(unittest.TestCase):
             self.assertEqual(json.loads((out / "icons" / "creatures.json").read_text()), {"1": "game:card-Papa", "7": "game:card-Aphid"})
             self.assertTrue((out / "icons" / "game" / "card-Aphid.png").is_file())
 
+    def test_the_frame_of_the_games_markers_is_packed(self):
+        with TemporaryDirectory() as temp:
+            source, out = Path(temp, "source"), Path(temp, "out")
+            (source / "icons").mkdir(parents=True)
+            (source / "icons" / "T_UI_LoserWeeper.png").write_bytes(b"art")
+            out.mkdir()
+            pack = grounded2.pin_pack([], {"markerArt": {"flags": {}, "palette": [], "frame": "T_UI_LoserWeeper"}})
+            grounded2.copy_art(pack, {}, str(source), str(out))
+            self.assertTrue((out / "icons" / "game" / "T_UI_LoserWeeper.png").is_file())
+
     def test_players_show_their_characters_portrait(self):
         art = {"flags": {"PlayerWaypoint": ["T_UI_PlayerIcon_Max", "T_UI_PlayerIcon_Willow", None]}, "colors": []}
         self.assertEqual(grounded2.pin_pack([], {"markerArt": art})["playerIcons"], {"Max": "game:T_UI_PlayerIcon_Max", "Willow": "game:T_UI_PlayerIcon_Willow"})

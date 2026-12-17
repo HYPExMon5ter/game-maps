@@ -141,7 +141,11 @@ Multiple locations can share a picture. Where the game supplies no picture,
 leave it absent. The pack also names the game's own art for things the agent reports:
 `icons/creatures.json` (bestiary cards by the creature's name id, which is the same in
 every language), and in `pins.json` `playerIcons` (portraits by character) and `markerArt`
-(marker brushes and the marker palette). The optical disks' brushes are materials that make
+(marker brushes, the marker palette, and `frame`, the gray teardrop the HUD draws a
+marker's icon in: `ArrowIcon` of `UI_HUDMarker`, `/Game/UI/Images/T_UI_LoserWeeper`,
+tinted by the game). The HUD's own icons are `HUDMarkerBrushes[].BrushList` in
+`GlobalUIData_Augusta` (the map's are `MapBrushList`); a creature's are on its
+`Table_CharacterData` row (`HudIcon`, set for a few, and `Icon`). The optical disks' brushes are materials that make
 the symbol pulse; the texture in them is the symbol. Which one a disk has is on its item row
 (`MarkerType`, `MarkerVariation`), so its pin looks as it does on the game's map. The three kinds of Milk Molar are told apart by the level extract, since an
 export can know them all as the first one. See the [contributor's reference

@@ -499,7 +499,10 @@ var molarIcons = new Dictionary<string, string> { ["Personal"] = "BrushMilkMolar
     .ToDictionary(kv => kv.Key, kv => MapSymbol("Augusta/Content/" + collectible.GetProperty(kv.Value).GetProperty("ObjectPath").GetString()!["/Game/".Length..].Split('.')[0]));
 var palette = globals.GetProperty("HUDMarkerColorOptions").EnumerateArray()
     .Select(color => $"#{color.GetProperty("R").GetInt32():x2}{color.GetProperty("G").GetInt32():x2}{color.GetProperty("B").GetInt32():x2}").ToArray();
-var markerArt = new { flags, palette };
+// The teardrop the HUD draws a marker's icon in (`ArrowIcon` of `UI_HUDMarker`): gray, for the
+// marker's color.
+var frame = MapSymbol("Augusta/Content/UI/Images/T_UI_LoserWeeper");
+var markerArt = new { flags, palette, frame };
 
 var characters = strings.TryGetValue("game/characters", out var chars) ? chars : new();
 

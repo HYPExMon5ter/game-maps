@@ -335,7 +335,10 @@ def copy_art(pack: dict, cards: dict[str, str], source: str, output: str) -> Non
     icons = {p["icon"] for p in pins if p.get("icon")} | {*pack.get("categoryIcons", {}).values()}
     brushes = {icon.removeprefix("game:") for icon in icons if not icon.startswith("game:item-")}
     brushes.update(cards.values())
-    brushes.update(brush for variants in pack.get("markerArt", {}).get("flags", {}).values() for brush in variants if brush)
+    art = pack.get("markerArt", {})
+    brushes.update(brush for variants in art.get("flags", {}).values() for brush in variants if brush)
+    if frame := art.get("frame"):
+        brushes.add(frame)
     for name in photos | brushes:
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             raise ValueError(f"invalid place artwork: {name}")
