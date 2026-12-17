@@ -417,12 +417,14 @@ export class ModelsLayer implements CustomLayerInterface {
   }
 
   /** After a frame with the camera moving: how long it takes until there can be another, and
-   * whether the camera moves on. */
+   * whether the camera moves on, if there's detail to come back once it doesn't. */
   #keepPace(triangles: number) {
+    const coarser = this.#pace.coarseness > 1
     this.#pace.drew(triangles)
     const start = document.timeline.currentTime as number
     requestAnimationFrame((now) => this.#pace.took(now - start))
     clearTimeout(this.#still)
+    if (!coarser) return
     this.#still = setTimeout(() => {
       this.#resting = true
       this.#map?.triggerRepaint()
