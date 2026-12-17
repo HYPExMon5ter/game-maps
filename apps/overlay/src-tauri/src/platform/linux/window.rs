@@ -288,6 +288,10 @@ fn tell_gamescope(window: &gtk::ApplicationWindow, shown: bool) {
     display.set_number(id, display.atoms.GAMESCOPE_EXTERNAL_OVERLAY, (shown && !map_open).into());
     display.set_number(id, display.atoms.STEAM_OVERLAY, (shown && map_open).into());
     display.set_number(id, display.atoms.STEAM_INPUT_FOCUS, (shown && map_open).into());
+    // Steam sets the controller up for the app that has the input. That's still the game:
+    // the map gets the controller from there.
+    let game = display.numbers(display.root, display.atoms.GAMESCOPE_FOCUSED_APP_GFX).first().copied();
+    display.set_number(id, display.atoms.STEAM_GAME, game.filter(|_| shown && map_open).unwrap_or(0));
 }
 
 /// Whether clicks go through the overlay to what's under it.
