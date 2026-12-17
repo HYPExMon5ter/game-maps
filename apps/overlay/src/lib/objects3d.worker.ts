@@ -21,10 +21,9 @@ export type ObjectsReply = { objects: Unpacked; plain: Pictures | null; sharp: P
 self.onmessage = async ({ data }: MessageEvent<ObjectsRequest>) => {
   try {
     const { textures } = data
-    const [files, plain, sharp] = await Promise.all([
+    const [files, [plain, sharp]] = await Promise.all([
       Promise.all(data.files.map(async (file) => (await load(file)).arrayBuffer())),
-      textures ? readTextures(textures, textures.sharp?.count ?? 0) : null,
-      textures?.sharp ? readTextures(textures.sharp, 0) : null,
+      readSheets(textures),
       MeshoptDecoder.ready,
     ])
     const objects = unpackObjects(files, MeshoptDecoder)
@@ -41,6 +40,13 @@ async function load(url: string): Promise<Response> {
   const r = await fetch(url)
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
   return r
+}
+
+/** One sheet after the other: each takes tens of megabytes, and as much again while it's cut up. */
+async function readSheets(textures: ObjectsRequest['textures']): Promise<[plain: Pictures | null, sharp: Pictures | null]> {
+  if (!textures) return [null, null]
+  const sharp = textures.sharp ? await readTextures(textures.sharp, 0) : null
+  return [await readTextures(textures, sharp?.count ?? 0), sharp]
 }
 
 /** The textures of a sheet, from the number `from` on, one after the other as a texture array
