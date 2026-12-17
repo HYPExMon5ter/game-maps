@@ -40,15 +40,31 @@ export class Glide {
     this.forget(snapshot)
   }
 
-  /** The last snapshot with everyone where they're drawn at `now`. */
+  /**
+   * The last snapshot with everyone where they're drawn at `now`. What isn't on its way
+   * somewhere stays as it is, and the snapshot itself while nobody is.
+   */
   at(now: number): WorldSnapshot | null {
     const { snapshot } = this
     if (!snapshot) return null
-    const place = <T extends { id: string; position: Vec3 }>(of: T): T => {
+    const others = this.placeAll(snapshot.others, now)
+    const creatures = snapshot.creatures && this.placeAll(snapshot.creatures, now)
+    return others === snapshot.others && creatures === snapshot.creatures ? snapshot : { ...snapshot, others, creatures }
+  }
+
+  /** `all` with everyone where they're drawn at `now`; `all` itself when that's where they are. */
+  private placeAll<T extends { id: string; position: Vec3 }>(all: T[], now: number): T[] {
+    let out: T[] | null = null
+    for (let i = 0; i < all.length; i++) {
+      const of = all[i]
       const track = this.tracks.get(of.id)
-      return track ? { ...of, position: trackAt(track, now) } : of
+      if (!track) continue
+      const at = trackAt(track, now)
+      if (at.x === of.position.x && at.y === of.position.y && at.z === of.position.z) continue
+      out ??= all.slice()
+      out[i] = { ...of, position: at }
     }
-    return { ...snapshot, others: snapshot.others.map(place), creatures: snapshot.creatures?.map(place) }
+    return out ?? all
   }
 
   private move(id: string, to: Vec3, now: number) {

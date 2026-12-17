@@ -51,18 +51,27 @@ export function ScreenMarker({
   const root = useRef<HTMLDivElement>(null)
   const drop = useRef<HTMLDivElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
+  // What was last written, so a frame that changes nothing writes nothing: each change to
+  // `data-*` has the marker's styles worked out again.
+  const shown = useRef({ display: '', transform: '', opacity: '', edge: '', side: '', turn: '' })
   useGliding((s) => {
     const el = root.current
     if (!el || !drop.current) return false
     const at = place(s)
-    el.style.display = at ? '' : 'none'
+    const was = shown.current
+    const set = (key: keyof typeof was, value: string, write: (value: string) => void) => {
+      if (was[key] === value) return
+      was[key] = value
+      write(value)
+    }
+    set('display', at ? '' : 'none', (v) => (el.style.display = v))
     if (!at) return false
     const { x, y, onScreen, angle } = at.screen
-    el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${at.scale ?? 1})`
-    el.style.opacity = String(at.opacity ?? 1)
-    el.dataset.edge = String(!onScreen)
-    el.dataset.side = labelPlace(at.screen)
-    drop.current.style.transform = `rotate(${onScreen ? 180 : angle}deg)`
+    set('transform', `translate3d(${x}px, ${y}px, 0) scale(${at.scale ?? 1})`, (v) => (el.style.transform = v))
+    set('opacity', String(at.opacity ?? 1), (v) => (el.style.opacity = v))
+    set('edge', String(!onScreen), (v) => (el.dataset.edge = v))
+    set('side', labelPlace(at.screen), (v) => (el.dataset.side = v))
+    set('turn', `rotate(${onScreen ? 180 : angle}deg)`, (v) => (drop.current!.style.transform = v))
     setText(distanceRef.current, at.distance)
     return true
   })

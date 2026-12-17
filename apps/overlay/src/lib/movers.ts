@@ -93,13 +93,17 @@ export function liveEntities(snapshot: WorldSnapshot | null): Mover[] {
   return [...movers(snapshot), ...(snapshot.markers ?? []).filter((m) => m.kind !== 'companion').map(liveMarker)]
 }
 
+/** Every snapshot's live entities by id: asked for each marker over the game in every frame. */
+const moverIndexes = new WeakMap<WorldSnapshot, Map<string, Mover>>()
+
 /** The live entity with this id; the first in `liveEntities`' order when several share it. */
 export function findMover(snapshot: WorldSnapshot | null, id: string): Mover | undefined {
-  let found: Mover | undefined
-  eachMover(snapshot, (moverId, name, kind, color, position, character) => {
-    if (!found && moverId === id) found = { id, name, kind, color, position, ...(character && { character }) }
-  })
-  if (found) return found
-  const marker = snapshot?.markers?.find((m) => m.kind !== 'companion' && m.id === id)
-  return marker && liveMarker(marker)
+  if (!snapshot) return undefined
+  let index = moverIndexes.get(snapshot)
+  if (!index) {
+    index = new Map()
+    for (const mover of liveEntities(snapshot)) if (!index.has(mover.id)) index.set(mover.id, mover)
+    moverIndexes.set(snapshot, index)
+  }
+  return index.get(id)
 }

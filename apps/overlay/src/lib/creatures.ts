@@ -33,6 +33,19 @@ function spacedOut(name: string): string {
   return words.map((w, i) => (i === 0 ? w : w.toLowerCase())).join(' ')
 }
 
+const creatureIndexes = new WeakMap<readonly Creature[], Map<string, Creature>>()
+
+/** The creature with this id, of a snapshot's: asked for each marked enemy in every frame. */
+export function creatureById(creatures: readonly Creature[] | undefined, id: string): Creature | undefined {
+  if (!creatures) return undefined
+  let index = creatureIndexes.get(creatures)
+  if (!index) {
+    index = new Map(creatures.map((c) => [c.id, c]))
+    creatureIndexes.set(creatures, index)
+  }
+  return index.get(id)
+}
+
 /**
  * The creatures to draw as dots, per the map settings. Friendly ones are companions,
  * drawn and listed with the players (see `lib/movers`).

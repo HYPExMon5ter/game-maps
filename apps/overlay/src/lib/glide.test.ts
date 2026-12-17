@@ -49,6 +49,19 @@ describe('Glide', () => {
     expect(drawn(glide, 40)).toBe(0.1)
   })
 
+  it('gives the snapshot itself while nobody is on the way', () => {
+    const glide = new Glide()
+    const first = world({ creatures: [ant('a', 0), ant('b', 5)] })
+    glide.take(first, 0)
+    expect(glide.at(10)).toBe(first)
+    const next = world({ creatures: [ant('a', 1), ant('b', 5)] })
+    glide.take(next, 100)
+    const between = glide.at(150)!
+    expect(between).not.toBe(next)
+    expect(between.creatures?.[1]).toBe(next.creatures?.[1])
+    expect(glide.at(300)).toBe(next)
+  })
+
   it('starts over in another world, and with someone back from away', () => {
     const glide = new Glide()
     glide.take(world({ creatures: [ant('a', 0)] }), 0)

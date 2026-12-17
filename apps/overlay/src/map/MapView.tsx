@@ -30,6 +30,7 @@ import { biomeFeatures, biomePicture, loadBiomeOutlines, type BiomeOutlines } fr
 import { MOVE_COLORS, moveRuns, trackPath } from '../lib/route'
 import { steppedZoom } from '../lib/zoom'
 import { unlisten } from '../lib/unlisten'
+import { onSnapshotFrame } from '../state/live'
 import { useMapUi } from '../state/mapUi'
 import { useTrailStore } from '../state/trail'
 import { IS_MAP_WINDOW } from '../lib/view'
@@ -1086,9 +1087,7 @@ function useMiniPlayers(map: MlMap | null, active: boolean) {
     const pm = markers.current // made by the effect above for the same map
     if (!map || !gameMap || !pm || !active) return
     pm.update(useStore.getState().snapshot)
-    return useStore.subscribe((s, prev) => {
-      if (s.snapshot !== prev.snapshot) pm.update(s.snapshot)
-    })
+    return onSnapshotFrame(() => pm.update(useStore.getState().snapshot))
   }, [map, gameMap, active, pictures])
 }
 
@@ -1131,15 +1130,17 @@ function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'min
       }
     }
     apply()
-    const unsubscribe = useStore.subscribe((s, prev) => {
-      if (s.snapshot !== prev.snapshot || s.followPlayer !== prev.followPlayer || s.followId !== prev.followId) apply()
-    })
-    const unsubscribeHud = useSettings.subscribe((s, prev) => {
-      if (s.ui.hud !== prev.ui.hud) apply()
-    })
+    const unsubscribe = [
+      onSnapshotFrame(apply),
+      useStore.subscribe((s, prev) => {
+        if (s.followPlayer !== prev.followPlayer || s.followId !== prev.followId) apply()
+      }),
+      useSettings.subscribe((s, prev) => {
+        if (s.ui.hud !== prev.ui.hud) apply()
+      }),
+    ]
     return () => {
-      unsubscribe()
-      unsubscribeHud()
+      for (const stop of unsubscribe) stop()
     }
   }, [map, gameMap, variant, active, matchGame])
 }

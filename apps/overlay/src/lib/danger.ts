@@ -11,8 +11,16 @@ export interface Threat {
 /** How many hostiles are marked at once. */
 export const MAX_THREATS = 5
 
+/** The last list: the alert, the mini-map and the friends' markers ask about the same snapshot. */
+let listed: { snapshot: WorldSnapshot | null; radius: number; max: number; threats: Threat[] } | null = null
+
 /** Hostiles within `radius` world units of the player, nearest first, at most `max`. */
 export function nearbyHostiles(snapshot: WorldSnapshot | null, radius: number, max = MAX_THREATS): Threat[] {
+  if (listed?.snapshot !== snapshot || listed.radius !== radius || listed.max !== max) listed = { snapshot, radius, max, threats: hostilesWithin(snapshot, radius, max) }
+  return listed.threats
+}
+
+function hostilesWithin(snapshot: WorldSnapshot | null, radius: number, max: number): Threat[] {
   if (!hasNearbyHostile(snapshot, radius)) return []
   const p = snapshot?.local?.position
   if (!p || !snapshot?.creatures?.length) return []

@@ -9,7 +9,7 @@ import { Heart, PawPrint, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { t } from '../i18n'
-import { creatureName } from '../lib/creatures'
+import { creatureById, creatureName } from '../lib/creatures'
 import { formatDistance } from '../lib/compass'
 import { findRoom, gather, type Box, type Crowd } from '../lib/crowd'
 import { nearbyHostiles } from '../lib/danger'
@@ -279,7 +279,7 @@ export function DangerAlert() {
 
 function HostileMarker({ id, nearest, within }: { id: string; nearest: boolean; within: number }) {
   const units = useSettings((s) => s.ui.units)
-  const creature = (s: State) => s.snapshot?.creatures?.find((c) => c.id === id)
+  const creature = (s: State) => creatureById(s.snapshot?.creatures, id)
   const name = useStore((s) => creature(s)?.name ?? '')
   const icon = useStore((s) => {
     const it = creature(s)
