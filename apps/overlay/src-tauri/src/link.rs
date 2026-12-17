@@ -44,7 +44,7 @@ const MAX_RETAINED_BUFFER: usize = 1024 * 1024;
 /// How long a write to the agent may take before the session counts as lost.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const TELEPORT_TIMEOUT: Duration = Duration::from_secs(5);
-/// A player this close (meters) is already with the one who brings everyone together.
+/// A player this close (meters) is already where they're being moved to.
 const BESIDE: f32 = 5.0;
 const PATH_TIMEOUT: Duration = Duration::from_secs(3);
 /// Drawing a world's terrain takes a moment, on top of the save.
@@ -245,6 +245,15 @@ impl Arrival {
             return Err("Cannot travel right now. Check your character and destination.".into());
         }
         Ok(Self { player, frame: snapshot.frame, origin, destination, snap })
+    }
+
+    /// Whether they were at the destination before the trip.
+    fn was_beside(&self) -> bool {
+        let mut origin = self.origin;
+        if self.snap {
+            origin.y = self.destination.y;
+        }
+        origin.distance_sq(self.destination) <= BESIDE * BESIDE
     }
 
     fn observed(&self, snapshot: &WorldSnapshot) -> bool {
@@ -655,7 +664,7 @@ impl AgentLink {
         };
         self.request(&self.teleports, TELEPORT_TIMEOUT, |request_id| AppMessage::MovePlayer { request_id, player, to }).await?;
         let Some(arrival) = arrival else { return Ok(false) };
-        self.all_moved(&[arrival], world).await.map(|()| true)
+        self.all_moved(vec![arrival], world).await.map(|()| true)
     }
 
     /// Brings everyone else in the world to the player, as a guest can in some games.
@@ -668,23 +677,19 @@ impl AgentLink {
                 return Err("moving other players is not supported for this game".into());
             }
             let here = here(snapshot)?;
-            let TeleportTarget::Position { position, .. } = here else { unreachable!() };
-            // Whoever is beside the player already may not move at all.
-            let away = snapshot.others.iter().filter(|o| o.position.distance_sq(position) > BESIDE * BESIDE);
-            let arrivals: Vec<_> = away.map(|o| Arrival::requested(snapshot, Some(o.id.clone()), &here)).collect::<Result<_, _>>()?;
+            let arrivals: Vec<_> = snapshot.others.iter().map(|o| Arrival::requested(snapshot, Some(o.id.clone()), &here)).collect::<Result<_, _>>()?;
             (inner.history_of, arrivals)
         };
         self.request(&self.teleports, TELEPORT_TIMEOUT, |request_id| AppMessage::GatherPlayers { request_id }).await?;
-        if arrivals.is_empty() {
-            return Ok(());
-        }
-        self.all_moved(&arrivals, world).await
+        self.all_moved(arrivals, world).await
     }
 
     /// Waits until the game's host has the moved players where they were sent. Their own
     /// games can put them back where they thought they were, a round trip later.
-    async fn all_moved(&self, arrivals: &[Arrival], world: u64) -> Result<(), String> {
-        if self.arrived(arrivals, world, Duration::from_secs(1)).await? {
+    async fn all_moved(&self, mut arrivals: Vec<Arrival>, world: u64) -> Result<(), String> {
+        // Whoever was beside the place already may not move at all.
+        arrivals.retain(|a| !a.was_beside());
+        if arrivals.is_empty() || self.arrived(&arrivals, world, Duration::from_secs(1)).await? {
             Ok(())
         } else {
             Err("The game did not confirm the move. Check where they are before trying again.".into())
@@ -1474,6 +1479,17 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         friend_frame(&link, Vec3::new(100.0, 0.0, 0.0));
         assert!(trip.await.unwrap().unwrap_err().contains("did not confirm the move"));
+    }
+
+    #[tokio::test]
+    async fn a_friend_already_beside_the_player_needs_no_move() {
+        let (link, mut rx) = host_link();
+        friend_frame(&link, Vec3::new(1.0, 0.0, 0.0));
+        let caller = link.clone();
+        let trip = tokio::spawn(async move { caller.move_player("friend".into(), None).await });
+        let AppMessage::MovePlayer { request_id, .. } = next_guest_request(&mut rx).await else { panic!("missing move request") };
+        link.teleports.resolve(request_id, Some(None), None, "");
+        assert_eq!(trip.await.unwrap(), Ok(true));
     }
 
     fn join(link: &AgentLink) {
