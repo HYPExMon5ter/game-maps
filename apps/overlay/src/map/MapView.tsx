@@ -333,7 +333,7 @@ function GameMapView({ variant, onContextMenu, fitPadding = NO_PADDING }: Props)
   useLayerShading(map)
   useTrackLine(live, relief)
   useTrailLine(live)
-  useBiomeLayer(map, relief)
+  useBiomeLayer(map, active, relief)
   usePlayers(map, active, variant, relief)
   useMiniZoomKeys(map, variant)
   // MapLibre's CSS forces `position: relative` on its container, so size it from a wrapper.
@@ -979,7 +979,7 @@ function useTrackLine(map: MlMap | null, relief: Relief | null) {
 const BIOME_PICTURE = 1024
 
 /** The map pack's biomes: tint, borders and names, while the setting is on. */
-function useBiomeLayer(map: MlMap | null, relief: Relief | null) {
+function useBiomeLayer(map: MlMap | null, active: boolean, relief: Relief | null) {
   const revision = useLanguage()
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
@@ -1005,12 +1005,17 @@ function useBiomeLayer(map: MlMap | null, relief: Relief | null) {
   }, [map, revision, gameMap, outlines, colors])
   // In 3D the names lie over the fog: where that hides the map, only explored ones are there.
   const covered = useSettings((s) => s.ui.fogOfWar && s.ui.fogHideMap) && relief !== null
-  const fog = useFogStore((s) => (covered ? s.settled : null))
-  useEffect(() => {
-    if (!map || !outlines) return
+  const fog = useFogStore((s) => (covered && active ? s.settled : null))
+  // As one string: exploring hardly ever changes it, and naming them draws the map again.
+  const named = useMemo(() => {
+    if (!covered || !outlines) return null
     const explored = Object.entries(outlines.biomes).filter(([, { label }]) => fog && exploredAt(fog, ...label))
-    nameBiomes(map, covered ? explored.map(([id]) => id) : null)
-  }, [map, outlines, covered, fog])
+    return explored.map(([id]) => id).join()
+  }, [outlines, covered, fog])
+  useEffect(() => {
+    if (!map || !outlines || (covered && !active)) return
+    nameBiomes(map, named === null ? null : named.split(','))
+  }, [map, outlines, covered, active, named])
   // The models standing on tinted ground take its colour.
   useEffect(() => {
     if (!relief?.models.hasModels || !gameMap) return
