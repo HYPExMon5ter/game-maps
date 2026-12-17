@@ -1,14 +1,15 @@
 import { activeLocale, t, useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { BiomeTools } from './BiomeTools'
-import { MapPinPlus, Search, X } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { customPinAtPlayer, flyToPin, openGameMarker } from '../lib/actions'
+import { MapPinPlus, Navigation } from 'lucide-react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { customPinAtPlayer, flyToPin, openGameMarker, teleportToLive } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
 import { useController } from '../lib/controller'
-import { iconStyle, iconUrl, LAYER_LABELS, type BadgeShape, type Category, type Pin } from '../lib/game'
+import { LAYER_LABELS, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
-import { glyphColor } from '../map/badges'
+import { isPeerOnly, personLabel, searchPeople, usePeople } from '../lib/party/people'
+import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
 import { groundDistance } from '../lib/projection'
 import { logUiError } from '../lib/errors'
 import { useTouch } from '../lib/touch'
@@ -16,7 +17,11 @@ import type { searchPins } from '../lib/search'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { CategoryMatches, CategoryTree, GameMarkerRows, OnlyBanner } from './CategoryTree'
 import { matchingMarkers } from '../lib/markers'
-import { Button, Switch } from './controls'
+import { CategoryIcon } from './CategoryIcon'
+import { Button, SearchField, Segmented, Slider, Switch } from './controls'
+import { Face } from './people/Face'
+import { PersonButton } from './people/PeopleList'
+import { showPerson } from './people/showPerson'
 import { FilterSets } from './FilterSets'
 import { Progress, UnexploredNote } from './Progress'
 import { usePinFog } from '../state/fog'
@@ -58,69 +63,45 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return (
     <>
       {text.slice(0, idx)}
-      <mark className="rounded-xs bg-accent/30 text-ink">{text.slice(idx, idx + q.length)}</mark>
+      <mark className="rounded-xs bg-well-strong font-semibold text-ink">{text.slice(idx, idx + q.length)}</mark>
       {text.slice(idx + q.length)}
     </>
   )
 }
 
-/** Badge shapes that aren't a rounded box, matching the ones on the map. */
-const BADGE_CLIPS: Partial<Record<BadgeShape, string>> = {
-  diamond: 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)',
-  hexagon: 'polygon(50% 0, 94% 25%, 94% 75%, 50% 100%, 6% 75%, 6% 25%)',
-  shield: 'polygon(6% 4%, 94% 4%, 94% 60%, 50% 100%, 6% 60%)',
-}
-
-export function CategoryIcon({ gameId, category, icon, color, shape: own, size = 22 }: { gameId: string; category?: Category; icon?: string; color?: string; shape?: BadgeShape; size?: number }) {
-  const ref = icon ?? category?.icon ?? 'builtin:pin'
-  const url = iconUrl(gameId, ref)
-  const style = iconStyle(ref)
-  if (url && style === 'symbol') return <img src={url} width={size} height={size} alt="" className="shrink-0 object-contain" draggable={false} />
-  const background = color ?? category?.color ?? '#ffffff'
-  if (url && style === 'tinted') {
-    const tinted = (px: number) => (
-      <span className="isolate shrink-0" style={{ width: px, height: px, background, maskImage: `url("${url}")`, maskSize: 'contain' }}>
-        <img src={url} alt="" className="size-full object-contain mix-blend-multiply" draggable={false} />
-      </span>
-    )
-    if (own !== 'waypoint') return tinted(size)
-    return (
-      <span className="inline-grid shrink-0 place-items-center rounded-full bg-[#16202d]" style={{ width: size, height: size, boxShadow: `inset 0 0 0 1.5px ${background}` }}>
-        {tinted(size * 0.75)}
-      </span>
-    )
-  }
-  const darkGlyph = glyphColor(background) !== '#ffffff'
-  const item = style === 'item'
-  const shape = own ?? category?.shape ?? 'circle'
-  const rounding = shape === 'circle' ? 'rounded-full' : shape === 'square' ? 'rounded-[22%]' : ''
-  const clipPath = BADGE_CLIPS[shape]
+/** Players whose name matches a search, with the one thing to do with each. */
+function PeopleMatches({ query }: { query: string }) {
+  const people = usePeople()
+  const offered = useTeleportOffered()
+  const canTeleport = useCanTeleport()
+  const found = searchPeople(people, query).slice(0, 4)
+  if (!query.trim() || found.length === 0 || found.length === people.length) return null
   return (
-    <span
-      className={`relative inline-grid shrink-0 place-items-center overflow-hidden ${rounding} ${rounding && !item ? 'ring-1 ring-white/70' : ''}`}
-      style={{ width: size, height: size, background, clipPath }}
-    >
-      {/* An item sits on a dark badge, which leaves the category's colour as the rim. */}
-      {item && <span className={`absolute ${clipPath ? 'inset-[2px]' : 'inset-[1.5px]'} bg-[#16202d] ${rounding}`} style={{ clipPath }} />}
-      {url ? (
-        <img
-          // An opened group can list hundreds.
-          loading="lazy"
-          decoding="async"
-          src={url}
-          alt=""
-          className={style === 'picture' ? `size-[86%] object-cover ${shape === 'circle' ? 'rounded-full' : ''}` : item ? `relative object-contain ${shape === 'diamond' ? 'size-[62%]' : 'size-[85%]'}` : `size-[61%] object-contain ${darkGlyph ? 'brightness-0 opacity-85' : ''}`}
-          style={style === 'picture' ? { clipPath } : undefined}
-          draggable={false}
-        />
-      ) : (
-        <span className={`size-[35%] rounded-full ${darkGlyph ? 'bg-[#1d232a]' : 'bg-white'}`} />
-      )}
-    </span>
+    <ul className="mb-1 border-b border-line pb-1">
+      {found.map((person) => (
+        <li key={person.id} className="flex items-center gap-1 rounded-field pr-1 hover:bg-well">
+          <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2 py-1 text-left touch:py-2" disabled={isPeerOnly(person.id)} onClick={() => showPerson(person.id)}>
+            <Face person={person} size={26} />
+            <span className="min-w-0 flex-1 truncate font-semibold">{personLabel(person)}</span>
+          </button>
+          {offered && (
+            <fieldset disabled={!canTeleport} className="contents">
+              <PersonButton person={person} to={null} />
+              {!isPeerOnly(person.id) && (
+                <Button small tone="plain" onClick={() => void teleportToLive(person.id, person.name)}>
+                  {t('Go to')}
+                </Button>
+              )}
+            </fieldset>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }
 
-export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => void; onPinMenu: (pin: Pin, e: ReactMouseEvent) => void }) {
+/** The legend beside the map: search, what's shown on it, and progress. */
+export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
   const game = useStore((s) => s.game)
   const gamePins = useStore((s) => s.gamePins)
   const customPins = useStore((s) => s.user.customPins)
@@ -136,6 +117,8 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
   // Not subscribed: distances in the results don't need the sidebar redrawn 30 times a second.
   const local = useStore.getState().snapshot?.local ?? null
   const units = useSettings((s) => s.ui.units)
+  const pinSize = useSettings((s) => s.ui.pinSize)
+  const setUi = useSettings((s) => s.setUi)
   const [view, setView] = useState<'categories' | 'progress'>('categories')
   const [activeState, setActiveState] = useState<{ query: string; index: number }>({ query: '', index: 0 })
   const activeItemRef = useRef<HTMLButtonElement>(null)
@@ -167,6 +150,7 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
     }
     const shown = hiddenByFog ? matches.filter((p) => !hiddenByFog(p)) : matches
     return {
+      all: shown,
       results: shown.slice(0, MAX_SEARCH_RESULTS),
       total: shown.length,
       unexplored: matches.length - shown.length,
@@ -189,87 +173,82 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
     selectPin(pin.id)
     flyToPin(pin)
   }
+  /** The result nearest to the player, tracked and opened. */
+  const trackNearest = () => {
+    const here = useStore.getState().snapshot?.local?.position
+    if (!here || !map || !search?.all.length) return
+    let nearest = search.all[0]
+    let far = Infinity
+    for (const pin of search.all) {
+      const d = groundDistance(map.projection, here, pin.position)
+      if (d < far) [nearest, far] = [pin, d]
+    }
+    useStore.getState().setTracked({ kind: 'pin', id: nearest.id })
+    open(nearest)
+  }
 
   return (
-    <aside className="glass flex h-full w-[300px] shrink-0 flex-col rounded-2xl">
-      <div className="p-3 pb-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint" />
-          <input
-            id="pin-search"
-            type="search"
-            autoComplete="off"
-            spellCheck={false}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t(touch || controller ? 'Search {{count}} locations…' : 'Search {{count}} locations…  ( / )', { count: pins.length.toLocaleString(activeLocale()) })}
-            className="w-full rounded-xl border border-line bg-black/30 py-2 pl-9 pr-8 touch:pr-11 text-[13px] outline-none transition-colors placeholder:text-ink-faint focus:border-accent/60"
-            onKeyDown={(e) => {
-              e.stopPropagation()
-              if (e.key === 'ArrowDown' && results && results.length > 0) {
+    <aside className="flex h-full min-h-0 flex-col">
+      <div className="px-3 pt-3 pb-2">
+        <SearchField
+          id="pin-search"
+          label={t('Find anything')}
+          placeholder={touch || controller ? t('Find anything') : `${t('Find anything')}  ( / )`}
+          title={t('{{count}} places, players and kinds', { count: pins.length.toLocaleString(activeLocale()) })}
+          value={query}
+          onChange={setQuery}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'ArrowDown' && results && results.length > 0) {
+              e.preventDefault()
+              setActiveState({ query, index: activeState.query === query ? Math.min(clampedActive + 1, results.length - 1) : 0 })
+            } else if (e.key === 'ArrowUp' && results && results.length > 0) {
+              e.preventDefault()
+              setActiveState({ query, index: Math.max(clampedActive - 1, 0) })
+            } else if (e.key === 'Enter' && results?.length && hasLocation && activeState.query !== query) {
+              // Before a result is picked with the arrows, Enter goes for the nearest.
+              e.preventDefault()
+              trackNearest()
+            } else if (e.key === 'Enter' && results?.[clampedActive]) {
+              e.preventDefault()
+              open(results[clampedActive])
+            } else if (e.key === 'Enter' && results && !results.length) {
+              const first = matchingMarkers(useStore.getState().snapshot?.markers, query)[0]
+              if (first) {
                 e.preventDefault()
-                setActiveState({ query, index: Math.min(clampedActive + 1, results.length - 1) })
-              } else if (e.key === 'ArrowUp' && results && results.length > 0) {
-                e.preventDefault()
-                setActiveState({ query, index: Math.max(clampedActive - 1, 0) })
-              } else if (e.key === 'Enter' && results?.[clampedActive]) {
-                e.preventDefault()
-                open(results[clampedActive])
-              } else if (e.key === 'Enter' && results && !results.length) {
-                const first = matchingMarkers(useStore.getState().snapshot?.markers, query)[0]
-                if (first) {
-                  e.preventDefault()
-                  openGameMarker(first.id)
-                }
-              } else if (e.key === 'Escape') {
-                setQuery('')
-                e.currentTarget.blur()
+                openGameMarker(first.id)
               }
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="absolute right-2 touch:right-0 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 touch:p-2.5 text-ink-faint hover:text-ink"
-              onClick={() => setQuery('')}
-              aria-label={t('Clear search')}
-              title={t('Clear search')}
-            >
-              <X className="size-4" />
-            </button>
-          )}
-        </div>
+            } else if (e.key === 'Escape') {
+              setQuery('')
+              e.currentTarget.blur()
+            }
+          }}
+        />
       </div>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {results && <PeopleMatches query={searched} />}
         <OnlyBanner />
         {results ? null : (
-          <div className="mb-1 flex rounded-lg bg-black/30 p-0.5 text-[12px] font-semibold" role="tablist" aria-label={t('Sidebar view')}>
-            {(['categories', 'progress'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                role="tab"
-                aria-selected={view === v}
-                className={`flex-1 cursor-pointer rounded-md py-1 touch:py-2 transition-colors ${view === v ? 'bg-white/15 text-ink' : 'text-ink-dim hover:text-ink'}`}
-                onClick={() => setView(v)}
-              >
-                {v === 'categories' ? t('Categories') : t('Progress')}
-              </button>
-            ))}
+          <div className="mb-1.5 grid">
+            <Segmented<'categories' | 'progress'> fill label={t('Sidebar view')} value={view} onChange={setView} options={[{ id: 'categories', label: 'Categories' }, { id: 'progress', label: 'Progress' }]} />
           </div>
         )}
         {results ? (
           <>
             <CategoryMatches pins={pins} gameMarkers={gameMarkers} query={query} />
             {search && search.total > 0 && (
-              <div className="flex items-center justify-between px-2 py-1 text-[11px] tabular-nums text-ink-faint">
+              <div className="flex items-center justify-between px-2 py-1 text-small tabular-nums text-ink-dim">
                 <span>
                   {search.total > MAX_SEARCH_RESULTS
                     ? t('Showing {{shown}} of {{total}} matches', { shown: MAX_SEARCH_RESULTS, total: search.total.toLocaleString(activeLocale()) })
                     : search.total === 1 ? t('1 match') : t('{{count}} matches', { count: search.total.toLocaleString(activeLocale()) })}
                 </span>
-                <span className="touch:hidden text-[10.5px]">{t('↑↓ · Enter')}</span>
+                {hasLocation && (
+                  <Button small tone="plain" className="-my-1" title={t('Tracks the one nearest to you (Enter)')} onClick={trackNearest}>
+                    <Navigation className="size-3.5" aria-hidden="true" /> {t('Track nearest')}
+                  </Button>
+                )}
               </div>
             )}
             <ul>
@@ -284,23 +263,22 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                       ref={isActive ? activeItemRef : undefined}
                       type="button"
                       className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors ${
-                        isActive ? 'bg-accent/20 ring-1 ring-accent/40' : 'hover:bg-panel-raised'
+                        isActive ? 'bg-well-strong ring-1 ring-line-strong' : 'hover:bg-well'
                       }`}
                       onMouseEnter={() => setActiveState({ query, index: idx })}
                       onClick={() => open(pin)}
-                      onContextMenu={(e) => onPinMenu(pin, e)}
                     >
                       <CategoryIcon gameId={game.id} category={cat} icon={pin.icon} color={pin.color} />
                       <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-[13px] ${found.has(pin.id) ? 'text-ink-faint line-through' : ''}`}>
+                        <span className={`block truncate text-body ${found.has(pin.id) ? 'text-ink-dim line-through' : ''}`}>
                           <Highlight text={pinName(pin)} query={query} />
                         </span>
-                        <span className="block truncate text-[11px] text-ink-faint">
+                        <span className="block truncate text-small text-ink-dim">
                           {t(cat?.name ?? pin.category)}
                           {pin.layer && pin.layer !== 'surface' ? ` · ${t(LAYER_LABELS[pin.layer])}` : ''}
                         </span>
                       </span>
-                      {dist !== null && <span className="text-[11px] tabular-nums text-ink-faint">{formatDistance(dist, units)}</span>}
+                      {dist !== null && <span className="text-small tabular-nums text-ink-dim">{formatDistance(dist, units)}</span>}
                     </button>
                   </li>
                 )
@@ -312,23 +290,20 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
           <Progress onOpen={open} />
         ) : (
           <>
-            <div className="flex items-center justify-between px-2 pb-1 pt-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">{t('Categories')}</span>
-              <span className="flex gap-2 touch:gap-0 touch:-mr-2 text-[11px] touch:text-[12px]">
-                <button type="button" className="cursor-pointer touch:px-3 touch:py-2 text-ink-dim hover:text-ink" onClick={() => setAllCategories(true)}>
-                  {t('All')}
-                </button>
-                <button type="button" className="cursor-pointer touch:px-3 touch:py-2 text-ink-dim hover:text-ink" onClick={() => setAllCategories(false)}>
-                  {t('None')}
-                </button>
-              </span>
+            <div className="flex items-center gap-1 px-1 pt-0.5 pb-1">
+              <Button small tone="plain" onClick={() => setAllCategories(true)}>
+                {t('Show all')}
+              </Button>
+              <Button small tone="plain" onClick={() => setAllCategories(false)}>
+                {t('Hide all')}
+              </Button>
             </div>
             <FilterSets />
             <CategoryTree pins={pins} gameMarkers={gameMarkers} />
             <BiomeTools />
             {customPins.length > 0 && (
               <>
-                <div className="flex items-center justify-between px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+                <div className="flex items-center justify-between px-2 pb-1 pt-3 text-small font-semibold uppercase tracking-wider text-ink-dim">
                   <span>{t('My pins')}</span>
                   <span className="tabular-nums">{customPins.length}</span>
                 </div>
@@ -339,13 +314,12 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
                       <li key={pin.id}>
                         <button
                           type="button"
-                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors hover:bg-panel-raised"
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors hover:bg-well"
                           onClick={() => open(pin)}
-                          onContextMenu={(e) => onPinMenu(pin, e)}
-                        >
+                            >
                           <CategoryIcon gameId={game.id} category={categories.get(pin.category)} icon={pin.icon} color={pin.color} />
-                          <span className="min-w-0 flex-1 truncate text-[13px]">{pin.name}</span>
-                          {dist !== null && <span className="text-[11px] tabular-nums text-ink-faint">{formatDistance(dist, units)}</span>}
+                          <span className="min-w-0 flex-1 truncate text-body">{pin.name}</span>
+                          {dist !== null && <span className="text-small tabular-nums text-ink-dim">{formatDistance(dist, units)}</span>}
                         </button>
                       </li>
                     )
@@ -357,21 +331,25 @@ export function Sidebar({ onEditPin, onPinMenu }: { onEditPin: (pin: Pin) => voi
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line p-3">
-        <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-dim">
-          <Switch checked={showFound} onChange={setShowFound} />
-          {t('Show found')}
-        </label>
-        <Button
-          disabled={!hasLocation}
-          title={hasLocation ? t('Drop a pin where you are standing') : t('Join a game to pin your location')}
-          onClick={() => {
-            const pin = customPinAtPlayer()
-            if (pin) onEditPin(pin)
-          }}
-        >
-          <MapPinPlus className="size-4" /> {t('Pin here')}
-        </Button>
+      <div className="grid gap-2 border-t border-line px-3 pt-2 pb-3">
+        <Slider label={t('Pin size')} value={pinSize} min={0.6} max={1.6} step={0.1} format={(v) => `${Math.round(v * 100)}%`} onChange={(next) => setUi({ pinSize: next })} />
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-2 text-ink-dim">
+            <Switch checked={!showFound} onChange={(hide) => setShowFound(!hide)} />
+            {t('Hide found')}
+          </label>
+          <Button
+            small
+            disabled={!hasLocation}
+            title={hasLocation ? t('Drop a pin where you are standing') : t('Join a game to pin your location')}
+            onClick={() => {
+              const pin = customPinAtPlayer()
+              if (pin) onEditPin(pin)
+            }}
+          >
+            <MapPinPlus className="size-4" /> {t('Pin here')}
+          </Button>
+        </div>
       </div>
     </aside>
   )

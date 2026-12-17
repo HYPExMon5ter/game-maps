@@ -147,7 +147,8 @@ export function hasSyncNotice(s: Pick<SyncState, 'requests' | 'notices'>): boole
 
 const peerName = (peerId: string) => useSyncStore.getState().peers[peerId]?.name ?? t('A player')
 
-function myName(): string | null {
+/** What the player is called in the game, where it says so. */
+export function myName(): string | null {
   return useStore.getState().snapshot?.session?.player_name ?? null
 }
 

@@ -15,16 +15,16 @@ function MissingWorldMap() {
   if (ready) return null
   return (
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-      <div className="glass pointer-events-auto w-[320px] rounded-2xl p-4 text-center">
+      <div className="glass pointer-events-auto w-[320px] rounded-card p-4 text-center">
         {loaded ? (
           <>
             <p className="font-display text-[15px] font-semibold">{t('Drawing this world\'s map')}</p>
-            <Loader2 className="mx-auto mt-2 size-4 animate-spin text-ink-faint" />
+            <Loader2 className="mx-auto mt-2 size-4 animate-spin text-ink-dim" />
           </>
         ) : (
           <>
             <p className="font-display text-[15px] font-semibold">{t('No map of this world yet')}</p>
-            <p className="mt-1 text-[12.5px] text-ink-dim">{t('Every {{game}} world is different. Load this one with Game Maps connected, and its map is drawn from the game.', { game: name ?? t('Unknown') })}</p>
+            <p className="mt-1 text-small text-ink-dim">{t('Every {{game}} world is different. Load this one with Game Maps connected, and its map is drawn from the game.', { game: name ?? t('Unknown') })}</p>
           </>
         )}
       </div>
@@ -46,15 +46,15 @@ function MissingPack() {
   const download = () => void backend.installMapPack(game.id).catch((e: unknown) => logUiError(`could not download the map: ${String(e)}`))
   return (
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-      <div data-area="notice" className="glass pointer-events-auto w-[320px] rounded-2xl p-4 text-center">
+      <div data-area="notice" className="glass pointer-events-auto w-[320px] rounded-card p-4 text-center">
         <p className="font-display text-[15px] font-semibold">{t("The {{game}} map isn't downloaded yet", { game: game.name })}</p>
-        <p className={`mt-1 text-[12.5px] ${view.tone === 'error' ? 'text-danger' : 'text-ink-dim'}`}>{view.text}</p>
+        <p className={`mt-1 text-small ${view.tone === 'error' ? 'text-danger' : 'text-ink-dim'}`}>{view.text}</p>
         {view.progress !== null && (
-          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/40">
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-well">
             <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${view.progress * 100}%` }} />
           </div>
         )}
-        {view.progress !== null && <Loader2 className="mx-auto mt-2 size-4 animate-spin text-ink-faint" />}
+        {view.progress !== null && <Loader2 className="mx-auto mt-2 size-4 animate-spin text-ink-dim" />}
         {view.action && (
           <Button tone="primary" className="mt-2.5" onClick={download}>
             <Download className="size-4" /> {view.action}

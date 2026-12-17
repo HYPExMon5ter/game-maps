@@ -12,7 +12,7 @@ export function TrustSwitch({ peer, hint = false }: { peer: Peer; hint?: boolean
   if (!playerId) return null
   return (
     <Toggle
-      label={<span className="text-[12px]">{t('Always accept requests')}</span>}
+      label={<span className="text-small">{t('Always accept requests')}</span>}
       hint={hint && t("What they ask you to track is tracked right away, and you get 5 seconds to cancel when they teleport you")}
       checked={trusted}
       onChange={(on) => setTrusted({ id: playerId, name: name ?? t('A player') }, on)}

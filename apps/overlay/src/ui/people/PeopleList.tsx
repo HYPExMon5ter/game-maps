@@ -4,9 +4,9 @@
 import { ChevronDown, CornerDownLeft, Crosshair, Undo2, X } from 'lucide-react'
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../i18n'
-import { askAgain, cancelMove, movePeople, sendBack, setPicked, togglePicked, useParty, type MoveState, type Place } from '../../lib/party/party'
+import { setPicked, togglePicked, useParty, type MoveState, type Place } from '../../lib/party/party'
 import { isPeerOnly, personLabel, searchPeople, sections, usePeople, type Person, type Section } from '../../lib/party/people'
-import { loadedOnlyNote, type PersonAction } from '../../lib/party/status'
+import { loadedOnlyNote, PERSON_ACTIONS } from '../../lib/party/status'
 import { useSettings } from '../../settings/store'
 import { useStore } from '../../state/store'
 import { Button, IconButton, SearchField, Segmented } from '../controls'
@@ -27,19 +27,12 @@ const ANSWERS: { title: string; states: MoveState[] }[] = [
   { title: 'Arrived', states: ['arrived'] },
 ]
 
-const ACTIONS: Record<Exclude<PersonAction, null>, { label: string; name: string; run: (id: string, to: Place | null) => void }> = {
-  bring: { label: 'Bring', name: 'Bring {{name}}', run: (id) => movePeople([id], null) },
-  send: { label: 'Send', name: 'Send {{name}}', run: (id, to) => movePeople([id], to) },
-  cancel: { label: 'Cancel', name: "Don't move {{name}}", run: (id) => cancelMove(id) },
-  again: { label: 'Ask again', name: 'Ask {{name}} again', run: (id) => askAgain([id]) },
-  back: { label: 'Send back', name: 'Send {{name}} back', run: (id) => sendBack([id]) },
-}
 
 /** The button for what can be done with a person. `first`: Enter does it from the search field. */
 export function PersonButton({ person, to, first }: { person: Person; to: Place | null; first?: boolean }) {
   const { status } = usePersonStatus(person, to)
   if (!status.action) return null
-  const action = ACTIONS[status.action]
+  const action = PERSON_ACTIONS[status.action]
   const main = status.action === 'bring' || status.action === 'send'
   return (
     <Button small tone={main && !status.off ? 'primary' : 'default'} className="shrink-0" disabled={status.off} aria-label={t(action.name, { name: personLabel(person) })} onClick={() => action.run(person.id, to)}>
@@ -100,6 +93,8 @@ export interface PeopleListProps {
   to: Place | null
   /** Only these people, like those standing in one spot. */
   ids?: string[]
+  /** Everyone but this one: the person it's about. */
+  except?: string
   view?: PeopleView
   onView?: (view: PeopleView) => void
   /** Shows someone on the map. */
@@ -109,9 +104,9 @@ export interface PeopleListProps {
 }
 
 /** The list grows as high as its container lets it, in as many columns as fit. */
-export function PeopleList({ to, ids, view = 'everyone', onView, onShow, onClose, className = '' }: PeopleListProps) {
+export function PeopleList({ to, ids, except, view = 'everyone', onView, onShow, onClose, className = '' }: PeopleListProps) {
   const everyone = usePeople()
-  const people = ids ? everyone.filter((p) => ids.includes(p.id)) : everyone
+  const people = ids || except ? everyone.filter((p) => (!ids || ids.includes(p.id)) && p.id !== except) : everyone
   const gameId = useStore((s) => s.game?.id)
   const kept = useSettings((s) => s.ui.keptPlayers)
   const hasTrip = useParty((s) => s.trip !== null)

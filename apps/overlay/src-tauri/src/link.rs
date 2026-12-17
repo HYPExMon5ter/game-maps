@@ -1279,7 +1279,7 @@ impl AgentLink {
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomIn } => overlay::zoom(app, 1),
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomOut } => overlay::zoom(app, -1),
             // The map does these itself.
-            AgentMessage::HotkeyPressed { action: action @ (HotkeyAction::QuickMark | HotkeyAction::NearestUnfound | HotkeyAction::AcceptRequest | HotkeyAction::DismissRequest) } => {
+            AgentMessage::HotkeyPressed { action: action @ (HotkeyAction::QuickMark | HotkeyAction::NearestUnfound | HotkeyAction::AcceptRequest | HotkeyAction::DismissRequest | HotkeyAction::BringEveryone) } => {
                 let _ = app.emit("hotkey-action", action);
             }
             AgentMessage::HotkeyPressed { action: HotkeyAction::TeleportBack } => {

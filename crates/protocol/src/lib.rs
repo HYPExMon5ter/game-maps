@@ -512,6 +512,8 @@ pub enum HotkeyAction {
     AcceptRequest,
     /// Turn the latest request from another player down.
     DismissRequest,
+    /// Teleport everyone else in the world to the player.
+    BringEveryone,
 }
 
 /// What's pressed on a controller while the map has it (see [`AppMessage::Controller`]).

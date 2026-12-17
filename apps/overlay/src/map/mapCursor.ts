@@ -142,32 +142,32 @@ function target(canvas: HTMLCanvasElement, at: Point): Element {
   return el && mapHandle.current?.getCanvasContainer().contains(el) ? el : canvas
 }
 
-/** Opens what's under the cursor, as a click does. Where there's nothing, the map's menu. */
+/** Opens what's under the cursor, as a click does: a pin, someone, or the spot itself. */
 export function chooseOnMap() {
-  const selected = () => {
-    const { selectedPinId, selectedLiveId } = useStore.getState()
-    return selectedPinId ?? selectedLiveId
-  }
-  const before = selected()
   const cave = view3dHandle.current
-  const canvas = cave?.canvas ?? mapHandle.current?.getCanvas()
-  if (!canvas) return
-  if (cave) cave.choose(canvas.clientWidth / 2, canvas.clientHeight / 2)
-  else {
-    const at = middleOf(canvas)
-    const el = target(canvas, at)
-    for (const type of ['mousedown', 'mouseup', 'click']) mouse(el, type, at)
+  if (cave) {
+    const { selectedPinId, selectedLiveId } = useStore.getState()
+    const before = selectedPinId ?? selectedLiveId
+    cave.choose(cave.canvas.clientWidth / 2, cave.canvas.clientHeight / 2)
+    const after = useStore.getState()
+    if (before === null && after.selectedPinId === null && after.selectedLiveId === null) cardOnMap()
+    return
   }
-  if (before === null && selected() === null) menuOnMap()
+  const canvas = mapHandle.current?.getCanvas()
+  if (!canvas) return
+  const at = middleOf(canvas)
+  const el = target(canvas, at)
+  for (const type of ['mousedown', 'mouseup', 'click']) mouse(el, type, at)
 }
 
-/** The menu a right click opens under the cursor. */
-export function menuOnMap() {
+/** What a right click opens under the cursor: always a card, where a click may only close one. */
+export function cardOnMap() {
   const cave = view3dHandle.current
   if (cave) return cave.openMenu(cave.canvas.clientWidth / 2, cave.canvas.clientHeight / 2)
   const canvas = mapHandle.current?.getCanvas()
   if (!canvas) return
   const at = middleOf(canvas)
-  // MapLibre opens its menu once the right button is let go.
-  for (const type of ['mousedown', 'mouseup', 'contextmenu']) mouse(canvas, type, at, 2)
+  const el = target(canvas, at)
+  // MapLibre hears of it once the right button is let go.
+  for (const type of ['mousedown', 'mouseup', 'contextmenu']) mouse(el, type, at, 2)
 }

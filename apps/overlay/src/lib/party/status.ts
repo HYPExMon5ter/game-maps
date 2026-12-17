@@ -1,7 +1,7 @@
 // What to say about a person next to their face, and the one thing to do with them there.
 
 import { t } from '../../i18n'
-import type { Move } from './party'
+import { askAgain, cancelMove, movePeople, sendBack, type Move, type Place } from './party'
 import type { Person } from './people'
 
 export type PersonAction = 'bring' | 'send' | 'cancel' | 'again' | 'back' | null
@@ -60,4 +60,13 @@ const ONLY_TO_LOADED = ['grounded-2']
 export function loadedOnlyNote(gameId: string | undefined, people: Pick<Person, 'way'>[]): string | null {
   if (!gameId || !ONLY_TO_LOADED.includes(gameId) || !people.some((p) => p.way !== null && p.way !== 'ask')) return null
   return t("Players without Game Maps can only go to places your game has loaded. If this one isn't, go there first, then bring them to you.")
+}
+
+/** What the one button next to a person does. */
+export const PERSON_ACTIONS: Record<Exclude<PersonAction, null>, { label: string; name: string; run: (id: string, to: Place | null) => void }> = {
+  bring: { label: 'Bring', name: 'Bring {{name}}', run: (id) => movePeople([id], null) },
+  send: { label: 'Send', name: 'Send {{name}}', run: (id, to) => movePeople([id], to) },
+  cancel: { label: 'Cancel', name: "Don't move {{name}}", run: (id) => cancelMove(id) },
+  again: { label: 'Ask again', name: 'Ask {{name}} again', run: (id) => askAgain([id]) },
+  back: { label: 'Send back', name: 'Send {{name}} back', run: (id) => sendBack([id]) },
 }

@@ -10,7 +10,7 @@ import type { ControllerState } from '../lib/protocol'
 import { checkScreen } from '../lib/screen'
 import { isTextField, keyboardInput, stopTyping, typeInto } from '../lib/typing'
 import { unlisten } from '../lib/unlisten'
-import { chooseOnMap, driveMap, menuOnMap, stepMap } from '../map/mapCursor'
+import { chooseOnMap, driveMap, cardOnMap, stepMap } from '../map/mapCursor'
 import { useStore } from '../state/store'
 
 /** How fast the right stick scrolls a list (CSS pixels per second). */
@@ -33,7 +33,7 @@ function handlers(): ControllerHandlers {
         case 'b':
           return goBack()
         case 'x':
-          return inInterface() ? menuOnFocused() : menuOnMap()
+          return inInterface() ? menuOnFocused() : cardOnMap()
         case 'y':
           return hasModal() ? undefined : openSearch(typeInto)
         case 'lb':

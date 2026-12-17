@@ -1,6 +1,6 @@
 import { iconStyle } from '../lib/game'
 import { selectPortrait, useStore } from '../state/store'
-import { CategoryIcon } from './Sidebar'
+import { CategoryIcon } from './CategoryIcon'
 
 /** A player or companion as the map draws them: their portrait, or a dot. */
 export function MoverIcon({ color, character, size }: { color: string; character?: string; size: number }) {

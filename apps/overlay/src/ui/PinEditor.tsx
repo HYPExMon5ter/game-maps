@@ -8,7 +8,7 @@ import { ASSET_BASE, type Pin } from '../lib/game'
 import { isTouch } from '../lib/touch'
 import { useStore } from '../state/store'
 import { Button, CloseButton, Toggle } from './controls'
-import { CategoryIcon } from './Sidebar'
+import { CategoryIcon } from './CategoryIcon'
 
 const SWATCHES = ['#ffffff', '#ffd166', '#f2994a', '#eb5757', '#f472b6', '#bb6bd9', '#56ccf2', '#2d9cdb', '#6fcf97', '#27ae60']
 
@@ -56,12 +56,12 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
   }
 
   return (
-    <div ref={dialog} data-modal className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/35 controller:pb-12" role="dialog" aria-modal="true" onMouseDown={onClose}>
+    <div ref={dialog} data-modal className="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-well controller:pb-12" role="dialog" aria-modal="true" onMouseDown={onClose}>
       {/* Focusable, so a click on its background keeps the keys here: on the page behind,
           Esc would close the whole map with this still open. */}
       <div
         tabIndex={-1}
-        className="glass surface-in scroll-thin max-h-[calc(100%-24px)] w-[420px] max-w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-5 outline-none"
+        className="glass surface-in scroll-thin max-h-[calc(100%-24px)] w-[420px] max-w-[calc(100%-24px)] overflow-y-auto rounded-card p-5 outline-none"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation()
@@ -78,33 +78,33 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         </div>
 
         <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] text-ink-dim">{t('Name')}</span>
+          <span className="mb-1 block text-small text-ink-dim">{t('Name')}</span>
           <input
             autoFocus={!isTouch() && !controllerInUse()}
             data-first
             value={draft.name}
             onFocus={(e) => e.target.select()}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            className="w-full rounded-lg border border-line bg-black/30 px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+            className="w-full rounded-lg border border-line bg-well px-3 py-2 text-body outline-none focus:border-focus"
           />
         </label>
 
         <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] text-ink-dim">{t('Notes')}</span>
+          <span className="mb-1 block text-small text-ink-dim">{t('Notes')}</span>
           <textarea
             rows={2}
             value={draft.description ?? ''}
             onChange={(e) => setDraft({ ...draft, description: e.target.value || undefined })}
-            className="w-full resize-none rounded-lg border border-line bg-black/30 px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+            className="w-full resize-none rounded-lg border border-line bg-well px-3 py-2 text-body outline-none focus:border-focus"
           />
         </label>
 
         <label className="mb-3 block">
-          <span className="mb-1 block text-[12px] text-ink-dim">{t('Category')}</span>
+          <span className="mb-1 block text-small text-ink-dim">{t('Category')}</span>
           <select
             value={draft.category}
             onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-            className="w-full cursor-pointer rounded-lg border border-line bg-panel-solid px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/60"
+            className="w-full cursor-pointer rounded-lg border border-line bg-panel px-3 py-2 text-body outline-none transition-colors focus:border-focus"
           >
             {game.categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -115,10 +115,10 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         </label>
 
         <div className="mb-3">
-          <span className="mb-1.5 block text-[12px] text-ink-dim">{t('Color')}</span>
+          <span className="mb-1.5 block text-small text-ink-dim">{t('Color')}</span>
           <div className="flex flex-wrap gap-1.5">
             <button
-              className={`h-6 touch:h-9 rounded-full px-2 touch:px-3 text-[11px] ring-1 ${!draft.color ? 'ring-accent' : 'ring-line'}`}
+              className={`h-6 touch:h-9 rounded-full px-2 touch:px-3 text-small ring-1 ${!draft.color ? 'ring-accent' : 'ring-line'}`}
               onClick={() => setDraft({ ...draft, color: undefined })}
             >
               {t('Category')}
@@ -159,11 +159,11 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
         </div>
 
         <div className="mb-5">
-          <span className="mb-1.5 block text-[12px] text-ink-dim">{t('Icon')}</span>
+          <span className="mb-1.5 block text-small text-ink-dim">{t('Icon')}</span>
           <div className="scroll-thin grid max-h-[132px] grid-cols-9 touch:grid-cols-8 gap-1.5 overflow-y-auto p-0.5">
             <button
               title={t('Category icon')}
-              className={`grid aspect-square touch:col-span-2 touch:aspect-auto place-items-center rounded-lg text-[10px] touch:text-[11px] ring-1 ${!draft.icon ? 'ring-accent' : 'ring-line'}`}
+              className={`grid aspect-square touch:col-span-2 touch:aspect-auto place-items-center rounded-lg text-small touch:text-small ring-1 ${!draft.icon ? 'ring-accent' : 'ring-line'}`}
               onClick={() => setDraft({ ...draft, icon: undefined })}
             >
               {t('Auto')}
@@ -172,7 +172,7 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
               <button
                 key={name}
                 title={name}
-                className={`grid aspect-square place-items-center rounded-lg bg-black/30 ring-1 ${draft.icon === `game:${name}` ? 'ring-accent' : 'ring-line'}`}
+                className={`grid aspect-square place-items-center rounded-lg bg-well ring-1 ${draft.icon === `game:${name}` ? 'ring-accent' : 'ring-line'}`}
                 onClick={() => setDraft({ ...draft, icon: `game:${name}` })}
               >
                 <img src={`${ASSET_BASE}/games/${game.id}/icons/game/${name}.png`} alt="" className="size-[62%] object-contain" />

@@ -37,6 +37,7 @@ export interface ActionKeys {
   nearest_unfound: Hotkey | null
   accept_request: Hotkey | null
   dismiss_request: Hotkey | null
+  bring_everyone: Hotkey | null
 }
 
 export interface AppSettings {

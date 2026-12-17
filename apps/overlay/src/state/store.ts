@@ -7,6 +7,7 @@ import { pinById } from '../lib/lookup'
 import { isCategoryVisible, isItemVisible, isPinVisible, isSection, onlyFilters, withCategories, withItem, withSection, type FilterItem, type FilterRow, type Filters, type FilterSection, type OnlyFilter } from '../lib/filters'
 import type { GameDefinition, GameMap, Pin } from '../lib/game'
 import type { LinkStatus, OverlayMode, PathInfo, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
+import type { LngLat } from '../lib/projection'
 import type { PinTimers } from '../lib/timers'
 import { DEFAULT_WORLD_INFO, EMPTY_INDEX, type WorldIndex, type WorldInfo } from './worlds'
 
@@ -35,6 +36,15 @@ export type TrackTarget =
   | { kind: 'pin'; id: string }
   | { kind: 'live'; id: string }
   | { kind: 'point'; name: string; position: Vec3; layer?: WorldLayer }
+
+/** A spot on the map with nothing marked on it, with its card open. */
+export interface Spot {
+  lngLat: LngLat
+  position: Vec3
+  layer: WorldLayer
+  /** The height in `position` is the spot's own (picked in the 3D view). */
+  exact: boolean
+}
 
 /** Where the full map was looking. */
 export interface SavedMapView {
@@ -118,6 +128,9 @@ export interface AppState {
   selectedPinId: string | null
   /** Selected live entity (its details card is open). */
   selectedLiveId: string | null
+  selectedSpot: Spot | null
+  /** Ids of the people standing together whose card is open. */
+  selectedCrowd: string[] | null
   /** Live entity the full map keeps centered on (excludes `followPlayer`). */
   followId: string | null
   followPlayer: boolean
@@ -151,6 +164,10 @@ export interface AppState {
   setRoute(route: PathInfo | null): void
   selectPin(id: string | null): void
   selectLive(id: string | null): void
+  selectSpot(spot: Spot): void
+  selectCrowd(ids: string[]): void
+  /** Closes whatever card is open. */
+  clearSelection(): void
   setFollow(id: string | null): void
   setFollowPlayer(follow: boolean): void
   setTracked(t: TrackTarget | null): void
@@ -179,6 +196,8 @@ export interface AppState {
   dismissToast(id: number): void
 }
 
+const NO_SELECTION = { selectedPinId: null, selectedLiveId: null, selectedSpot: null, selectedCrowd: null }
+
 let toastSeq = 0
 
 export const useStore = create<AppState>((set) => ({
@@ -198,6 +217,8 @@ export const useStore = create<AppState>((set) => ({
   route: null,
   selectedPinId: null,
   selectedLiveId: null,
+  selectedSpot: null,
+  selectedCrowd: null,
   followId: null,
   followPlayer: false,
   tracked: null,
@@ -226,7 +247,7 @@ export const useStore = create<AppState>((set) => ({
       game, travelPrompt: null, map: game.maps[0] ?? null,
       gamePins: game.worldMaps ? withKindIcons(game.id, gamePins) : gamePins,
       worldIcons: undefined, creatureIcons: undefined, worldMapReady,
-      user, world, worldIndex, route: null, ...session,
+      user, world, worldIndex, route: null, ...NO_SELECTION, ...session,
     }),
   setWorld: (world, worldIndex, user, session, worldPins) =>
     set((s) => ({
@@ -235,6 +256,7 @@ export const useStore = create<AppState>((set) => ({
       user,
       travelPrompt: null,
       route: null,
+      ...NO_SELECTION,
       ...session,
       ...(worldPins === undefined ? {} : { gamePins: withKindIcons(s.game?.id ?? '', worldPins ?? [], s.worldIcons), worldMapReady: worldPins !== null }),
     })),
@@ -251,8 +273,12 @@ export const useStore = create<AppState>((set) => ({
   setWorldIndex: (worldIndex) => set({ worldIndex }),
   setBackSteps: (backSteps) => set({ backSteps }),
   setRoute: (route) => set({ route }),
-  selectPin: (selectedPinId) => set((s) => ({ selectedPinId, selectedLiveId: selectedPinId ? null : s.selectedLiveId })),
-  selectLive: (selectedLiveId) => set((s) => ({ selectedLiveId, selectedPinId: selectedLiveId ? null : s.selectedPinId })),
+  // One card at a time.
+  selectPin: (selectedPinId) => set({ ...NO_SELECTION, selectedPinId }),
+  selectLive: (selectedLiveId) => set({ ...NO_SELECTION, selectedLiveId }),
+  selectSpot: (selectedSpot) => set({ ...NO_SELECTION, selectedSpot }),
+  selectCrowd: (selectedCrowd) => set({ ...NO_SELECTION, selectedCrowd }),
+  clearSelection: () => set(NO_SELECTION),
   // Following yourself and following someone else exclude each other.
   setFollow: (followId) => set((s) => ({ followId, followPlayer: followId ? false : s.followPlayer })),
   setFollowPlayer: (followPlayer) => set((s) => ({ followPlayer, followId: followPlayer ? null : s.followId })),
@@ -283,6 +309,8 @@ export const useStore = create<AppState>((set) => ({
       return {
         selectedPinId: pin && isPinVisible(category, pin, filters) ? pin.id : null,
         selectedLiveId: key === GAME_MARKERS_CATEGORY ? s.selectedLiveId : null,
+        selectedSpot: null,
+        selectedCrowd: null,
         user: { ...s.user, ...filters, only: { key, label, before } },
       }
     }),
@@ -371,6 +399,10 @@ export function selectMovesPlayers(s: Pick<AppState, 'status' | 'snapshot'>): bo
 
 /** Whether the player, as a guest, can have the game bring everyone to them at once. */
 export const selectGathersPlayers = (s: Pick<AppState, 'status' | 'snapshot'>): boolean => !!s.status?.capabilities?.gather_players && s.snapshot?.world?.kind === 'joined'
+
+/** Whether a card is open on the map. */
+export const selectHasCard = (s: Pick<AppState, 'selectedPinId' | 'selectedLiveId' | 'selectedSpot' | 'selectedCrowd'>): boolean =>
+  !!(s.selectedPinId || s.selectedLiveId || s.selectedSpot || s.selectedCrowd)
 
 /** Game pins plus the user's custom pins. */
 export function selectAllPins(s: Pick<AppState, 'gamePins' | 'user' | 'friendPins'>): Pin[] {

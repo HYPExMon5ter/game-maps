@@ -151,7 +151,7 @@ describe('layers of marks', () => {
     const shown = () => layers.filter((l) => 'source' in l && l.source === 'track' && isShown(l.layout?.visibility, state)).map((l) => l.id)
     expect(shown()).toEqual([])
     setMarks(ml, 'track', [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} }])
-    expect(shown()).toEqual(['track-line', 'track-rest', 'track-target'])
+    expect(shown()).toEqual(['track-edge', 'track-rim', 'track-line', 'track-rest', 'track-target'])
     setMarks(ml, 'track', [])
     expect(shown()).toEqual([])
   })

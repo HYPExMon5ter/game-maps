@@ -5,7 +5,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
-import type { CameraView, Capabilities, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
+import type { CameraView, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
 import { SYNC_VERSION } from '../lib/sync/messages'
 import { attachRoom, handlers } from '../lib/sync/sync'
@@ -40,7 +40,7 @@ const appSettings: AppSettings = {
   map_hotkeys: {},
   zoom_keys: ZOOM_KEYS,
   back_key: key('teleport_back', 0x74),
-  action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78) },
+  action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78), bring_everyone: key('bring_everyone', 0x79) },
   controller_opens_map: true,
   auto_update: true,
   map_window: null,
@@ -98,17 +98,35 @@ function camera(position: Vec3, forward: Vec3): CameraView {
   }
 }
 
-/** Kelvin, who needs help, and something left in the world. */
+/** Kelvin, who needs help, Virginia, busy and well, and a few things left in the world. */
 function markers(): Pick<WorldSnapshot, 'markers' | 'companions'> {
   const at = (x: number, z: number) => ({ x: here.x + x, y: here.y, z: here.z + z })
+  const stats = (health: number, food: number) => [
+    { name: 'Health', value: health, max: 100 },
+    { name: 'Food', value: food, max: 100 },
+  ]
   return {
     markers: [
       { id: 'm-kelvin', kind: 'companion', label: 'Kelvin', icon: null, position: at(-14, 32) },
+      { id: 'm-virginia', kind: 'companion', label: 'Virginia', icon: null, position: at(60, -40) },
       { id: 'm-locator', kind: 'locator', label: 'Made-up locator', icon: 'builtin:flag', position: at(30, 12) },
+      { id: 'm-camp', kind: 'locator', label: 'Made-up camp', icon: 'builtin:flag', position: at(-80, -55) },
+      { id: 'm-objective', kind: 'objective', label: 'Made-up objective', icon: null, position: at(120, 90) },
     ],
-    companions: [{ id: 'm-kelvin', name: 'Kelvin', position: at(-14, 32), alive: true, injured: true, activity: null, stats: [] }],
+    companions: [
+      { id: 'm-kelvin', name: 'Kelvin', position: at(-14, 32), alive: true, injured: true, activity: null, stats: stats(22, 60) },
+      { id: 'm-virginia', name: 'Virginia', position: at(60, -40), alive: true, injured: false, activity: 'Gathering', stats: stats(95, 80) },
+    ],
   }
 }
+
+/** What the companions can be told to do. */
+const ORDERS: CompanionOrderOption[] = [
+  { id: 'follow', group: 'Orders', label: 'Follow me' },
+  { id: 'stay', group: 'Orders', label: 'Stay here' },
+  { id: 'logs', group: 'Gather', label: 'Logs' },
+  { id: 'stones', group: 'Gather', label: 'Stones' },
+]
 
 function world(): WorldSnapshot {
   const seconds = options.still ? 0 : performance.now() / 1000
@@ -316,7 +334,7 @@ const commands: Record<string, (args: any) => unknown> = {
     return false
   },
   gather_players: () => void setTimeout(() => others.forEach((p) => (p.home = here)), TRAVEL_MS),
-  companion_orders: () => [],
+  companion_orders: () => (options.markers ? ORDERS : []),
   find_path: ({ to }: { to: Vec3 }) => ({ corners: [here, to], complete: true }),
   check_route: ({ points }: { points: Vec3[] }) => ({ blocked: [], checked: points.length }),
   probe_ground: ({ points }: { points: Vec3[] }) => points.map((p) => ({ y: p.y, visible: true })),

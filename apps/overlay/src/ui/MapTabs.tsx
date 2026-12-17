@@ -1,0 +1,353 @@
+// What reaches into the map from its edges: the world and its clock at the top, the mini-map,
+// settings and close in the corner, and how to look at the map at the bottom right. The row
+// of people at the bottom is in `people/Tray`.
+
+import { ChevronLeft, ChevronRight, Crosshair, LocateFixed, Maximize2, Minus, Moon, Move, PictureInPicture2, Plus, Settings, Sun, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { t } from '../i18n'
+import { centerOnPlayer } from '../lib/actions'
+import { backend } from '../lib/backend'
+import { hasClock } from '../lib/environment'
+import { LAYER_LABELS } from '../lib/game'
+import { hotkeyLabel } from '../lib/keys'
+import { leftTab, rightTab, topTab } from '../lib/mapEdges'
+import { toLngLat, toWorld, type Projection, type WorldBounds } from '../lib/projection'
+import type { WorldSnapshot } from '../lib/protocol'
+import { IS_MAP_WINDOW } from '../lib/view'
+import { steppedZoom } from '../lib/zoom'
+import { fitMapHandle, mapHandle, subscribeMapHandle, view3dHandle } from '../map/handle'
+import { mapHotkey, useSettings } from '../settings/store'
+import { selectViewLayer, useStore } from '../state/store'
+import { START_PITCH, use3DDownload, use3DMode, useMap3D, useView3D } from '../state/view3d'
+import { Button, IconButton, Kbd, Slider, Toggle } from './controls'
+import { Popover } from './surfaces'
+import { useStatusLine } from './useStatusLine'
+import { WorldMenu } from './WorldMenu'
+
+// The top -----------------------------------------------------------------------------
+
+export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEvent) => void; onToggleFill?: (e: ReactMouseEvent) => void }) {
+  const status = useStatusLine()
+  const night = useStore((s) => {
+    const clock = s.snapshot?.environment
+    return clock && hasClock(clock) ? clock.hour < 6 || clock.hour >= 20 : null
+  })
+  return (
+    <div
+      ref={topTab}
+      data-area="bar"
+      data-side="top"
+      className={`map-tab pointer-events-auto left-1/2 z-20 flex max-w-[calc(100%-300px)] -translate-x-1/2 items-center gap-2.5 px-3 pb-2 whitespace-nowrap has-[[data-menu]]:z-30 ${onMove ? 'cursor-move touch-none' : ''}`}
+      onPointerDown={onMove}
+      onDoubleClick={onToggleFill}
+    >
+      <WorldMenu />
+      <Layers />
+      {status && (
+        <span className="flex min-w-0 items-center gap-2 pr-1.5 font-medium tabular-nums">
+          {night !== null && (night ? <Moon className="size-4 shrink-0 text-ink-dim" aria-hidden="true" /> : <Sun className="size-4 shrink-0 text-ink-dim" aria-hidden="true" />)}
+          <span className="truncate">{status}</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
+const SEGMENT = 'flex h-7.5 touch:h-10 min-w-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 font-medium transition-colors'
+const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
+
+const inArea = ({ minEast, maxEast, minNorth, maxNorth }: WorldBounds, east: number, north: number) => east >= minEast && east <= maxEast && north >= minNorth && north <= maxNorth
+
+/** How many players are in each of the map's areas, as one string: it hardly ever changes. */
+function areaCounts(snapshot: WorldSnapshot | null, areas: WorldBounds[], axes: Pick<Projection, 'east' | 'north'>): string {
+  return areas.map((area) => snapshot?.others.filter((o) => inArea(area, o.position[axes.east], o.position[axes.north])).length ?? 0).join()
+}
+
+/** Surface and caves; or the landmasses of one map that are far apart. */
+function Layers() {
+  const gameMap = useStore((s) => s.map)
+  const viewLayer = useStore(selectViewLayer)
+  const override = useStore((s) => s.viewLayerOverride)
+  const setViewLayer = useStore((s) => s.setViewLayer)
+  const areas = gameMap?.areas
+  const counts = useStore((s) => (s.map?.areas ? areaCounts(s.snapshot, s.map.areas, s.map.projection) : '')).split(',').map(Number)
+  const shownArea = useShownArea()
+  return (
+    <>
+      {gameMap?.layers.includes('caves') && (
+        <div className="flex min-w-0 shrink-0 rounded-field bg-well p-0.5" role="group" aria-label={t('Map layer')}>
+          {(['surface', 'caves'] as const).map((layer) => (
+            <button
+              key={layer}
+              type="button"
+              aria-pressed={viewLayer === layer}
+              title={override === layer ? t('Pinned to this layer — click again to auto-follow (L)') : t('Show the {{layer}} map (L)', { layer: t(LAYER_LABELS[layer]) })}
+              className={segment(viewLayer === layer)}
+              onClick={() => setViewLayer(override === layer ? null : layer)}
+            >
+              {t(LAYER_LABELS[layer])}
+              {override === layer && <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+      {!!areas?.length && (
+        <div className="flex min-w-0 rounded-field bg-well p-0.5" role="group" aria-label={t('Map areas')}>
+          {areas.map((area, i) => (
+            <button key={area.name} type="button" aria-pressed={shownArea === i} title={t(area.name)} className={segment(shownArea === i)} onClick={() => fitMapHandle.current?.(area)}>
+              <span className="truncate">{t(area.name)}</span>
+              {shownArea !== i && counts[i] > 0 && (
+                <span className="flex items-center gap-0.5 tabular-nums" aria-label={t('{{count}} players are there', { count: counts[i] })}>
+                  <Users className="size-3.5" aria-hidden="true" /> {counts[i]}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Which of the map's areas the middle of the view is in. */
+function useShownArea(): number {
+  const gameMap = useStore((s) => s.map)
+  const [shown, setShown] = useState(-1)
+  useEffect(() => {
+    const areas = gameMap?.areas
+    if (!gameMap || !areas?.length) return
+    const { projection } = gameMap
+    // They lie beside each other: the one with the nearest middle is the one that's shown.
+    const centers = areas.map((a) => ({ east: (a.minEast + a.maxEast) / 2, north: (a.minNorth + a.maxNorth) / 2 }))
+    let map = mapHandle.current
+    const look = () => {
+      if (!map) return
+      const { lng, lat } = map.getCenter()
+      const at = toWorld(projection, { lng, lat })
+      const far = centers.map((c) => Math.hypot(c.east - at[projection.east], c.north - at[projection.north]))
+      setShown(far.indexOf(Math.min(...far)))
+    }
+    const bind = (next: typeof map) => {
+      map?.off('moveend', look)
+      map = next
+      map?.on('moveend', look)
+      look()
+    }
+    bind(map)
+    const unsubscribe = subscribeMapHandle(bind)
+    return () => {
+      unsubscribe()
+      bind(null)
+    }
+  }, [gameMap])
+  return shown
+}
+
+// The corner --------------------------------------------------------------------------
+
+export function CornerTab({ settingsOpen, onSettings }: { settingsOpen: boolean; onSettings: () => void }) {
+  const game = useStore((s) => s.game)
+  const hotkey = useSettings((s) => mapHotkey(s.app, game))
+  return (
+    <div ref={topTab} data-area="bar" data-side="top-right" className="map-tab pointer-events-auto z-20 flex items-center gap-0.5 pb-2 pl-2 has-[[data-menu]]:z-30">
+      <MiniMapButton />
+      <IconButton label={t('Settings')} active={settingsOpen} onClick={onSettings}>
+        <Settings className="size-5" />
+      </IconButton>
+      {!IS_MAP_WINDOW && (
+        <button
+          type="button"
+          title={t('Close')}
+          aria-label={t('Close')}
+          className="flex h-8.5 touch:h-10 cursor-pointer items-center gap-1.5 rounded-control pr-1.5 pl-2 hover:bg-well"
+          onClick={() => void backend.closeOverlay()}
+        >
+          <X className="size-5" aria-hidden="true" />
+          {hotkey && <Kbd>{hotkeyLabel(hotkey)}</Kbd>}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The mini-map's settings that are changed while playing. The rest is in the settings. */
+function MiniMapButton() {
+  const hud = useSettings((s) => s.ui.hud)
+  const setHud = useSettings((s) => s.setHud)
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  return (
+    <Popover
+      open={open}
+      onClose={close}
+      label={t('Mini-map')}
+      className="top-full right-0 mt-2 grid w-[310px] gap-3 p-4!"
+      trigger={
+        <IconButton label={t('Mini-map')} active={open} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <PictureInPicture2 className="size-5" />
+        </IconButton>
+      }
+    >
+      <Toggle label={t('Show the mini-map while playing')} checked={hud.minimap} onChange={(minimap) => setHud({ minimap })} />
+      <Slider label={t('See-through')} value={1 - hud.opacity} min={0} max={0.7} step={0.02} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setHud({ opacity: 1 - v })} />
+      <Toggle label={t('Turn the mini-map with me')} checked={hud.rotateWithPlayer} onChange={(rotateWithPlayer) => setHud({ rotateWithPlayer })} />
+      {!IS_MAP_WINDOW && (
+        <Button
+          onClick={() => {
+            close()
+            useStore.getState().setEditingLayout(true)
+          }}
+        >
+          <Move className="size-4" aria-hidden="true" /> {t('Move things on the real screen')}
+        </Button>
+      )}
+    </Popover>
+  )
+}
+
+// How to look at the map --------------------------------------------------------------
+
+function zoom(steps: number) {
+  if (view3dHandle.current) return view3dHandle.current.zoom(steps)
+  const map = mapHandle.current
+  map?.easeTo({ zoom: steppedZoom(map.getZoom(), steps, map.getMinZoom(), map.getMaxZoom()), duration: 150 })
+}
+
+/** Turning 3D on and off. Without its data, that's offered as a download first (see `Download3D`). */
+function use3DSwitch() {
+  const gameMap = useStore((s) => s.map)
+  const gameId = useStore((s) => s.game?.id)
+  const layer = useStore(selectViewLayer)
+  const data = useMap3D()
+  const download = use3DDownload()
+  const on = useSettings((s) => s.ui.map3d) && data !== null
+  const setUi = useSettings((s) => s.setUi)
+  const setOffer = useView3D((s) => s.setOffer)
+  const withCaves = data ? data.meshes.length > 0 : !!gameMap?.layerTiles?.caves
+  const hasLayer = layer === 'caves' ? withCaves : layer === 'surface' && (!data || !!data.terrain)
+  const offered = hasLayer && (data !== null || download.state === 'available' || download.state === 'downloading')
+  const pick = useCallback(
+    (next: boolean) => {
+      if (next && !data && gameId) {
+        if (download.state === 'downloading') setUi({ map3d: true })
+        return setOffer(gameId)
+      }
+      setOffer(null)
+      setUi({ map3d: next })
+    },
+    [data, download.state, gameId, setOffer, setUi],
+  )
+  useEffect(() => {
+    if (!offered) return
+    const toggle = (e: Event) => {
+      e.preventDefault()
+      pick(!on)
+    }
+    window.addEventListener('gm:toggle-3d', toggle)
+    return () => window.removeEventListener('gm:toggle-3d', toggle)
+  }, [offered, on, pick])
+  return { offered, on, pick, withCaves }
+}
+
+export function ViewTab() {
+  const follow = useStore((s) => s.followPlayer)
+  const hasLocation = useStore((s) => !!s.snapshot?.local)
+  const mode = use3DMode()
+  const view3d = use3DSwitch()
+  // The first click centres the map on the player, the next one keeps it there.
+  const center = () => {
+    const { setFollowPlayer } = useStore.getState()
+    if (follow) return setFollowPlayer(false)
+    if (playerIsCentered()) setFollowPlayer(true)
+    else centerOnPlayer()
+  }
+  return (
+    <div ref={rightTab} data-area="tools" data-side="bottom-right" className="map-tab pointer-events-auto z-20 grid justify-items-center gap-0.5 pt-2 pl-2" role="group" aria-label={t('Map view')}>
+      {mode === 'surface' && <Dial />}
+      <IconButton label={follow ? t('Stop following me (F)') : t('Center on me (C). Click again to follow me (F)')} active={follow} disabled={!hasLocation} onClick={center}>
+        {follow ? <Crosshair className="size-5" /> : <LocateFixed className="size-5" />}
+      </IconButton>
+      {view3d.offered && (
+        <IconButton
+          label={view3d.on ? t('The flat map (3)') : view3d.withCaves ? t('Tilt the terrain; see caves and bunkers as 3D models (3)') : t('Tilt and rotate the terrain (3)')}
+          active={view3d.on}
+          onClick={() => view3d.pick(!view3d.on)}
+        >
+          <b className="text-body font-bold tracking-tight">3D</b>
+        </IconButton>
+      )}
+      {/* A controller zooms with its triggers. */}
+      <span className="contents controller:hidden">
+        <IconButton label={t('Zoom in (+)')} onClick={() => zoom(1)}>
+          <Plus className="size-5" />
+        </IconButton>
+        <IconButton label={t('Zoom out (-)')} onClick={() => zoom(-1)}>
+          <Minus className="size-5" />
+        </IconButton>
+      </span>
+      {mode !== 'caves' && (
+        <IconButton label={t('Fit whole map (0)')} onClick={() => fitMapHandle.current?.()}>
+          <Maximize2 className="size-4.5" />
+        </IconButton>
+      )}
+    </div>
+  )
+}
+
+function playerIsCentered(): boolean {
+  const map = mapHandle.current
+  const local = useStore.getState().snapshot?.local
+  const gameMap = useStore.getState().map
+  if (!map || !local || !gameMap || view3dHandle.current) return false
+  const { clientWidth, clientHeight } = map.getContainer()
+  const at = map.project(toLngLat(gameMap.projection, local.position))
+  return Math.hypot(at.x - clientWidth / 2, at.y - clientHeight / 2) < 30
+}
+
+/** The compass of the tilted map: shows north, and turns it back up. */
+function Dial() {
+  const [bearing, setBearing] = useState(0)
+  useEffect(() => {
+    const map = mapHandle.current
+    if (!map) return
+    const look = () => setBearing(Math.round(map.getBearing()))
+    look()
+    map.on('rotate', look)
+    return () => void map.off('rotate', look)
+  }, [])
+  return (
+    <button
+      type="button"
+      title={t('North up, at the starting tilt')}
+      aria-label={t('Reset view')}
+      className="mb-1 grid size-11 cursor-pointer place-items-center rounded-full inset-ring-[1.5px] inset-ring-line-strong hover:bg-well"
+      onClick={() => mapHandle.current?.easeTo({ bearing: 0, pitch: START_PITCH, duration: 400 })}
+    >
+      <span className="grid justify-items-center gap-0.5" style={{ rotate: `${-bearing}deg` } as CSSProperties}>
+        <b className="text-small leading-none font-bold">{t('N')}</b>
+        <i className="h-0 w-0 border-x-[5px] border-b-[12px] border-x-transparent border-b-route" />
+      </span>
+    </button>
+  )
+}
+
+// The legend's handle -----------------------------------------------------------------
+
+export function LegendHandle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const label = open ? t('Hide the list ([)') : t('Show the list ([)')
+  const Icon = open ? ChevronLeft : ChevronRight
+  return (
+    <button
+      type="button"
+      ref={leftTab}
+      data-area="tools"
+      title={label}
+      aria-label={label}
+      aria-expanded={open}
+      className="pointer-events-auto absolute top-1/2 left-0 z-20 grid h-13 w-5.5 -translate-y-1/2 cursor-pointer place-items-center rounded-r-field bg-panel text-ink-dim hover:text-ink touch:h-16 touch:w-8"
+      onClick={onToggle}
+    >
+      <Icon className="size-4.5" aria-hidden="true" />
+    </button>
+  )
+}

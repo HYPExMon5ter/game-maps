@@ -83,17 +83,17 @@ export function BiomeTools() {
 
   return (
     <div className="mt-3 px-2">
-      <div className="pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+      <div className="pb-1 text-small font-semibold uppercase tracking-wider text-ink-dim">
         {t('Nearest biome')}{under !== null && names.get(under) && <span className="ml-1 normal-case tracking-normal text-ink-dim">· {t('{{biome}} under the cursor', { biome: t(names.get(under) ?? '') })}</span>}
       </div>
       <div className="flex flex-wrap gap-1">
         {game.biomes.map((b) => (
-          <button key={b.id} className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-panel-raised px-1.5 py-0.5 touch:px-2.5 touch:py-2 text-[11.5px] transition-colors hover:bg-white/10" onClick={() => find(b.id, b.name)}>
-            <Compass className="size-3 text-ink-faint" /> {t(b.name)}
+          <button key={b.id} className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-well px-1.5 py-0.5 touch:px-2.5 touch:py-2 text-small transition-colors hover:bg-well" onClick={() => find(b.id, b.name)}>
+            <Compass className="size-3 text-ink-dim" /> {t(b.name)}
           </button>
         ))}
       </div>
-      {missing && <p className="mt-1 text-[11.5px] text-ink-faint">{hiding ? t("No {{biome}} found in what you've explored.", { biome: t(missing) }) : t('No {{biome}} found.', { biome: t(missing) })}</p>}
+      {missing && <p className="mt-1 text-small text-ink-dim">{hiding ? t("No {{biome}} found in what you've explored.", { biome: t(missing) }) : t('No {{biome}} found.', { biome: t(missing) })}</p>}
     </div>
   )
 }

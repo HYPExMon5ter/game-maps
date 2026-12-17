@@ -1,8 +1,7 @@
 // What changes about one person while they're shown, without a render per snapshot.
 
 import { formatDistance } from '../../lib/compass'
-import { findMover } from '../../lib/movers'
-import { isThere, useParty, type Place } from '../../lib/party/party'
+import { isThere, positionIn, useParty, type Place } from '../../lib/party/party'
 import type { Person } from '../../lib/party/people'
 import { personStatus } from '../../lib/party/status'
 import { useSettings } from '../../settings/store'
@@ -12,7 +11,7 @@ import { useStore } from '../../state/store'
 export function useDistanceTo(id: string): string | null {
   const units = useSettings((s) => s.ui.units)
   return useStore((s) => {
-    const at = findMover(s.snapshot, id)?.position
+    const at = positionIn(s.snapshot, id)
     const here = s.snapshot?.local?.position
     return at && here ? formatDistance(Math.hypot(at.x - here.x, at.y - here.y, at.z - here.z) / (s.game?.unitsPerMeter ?? 1), units) : null
   })

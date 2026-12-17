@@ -1,11 +1,11 @@
-// A companion's condition and, when they take orders, the menu to give them: the same
+// A companion's stats and, when they take orders, the menu to give them: the same
 // orders as in the game, from the map.
 
 import { errorText, t } from '../i18n'
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { backend } from '../lib/backend'
-import { companionState, companionStatus, isBadStat, orderMenu } from '../lib/companions'
+import { companionStatus, isBadStat, orderMenu } from '../lib/companions'
 import type { CompanionOrderOption, CompanionStat } from '../lib/protocol'
 import { useStore } from '../state/store'
 import { Button } from './controls'
@@ -15,11 +15,11 @@ function StatBar({ stat }: { stat: CompanionStat }) {
   const warn = isBadStat(stat.name) ? share > 0.5 : share < 0.25
   return (
     <div>
-      <div className="mb-0.5 flex justify-between text-[11px] text-ink-faint">
+      <div className="mb-0.5 flex justify-between text-small text-ink-dim">
         <span>{t(stat.name)}</span>
         <span className="tabular-nums text-ink-dim">{Math.round(stat.value)}</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-black/40" role="presentation">
+      <div className="h-1.5 overflow-hidden rounded-full bg-well" role="presentation">
         <div className={`h-full rounded-full ${warn ? 'bg-danger' : 'bg-accent'}`} style={{ width: `${Math.round(share * 100)}%` }} />
       </div>
     </div>
@@ -30,7 +30,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const [open, setOpen] = useState(false)
   return (
     <div>
-      <button className="flex w-full items-center justify-between py-1 touch:py-2.5 text-[12px] text-ink-dim hover:text-ink" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="flex w-full items-center justify-between py-1 touch:py-2.5 text-small text-ink-dim hover:text-ink" aria-expanded={open} onClick={() => setOpen(!open)}>
         {title}
         <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -73,7 +73,6 @@ export function CompanionPanel({ name }: { name: string }) {
 
   return (
     <div className="mt-3 border-t border-line pt-3">
-      <p className="mb-2 text-[12px] text-ink-dim">{companionState(status)}</p>
       {status.stats.length > 0 && (
         <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
           {status.stats.map((stat) => (

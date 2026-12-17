@@ -287,18 +287,23 @@ export function findPin(id: string): Pin | undefined {
   return pinById(selectAllPins(useStore.getState()), id)
 }
 
+/**
+ * A point of the flat map in the world. The map has no heights: it's the pack's ground where
+ * it has one, else the player's, so distances aren't measured from far under the ground.
+ * Teleports still treat it as unknown (`snapToGround`).
+ */
+export function worldAt(ll: LngLat): Vec3 {
+  const { game, snapshot } = useStore.getState()
+  const p = projection()
+  const pos = toWorld(p, ll, 0)
+  const local = snapshot?.local?.position
+  pos[p.up] = (game ? packGroundAt(game.id, pos[p.east], pos[p.north]) : null) ?? (local ? local[p.up] : 0)
+  return pos
+}
+
 /** A new custom pin at a map point, or at an exact spot when the view knows its height. */
 export function newCustomPinAt(ll: LngLat, world?: Vec3): Pin {
-  const s = useStore.getState()
-  const p = projection()
-  const pos = world ?? toWorld(p, ll, 0)
-  if (!world) {
-    // No height from the map: the pack's ground where it has one, else the player's, so the
-    // compass and arrival don't measure from far under the ground. Teleports still treat
-    // it as unknown (`snapToGround`).
-    const local = s.snapshot?.local?.position
-    pos[p.up] = (s.game ? packGroundAt(s.game.id, pos[p.east], pos[p.north]) : null) ?? (local ? local[p.up] : 0)
-  }
+  const pos = world ?? worldAt(ll)
   return {
     id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     category: 'custom',
