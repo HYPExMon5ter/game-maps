@@ -13,7 +13,7 @@ import { pinName } from '../i18n/pins'
 import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../lib/markers'
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
-import { mapBounds, mapCenter, toLngLat, zoomToFit, type LngLat, type Projection, type WorldBounds } from '../lib/projection'
+import { mapBounds, mapCenter, toLngLat, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
@@ -56,18 +56,6 @@ import { controllerInUse } from '../lib/controller'
 import { isTouch } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { useGameSetting, useSettings } from '../settings/store'
-
-/** A right click in the 3D view of the caves, which finds out itself what's there. */
-export interface MapContextMenuEvent {
-  lngLat: LngLat
-  x: number
-  y: number
-  /** The pin clicked on, if any. */
-  pinId?: string
-  liveId?: string
-  /** The exact spot, height included, when the view knows it (the 3D view). */
-  world?: Vec3
-}
 
 interface Props {
   variant: 'full' | 'mini'

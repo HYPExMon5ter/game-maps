@@ -48,7 +48,11 @@ export function targetAt(map: MlMap, point: Point): MapTarget | null {
  */
 export function chooseAt(map: MlMap, point: Point, always: boolean) {
   const target = targetAt(map, point)
-  if (!target) return
+  if (target) chooseTarget(target, always)
+}
+
+/** `chooseAt` for what's already known to be there, as in the 3D view of the caves. */
+export function chooseTarget(target: MapTarget, always: boolean) {
   const { placing } = useMapUi.getState()
   if (placing) {
     stopPlacing()

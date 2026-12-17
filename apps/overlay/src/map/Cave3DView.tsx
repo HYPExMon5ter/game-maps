@@ -25,7 +25,7 @@ import { badgeKey, getBadgeImage } from './badges'
 import { flyHandle, mapHandle, view3dHandle, type View3DHandle } from './handle'
 import { FlyControls, lookWithMouse } from './fly'
 import type { Insets } from '../lib/layout'
-import type { MapContextMenuEvent } from './MapView'
+import { chooseTarget } from './hit'
 import { ModelsRenderer } from './models3d'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
@@ -53,7 +53,7 @@ function cavePins(game: GameDefinition, data: Map3D, pins: ReturnType<typeof sho
   return pins.filter(({ pin }) => below(pin) && areas.some((a) => areaContains(a, pin.position, PIN_MARGIN)))
 }
 
-export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; fitPadding: Insets; onContextMenu?: (e: MapContextMenuEvent) => void }) {
+export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Insets }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const tipRef = useRef<HTMLDivElement>(null)
   const [cave, setCave] = useState<Cave3D | null>(null)
@@ -65,12 +65,8 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
   const pinSize = useSettings((s) => s.ui.pinSize)
   const focusSize = useSettings((s) => s.ui.focusSize)
   const declutter = useSettings((s) => s.ui.declutter)
-  const menuRef = useRef(onContextMenu)
   /** Ends flying, as the camera is put somewhere. */
   const placed = useRef<(() => void) | null>(null)
-  useEffect(() => {
-    menuRef.current = onContextMenu
-  }, [onContextMenu])
 
   // Nothing is made until the map is looked at: walking into a cave with the map closed
   // would otherwise load every model and hold a graphics context beside the game's.
@@ -385,12 +381,14 @@ export function Cave3DView({ data, fitPadding, onContextMenu }: { data: Map3D; f
       menu = null
       if (!moved) openMenuAt(e.offsetX, e.offsetY)
     }
+    /** As a right click on the map: the card of what's there, or where people were being sent. */
     const openMenuAt = (x: number, y: number) => {
       const hit = markerAt(x, y) ?? cave.pick(x, y, false)
       if (!hit) return
-      const lngLat = toLngLat(gameMap.projection, hit.position)
-      if (hit.kind === 'pin') menuRef.current?.({ lngLat, x, y, pinId: hit.id })
-      else if (hit.kind === 'ground') menuRef.current?.({ lngLat, x, y, world: hit.position })
+      if (hit.kind === 'pin' && hit.id) return chooseTarget({ kind: 'pin', id: hit.id }, true)
+      if (hit.kind === 'player' && hit.id) return chooseTarget({ kind: 'live', id: hit.id }, true)
+      const spot = { lngLat: toLngLat(gameMap.projection, hit.position), position: hit.position, layer: 'caves' as const, exact: true }
+      chooseTarget({ kind: 'spot', spot }, true)
     }
     // Actions elsewhere (center on me, a pin picked in a list, zoom keys, the controller)
     // move this view.
