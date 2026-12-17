@@ -17,25 +17,28 @@ function subscribeFocus(changed: () => void) {
   }
 }
 
-/** The Xbox names, which Steam and most games show for any controller. Steam Decks have them too. */
+/**
+ * The Xbox names, which Steam and most games show for any controller. Steam Decks have them too.
+ * The face buttons keep their own colours; the rest are in the theme's, to read on any paper.
+ */
 const KEYS: Record<ControllerKey, { text: string; className: string }> = {
-  a: { text: 'A', className: 'bg-[#3f9b4b] rounded-full' },
-  b: { text: 'B', className: 'bg-[#c43c3c] rounded-full' },
-  x: { text: 'X', className: 'bg-[#2f74c8] rounded-full' },
-  y: { text: 'Y', className: 'bg-[#b98a1d] rounded-full' },
-  lb: { text: 'LB', className: 'bg-raised rounded-md' },
-  rb: { text: 'RB', className: 'bg-raised rounded-md' },
-  start: { text: '☰', className: 'bg-raised rounded-full' },
-  view: { text: '⧉', className: 'bg-raised rounded-full' },
-  left: { text: 'L', className: 'rounded-full border-2 border-white/60' },
-  right: { text: 'R', className: 'rounded-full border-2 border-white/60' },
-  triggers: { text: 'LT RT', className: 'bg-raised rounded-md' },
-  dpad: { text: '✚', className: 'bg-raised rounded-md' },
+  a: { text: 'A', className: 'bg-[#3f9b4b] rounded-full text-white' },
+  b: { text: 'B', className: 'bg-[#c43c3c] rounded-full text-white' },
+  x: { text: 'X', className: 'bg-[#2f74c8] rounded-full text-white' },
+  y: { text: 'Y', className: 'bg-[#b98a1d] rounded-full text-white' },
+  lb: { text: 'LB', className: 'bg-raised rounded-md text-ink' },
+  rb: { text: 'RB', className: 'bg-raised rounded-md text-ink' },
+  start: { text: '☰', className: 'bg-raised rounded-full text-ink' },
+  view: { text: '⧉', className: 'bg-raised rounded-full text-ink' },
+  left: { text: 'L', className: 'rounded-full border-2 border-ink/60 text-ink' },
+  right: { text: 'R', className: 'rounded-full border-2 border-ink/60 text-ink' },
+  triggers: { text: 'LT RT', className: 'bg-raised rounded-md text-ink' },
+  dpad: { text: '✚', className: 'bg-raised rounded-md text-ink' },
 }
 
 function ControllerKeyCap({ of }: { of: ControllerKey }) {
   const { text, className } = KEYS[of]
-  return <kbd className={`grid h-5 min-w-5 place-items-center px-1 font-sans text-small font-bold leading-none whitespace-nowrap text-white ${className}`}>{text}</kbd>
+  return <kbd className={`grid h-5 min-w-5 place-items-center px-1 font-sans text-small font-bold leading-none whitespace-nowrap ${className}`}>{text}</kbd>
 }
 
 function Hint({ of, children }: { of: ControllerKey | ControllerKey[]; children: ReactNode }) {

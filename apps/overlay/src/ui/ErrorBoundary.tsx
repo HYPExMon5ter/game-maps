@@ -61,11 +61,11 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
               {t('Try again')}
             </button>
             {!window.location.pathname.includes('launcher') && (
-              <button className="rounded-lg bg-panel-raised px-3 py-1.5 font-semibold" onClick={() => void backend.closeOverlay().catch(() => {})}>
+              <button className="rounded-lg bg-well px-3 py-1.5 font-semibold" onClick={() => void backend.closeOverlay().catch(() => {})}>
                 {t('Close map')}
               </button>
             )}
-            <button className="rounded-lg bg-panel-raised px-3 py-1.5 font-semibold" onClick={() => void saveProblemReport().catch((e: unknown) => logUiError(`could not save a report: ${String(e)}`))}>
+            <button className="rounded-lg bg-well px-3 py-1.5 font-semibold" onClick={() => void saveProblemReport().catch((e: unknown) => logUiError(`could not save a report: ${String(e)}`))}>
               {t('Save a problem report')}
             </button>
           </div>

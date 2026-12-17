@@ -46,18 +46,15 @@
 
   /* The paper everything is on. */
   --color-panel: #18211e;
-  --color-panel-solid: var(--color-panel);
   /* Sunk into it: buttons, tracks, a row under the mouse. `well-strong` is one step further. */
   --color-well: #0f1614;
   --color-well-strong: #26322d;
-  --color-panel-raised: var(--color-well);
   /* On top of it: the chosen part of a row, a key. */
   --color-raised: #25312c;
   --color-line: rgb(238 243 236 / 0.13);
   --color-line-strong: rgb(238 243 236 / 0.36);
   --color-ink: #eef3ec;
   --color-ink-dim: #a9b8af;
-  --color-ink-faint: var(--color-ink-dim);
   /* The main action, and what's switched on. */
   --color-accent: #eef3ec;
   --color-accent-strong: #d3ddd4;

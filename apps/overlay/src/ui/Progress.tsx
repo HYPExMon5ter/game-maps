@@ -88,7 +88,7 @@ function Checklist({ title, entries, pins, found, onOpen }: { title: string; ent
           {rows.map((row) => (
             <li key={row.name}>
               <button
-                className="flex w-full items-center gap-2 rounded-lg px-1 py-1 touch:py-2 text-left text-small hover:bg-black/20 disabled:hover:bg-transparent"
+                className="flex w-full items-center gap-2 rounded-lg px-1 py-1 touch:py-2 text-left text-small hover:bg-well disabled:hover:bg-transparent"
                 disabled={row.pins.length === 0}
                 title={row.pins.length ? t('Show on the map') : t('This map doesn\'t have it')}
                 onClick={() => onOpen(row.pins.find((p) => !foundSet(found).has(p.id)) ?? row.pins[0])}

@@ -31,7 +31,7 @@ export function LongPress() {
       className="glass pointer-events-none fixed z-60 max-w-[280px] rounded-lg px-2.5 py-1.5 text-[13px] leading-snug"
       style={{
         zoom: uiScale,
-        background: 'var(--color-panel-solid)',
+        background: 'var(--color-panel)',
         ...(tip.x < width / 2 ? { left: Math.max(8, tip.x - FINGER) / uiScale } : { right: Math.max(8, width - tip.x - FINGER) / uiScale }),
         ...(tip.y > height / 4 ? { bottom: (height - tip.y + FINGER) / uiScale } : { top: (tip.y + FINGER) / uiScale }),
       }}
