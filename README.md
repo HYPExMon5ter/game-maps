@@ -206,8 +206,9 @@ the app and your maps up to date. To run it from source instead, see
 
 You need SteamOS 3.6, Ubuntu 24.04 or another system at least as new (glibc 2.39), and the
 game has to run through Proton. Valheim and Stranded Deep also have Linux versions, which
-Game Maps can't connect to: in Steam, open the game's **Properties → Compatibility** and
-choose a Proton version.
+Game Maps can't connect to. Here's
+[how to switch](docs/linux.md#switching-valheim-or-stranded-deep-to-proton) and keep your
+saves.
 
 1. Download **`Game.Maps_x.y.z_amd64.AppImage`** from the
    [latest release](https://github.com/HYPExMon5ter/game-maps/releases/latest). On a Steam
@@ -220,11 +221,12 @@ choose a Proton version.
 
 **In Desktop mode** and on other desktops, use it as described below.
 
-**In Game mode**, let Steam start it together with the game. Open the game's **Properties**
-and set its launch options to this, with the folder you chose:
+**In Game mode**, let Steam start it together with the game. In the Game Maps window, open the
+game's entry and copy the line under **Game mode**. Then paste it into the launch options in
+the game's **Properties** in Steam:
 
 ```
-"/home/deck/Applications/GameMaps.AppImage" --with-game %command%
+~/.local/share/com.gamemaps.overlay/with-game & %command%
 ```
 
 To open the map, hold both sticks in for a moment. See [Controller](#controller) for the

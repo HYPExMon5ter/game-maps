@@ -250,6 +250,12 @@ program place a window over another one's, and Wine's windows are in XWayland to
   stays above a fullscreen game. While the map is open, the app also says that its window is
   the active one (`_NET_ACTIVE_WINDOW`), and takes that back afterwards: Wine goes by it, and
   keeps the mouse for a fullscreen game that it thinks is in front.
+- **Where a desktop gives such a window no keyboard**, the open map is one the window manager
+  does look after (`Kind` in `window.rs`): on Sway a dialog of the game's window, which leaves
+  the game fullscreen, and on KWin a fullscreen window when the game itself is on Wayland.
+- **A game on Wayland** (Proton can be told to) is out of sight for X. On KDE Plasma 6 a
+  small script in KWin says over D-Bus which process's window is in front and where it is
+  (`kwin.rs`, `kwin.js`). It sends no titles, and goes when the app quits.
 - **In Steam's Game mode** gamescope puts everything on screen. Properties on a window make it
   an overlay: `GAMESCOPE_EXTERNAL_OVERLAY` for the mini-map, which only shows, and
   `STEAM_OVERLAY` with `STEAM_INPUT_FOCUS` for the open map, which also gets the input. They
@@ -258,6 +264,8 @@ program place a window over another one's, and Wine's windows are in XWayland to
   there when it starts. The overlay always covers the whole screen, as gamescope puts anything
   smaller in the middle. The open map carries the game's Steam number (`STEAM_GAME`), because
   Steam picks the controller layout by the app that has the input.
+- **In a gamescope without Steam** there's one display for everything, and windows instead of
+  apps, so the app goes by those and gives the game the keyboard back itself.
 - **On a television or a handheld** things need another size than on a desk, and the
   resolution doesn't say which it is. In Game mode the app asks the kernel whether the
   device's own screen is on (`screen_kind`), as it starts, when its window changes size and
@@ -265,6 +273,25 @@ program place a window over another one's, and Wine's windows are in XWayland to
 - **Who's in front** comes from the X server's focus, and in Game mode from what gamescope
   says on its root window. When one of Steam's menus wants the input, the map closes, because
   gamescope gives it to either of the two.
+
+### Starting with the game on Linux
+
+In Game mode the app has to come from the game's launch options. At each start it writes a
+shell script, `with-game`, with where the AppImage is now (`startup.rs`). The launch option
+runs the script and not the app, so the game starts whatever has become of the app, and in
+the environment Steam gave it: an AppImage changes that for what it starts. The app gets the
+game's process id (`--until-exit`) and quits with it.
+
+On Linux each page has a process of its own, with about 180 MB of memory. So the launcher's
+window is made when it's shown and goes when it's closed (`KEEPS_LAUNCHER`).
+
+### Why the Linux versions of games aren't supported
+
+Valheim and Stranded Deep have one. The agent is Windows code: its hooks, its pipe, how it
+keeps input from the game and how it gets in would all have to be written a second time, for
+a Unity that's built differently there, and tested in those games. Two of seven games have a
+Linux version, and both also have a Windows version that runs in Proton. The launcher helps
+switch instead.
 
 What has been tested and what hasn't is in [Linux and Steam Deck](linux.md).
 
