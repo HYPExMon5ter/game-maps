@@ -5,16 +5,9 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
-use unreal_runtime::{Args, FName, Function, Obj, Property, TArray, Unreal};
+use unreal_runtime::{Args, Function, Obj, Property, TArray, TableRow as Row, Unreal};
 
 use crate::unreal::UeCx;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(C)]
-struct Row {
-    table: Obj,
-    name: FName,
-}
 
 /// The game supplies both the row and the network data. Never construct these
 /// from text or derive the network representation ourselves.
@@ -233,7 +226,7 @@ mod tests {
     use super::*;
 
     fn sample(table: Obj) -> NetRow {
-        NetRow { row: Row { table, name: FName::default() }, network: [std::mem::MaybeUninit::uninit(); 24] }
+        NetRow { row: Row { table, ..Default::default() }, network: [std::mem::MaybeUninit::uninit(); 24] }
     }
 
     #[test]

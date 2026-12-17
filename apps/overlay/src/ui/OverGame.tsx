@@ -2,7 +2,7 @@
 // and the danger alert. Like the waypoint, they need the game camera and a HUD window that
 // covers the game's screen, which it only does while one of them has something to show.
 //
-// They move with the camera, so each snapshot goes straight to the page (see `state/live`);
+// They move with the camera, so each frame goes straight to the page (see `state/live`);
 // React only hears about who and what there is to mark.
 
 import { Heart, PawPrint, TriangleAlert } from 'lucide-react'

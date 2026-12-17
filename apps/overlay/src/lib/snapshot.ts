@@ -65,6 +65,7 @@ export function applyUpdate(snapshot: WorldSnapshot, update: SnapshotUpdate): Wo
     dropped_bag: undefined,
     dying: false,
     indoors: false,
+    moves: undefined,
     ...update,
     companions: sameCompanions(snapshot.companions, update.companions) ? snapshot.companions : update.companions,
     environment: sameEnvironment(snapshot.environment, update.environment) ? snapshot.environment : update.environment,

@@ -131,24 +131,31 @@ export interface WorldSnapshot {
   progress?: string[]
   /** Places the game counts as discovered. */
   visited?: Vec3[]
-  /** The colours the game uses for its own menus, when it says. */
+  /** The colors of the game's own interface, for games that expose them. */
   palette?: Palette
+  /** The last update's (see `SnapshotUpdate.moves`): `creatures` are where its list had them. */
+  moves?: CreatureMove[]
 }
 
-/** Colours as "#rrggbb". */
+/** Colors of a game's interface, each as "#rrggbb". */
 export interface Palette {
-  /** What its menus mark things with. */
+  /** What the game highlights with. */
   accent: string
-  /** The background of its menus. */
+  /** What its panels are filled with. */
   surface?: string
-  /** The text on it. */
+  /** Text on them. */
   ink?: string
 }
 
+/** Where a creature is now. */
+export interface CreatureMove {
+  id: string
+  position: Vec3
+}
+
 /**
- * What changed since the last snapshot. `markers`, `creatures`, `progress`, `visited` and
- * `palette` only come when they changed; the rest is in every update, left out when there's
- * none.
+ * What changed since the last snapshot. `markers`, `creatures`, `progress` and `visited`
+ * only come when they changed; the rest is in every update, left out when there's none.
  */
 export interface SnapshotUpdate {
   frame: number
@@ -164,6 +171,9 @@ export interface SnapshotUpdate {
   progress?: string[]
   visited?: Vec3[]
   palette?: Palette
+  /** Creatures near the player that moved since they were last sent, in between two of the
+   * `creatures` lists, which only come once something has moved about a meter. */
+  moves?: CreatureMove[]
 }
 
 export interface CompanionStat {
@@ -296,6 +306,8 @@ export interface PinConfig {
   margin: number
   /** Cover the game's whole screen (click-through) to draw waypoints over it. */
   fullscreen: boolean
+  /** Something is drawn over the game that moves with its camera: sampled at its frame rate. */
+  over_game: boolean
 }
 
 /** What the player's controller is doing. Sticks and triggers are exactly 0 at rest. */

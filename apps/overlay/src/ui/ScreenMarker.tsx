@@ -1,12 +1,12 @@
 // A marker over the game at a place in its world: a drop with its tip there and a label over
 // it, or at the screen's edge and pointing the way while the place is off screen. Moves with
-// the camera, so it's placed straight on the page with each snapshot (see `state/live`): by
+// the camera, so it's placed straight on the page with each frame (see `state/live`): by
 // transforms only, so the page is never laid out or painted again for it. Its looks are in
 // `MarkerLook` and `markerTones`.
 
 import { useRef, type CSSProperties, type ReactNode } from 'react'
 import type { ScreenPoint } from '../lib/waypoint'
-import { setText, useDrawn } from '../state/live'
+import { setText, useGliding } from '../state/live'
 import type { useStore } from '../state/store'
 import { Drop } from './MarkerLook'
 import { labelPlace, TONES, type Tone } from './markerTones'
@@ -51,12 +51,12 @@ export function ScreenMarker({
   const root = useRef<HTMLDivElement>(null)
   const drop = useRef<HTMLDivElement>(null)
   const distanceRef = useRef<HTMLSpanElement>(null)
-  useDrawn((s) => {
+  useGliding((s) => {
     const el = root.current
-    if (!el || !drop.current) return
+    if (!el || !drop.current) return false
     const at = place(s)
     el.style.display = at ? '' : 'none'
-    if (!at) return
+    if (!at) return false
     const { x, y, onScreen, angle } = at.screen
     el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${at.scale ?? 1})`
     el.style.opacity = String(at.opacity ?? 1)
@@ -64,6 +64,7 @@ export function ScreenMarker({
     el.dataset.side = labelPlace(at.screen)
     drop.current.style.transform = `rotate(${onScreen ? 180 : angle}deg)`
     setText(distanceRef.current, at.distance)
+    return true
   })
   const { label, distance } = TONES[tone]
   return (

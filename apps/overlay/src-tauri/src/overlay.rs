@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::analytics;
-use crate::link::{AgentLink, HIDDEN_SNAPSHOT_HZ, SNAPSHOT_HZ};
+use crate::link::{AgentLink, HIDDEN_SNAPSHOT_HZ, OVER_GAME_SNAPSHOT_HZ, SNAPSHOT_HZ};
 use crate::lock;
 use crate::map_window;
 use crate::platform::{self, GameWindow, Rect};
@@ -44,11 +44,14 @@ pub struct PinConfig {
     /// over the game; the HUD then places itself.
     #[serde(default)]
     pub fullscreen: bool,
+    /// Something is drawn over the game right now, and moves with its camera.
+    #[serde(default)]
+    pub over_game: bool,
 }
 
 impl Default for PinConfig {
     fn default() -> Self {
-        Self { enabled: false, anchor_x: 1.0, anchor_y: 0.0, width: 320, height: 320, margin: 24, fullscreen: false }
+        Self { enabled: false, anchor_x: 1.0, anchor_y: 0.0, width: 320, height: 320, margin: 24, fullscreen: false, over_game: false }
     }
 }
 
@@ -362,7 +365,9 @@ fn apply_with(app: &AppHandle, next: OverlayMode, return_focus: bool) {
 /// How often the agent should sample the game: it does that on the game's main thread, so
 /// only at full rate while something on screen shows it.
 pub fn stream_rate(app: &AppHandle) -> u32 {
-    if is_shown(app) || map_window::is_shown() {
+    if is_shown(app) && mode(app) == OverlayMode::Pinned && lock(&state(app).pin).over_game {
+        OVER_GAME_SNAPSHOT_HZ
+    } else if is_shown(app) || map_window::is_shown() {
         SNAPSHOT_HZ
     } else {
         HIDDEN_SNAPSHOT_HZ
@@ -423,7 +428,10 @@ pub fn zoom(app: &AppHandle, steps: i32) {
 }
 
 pub fn set_pin_config(app: &AppHandle, config: PinConfig) {
-    *lock(&state(app).pin) = config;
+    let previous = std::mem::replace(&mut *lock(&state(app).pin), config);
+    if previous == (PinConfig { over_game: previous.over_game, ..config }) {
+        return update_stream_rate(app);
+    }
     match (mode(app), config.enabled) {
         (OverlayMode::Pinned, true) => apply_with(app, OverlayMode::Pinned, false),
         (OverlayMode::Pinned, false) => apply_with(app, OverlayMode::Hidden, false),
@@ -624,7 +632,7 @@ mod tests {
 
     #[test]
     fn the_hud_is_placed_inside_what_the_game_draws_on() {
-        let pin = PinConfig { enabled: true, anchor_x: 1.0, anchor_y: 0.0, width: 320, height: 320, margin: 24, fullscreen: false };
+        let pin = PinConfig { enabled: true, anchor_x: 1.0, anchor_y: 0.0, width: 320, height: 320, margin: 24, ..Default::default() };
         // A fullscreen game, and a windowed one elsewhere on the screen.
         assert_eq!(hud_rect(&pin, (0, 0, 3440, 1440), 1.0), (3440 - 24 - 320, 24, 320, 320));
         assert_eq!(hud_rect(&pin, (500, 300, 1280, 720), 1.0), (500 + 1280 - 24 - 320, 324, 320, 320));
@@ -633,7 +641,7 @@ mod tests {
 
     #[test]
     fn the_hud_keeps_its_size_in_a_small_game_window() {
-        let pin = PinConfig { enabled: true, anchor_x: 1.0, anchor_y: 1.0, width: 800, height: 320, margin: 24, fullscreen: false };
+        let pin = PinConfig { enabled: true, anchor_x: 1.0, anchor_y: 1.0, width: 800, height: 320, margin: 24, ..Default::default() };
         // Wider than the window: from its left edge. Too tall for both margins: one shrinks.
         assert_eq!(hud_rect(&pin, (100, 100, 640, 330), 1.0), (100, 110, 800, 320));
     }

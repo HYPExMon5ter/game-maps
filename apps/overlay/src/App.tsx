@@ -451,8 +451,9 @@ function useHudSync() {
       height,
       margin: HUD_MARGIN,
       fullscreen: over.cover,
+      over_game: over.following,
     })
-  }, [hud, minimap, tracking, enabled, over.cover])
+  }, [hud, minimap, tracking, enabled, over.cover, over.following])
 }
 
 /** Notes that something was tracked. Every window's tracking reaches the overlay. */
