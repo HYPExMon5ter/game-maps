@@ -1,6 +1,6 @@
 // Keeping the world snapshot current from the agent's updates (see `SnapshotUpdate`).
 
-import type { CompanionStatus, Environment, SnapshotUpdate, Vec3, WorldSnapshot } from './protocol'
+import type { CompanionStatus, Environment, Palette, SnapshotUpdate, Vec3, WorldSnapshot } from './protocol'
 
 function sameVec3(a: Vec3 | null, b: Vec3 | null): boolean {
   if (a === b) return true
@@ -48,6 +48,8 @@ function sameEnvironment(a: Environment | undefined, b: Environment | undefined)
   )
 }
 
+const samePalette = (a: Palette | undefined, b: Palette) => a?.accent === b.accent && a.surface === b.surface && a.ink === b.ink
+
 /**
  * `snapshot` with `update` applied; `null` when the game has left the world.
  *
@@ -66,5 +68,6 @@ export function applyUpdate(snapshot: WorldSnapshot, update: SnapshotUpdate): Wo
     ...update,
     companions: sameCompanions(snapshot.companions, update.companions) ? snapshot.companions : update.companions,
     environment: sameEnvironment(snapshot.environment, update.environment) ? snapshot.environment : update.environment,
+    palette: !update.palette || samePalette(snapshot.palette, update.palette) ? snapshot.palette : update.palette,
   }
 }

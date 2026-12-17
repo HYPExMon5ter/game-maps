@@ -6,13 +6,16 @@ import { startErrorLogging } from '../lib/errors'
 import { markPlatform } from '../lib/platform'
 import { watchScreen } from '../lib/screen'
 import { markTouch } from '../lib/touch'
+import { watchTheme } from '../lib/theme/theme'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { LongPress } from '../ui/LongPress'
 import { OnScreenKeyboard } from '../ui/OnScreenKeyboard'
 
+
 startErrorLogging()
 markPlatform()
 markTouch()
+watchTheme()
 
 void watchScreen().then(() =>
   createRoot(document.getElementById('root')!).render(

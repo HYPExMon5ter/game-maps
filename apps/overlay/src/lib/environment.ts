@@ -8,9 +8,13 @@ export function windRotation(degrees: number, bearing: number): number {
   return (((degrees - bearing) % 360) + 360) % 360
 }
 
+/** Whether it says what time it is: some games only report the wind. */
+export function hasClock(e: Environment): boolean {
+  return e.day !== null || e.hour !== 0 || e.minute !== 0 || !!e.season || !!e.weather
+}
+
 export function formatEnvironment(e: Environment): string {
-  // Some games only report the wind.
-  if (e.day === null && e.hour === 0 && e.minute === 0 && !e.season && !e.weather) return ''
+  if (!hasClock(e)) return ''
   const time = `${String(e.hour).padStart(2, '0')}:${String(e.minute).padStart(2, '0')}`
   return [e.day !== null ? t('Day {{day}}', { day: e.day + 1 }) : null, time, e.season && t(e.season), e.weather && t(e.weather === 'Clear' ? 'Clear skies' : e.weather)].filter(Boolean).join(' · ')
 }

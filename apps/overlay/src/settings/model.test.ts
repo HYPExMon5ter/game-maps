@@ -7,6 +7,12 @@ describe('settings model', () => {
     expect(readSettings({ opacity: 0.5, onboarding: DEFAULT_SETTINGS.onboarding }, []).settings).toEqual({ ...DEFAULT_SETTINGS, opacity: 0.5 })
   })
 
+  it('matches the game without a choice of colors, or with one it does not know', () => {
+    expect(readSettings({ units: 'metric' }, []).settings.theme).toBe('game')
+    expect(readSettings({ theme: 'dark' }, []).settings.theme).toBe('dark')
+    expect(readSettings({ theme: 'neon' as 'dark' }, []).settings.theme).toBe('game')
+  })
+
   it('gives each game the per-game settings older versions kept for all games', () => {
     const { settings } = readSettings({ autoFound: false, playTogether: false, units: 'metric' }, ['a', 'b'])
     expect(settings.units).toBe('metric')

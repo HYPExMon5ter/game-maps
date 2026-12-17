@@ -131,11 +131,24 @@ export interface WorldSnapshot {
   progress?: string[]
   /** Places the game counts as discovered. */
   visited?: Vec3[]
+  /** The colours the game uses for its own menus, when it says. */
+  palette?: Palette
+}
+
+/** Colours as "#rrggbb". */
+export interface Palette {
+  /** What its menus mark things with. */
+  accent: string
+  /** The background of its menus. */
+  surface?: string
+  /** The text on it. */
+  ink?: string
 }
 
 /**
- * What changed since the last snapshot. `markers`, `creatures`, `progress` and `visited`
- * only come when they changed; the rest is in every update, left out when there's none.
+ * What changed since the last snapshot. `markers`, `creatures`, `progress`, `visited` and
+ * `palette` only come when they changed; the rest is in every update, left out when there's
+ * none.
  */
 export interface SnapshotUpdate {
   frame: number
@@ -150,6 +163,7 @@ export interface SnapshotUpdate {
   indoors?: boolean
   progress?: string[]
   visited?: Vec3[]
+  palette?: Palette
 }
 
 export interface CompanionStat {

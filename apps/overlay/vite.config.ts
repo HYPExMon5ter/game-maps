@@ -15,5 +15,6 @@ export default defineConfig({
     rolldownOptions: { input: { overlay: 'index.html', launcher: 'launcher.html' } },
   },
   worker: { format: 'es' },
-  test: { environment: 'node' },
+  // Style sheets are empty in tests unless asked for: one compares the colours in it.
+  test: { environment: 'node', css: { include: /index\.css/ } },
 })

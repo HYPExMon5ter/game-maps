@@ -29,7 +29,7 @@ import { useBackendState, useMapPacks } from '../state/backendState'
 import { resetFog } from '../state/fog'
 import { useStore } from '../state/store'
 import { clearTrail } from '../state/trail'
-import { cornerAnchor, gameSettings, type GameSettings, type HudSettings, type Settings } from './model'
+import { cornerAnchor, gameSettings, THEMES, type GameSettings, type HudSettings, type Settings, type ThemeChoice } from './model'
 import { hookMode, mapHotkey, setMinimapLayout, useGameHud, useSettings } from './store'
 
 export type CategoryId = 'general' | 'keys' | 'map' | 'minimap' | 'content' | 'tracking' | 'multiplayer' | 'advanced'
@@ -182,6 +182,30 @@ function Units({ label, hint }: ControlProps) {
   const metric = useSettings((s) => s.ui.units === 'metric')
   const setUi = useSettings((s) => s.setUi)
   return <Toggle label={label} hint={hint} checked={metric} onChange={(m) => setUi({ units: m ? 'metric' : 'imperial' })} />
+}
+
+const THEME_LABELS: Record<ThemeChoice, string> = { game: 'Match the game', day: 'Light by day, dark at night', dark: 'Always dark', light: 'Always light' }
+
+/** In words that don't fit next to each other, so it's a list. */
+function ThemeSetting({ label, hint }: ControlProps) {
+  const theme = useSettings((s) => s.ui.theme)
+  const setUi = useSettings((s) => s.setUi)
+  return (
+    <Row label={label} hint={hint}>
+      <select
+        aria-label={t('Colors')}
+        value={theme}
+        onChange={(e) => setUi({ theme: e.target.value as ThemeChoice })}
+        className="max-w-full rounded-control bg-well px-2.5 py-1.5 touch:py-2 text-body font-semibold text-ink"
+      >
+        {THEMES.map((id) => (
+          <option key={id} value={id} className="bg-panel">
+            {t(THEME_LABELS[id])}
+          </option>
+        ))}
+      </select>
+    </Row>
+  )
 }
 
 function InterfaceSize({ label, hint }: ControlProps) {
@@ -722,6 +746,7 @@ export const SETTINGS: SettingDef[] = [
   // General
   { id: 'language', category: 'general', scope: 'all', label: 'Language', hint: 'Save a JSON template, edit its name and messages, then import it. Missing messages use the base language.', keywords: 'language translation locale 中文 русский español português custom', Control: LanguageControl },
   { id: 'units', category: 'general', scope: 'all', label: 'Metric units', hint: 'Meters and kilometers instead of feet and miles', keywords: 'distance imperial feet', Control: Units },
+  { id: 'theme', category: 'general', scope: 'all', label: 'Colors', hint: "Match the game uses the game's own colors where it has them, and its time of day where it doesn't", keywords: 'theme dark light night day mode palette contrast colours', Control: ThemeSetting },
   { id: 'ui-scale', category: 'general', scope: 'all', label: 'Auto interface size', hint: 'Scales panels and text to your screen', keywords: 'ui scale zoom text font bigger smaller', Control: InterfaceSize },
   { id: 'connect-all', category: 'general', scope: 'all', label: 'Connect to games automatically', hint: "For every game: connects when it starts and downloads its map the first time. When off, nothing happens until you click Play or Connect", keywords: 'hook attach auto manual inject download map all games', Control: ConnectAll },
   { id: 'map-data', category: 'general', scope: 'game', label: 'Map data', keywords: 'download update pack tiles storage', Control: MapData },
@@ -748,6 +773,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'map-layout', category: 'map', scope: 'all', label: 'Position and size', hint: 'Drag the map and mini-map where you want them, and resize them by their edges', keywords: 'move resize scale panel screen drag layout edit corner', applies: onMap, Control: EditLayout },
   { id: 'pin-size', category: 'map', scope: 'all', label: 'Pin size', keywords: 'icon marker bigger smaller', Control: uiSlider('pinSize', { min: 0.6, max: 1.6, step: 0.05 }) },
   { id: 'teleport', category: 'map', scope: 'all', label: 'Teleport', hint: 'Shows teleport buttons on the map, in games that support it', keywords: 'jump travel fast cheat', Control: uiToggle('teleport') },
+  { id: 'close-on-teleport', category: 'map', scope: 'all', label: 'Close the map after teleporting', hint: 'Otherwise it stays open, to bring friends along or go somewhere else', keywords: 'jump travel stay open hide', Control: uiToggle('closeOnTeleport') },
   { id: 'fog-of-war', category: 'map', scope: 'all', label: 'Fog of war', hint: "Only what you've explored is revealed, so the map doesn't spoil anything (each world keeps its own)", keywords: 'explored unexplored discover reveal radius distance range reset spoiler spoil hide pins icons', Control: FogOfWar },
   { id: 'biomes', category: 'map', scope: 'all', label: 'Biomes', hint: "Tints each biome and draws its borders and name, in games whose map has them", keywords: 'region area zone border territory', Control: uiToggle('showBiomes') },
   { id: 'trail', category: 'map', scope: 'all', label: 'Path history', hint: "Draws where you've walked since the app started", keywords: 'trail breadcrumbs route walked history', Control: uiToggle('showTrail') },

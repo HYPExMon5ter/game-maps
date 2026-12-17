@@ -56,6 +56,15 @@ describe('applyUpdate', () => {
     expect(moved?.environment?.minute).toBe(31)
   })
 
+  it('keeps the palette until the game says another', () => {
+    const palette = { accent: '#ff9d2e', surface: '#2a1c12' }
+    const first = applyUpdate(snapshot, update({ palette }))
+    expect(first?.palette).toEqual(palette)
+    expect(applyUpdate(first!, update())?.palette).toBe(first?.palette)
+    expect(applyUpdate(first!, update({ palette: { ...palette } }))?.palette).toBe(first?.palette)
+    expect(applyUpdate(first!, update({ palette: { accent: '#00ff00' } }))?.palette).toEqual({ accent: '#00ff00' })
+  })
+
   it('is no world once the game has left it', () => {
     expect(applyUpdate(snapshot, update({ local: null }))).toBeNull()
     const friend = { id: '1', name: 'A', color: null, position: { x: 0, y: 0, z: 0 }, forward: null }

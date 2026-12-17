@@ -79,6 +79,10 @@ export interface TrustedPlayer {
   name: string
 }
 
+/** Which colours the interface has: the game's own, by the game's time of day, or always the same. */
+export const THEMES = ['game', 'day', 'dark', 'light'] as const
+export type ThemeChoice = (typeof THEMES)[number]
+
 /** One-time messages already dealt with. */
 export interface Onboarding {
   /** Chose how to play (see `lib/playStyle`). */
@@ -94,8 +98,11 @@ export interface Settings {
   /** A null choice is the first-launch language picker. */
   language: Language | null
   onboarding: Onboarding
+  theme: ThemeChoice
   /** Offer teleporting, in games that can. */
   teleport: boolean
+  /** Close the map once the player has teleported. */
+  closeOnTeleport: boolean
   /** Opacity of the full map (the game shows through below 1). */
   opacity: number
   /** Where the floating map sits on the screen. */
@@ -133,6 +140,8 @@ export interface Settings {
   fogRadius: number
   /** Friends whose track requests and teleports go ahead without asking (see `lib/sync/trust`). */
   trustedPlayers: TrustedPlayer[]
+  /** Names of players who always have a place in the row of people, however many there are. */
+  keptPlayers: string[]
   /** Game ids at the top of the launcher's list, in the player's order. */
   pinnedGames: string[]
   hud: HudSettings
@@ -174,7 +183,9 @@ export function cornerAnchor(corner: Corner): { x: number; y: number } {
 export const DEFAULT_SETTINGS: Settings = {
   language: 'en',
   onboarding: { welcomed: false, fogTip: false, star: false },
+  theme: 'game',
   teleport: true,
+  closeOnTeleport: false,
   opacity: 0.96,
   mapPanel: centeredPanel(0.8),
   mapMaximized: null,
@@ -194,6 +205,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fogHidePins: true,
   fogRadius: 100,
   trustedPlayers: [],
+  keptPlayers: [],
   pinnedGames: [],
   hud: { minimap: false, anchor: { x: 1, y: 0 }, width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
@@ -248,6 +260,8 @@ export function readSettings(saved: SavedSettings | null | undefined, gameIds: s
   // Never switch an existing English installation to a different UI language.
   if (!saved) settings.language = detectLanguage(locale)
   else if (settings.language !== 'custom' && settings.language !== null && !isBuiltin(settings.language)) settings.language = 'en'
+  // From a newer version, or edited by hand.
+  if (!THEMES.includes(settings.theme)) settings.theme = DEFAULT_SETTINGS.theme
   settings.hud = migrateHud(raw.hud)
   // Settings from before these messages: this isn't a first run.
   if (saved && !raw.onboarding) settings.onboarding = { welcomed: true, fogTip: true, star: false }
