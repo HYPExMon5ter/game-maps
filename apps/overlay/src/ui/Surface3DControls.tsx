@@ -8,23 +8,26 @@ import type { Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
 import { mapHandle } from '../map/handle'
 import { START_PITCH, useUnderground } from '../state/view3d'
+import { FlyHint, FlyKeys } from './FlyKeys'
 import { useDismiss } from './useDismiss'
 
-const SURFACE_HELP = 'Drag to move · Right-drag to turn and tilt · Scroll to zoom'
+const SURFACE_HELP = 'Drag to move · Right-drag to look around · Scroll to zoom'
 const SURFACE_TOUCH_HELP = 'Drag to move · Two fingers to turn, tilt and zoom · Press and hold for the menu'
 
 const BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-white/10 hover:text-ink'
 
 export function Surface3DControls({ data }: { data: Map3D }) {
   const [, showUnderground] = useUnderground(data)
-  const help = t(useTouch() ? SURFACE_TOUCH_HELP : SURFACE_HELP)
+  const touch = useTouch()
+  const help = t(touch ? SURFACE_TOUCH_HELP : SURFACE_HELP)
   const [helpOpen, setHelpOpen] = useState(false)
   const helpRef = useRef<HTMLDivElement>(null)
   const closeHelp = useCallback(() => setHelpOpen(false), [])
   useDismiss(helpOpen, helpRef, closeHelp)
 
   return (
-    <div className="glass surface-in mb-1 flex items-center gap-2 rounded-2xl px-2.5 py-1.5 text-[12.5px]">
+    <div className="glass surface-in relative mb-1 flex items-center gap-2 rounded-2xl px-2.5 py-1.5 text-[12.5px]">
+      <FlyHint />
       <button
         type="button"
         className={BUTTON}
@@ -51,8 +54,13 @@ export function Surface3DControls({ data }: { data: Map3D }) {
           <Info className="size-3.5" />
         </button>
         {helpOpen && (
-          <div className="glass surface-in absolute bottom-9 touch:bottom-11 right-0 z-20 w-[230px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
+          <div className="glass surface-in absolute bottom-9 touch:bottom-11 right-0 z-20 w-[260px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
             {help}
+            {!touch && (
+              <div className="mt-2">
+                <FlyKeys mouse={false} />
+              </div>
+            )}
           </div>
         )}
       </div>

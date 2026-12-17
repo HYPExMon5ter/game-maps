@@ -67,7 +67,7 @@ export function KeyboardHints() {
   )
 }
 
-/** `turns`: the view can be turned and tilted. */
+/** `turns`: the view is in 3D, to fly around in. */
 export function ControllerHints({ turns }: { turns: boolean }) {
   const inUse = useController((s) => s.inUse)
   const control = useSyncExternalStore(subscribeFocus, focusedControl)
@@ -90,9 +90,9 @@ export function ControllerHints({ turns }: { turns: boolean }) {
           </>
         ) : (
           <>
-            <Hint of="left">{t('Move')}</Hint>
-            {turns && <Hint of="right">{t('Turn')}</Hint>}
-            <Hint of="triggers">{t('Zoom')}</Hint>
+            <Hint of="left">{turns ? t('Fly') : t('Move')}</Hint>
+            {turns && <Hint of="right">{t('Look around')}</Hint>}
+            <Hint of="triggers">{turns ? t('Down and up') : t('Zoom')}</Hint>
             <Hint of="dpad">{t('Next pin')}</Hint>
             <Hint of="a">{t('Select')}</Hint>
             <Hint of="x">{t('Menu')}</Hint>

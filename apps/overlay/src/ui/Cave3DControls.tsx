@@ -9,12 +9,11 @@ import { useTouch } from '../lib/touch'
 import { useStore } from '../state/store'
 import { clipHeight, isUnderground, useUnderground, useView3D, type Clip } from '../state/view3d'
 import { Segmented, Switch } from './controls'
+import { FlyHint, FlyKeys } from './FlyKeys'
 import { useDismiss } from './useDismiss'
 
-const HELP = 'Drag to turn · Right-drag or Shift-drag to move · Scroll to zoom · Double-click to look at a spot · Right-click for the menu'
+const HELP = 'Drag to move · Shift-drag to turn · Right-drag to look around · Scroll to zoom · Double-click to look at a spot · Right-click for the menu'
 const TOUCH_HELP = 'Drag to turn · Two fingers to move and zoom · Double-tap to look at a spot · Press and hold for the menu'
-/** The controls, kept exported for reference. */
-export const SHORT_HELP = 'Drag to turn · Right-drag to move'
 
 const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-white/10 hover:text-ink'
 
@@ -29,7 +28,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const high = area ? Math.ceil(area.max[axis]) : 0
   const compare = useNameOrder()
   const sorted = useMemo(() => [...areas].sort((a, b) => compare(t(a.name), t(b.name))), [areas, compare])
-  const help = t(useTouch() ? TOUCH_HELP : HELP)
+  const touch = useTouch()
+  const help = t(touch ? TOUCH_HELP : HELP)
   const [helpOpen, setHelpOpen] = useState(false)
   const helpRef = useRef<HTMLDivElement>(null)
   const closeHelp = useCallback(() => setHelpOpen(false), [])
@@ -56,6 +56,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
 
   return (
     <div className="glass surface-in relative mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2 text-[12.5px]">
+      <FlyHint />
       {/* Elsewhere the map's own layers are what's switched (see `TopBar`). */}
       {data.underground && (
         <button type="button" className={VIEW_BUTTON} title={t('Back above the ground')} onClick={() => showUnderground(false)}>
@@ -160,6 +161,11 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         {helpOpen && (
           <div className="glass surface-in absolute bottom-9 touch:bottom-full right-0 z-20 touch:mb-2 w-[260px] rounded-xl p-2.5 text-[11.5px] leading-relaxed text-ink-dim">
             {help}
+            {!touch && (
+              <div className="mt-2">
+                <FlyKeys mouse={false} />
+              </div>
+            )}
           </div>
         )}
       </div>
