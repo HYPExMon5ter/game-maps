@@ -822,7 +822,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'creatures', category: 'content', scope: 'game', label: 'Nearby creatures', hint: 'Enemies, companions and animals around you, as far as the game keeps them', keywords: 'enemies cannibals mutants npc radar', applies: live, Control: gameToggle('showCreatures') },
   { id: 'animals', category: 'content', scope: 'game', label: 'Include animals', hint: 'Wildlife as well as enemies and companions', keywords: 'creatures wildlife deer', applies: live, Control: gameToggle('showAnimals', 'showCreatures') },
 
-  { id: 'danger-alert', category: 'content', scope: 'game', label: 'Danger alert', hint: 'A count at the top of the screen, and red arrows at the screen edges pointing toward hostiles close by', keywords: 'enemies warning threat nearby cannibals hud', applies: live, Control: gameToggle('dangerAlert') },
+  { id: 'danger-alert', category: 'content', scope: 'game', label: 'Danger alert', hint: 'Marks hostiles close by with their picture, and points toward them from the screen edge when they are out of sight', keywords: 'enemies warning threat nearby cannibals hud', applies: live, Control: gameToggle('dangerAlert') },
   { id: 'danger-distance', category: 'content', scope: 'game', label: 'Alert distance', keywords: 'danger radius range enemies', applies: live, Control: DangerDistance },
 
   // Tracking

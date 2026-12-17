@@ -33,7 +33,7 @@ export function compassReading(p: Projection, player: LocalPlayer, target: Vec3,
 /** Imperial (feet and miles, the default) or metric (meters and kilometers). */
 export type Units = 'imperial' | 'metric'
 
-const FEET_PER_METER = 3.28084
+export const FEET_PER_METER = 3.28084
 const METERS_PER_MILE = 1609.344
 
 const formatters = new Map<string, Intl.NumberFormat>()
