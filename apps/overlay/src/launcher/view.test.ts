@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameEntry, PackStatus } from '../lib/backend'
 import type { LinkStatus } from '../lib/protocol'
-import { filterGames, formatSize, gameView, movePinned, packView, splitPinned, updateView } from './view'
+import { formatSize, gameView, orderGames, packView, playedText, shelfView, updateView } from './view'
 
 const game: GameEntry = { id: 'sotf', name: 'Sons of the Forest', process: 'x.exe', steamAppId: 1, defaultHotkeys: [], liveFeatures: true }
 const status = (s: Partial<LinkStatus>): LinkStatus => ({
@@ -25,9 +25,10 @@ describe('gameView', () => {
     expect(gameView(game, status({ state: 'connected' }), 'auto')).toMatchObject({ tone: 'ok', canDisconnect: true, canConnect: false })
   })
 
-  it('names the map key when connected', () => {
+  it('says where to set a map key when there is none', () => {
     const key = { action: 'toggle_map' as const, vk: 0x4b, ctrl: true }
-    expect(gameView(game, status({ state: 'connected' }), 'auto', key).hint).toBe('Press Ctrl + K in the game to open the map.')
+    expect(gameView(game, status({ state: 'connected' }), 'auto', key).hint).toBeNull()
+    expect(gameView(game, status({ state: 'connected' }), 'auto').hint).toContain('Set a key in Settings')
   })
 
   it('explains a user disconnect', () => {
@@ -86,38 +87,62 @@ it('formats sizes', () => {
   expect(formatSize(100)).toBe('1 KB')
 })
 
-describe('filterGames', () => {
-  const games: GameEntry[] = [game, { ...game, id: 'x', name: 'Another Island', liveFeatures: false }]
-  const ids = (q: string, f: Parameters<typeof filterGames>[2]) => filterGames(games, q, f).map((g) => g.id)
+describe('orderGames', () => {
+  const games = ['Valheim', 'Enshrouded', 'Sunkenland', 'Grounded 2'].map((name): GameEntry => ({ ...game, id: name, name }))
+  const names = (lastPlayed: Record<string, number>, running: string | null) => orderGames(games, lastPlayed, running).map((g) => g.name)
 
-  it('filters by live features', () => {
-    expect(ids('', 'all')).toEqual(['sotf', 'x'])
-    expect(ids('', 'live')).toEqual(['sotf'])
-    expect(ids('', 'map')).toEqual(['x'])
+  it('has the latest first, and those never played by name', () => {
+    expect(names({ Sunkenland: 5, Valheim: 9 }, null)).toEqual(['Valheim', 'Sunkenland', 'Enshrouded', 'Grounded 2'])
   })
 
-  it('searches names, ignoring case and spaces around the query', () => {
-    expect(ids(' FOREST ', 'all')).toEqual(['sotf'])
-    expect(ids('island', 'live')).toEqual([])
+  it('has the running game before all', () => {
+    expect(names({ Valheim: 9 }, 'Enshrouded')).toEqual(['Enshrouded', 'Valheim', 'Grounded 2', 'Sunkenland'])
   })
 })
 
-describe('pinned games', () => {
-  const games = ['a', 'b', 'c', 'd'].map((id): GameEntry => ({ ...game, id }))
+describe('playedText', () => {
+  const now = new Date(2026, 11, 17, 9).getTime()
+  const at = (...date: [number, number, number, number]) => playedText(new Date(...date).getTime(), now)
 
-  it('come first in the player’s order, without ones the app no longer has', () => {
-    const { pinned, others } = splitPinned(games, ['c', 'gone', 'a'])
-    expect(pinned.map((g) => g.id)).toEqual(['c', 'a'])
-    expect(others.map((g) => g.id)).toEqual(['b', 'd'])
+  it('counts days of the calendar, not 24 hours', () => {
+    expect(at(2026, 11, 17, 1)).toBe('Played today')
+    expect(at(2026, 11, 16, 23)).toBe('Played yesterday')
+    expect(at(2026, 11, 14, 12)).toBe('Played 3 days ago')
   })
 
-  it('move up and down', () => {
-    const all = ['a', 'b', 'c']
-    expect(movePinned(all, all, 0, 2)).toEqual(['b', 'c', 'a'])
-    expect(movePinned(all, all, 2, 0)).toEqual(['c', 'a', 'b'])
+  it('goes on to weeks, months and years', () => {
+    expect(at(2026, 11, 10, 12)).toBe('Played last week')
+    expect(at(2026, 9, 10, 12)).toBe('Played 2 months ago')
+    expect(at(2024, 5, 1, 12)).toBe('Played 2 years ago')
   })
 
-  it('move among the ones shown while the rest keep their places', () => {
-    expect(movePinned(['a', 'b', 'c', 'd'], ['a', 'c', 'd'], 2, 0)).toEqual(['d', 'b', 'a', 'c'])
+  it('says when it never was', () => {
+    expect(playedText(undefined, now)).toBe('Not played yet')
+  })
+})
+
+describe('shelfView', () => {
+  const remote = { version: '2', url: '', sha256: '', size: 13 * 1024 * 1024 }
+  const pack = (p: Partial<PackStatus>): PackStatus => ({ game_id: 'sotf', installed: null, available: remote, downloading: null, error: null, extras: {}, ...p })
+  const view = (p: Partial<PackStatus>, of = game) => shelfView(of, pack(p), undefined)
+
+  it('says when it was played while the map needs nothing', () => {
+    expect(view({ installed: '2' })).toMatchObject({ text: 'Not played yet', action: null, missing: false })
+    expect(shelfView(game, null, undefined)).toMatchObject({ text: 'Not played yet', missing: false })
+  })
+
+  it('offers a map that is missing or old', () => {
+    expect(view({})).toMatchObject({ text: 'No map yet, 13 MB', action: 'Get map', missing: true })
+    expect(view({ available: null })).toMatchObject({ text: 'No map yet', action: null, missing: true })
+    expect(view({ installed: '1' })).toMatchObject({ text: '13 MB', action: 'Update map', missing: false })
+  })
+
+  it('never misses the map of a game that draws its own', () => {
+    expect(view({}, { ...game, worldMaps: true })).toMatchObject({ action: 'Download icons', missing: false })
+  })
+
+  it('shows progress and errors', () => {
+    expect(view({ downloading: { received: 1, total: 4 } })).toMatchObject({ progress: 0.25, action: null })
+    expect(view({ error: 'offline' })).toMatchObject({ tone: 'error', text: 'offline', action: 'Retry download' })
   })
 })

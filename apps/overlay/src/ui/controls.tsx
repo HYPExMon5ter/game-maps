@@ -2,8 +2,8 @@
 // surfaces they're on are in `surfaces.tsx`, colours and sizes in `index.css`.
 
 import { t } from '../i18n'
-import { Search, X } from 'lucide-react'
-import { useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { ChevronDown, Search, X } from 'lucide-react'
+import { useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react'
 
 export function IconButton({
   label,
@@ -211,6 +211,30 @@ export function Slider({
         onChange={(e) => onChange(Number(e.target.value))}
       />
     </label>
+  )
+}
+
+/** A list to choose from, for more options than `Segmented` has room for. Its options are `<option>`s. */
+export function Select({
+  label,
+  onChange,
+  className = '',
+  children,
+  ...rest
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & { label: string; onChange: (value: string) => void }) {
+  return (
+    <span className={`relative inline-flex max-w-full ${className}`}>
+      <select
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-9 w-full cursor-pointer appearance-none truncate rounded-control bg-well pr-8 pl-3 text-body font-semibold text-ink transition-colors hover:bg-well-strong disabled:cursor-not-allowed disabled:opacity-50 touch:h-11 [&>option]:bg-panel [&>option]:text-ink"
+        {...rest}
+      >
+        {children}
+      </select>
+      {/* On Linux the style sheet draws one. */}
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 in-data-linux:hidden" aria-hidden="true" />
+    </span>
   )
 }
 

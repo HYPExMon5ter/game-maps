@@ -401,7 +401,8 @@ export function FullMap() {
     return () => window.removeEventListener('gm:dismiss', onDismiss)
   }, [menu, editing, settingsOpen])
   const fitPadding = useMemo(() => panelPadding(uiScale, sidebarOpen), [uiScale, sidebarOpen])
-  const narrowForSettings = rect.width / uiScale < 1040
+  // Without room for both, the settings go where the sidebar was: what they change is on the map.
+  const sidebarShown = sidebarOpen && !(settingsOpen && rect.width / uiScale < 1040)
   const drag = usePanelDrag(panelRef, rect, screen, minPanel)
   // The map window is moved and resized by its own frame.
   const floating = !fills
@@ -448,7 +449,7 @@ export function FullMap() {
               <LinkProblem />
             </div>
             <div className="flex min-h-0 flex-1 gap-3">
-              {sidebarOpen && (
+              {sidebarShown && (
                 <div data-area="sidebar" className="pointer-events-auto min-h-0">
                   <Sidebar onEditPin={setEditing} onPinMenu={openPinMenu} />
                 </div>
@@ -472,7 +473,7 @@ export function FullMap() {
                 )}
               </div>
               <div className="flex min-h-0 min-w-0 flex-col items-end gap-3">
-                {settingsOpen && !narrowForSettings && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+                {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
                 {!settingsOpen && hasSelection && <PinDetails onEdit={setEditing} />}
                 {!settingsOpen && hasLiveSelection && <LiveDetails />}
                 <div className="flex-1" />
@@ -489,14 +490,6 @@ export function FullMap() {
             </div>
             <ControllerHints turns={mode3d !== null} />
           </div>
-
-          {settingsOpen && narrowForSettings && (
-            <div data-modal className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
-              <div className="h-[min(600px,100%)] w-[min(620px,100%)]" onMouseDown={(e) => e.stopPropagation()}>
-                <SettingsPanel onClose={() => setSettingsOpen(false)} />
-              </div>
-            </div>
-          )}
 
           <MissingMap />
           <Download3D />

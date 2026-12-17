@@ -1,4 +1,5 @@
-// The settings panel over the full map (see `settings/SettingsView`).
+// The settings beside the full map, so what they change shows while they change it (see
+// `settings/SettingsView`). As high as there's room for.
 
 import { t } from '../i18n'
 import { lazy, Suspense, useCallback } from 'react'
@@ -11,10 +12,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const notify = useStore((s) => s.notify)
   const onError = useCallback((message: string) => notify(message, 'error'), [notify])
   return (
-    <div data-area="card" className="glass surface-in pointer-events-auto h-[min(600px,100%)] w-[620px] max-w-full overflow-hidden rounded-2xl">
-      <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-ink-faint">{t('Loading settings…')}</div>}>
+    <aside data-area="card" aria-label={t('Settings')} className="glass surface-in pointer-events-auto h-full w-[400px] max-w-full overflow-hidden rounded-card">
+      <Suspense fallback={<div className="grid h-full place-items-center text-body text-ink-dim">{t('Loading settings…')}</div>}>
         <SettingsView window="map" initialGameId={gameId} onClose={onClose} onError={onError} />
       </Suspense>
-    </div>
+    </aside>
   )
 }

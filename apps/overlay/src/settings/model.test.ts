@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_GAME_SETTINGS, DEFAULT_SETTINGS, gameSettings, migrateHud, readSettings, withGameSettings } from './model'
+import { CREATURE_CHOICES, creatureChoice, DEFAULT_GAME_SETTINGS, DEFAULT_SETTINGS, gameSettings, migrateHud, readSettings, UNEXPLORED_CHOICES, unexploredChoice, withCreatures, withGameSettings, withUnexplored, type SavedSettings } from './model'
 
 describe('settings model', () => {
   it('fills in defaults', () => {
@@ -52,5 +52,56 @@ describe('settings model', () => {
     expect(migrateHud({ size: 420, opacity: 0.5 })).toEqual({ ...DEFAULT_SETTINGS.hud, width: 420, height: 420, opacity: 0.5 })
     expect(migrateHud(undefined)).toEqual(DEFAULT_SETTINGS.hud)
     expect(migrateHud({ width: 500, height: 250 })).toMatchObject({ width: 500, height: 250, zoom: 0 })
+  })
+
+  it('forgets the games pinned in older versions', () => {
+    const saved = { onboarding: DEFAULT_SETTINGS.onboarding, pinnedGames: ['a'] } as SavedSettings
+    expect(readSettings(saved, ['a']).settings).toEqual(DEFAULT_SETTINGS)
+  })
+})
+
+const booleans = [true, false]
+
+describe('creatures and animals as one choice', () => {
+  it('shows every saved pair as what the map did with it', () => {
+    expect(creatureChoice({ showCreatures: true, showAnimals: true })).toBe('all')
+    expect(creatureChoice({ showCreatures: true, showAnimals: false })).toBe('no-animals')
+    for (const showAnimals of booleans) expect(creatureChoice({ showCreatures: false, showAnimals })).toBe('none')
+  })
+
+  it('comes back as chosen', () => {
+    for (const choice of CREATURE_CHOICES) expect(creatureChoice({ ...DEFAULT_GAME_SETTINGS, ...withCreatures(choice) })).toBe(choice)
+  })
+
+  it('remembers the animals while there are no creatures', () => {
+    const off = { showCreatures: true, showAnimals: false, ...withCreatures('none') }
+    expect(off).toEqual({ showCreatures: false, showAnimals: false })
+  })
+
+  it('keeps what older versions saved, for all games and for one', () => {
+    const { settings } = readSettings({ showAnimals: false, games: { b: { showCreatures: false } } }, ['a', 'b'])
+    expect(creatureChoice(gameSettings(settings, 'a'))).toBe('no-animals')
+    expect(creatureChoice(gameSettings(settings, 'b'))).toBe('none')
+  })
+})
+
+describe('unexplored places as one choice', () => {
+  it('has a choice for every way the three switches could be', () => {
+    const on = booleans.flatMap((fogHideMap) => booleans.map((fogHidePins) => unexploredChoice({ fogOfWar: true, fogHideMap, fogHidePins })))
+    expect(on).toEqual(['cover-hide-pins', 'cover', 'shade-hide-pins', 'shade'])
+    for (const fogHideMap of booleans) for (const fogHidePins of booleans) expect(unexploredChoice({ fogOfWar: false, fogHideMap, fogHidePins })).toBe('show')
+  })
+
+  it('comes back as chosen, through saving', () => {
+    for (const choice of UNEXPLORED_CHOICES) {
+      const saved = JSON.parse(JSON.stringify({ ...DEFAULT_SETTINGS, ...withUnexplored(choice) })) as SavedSettings
+      expect(unexploredChoice(readSettings(saved, []).settings)).toBe(choice)
+    }
+  })
+
+  it('keeps the switches of someone who turned the fog off', () => {
+    const saved = { fogOfWar: false, fogHideMap: false, fogHidePins: true, fogRadius: 225, onboarding: DEFAULT_SETTINGS.onboarding }
+    const { settings } = readSettings(saved, [])
+    expect({ ...settings, ...withUnexplored(unexploredChoice(settings)) }).toEqual({ ...DEFAULT_SETTINGS, ...saved })
   })
 })

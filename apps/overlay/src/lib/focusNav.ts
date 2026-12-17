@@ -8,6 +8,7 @@
 //   stick stay in it.
 // - `data-modal`: while it's there, focus stays in it. `data-menu` is one `useDismiss` closes.
 // - `data-columns`: lists side by side. Left and right go between them, not to what's above.
+// - `data-lines`: a list with one thing to a line. Up and down never pass a line.
 // - `data-first`: what gets the focus when its card, menu or area does, or the first in it.
 
 import { getNextFocus } from '@bbc/tv-lrud-spatial'
@@ -82,6 +83,11 @@ export function moveFocus(direction: Direction) {
     const other = direction === 'right' ? column?.nextElementSibling : column?.previousElementSibling
     if (column) return void (other && focusOn(firstIn(other)))
   }
+  else {
+    const lines = from.closest<HTMLElement>('[data-lines]')
+    const next = lines && onNextLine(from, direction, lines)
+    if (next) return void focusOn(next)
+  }
   // The library goes by this attribute, and these can be focused without it.
   for (const el of all(scope, 'select, textarea, summary')) el.tabIndex = 0
   focusOn(getNextFocus(from, KEY_CODES[direction], scope) ?? undefined)
@@ -101,6 +107,23 @@ function beside(from: HTMLElement, direction: 'left' | 'right', scope: HTMLEleme
     nearest = el
   }
   return nearest
+}
+
+/**
+ * The control on the next line above or below, nearest to the side `from` is on. From something
+ * wide like a slider, the library would pass a switch at the far end of a line.
+ */
+function onNextLine(from: HTMLElement, direction: 'up' | 'down', scope: HTMLElement): HTMLElement | undefined {
+  const at = from.getBoundingClientRect()
+  const there = all(scope, FOCUSABLE)
+    .map((el) => ({ el, box: el.getBoundingClientRect() }))
+    .map(({ el, box }) => ({ el, box, away: direction === 'down' ? box.top - at.bottom : at.top - box.bottom }))
+    .filter(({ el, away }) => away > -1 && canFocus(el))
+    .sort((a, b) => a.away - b.away)
+  const line = there[0]?.box
+  if (!line) return undefined
+  const aside = ({ box }: { box: DOMRect }) => Math.max(0, box.left - at.right, at.left - box.right)
+  return there.filter(({ box }) => box.top < line.bottom && box.bottom > line.top).sort((a, b) => aside(a) - aside(b))[0].el
 }
 
 /** Says a value has changed the way the browser does after the player changed it. */

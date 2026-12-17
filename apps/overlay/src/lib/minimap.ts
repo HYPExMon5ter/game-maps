@@ -29,3 +29,10 @@ export function minimapSize(hud: Pick<HudSettings, 'width' | 'height'>, screen: 
   const max = maxMinimapSize(screen)
   return { width: Math.min(hud.width, max.width), height: Math.min(hud.height, max.height) }
 }
+
+/** The shape `size` has, with a width of `share` of the largest there can be. */
+export function scaledMinimap(size: Size, share: number, screen: Size): Size {
+  const max = maxMinimapSize(screen)
+  const width = Math.max(MIN_MINIMAP_SIZE, share * max.width)
+  return { width: Math.round(width), height: Math.round(Math.min(max.height, Math.max(MIN_MINIMAP_SIZE, (size.height / size.width) * width))) }
+}

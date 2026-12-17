@@ -4,16 +4,19 @@ import { activeLocale, errorText, languagePack, languageTemplate, LANGUAGE_PACK_
 import { LANGUAGE_IDS, LANGUAGES, type Language } from '../i18n/languages'
 import { backend } from '../lib/backend'
 import { deleteKey, setKey } from '../state/kv'
-import { Button, ConfirmButton } from '../ui/controls'
+import { Button, ConfirmButton, Select } from '../ui/controls'
 import type { ControlProps } from './registry'
+import { Row } from './rows'
 import { useSettings } from './store'
 
+/** The language, and translations the player made or got from someone. */
 export function LanguageControl({ label, hint, ctx }: ControlProps) {
   useLanguage()
   const pack = languagePack()
   const choice = useSettings((s) => s.ui.language)
   const setUi = useSettings((s) => s.setUi)
   const input = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const change = (language: Language) => {
@@ -50,34 +53,32 @@ export function LanguageControl({ label, hint, ctx }: ControlProps) {
   }
 
   return (
-    <div className="mb-2 space-y-2 border-b border-line py-2">
-      <label className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-        {label}
-        <select
-          value={choice === 'custom' && !pack ? 'en' : (choice ?? 'en')}
-          onChange={(e) => change(e.target.value as Language)}
-          disabled={busy}
-          className="min-w-0 max-w-full rounded-lg border border-line bg-panel-solid px-2 py-1.5 touch:py-2 text-ink outline-accent"
-        >
+    <div className="pb-1.5">
+      <Row label={label}>
+        <Select label={label} value={choice === 'custom' && !pack ? 'en' : (choice ?? 'en')} onChange={(id) => change(id as Language)} disabled={busy}>
           {LANGUAGE_IDS.map((id) => <option key={id} lang={id} value={id}>{LANGUAGES[id]}</option>)}
           {pack && <option value="custom">{pack.name}</option>}
-        </select>
-      </label>
-      <details className="text-[12px]">
-        <summary className="cursor-pointer touch:py-2 text-accent">{t('Custom translations')}</summary>
-        <p className="my-2 text-ink-dim">{hint}</p>
-        <div className="flex flex-wrap gap-1.5">
-          <Button onClick={() => void save().catch((e: unknown) => ctx.onError(errorText(e)))}><Download className="size-3.5 shrink-0" />{t('Save template')}</Button>
-          <Button disabled={busy} onClick={() => input.current?.click()}><Upload className="size-3.5 shrink-0" />{pack ? t('Replace file') : t('Import file')}</Button>
-          <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (file) void read(file)
-          }} />
-          {pack && <ConfirmButton disabled={busy} confirm={t('Remove translation?')} onConfirm={() => void remove().catch((e: unknown) => ctx.onError(errorText(e)))}>{t('Remove {{name}}', { name: pack.name })}</ConfirmButton>}
+        </Select>
+      </Row>
+      <Button small aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t('Custom translations')}
+      </Button>
+      {open && (
+        <div className="pt-1.5">
+          <p className="pb-2 text-small text-ink-dim">{hint}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button onClick={() => void save().catch((e: unknown) => ctx.onError(errorText(e)))}><Download className="size-4 shrink-0" />{t('Save template')}</Button>
+            <Button disabled={busy} onClick={() => input.current?.click()}><Upload className="size-4 shrink-0" />{pack ? t('Replace file') : t('Import file')}</Button>
+            {pack && <ConfirmButton disabled={busy} confirm={t('Remove translation?')} onConfirm={() => void remove().catch((e: unknown) => ctx.onError(errorText(e)))}>{t('Remove {{name}}', { name: pack.name })}</ConfirmButton>}
+          </div>
         </div>
-        {error && <p role="alert" className="mt-2 break-words text-danger">{error}</p>}
-      </details>
+      )}
+      <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) void read(file)
+      }} />
+      {error && <p role="alert" className="mt-2 text-small break-words text-danger">{error}</p>}
     </div>
   )
 }

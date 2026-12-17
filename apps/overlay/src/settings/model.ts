@@ -142,8 +142,8 @@ export interface Settings {
   trustedPlayers: TrustedPlayer[]
   /** Names of players who always have a place in the row of people, however many there are. */
   keptPlayers: string[]
-  /** Game ids at the top of the launcher's list, in the player's order. */
-  pinnedGames: string[]
+  /** When each game was last running, by game id (milliseconds): the launcher shows the latest first. */
+  lastPlayed: Record<string, number>
   hud: HudSettings
   /** Per game, by game id; missing values use `DEFAULT_GAME_SETTINGS`. */
   games: Record<string, Partial<GameSettings>>
@@ -206,7 +206,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fogRadius: 100,
   trustedPlayers: [],
   keptPlayers: [],
-  pinnedGames: [],
+  lastPlayed: {},
   hud: { minimap: false, anchor: { x: 1, y: 0 }, width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
 }
@@ -233,6 +233,40 @@ export function gameHud(hud: HudSettings, layout: MinimapLayout | null | undefin
 
 export function withGameSettings(settings: Settings, gameId: string, patch: Partial<GameSettings>): Settings {
   return { ...settings, games: { ...settings.games, [gameId]: { ...settings.games[gameId], ...patch } } }
+}
+
+// Choices made of several settings ----------------------------------------------------
+//
+// What's saved stays as older versions have it, so nothing has to be converted, and a choice
+// nobody made is never saved over what was.
+
+/** Creatures on the map: `showCreatures` and `showAnimals` in one. */
+export const CREATURE_CHOICES = ['all', 'no-animals', 'none'] as const
+export type CreatureChoice = (typeof CREATURE_CHOICES)[number]
+
+export function creatureChoice({ showCreatures, showAnimals }: Pick<GameSettings, 'showCreatures' | 'showAnimals'>): CreatureChoice {
+  if (!showCreatures) return 'none'
+  return showAnimals ? 'all' : 'no-animals'
+}
+
+/** `none` leaves the animals as they were, for when creatures come back. */
+export function withCreatures(choice: CreatureChoice): Partial<GameSettings> {
+  return choice === 'none' ? { showCreatures: false } : { showCreatures: true, showAnimals: choice === 'all' }
+}
+
+/** What the map does with places the player hasn't been to: all three switches of the fog of war in one. */
+export const UNEXPLORED_CHOICES = ['show', 'shade', 'shade-hide-pins', 'cover', 'cover-hide-pins'] as const
+export type UnexploredChoice = (typeof UNEXPLORED_CHOICES)[number]
+
+export function unexploredChoice({ fogOfWar, fogHideMap, fogHidePins }: Pick<Settings, 'fogOfWar' | 'fogHideMap' | 'fogHidePins'>): UnexploredChoice {
+  if (!fogOfWar) return 'show'
+  return `${fogHideMap ? 'cover' : 'shade'}${fogHidePins ? '-hide-pins' : ''}`
+}
+
+/** `show` leaves how they were hidden as it was, for when the fog comes back. */
+export function withUnexplored(choice: UnexploredChoice): Partial<Settings> {
+  if (choice === 'show') return { fogOfWar: false }
+  return { fogOfWar: true, fogHideMap: choice.startsWith('cover'), fogHidePins: choice.endsWith('hide-pins') }
 }
 
 /** Per-game settings older versions kept for all games. */

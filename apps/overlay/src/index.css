@@ -164,7 +164,7 @@ body,
 html:has(body.launcher),
 body.launcher,
 body.launcher #root {
-  background: var(--color-panel-solid);
+  background: var(--color-panel);
 }
 
 body.launcher #root {

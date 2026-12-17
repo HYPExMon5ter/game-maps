@@ -5,9 +5,10 @@
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { backend, events, type AppSettings } from '../lib/backend'
-import type { Hotkey } from '../lib/protocol'
+import type { Hotkey, LinkStatus } from '../lib/protocol'
 import { logUiError } from '../lib/errors'
 import { unlisten } from '../lib/unlisten'
+import { follow } from '../state/backendState'
 import { getStore, setKey } from '../state/kv'
 import { readSettings, type SavedSettings, type Settings } from './model'
 import { useSettings } from './store'
@@ -126,13 +127,27 @@ export async function startSettings(): Promise<() => void> {
     save(s.ui)
     void emit(EVENT, { from: self, settings: s.ui } satisfies Changed)
   })
+  const stopRecording = self === 'overlay' ? recordPlayed() : null
   // Older versions saved them differently (see `readSettings`).
   if (saved && !received && !sameJson(saved, settings)) save(settings)
   if (legacyHotkey) applyLegacyHotkey(legacyHotkey).catch((e: unknown) => logUiError(`could not keep the map key: ${String(e)}`))
   return () => {
     stop()
+    stopRecording?.()
     unlisten(...listeners)
   }
+}
+
+/** Keeps when each game was last played, for the launcher: as one starts, and as it ends. */
+function recordPlayed(): () => void {
+  let playing: string | null = null
+  return follow<LinkStatus>(events.status, backend.status, ({ game_id }) => {
+    if (game_id === playing) return
+    const { ui, setUi } = useSettings.getState()
+    const now = Date.now()
+    setUi({ lastPlayed: { ...ui.lastPlayed, ...(playing && { [playing]: now }), ...(game_id && { [game_id]: now }) } })
+    playing = game_id
+  })
 }
 
 /**

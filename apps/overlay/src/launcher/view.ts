@@ -2,7 +2,6 @@
 
 import { activeLocale, t } from '../i18n'
 import type { GameEntry, HookMode, PackStatus, UpdateState } from '../lib/backend'
-import { hotkeyLabel } from '../lib/keys'
 import type { Hotkey, LinkStatus } from '../lib/protocol'
 
 export type Tone = 'idle' | 'busy' | 'ok' | 'error'
@@ -22,7 +21,7 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
     return {
       ...base,
       text: t('Not running'),
-      hint: hookMode === 'auto' ? t('Start the game and Game Maps connects on its own.') : t('Start the game, then click Connect.'),
+      hint: hookMode === 'auto' ? null : t('Start the game, then click Connect.'),
     }
   }
   const running = { ...base, running: true }
@@ -39,7 +38,8 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
         ...running,
         tone: 'ok',
         text: t(status.message ?? 'Connected'),
-        hint: mapKey ? t('Press {{key}} in the game to open the map.', { key: hotkeyLabel(mapKey) }) : t('Set a key in Settings, under Keys, to open the map in the game.'),
+        // Its key is on the button.
+        hint: mapKey ? null : t('Set a key in Settings, under Keys, to open the map in the game.'),
         canDisconnect: true,
       }
     case 'error':
@@ -47,32 +47,20 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
   }
 }
 
-export type GameFilter = 'all' | 'live' | 'map'
-
-/** Games matching a search and a filter (`live`: live location and teleport, `map`: map only). */
-export function filterGames(games: GameEntry[], query: string, filter: GameFilter): GameEntry[] {
-  const q = query.trim().toLowerCase()
-  return games.filter(
-    (g) => (filter === 'all' || g.liveFeatures === (filter === 'live')) && (!q || g.name.toLowerCase().includes(q)),
-  )
+/** The running game, then the last played one first, then the rest by name. */
+export function orderGames(games: GameEntry[], lastPlayed: Record<string, number>, runningId: string | null): GameEntry[] {
+  const when = (g: GameEntry) => (g.id === runningId ? Infinity : (lastPlayed[g.id] ?? 0))
+  return games.toSorted((a, b) => (when(a) === when(b) ? a.name.localeCompare(b.name) : when(b) - when(a)))
 }
 
-/** The pinned games in the player's order, and the others in their own. */
-export function splitPinned(games: GameEntry[], pinnedIds: string[]): { pinned: GameEntry[]; others: GameEntry[] } {
-  return {
-    pinned: pinnedIds.flatMap((id) => games.find((g) => g.id === id) ?? []),
-    others: games.filter((g) => !pinnedIds.includes(g.id)),
-  }
-}
+const DAY_MS = 24 * 60 * 60 * 1000
 
-/**
- * The pinned ids after moving one of the `shown` ones to another place among them. The ones a
- * search or filter leaves out keep their places.
- */
-export function movePinned(pinnedIds: string[], shown: string[], from: number, to: number): string[] {
-  const moved = shown.toSpliced(from, 1).toSpliced(to, 0, shown[from])
-  let next = 0
-  return pinnedIds.map((id) => (shown.includes(id) ? moved[next++] : id))
+/** "Played yesterday", in whole days of the calendar, then weeks, months and years. */
+export function playedText(at: number | undefined, now = Date.now()): string {
+  if (!at) return t('Not played yet')
+  const days = Math.max(0, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY_MS))
+  const [count, unit]: [number, Intl.RelativeTimeFormatUnit] = days < 7 ? [days, 'day'] : days < 30 ? [Math.floor(days / 7), 'week'] : days < 365 ? [Math.floor(days / 30), 'month'] : [Math.floor(days / 365), 'year']
+  return t('Played {{when}}', { when: new Intl.RelativeTimeFormat(activeLocale(), { numeric: 'auto' }).format(-count, unit) })
 }
 
 export interface PackView {
@@ -82,6 +70,27 @@ export interface PackView {
   progress: number | null
   /** Button label, when the user can download or update. */
   action: string | null
+}
+
+export interface ShelfView {
+  tone: 'idle' | 'error'
+  text: string
+  progress: number | null
+  /** What to do about the map data, and whether the game has no map without it. */
+  action: string | null
+  missing: boolean
+}
+
+/** A game's line under its cover: what its map data needs, else when it was played. */
+export function shelfView(game: GameEntry, pack: PackStatus | null, lastPlayed: number | undefined, now = Date.now()): ShelfView {
+  const played = { tone: 'idle' as const, text: playedText(lastPlayed, now), progress: null, action: null, missing: false }
+  if (!pack) return played
+  const { tone, text, progress, action } = packView(pack, game.worldMaps)
+  const missing = !pack.installed && !game.worldMaps
+  if (progress !== null || tone === 'error') return { tone, text, progress, action, missing }
+  const size = pack.available ? formatSize(pack.available.size) : null
+  if (missing) return { ...played, text: size ? t('No map yet, {{size}}', { size }) : t('No map yet'), action: action && t('Get map'), missing }
+  return action && size ? { ...played, text: size, action } : played
 }
 
 export function formatSize(bytes: number): string {
