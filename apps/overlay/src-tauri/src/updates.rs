@@ -13,7 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_store::StoreExt;
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 use crate::analytics::{self, Problem};
 use crate::link::{AgentLink, LinkState};
@@ -93,7 +93,11 @@ impl Updates {
                 })
                 .build()
                 .map_err(|e| e.to_string())?;
-            tokio::time::timeout(CHECK_TIMEOUT, updater.check()).await.map_err(|_| "timed out".to_string())?.map_err(|e| e.to_string())
+            match tokio::time::timeout(CHECK_TIMEOUT, updater.check()).await.map_err(|_| "timed out".to_string())? {
+                // A release can go out without Linux. This is the newest there is for it then.
+                Err(Error::TargetNotFound(_) | Error::TargetsNotFound(_)) => Ok(None),
+                checked => checked.map_err(|e| e.to_string()),
+            }
         }
         .await;
         match result {

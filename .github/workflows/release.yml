@@ -7,6 +7,9 @@
 # and the release is published as the latest. Installed apps find it within 30 minutes
 # and update (or ask, if automatic updates are off). If anything fails, the draft is
 # deleted.
+#
+# Linux is a beta and never holds up Windows: if its checks or its build fail, the release
+# goes out without it. The run still shows as failed, so it doesn't go unnoticed.
 name: Release
 
 on:
@@ -34,6 +37,12 @@ jobs:
   checks:
     if: github.ref == 'refs/heads/master'
     uses: ./.github/workflows/ci.yml
+    with:
+      skip_linux: true
+
+  linux-checks:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci-linux.yml
 
   build:
     if: github.ref == 'refs/heads/master'
@@ -83,12 +92,6 @@ jobs:
           # the version already in the files.
           git diff > version.patch
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: version-patch
-          path: version.patch
-          retention-days: 1
-
       - name: Build installer into a draft release
         id: installer
         uses: tauri-apps/tauri-action@v0
@@ -107,11 +110,28 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
 
+      # As it is before the Linux job changes it, for a release without Linux.
+      - name: Keep the Windows update file
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "v${{ steps.version.outputs.version }}" --pattern latest.json --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            version.patch
+            latest.json
+          if-no-files-found: error
+          retention-days: 1
+
       # The games are Windows programs on Linux too, so the Linux app brings the same agent,
-      # and a helper that loads it.
+      # and a helper that loads it. Without them the Linux job fails, and only that one.
       - name: Build the helper for the Linux app
+        continue-on-error: true
         run: cargo build --release -p game-maps-helper
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: windows-files
           path: |
@@ -123,7 +143,9 @@ jobs:
   # After the Windows build, not beside it: both add their part to the draft's latest.json,
   # and each replaces the whole file.
   linux:
-    needs: build
+    needs: [build, linux-checks]
+    # Windows waits for it to end, so it may not hang.
+    timeout-minutes: 60
     # Its libraries go into the AppImage, which runs on anything with the same glibc (2.39)
     # or newer: SteamOS 3.6, Fedora 40, Debian 13. It's the oldest Ubuntu that still gets new
     # versions of WebKitGTK.
@@ -168,8 +190,18 @@ jobs:
           releaseBody: ${{ inputs.notes }}
           includeUpdaterJson: true
 
+      # A build without its signature is left out of latest.json with no more than a warning.
+      - name: Check that Linux gets the update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "v${{ needs.build.outputs.version }}" --pattern latest.json --clobber
+          jq --exit-status '.platforms | has("linux-x86_64")' latest.json
+
   publish:
     needs: [checks, build, linux]
+    # Whatever became of Linux.
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.build.outputs.version }}
@@ -178,14 +210,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: version-patch
+          name: release-files
 
-      # A build without its signature is left out of latest.json with no more than a warning.
-      - name: Check that every system gets the update
+      # It may have stopped anywhere, also halfway through changing latest.json.
+      - name: Take a failed Linux build out of the release
+        if: needs.linux.result != 'success'
         run: |
-          gh release download "v$VERSION" --pattern latest.json
+          echo "::warning::The Linux checks or build failed. Publishing $VERSION for Windows only."
+          gh release view "v$VERSION" --json assets --jq '.assets[].name | select(contains(".AppImage"))' |
+            while read -r name; do gh release delete-asset "v$VERSION" "$name" --yes; done
+          gh release upload "v$VERSION" latest.json --clobber
+
+      - name: Check that Windows gets the update
+        run: |
+          gh release download "v$VERSION" --pattern latest.json --clobber
           jq --exit-status --arg version "$VERSION" \
-            '.version == $version and (.platforms | has("windows-x86_64") and has("linux-x86_64"))' latest.json
+            '.version == $version and (.platforms | has("windows-x86_64"))' latest.json
 
       - name: Commit and tag the version
         run: |
@@ -203,7 +243,7 @@ jobs:
 
   discard:
     needs: [checks, build, linux, publish]
-    if: failure() && needs.build.outputs.version != ''
+    if: ${{ !cancelled() && needs.publish.result != 'success' && needs.build.outputs.version != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Delete the draft release

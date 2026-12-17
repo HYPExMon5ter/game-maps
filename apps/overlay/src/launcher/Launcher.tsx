@@ -103,7 +103,10 @@ export function Launcher() {
       <header className="flex items-center gap-2.5">
         <img src="/logo.svg" alt="" className="size-7" />
         <h1 className="font-display text-[16px] font-semibold">Game Maps</h1>
-        <span className="text-[11px] text-ink-faint">{data.version && `v${data.version}`}</span>
+        <span className="text-[11px] text-ink-faint">
+          {data.version && `v${data.version}`}
+          {ON_LINUX && ` · ${t('Linux beta')}`}
+        </span>
         {settings ? (
           <IconButton label={t('Back to games')} className="ml-auto" onClick={() => setSettings(null)}>
             <ArrowLeft className="size-4" />

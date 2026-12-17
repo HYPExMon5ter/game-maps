@@ -170,8 +170,8 @@ The [Release workflow](../.github/workflows/release.yml) then:
 2. adds the Linux AppImage to the same draft and to its `latest.json` (see
    [The Linux build](#the-linux-build)),
 3. once all of it succeeds, commits the version to `master`, tags it, and publishes the
-   release as the latest. If anything fails, the draft is deleted and nothing is
-   published.
+   release as the latest. If anything but the Linux part fails, the draft is deleted and
+   nothing is published.
 
 It takes about 20 minutes. The workflow only runs on `master`, and two releases never
 run at once.
@@ -190,7 +190,15 @@ without a password. A `.deb` or `.rpm` can't: each update would ask for one.
   needs glibc 2.39, so SteamOS 3.6, Fedora 40, Debian 13, or newer. Ubuntu 22.04 would reach
   older systems, but has had no new WebKitGTK since January 2026.
 - The Linux job starts after the Windows one. Both change the draft's `latest.json`, and two
-  at once would lose an entry. Before publishing, the workflow checks that both are there.
+  at once would lose an entry.
+
+Linux is a beta and doesn't hold up Windows. If its
+[checks](../.github/workflows/ci-linux.yml) or its build fail, or it takes more than an hour,
+the release is published without it: whatever it left in the draft is taken out, and
+`latest.json` goes back to what the Windows build wrote. The run shows as failed and has a
+warning, so look at it after every release. Players on Linux keep the version they have, and
+get the next one that has a Linux build. To give them this one, fix the problem and release a
+patch version.
 
 Updating replaces the file the player downloaded and keeps its name, so the version in the
 name can be older than the app.
