@@ -27,7 +27,7 @@ import { Popover } from '../surfaces'
 import { useSecondsTo } from '../useSecondsTo'
 import { dragPeople } from './dragPeople'
 import { Face, FaceStack, ManyFaces } from './Face'
-import { CHIP_SMALL, fitTray, FOLD, type TrayFit } from './fitTray'
+import { CHIP_SMALL, fitTray, FOLD, shareRoom, YOU_TIGHT, YOU_WIDE, type TrayFit } from './fitTray'
 import { PeopleList, PersonButton } from './PeopleList'
 import { PicksBar, TripBar } from './TripBar'
 import { useDistanceTo, usePersonStatus } from './usePerson'
@@ -88,6 +88,8 @@ function Party({ room }: { room: number }) {
   const view = useMapUi((s) => s.view)
   const seated = seats.slice(0, fit.players)
   const more = seats.slice(fit.players)
+  const chips = fit.foldCompanions ? seated : [...seated, ...companions]
+  const extra = shareRoom(chips.map((p) => wantsMore(p, fit.size)), fit.spare)
   // The card's own list has the ticked people, with its place to send them to.
   const cardList = useMapUi((s) => s.list === 'card')
   return (
@@ -97,10 +99,9 @@ function Party({ room }: { room: number }) {
       <TripBar onSeeWho={fit.list ? () => openList('tray', 'answers') : undefined} className="w-0 min-w-full border-b border-line" />
       <div className="flex items-stretch pt-2">
         <YouChip fit={fit} />
-        {seated.map((p) => (
-          <Chip key={p.id} person={p} size={fit.size} />
+        {chips.map((p, i) => (
+          <Chip key={p.id} person={p} size={fit.size} extra={extra[i]} />
         ))}
-        {!fit.foldCompanions && companions.map((p) => <Chip key={p.id} person={p} size={fit.size} />)}
         {fit.foldCompanions && !fit.bare && <CompanionsFold companions={companions} open={list} />}
         {fit.list && <PeopleFold people={fit.bare ? [...more, ...companions] : more} open={list} />}
         {everyone && <BringAll players={players} list={fit.list} short={fit.short} />}
@@ -110,6 +111,45 @@ function Party({ room }: { room: number }) {
 }
 
 const CHIP = 'flex shrink-0 items-center border-line py-0.5 pb-1.5 not-first:border-l'
+
+/** How wide a chip's text is at each size (interface pixels), and in the small one. */
+const BODY = { wide: 146, tight: 89, companion: 104 }
+const SMALL_BODY = CHIP_SMALL - 63
+/** What else is on the name's line of a wide chip: its distance. */
+const BESIDE_NAME = 58
+/** Longer names than this are cut short all the same: they'd take the room of whole people. */
+const LONGEST_NAME = 170
+
+const widths = new Map<string, number>()
+let pen: CanvasRenderingContext2D | null = null
+
+/** How wide a chip's text is (interface pixels), up to `LONGEST_NAME`: its name, `bold`, or its other line. */
+function textWidth(text: string, bold: boolean): number {
+  const font = `${bold ? '600 15px' : '400 14px'} ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans') || 'sans-serif'}`
+  let width = widths.get(font + text)
+  if (width === undefined) {
+    pen ??= document.createElement('canvas').getContext('2d')!
+    pen.font = font
+    width = Math.min(LONGEST_NAME, Math.ceil(pen.measureText(text).width) + 2)
+    // Measured with the fallback font until the real one is there: not kept.
+    if (document.fonts.status === 'loaded') widths.set(font + text, width)
+  }
+  return width
+}
+
+/** How much room a chip of this size has for its name. */
+function nameRoom(person: Person, size: TrayFit['size']): number {
+  if (size === 'small') return SMALL_BODY
+  if (size === 'wide') return BODY.wide - BESIDE_NAME
+  return person.kind === 'companion' ? BODY.companion : BODY.tight
+}
+
+/** How much wider than its part a chip would like to be. Who can't be moved says so under their name. */
+function wantsMore(person: Person, size: TrayFit['size']): number {
+  const name = textWidth(personLabel(person), true) - nameRoom(person, size)
+  const below = person.kind === 'player' && !person.way ? textWidth(t("Can't be moved"), false) - (size === 'wide' ? BODY.wide : nameRoom(person, size)) : 0
+  return Math.max(name, below)
+}
 
 // The player --------------------------------------------------------------------------
 
@@ -122,7 +162,7 @@ function YouChip({ fit: { size, bare } }: { fit: TrayFit }) {
   const back = offered && canBack
   const wide = size === 'wide'
   return (
-    <div className={`${CHIP} ${wide ? 'gap-3 px-3.5' : 'gap-2.5 pr-2 pl-2.5'}`} style={bare ? undefined : { width: wide ? 365 : 250 }}>
+    <div className={`${CHIP} ${wide ? 'gap-3 px-3.5' : 'gap-2.5 pr-2 pl-2.5'}`} style={bare ? undefined : { width: wide ? YOU_WIDE : YOU_TIGHT }}>
       <FaceButton person={you} label={t('Show yourself on the map')} />
       {!bare && (
         <div className="grid min-w-0 flex-1 gap-0.5">
@@ -224,7 +264,8 @@ function FaceButton({ person, label }: { person: Person; label: string }) {
   )
 }
 
-function Chip({ person, size }: { person: Person; size: TrayFit['size'] }) {
+/** `extra`: room the row had left for a long name (interface pixels). */
+function Chip({ person, size, extra }: { person: Person; size: TrayFit['size']; extra: number }) {
   const { move, there, status } = usePersonStatus(person, null)
   const distance = useDistanceTo(person.id)
   const offered = useTeleportOffered()
@@ -232,20 +273,22 @@ function Chip({ person, size }: { person: Person; size: TrayFit['size'] }) {
   const label = personLabel(person)
   const wide = size === 'wide'
   const small = size === 'small'
-  const body = wide ? 146 : person.kind === 'companion' ? 104 : 89
+  const body = (wide ? BODY.wide : person.kind === 'companion' ? BODY.companion : BODY.tight) + extra
+  // Without anything to do for them, what's up with them takes the distance's line.
+  const said = status.action || person.kind === 'companion' ? null : status.text
   return (
-    <div data-person={person.id} className={`${CHIP} ${wide ? 'gap-3 px-3.5' : small ? 'gap-1.5 pr-1 pl-2' : 'gap-2.5 pr-2 pl-2.5'}`} style={small ? { width: CHIP_SMALL } : undefined}>
+    <div data-person={person.id} className={`${CHIP} ${wide ? 'gap-3 px-3.5' : small ? 'gap-1.5 pr-1 pl-2' : 'gap-2.5 pr-2 pl-2.5'}`} style={small ? { width: CHIP_SMALL + extra } : undefined}>
       <FaceButton person={person} label={t('Show {{name}} on the map', { name: label })} />
       <div className={`grid gap-0.5 ${small ? 'min-w-0 flex-1' : ''}`} style={small ? undefined : { width: body }}>
         <span className="flex min-h-5 min-w-0 items-baseline gap-2 pl-0.5 whitespace-nowrap" title={label}>
-          <b className="min-w-0 truncate text-name font-semibold">
+          <b className="max-w-full min-w-0 shrink-0 truncate text-name font-semibold">
             <bdi>{person.name}</bdi>
             {person.nth !== null && ` ${person.nth}`}
           </b>
-          {wide && <span className={`min-w-0 truncate ${status.tone === 'bad' ? 'font-semibold text-danger' : 'text-ink-dim'}`}>{status.text ?? distance}</span>}
+          {wide && <span className={`min-w-0 truncate ${status.tone === 'bad' && !said ? 'font-semibold text-danger' : 'text-ink-dim'}`}>{said ? distance : (status.text ?? distance)}</span>}
           {!wide && status.text && <span className="sr-only">{status.text}</span>}
         </span>
-        <span className="flex min-h-7 items-center gap-1 touch:min-h-10">
+        <span className="flex min-h-7 min-w-0 items-center gap-1 touch:min-h-10">
           {person.kind === 'companion' ? (
             <Button small onClick={() => showPerson(person.id)}>
               {person.needsHelp && <Heart className="size-3.5 text-danger" aria-hidden="true" />}
@@ -256,7 +299,7 @@ function Chip({ person, size }: { person: Person; size: TrayFit['size'] }) {
               <PersonButton person={person} to={null} />
             </fieldset>
           ) : (
-            <span className="truncate pl-0.5 text-ink-dim">{wide ? (status.text ? distance : null) : (status.text ?? distance)}</span>
+            <span className={`truncate pl-0.5 ${status.tone === 'bad' && wide ? 'font-semibold text-danger' : 'text-ink-dim'}`}>{wide ? said : (status.text ?? distance)}</span>
           )}
           {wide && offered && status.action === 'bring' && !isPeerOnly(person.id) && (
             <Button small tone="plain" disabled={!canTeleport || there || !!move?.error} aria-label={t('Teleport to {{name}}', { name: label })} onClick={() => void teleportToLive(person.id, person.name)}>

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { fitTray } from './fitTray'
+import { fitTray, shareRoom } from './fitTray'
 
 test('a few friends fit with everything there is to them', () => {
   expect(fitTray(1600, 3, 0, true)).toMatchObject({ size: 'wide', players: 3, list: false })
@@ -27,4 +27,11 @@ test('on a very small map the rest is still one click away', () => {
   const tiny = fitTray(480, 15, 2, true)
   expect(tiny).toMatchObject({ bare: true, list: true, short: true })
   expect(tiny.players).toBeGreaterThanOrEqual(0)
+})
+
+test('what the row has left over goes to the names that need it', () => {
+  expect(fitTray(1600, 3, 0, true).spare).toBeGreaterThan(0)
+  expect(shareRoom([0, 10, 50], 40)).toEqual([0, 10, 30])
+  expect(shareRoom([20, 20], 100)).toEqual([20, 20])
+  expect(shareRoom([-5, 30], 0)).toEqual([0, 0])
 })

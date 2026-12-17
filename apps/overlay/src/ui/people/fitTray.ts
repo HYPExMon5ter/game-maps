@@ -9,8 +9,8 @@ const COMPANIONS_FOLD = 132
 const BRING_ALL = 156
 const BRING_ALL_SHORT = 96
 const BRING_EVERYONE = 135
-const YOU_WIDE = 405
-const YOU_TIGHT = 226
+export const YOU_WIDE = 365
+export const YOU_TIGHT = 250
 const YOU_BARE = 66
 const CHIP_WIDE = 233
 const CHIP_TIGHT = 165
@@ -32,6 +32,8 @@ export interface TrayFit {
   short: boolean
   /** Only the player's face is left of their own part. */
   bare: boolean
+  /** The room left over in the row, for names that need more than their part has. */
+  spare: number
 }
 
 /** `room`: how wide the map is. `everyone`: there's a button that brings them all. */
@@ -40,18 +42,38 @@ export function fitTray(room: number, players: number, companions: number, every
   const all = { players, foldCompanions: false, list, short: false, bare: false }
   const count = players + companions
   const sides = EDGES + (list ? FOLD : 0) + (!everyone ? 0 : list ? BRING_ALL : BRING_EVERYONE)
-  if (sides + YOU_WIDE + count * CHIP_WIDE <= room) return { ...all, size: 'wide' }
-  if (sides + YOU_TIGHT + count * CHIP_TIGHT <= room) return { ...all, size: 'tight' }
-  if (sides + YOU_TIGHT + count * CHIP_SMALL <= room) return { ...all, size: 'small' }
-  if (count === 0) return { ...all, size: 'small', bare: true }
+  const wide = sides + YOU_WIDE + count * CHIP_WIDE
+  if (wide <= room) return { ...all, size: 'wide', spare: room - wide }
+  const tight = sides + YOU_TIGHT + count * CHIP_TIGHT
+  if (tight <= room) return { ...all, size: 'tight', spare: room - tight }
+  const small = sides + YOU_TIGHT + count * CHIP_SMALL
+  if (small <= room) return { ...all, size: 'small', spare: room - small }
+  if (count === 0) return { ...all, size: 'small', bare: true, spare: 0 }
   const foldCompanions = companions > 1
   const free = room - EDGES - FOLD - YOU_TIGHT - (foldCompanions ? COMPANIONS_FOLD : companions * CHIP_SMALL)
   const fits = (bringAll: number) => Math.min(players, Math.floor((free - (everyone ? bringAll : 0)) / CHIP_SMALL))
   const long = fits(BRING_ALL)
   const short = long < ENOUGH && fits(BRING_ALL_SHORT) > long
   const seats = short ? fits(BRING_ALL_SHORT) : long
-  if (seats > 0) return { size: 'small', players: seats, foldCompanions, list: true, short, bare: false }
+  const spare = free - (everyone ? (short ? BRING_ALL_SHORT : BRING_ALL) : 0) - seats * CHIP_SMALL
+  if (seats > 0) return { size: 'small', players: seats, foldCompanions, list: true, short, bare: false, spare }
   // On a map made very small the player is only a face, and companions are in the list too.
   const few = Math.floor((room - EDGES - FOLD - YOU_BARE - (everyone ? BRING_ALL_SHORT : 0)) / CHIP_SMALL)
-  return { size: 'small', players: Math.min(players, Math.max(0, few)), foldCompanions: true, list: true, short: true, bare: true }
+  return { size: 'small', players: Math.min(players, Math.max(0, few)), foldCompanions: true, list: true, short: true, bare: true, spare: 0 }
+}
+
+/**
+ * Who gets how much of `spare`, by how much more each needs: the least needed first, so as
+ * many as can are whole, and the rest share what's left.
+ */
+export function shareRoom(needs: number[], spare: number): number[] {
+  const out = needs.map(() => 0)
+  const order = needs.map((need, i) => [Math.max(0, need), i]).toSorted((a, b) => a[0] - b[0])
+  let left = Math.max(0, spare)
+  for (let k = 0; k < order.length; k++) {
+    const [need, i] = order[k]
+    out[i] = Math.floor(Math.min(need, left / (order.length - k)))
+    left -= out[i]
+  }
+  return out
 }
