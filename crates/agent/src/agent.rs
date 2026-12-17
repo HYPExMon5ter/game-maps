@@ -377,6 +377,9 @@ impl<E: Engine> Ticker for Main<E> {
             return;
         }
         st.last_frame = fc;
+        if !unsafe { self.engine.answers() } {
+            return;
+        }
         st.frame += 1;
 
         // The pipe thread is adding to it right now: next frame, rather than wait.
@@ -752,7 +755,7 @@ pub(crate) mod tests {
     }
 
     /// An engine with nothing in it: the agent's own bookkeeping is what's tested.
-    struct NoEngine;
+    struct NoEngine(Arc<Mutex<Seen>>);
 
     impl Engine for NoEngine {
         type Cx<'a> = ();
@@ -762,6 +765,10 @@ pub(crate) mod tests {
 
         fn frame_count(&self) -> Option<i64> {
             None
+        }
+
+        unsafe fn answers(&self) -> bool {
+            !self.0.lock().unwrap().unresponsive
         }
 
         unsafe fn camera(&self) -> Option<CameraView> {
@@ -781,9 +788,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// What the game was asked to do.
+    /// What the game was asked to do, and whether it answers.
     #[derive(Default)]
     pub struct Seen {
+        unresponsive: bool,
         pub teleports: u32,
         survey_polls: u32,
         reconnects: u32,
@@ -841,7 +849,7 @@ pub(crate) mod tests {
     pub fn connected(room: usize) -> (Shared, mpsc::Receiver<Outgoing>, Arc<Mutex<Seen>>) {
         let (tx, rx) = mpsc::channel(room);
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let shared = Shared::new(NoEngine, Some(Box::new(Game(seen.clone()))), tx);
+        let shared = Shared::new(NoEngine(seen.clone()), Some(Box::new(Game(seen.clone()))), tx);
         shared.set_connected(true);
         (shared, rx, seen)
     }
@@ -894,6 +902,21 @@ pub(crate) mod tests {
         shared.tick();
         assert_eq!(seen.lock().unwrap().teleports, 1);
         assert!(drain(&shared, &mut outbox).iter().any(|m| matches!(m, Content::Message(AgentMessage::TeleportResult { request_id: 2, ok: true, .. }))));
+    }
+
+    #[test]
+    fn a_game_that_does_not_answer_is_asked_again_later() {
+        let (shared, mut outbox, seen) = connected(16);
+        seen.lock().unwrap().unresponsive = true;
+        shared.push_command(teleport(1));
+        tick_with_sample(&shared);
+        assert_eq!(seen.lock().unwrap().teleports, 0);
+        assert!(drain(&shared, &mut outbox).is_empty());
+
+        seen.lock().unwrap().unresponsive = false;
+        tick_with_sample(&shared);
+        assert_eq!(seen.lock().unwrap().teleports, 1);
+        assert!(!drain(&shared, &mut outbox).is_empty());
     }
 
     #[test]

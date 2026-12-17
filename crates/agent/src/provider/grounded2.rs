@@ -19,9 +19,11 @@ use markers::{MarkerMembers, Markers};
 use survey::{Survey, SurveyMembers};
 use world::WorldMembers;
 
-/// Snapping to the ground looks down from this high (meters), to this far below.
+/// Snapping to the ground looks down from this high (meters), to this far below: under the
+/// deepest caves (265 m down), and above the floor the game has under its whole world (887 m
+/// down), which is there before the ground over it has loaded.
 const SNAP_TOP: f32 = 1000.0;
-const SNAP_BOTTOM: f32 = -1000.0;
+const SNAP_BOTTOM: f32 = -500.0;
 /// How long a teleport waits for the destination's ground to stream in.
 const LANDING_WAIT: Duration = Duration::from_secs(10);
 /// `EMovementMode`
@@ -29,6 +31,9 @@ const MOVE_WALKING: u8 = 1;
 const MOVE_FLYING: u8 = 5;
 /// Teleports land this far (meters) above the destination, so the player drops onto it.
 const GROUND_CLEARANCE: f32 = 0.5;
+/// How far above the ground that was found a player is put: where they are is their middle,
+/// a meter over what they stand on. The game refuses a spot that has them in the ground.
+const STANDING_HEIGHT: f32 = 1.2;
 /// How far above and below an exact spot something to stand on is looked for before another
 /// player is put there.
 const FOOTING: f32 = 5.0;
@@ -299,24 +304,24 @@ impl Grounded2 {
         }
     }
 
-    /// Sets a held player down once the ground under them has loaded, or lets go.
+    /// Sets a held player down once the ground under them has loaded and the game takes them
+    /// there, or puts them back where they were: let go in the air, or in the ground, they'd
+    /// fall.
     unsafe fn land(&mut self, cx: &UeCx, pawn: Obj) {
         // Another character or world (the player died, or left): nothing to set down any more.
         if self.held(cx) != Some(pawn) {
             return self.let_go(cx);
         }
         let Some(landing) = &self.landing else { return };
-        let (at, from) = (landing.at, landing.from);
-        let ground = Self::ground(cx, at);
-        if ground.is_none() && Instant::now() < landing.until {
-            return;
-        }
-        if let Some(y) = ground {
-            if let Err(e) = self.move_pawn(cx, pawn, Vec3::new(at.x, y + GROUND_CLEARANCE, at.z)) {
-                self.notes.push(format!("teleport landing failed: {e}"));
+        let (at, from, until) = (landing.at, landing.from, landing.until);
+        let landed = Self::ground(cx, at)
+            .ok_or_else(|| "the destination never loaded".to_owned())
+            .and_then(|y| self.move_pawn(cx, pawn, Vec3::new(at.x, y + STANDING_HEIGHT, at.z)));
+        if let Err(e) = landed {
+            if Instant::now() < until {
+                return;
             }
-        } else {
-            self.notes.push("teleport: the destination never loaded; going back".into());
+            self.notes.push(format!("teleport: {e}; going back"));
             if let Err(e) = self.move_pawn(cx, pawn, from) {
                 self.notes.push(format!("teleport: going back failed: {e}"));
             }
@@ -652,7 +657,7 @@ impl Provider<UnrealEngine> for Grounded2 {
                 });
                 if let Some(y) = height {
                     self.let_go(cx);
-                    return self.move_pawn(cx, pawn, Vec3::new(position.x, y + GROUND_CLEARANCE, position.z)).map(|()| None);
+                    return self.move_pawn(cx, pawn, Vec3::new(position.x, y + STANDING_HEIGHT, position.z)).map(|()| None);
                 }
                 // A client must make one request with a resolved height. It cannot
                 // hold the character in flight or move it again to finish a landing.
@@ -712,7 +717,7 @@ impl Provider<UnrealEngine> for Grounded2 {
             Some(TeleportTarget::Position { position, snap_to_ground, .. }) => {
                 let ground = if *snap_to_ground { Self::ground(cx, *position) } else { cx.ground_below(*position, FOOTING) };
                 let ground = ground.ok_or("That place isn't loaded in your game. Go there first, then bring them to you.")?;
-                Vec3::new(position.x, if *snap_to_ground { ground } else { position.y } + GROUND_CLEARANCE, position.z)
+                Vec3::new(position.x, if *snap_to_ground { ground + STANDING_HEIGHT } else { position.y + GROUND_CLEARANCE }, position.z)
             }
         };
         self.move_pawn(cx, pawn, destination)

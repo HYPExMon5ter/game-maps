@@ -26,6 +26,15 @@ pub trait Engine: Send + Sync + Sized + 'static {
     /// The engine's frame number, so work runs once per frame however many hooks fire.
     fn frame_count(&self) -> Option<i64>;
 
+    /// Whether the game answers calls right now: while it doesn't, nothing is read from it
+    /// and what it's asked to do waits.
+    ///
+    /// # Safety
+    /// Main thread only.
+    unsafe fn answers(&self) -> bool {
+        true
+    }
+
     /// The camera the player sees through.
     ///
     /// # Safety

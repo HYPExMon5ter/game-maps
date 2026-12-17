@@ -253,15 +253,18 @@ impl UnrealEngine {
         Some(Local { world, controller, pawn })
     }
 
-    /// An actor's position.
+    /// An actor's position, if it answers (see [`Engine::answers`]).
     ///
     /// # Safety
     /// Game thread only; `actor` must be a live actor.
     pub unsafe fn location(&self, actor: Obj) -> Option<FVector> {
+        // A call that's ignored leaves the answer as it was: without this, the map's origin.
+        const UNANSWERED: FVector = FVector { x: f64::NAN, y: f64::NAN, z: f64::NAN };
         let m = self.members.as_ref()?;
         let mut args = Args::new(&m.get_location);
+        args.set("ReturnValue", UNANSWERED).ok()?;
         self.ue.call(actor, &mut args).ok()?;
-        args.get::<FVector>("ReturnValue").ok()
+        args.get::<FVector>("ReturnValue").ok().filter(|v| !v.x.is_nan())
     }
 
     /// The controller actor itself often stays at zero yaw. Use the camera the
@@ -466,6 +469,12 @@ impl Engine for UnrealEngine {
     fn frame_count(&self) -> Option<i64> {
         // Ticks come from the message pump, at most once per pump interval.
         None
+    }
+
+    /// Actors ignore every call, without an error, while the engine collects garbage: for a
+    /// few frames after part of the world was loaded or let go, as a teleport has it do.
+    unsafe fn answers(&self) -> bool {
+        self.local().and_then(|l| l.pawn).is_none_or(|pawn| self.location(pawn).is_some())
     }
 
     unsafe fn camera(&self) -> Option<CameraView> {
