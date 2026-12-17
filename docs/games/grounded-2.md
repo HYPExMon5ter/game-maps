@@ -192,10 +192,29 @@ neither move has been tested with a second player.
 - **Other players**: `GameStateBase.PlayerArray` → `PawnPrivate`, `PlayerNamePrivate`.
 - **Creatures**: `SurvivalGameState.LODActorManagerComponent.FullActors` (the LOD actors
   that are real actors, around players), within 150 m. Positions are read from the real
-  actor's root component, not asked for: there can be a thousand of them. Most bugs are
-  neutral to the player's team until provoked, so a creature counts as hostile when its AI
-  is going after a player (`CharacterLODActor.GetBlackboardTargetActor`) or its team
-  relationship (`TeamComponent.GetRelationshipToLODActor`) is hostile.
+  actor's root component, not asked for: there can be a thousand of them, and those near
+  are followed between the half-second reads of the list (see Cost). What a creature is
+  comes from the game's own filing of it: its `Table_CharacterData` row (`CharacterName.Row`)
+  has a `PlacementData.UGCSubcategoryTag`, `Creature.Category.` Friendly (aphids, weevils,
+  grubs, gnats, snails, tadpoles), Neutral (bees, ladybugs, crickets, fireflies, toe biters,
+  which fight back), Hostile, Boss, ORC or OGRR. Waves, summons and buggies have none. The
+  team relationship doesn't tell: the player's team is neutral to nearly every bug, wolf
+  spiders included, and only says which are tamed. Nor does the AI's target alone: a
+  fleeing aphid has the player as its blackboard target too, which 0.12.0 took for an
+  attack. So: tamed is friendly; Hostile, Boss, ORC and OGRR are hostile; Friendly and
+  Neutral are animals until their AI goes after a player
+  (`CharacterLODActor.GetBlackboardTargetActor`) without running from it
+  (`SurvivalAIController.GetDesiredBehavior`, 11 is Flee); anything unfiled counts as
+  hostile when it does that or its team relationship
+  (`TeamComponent.GetRelationshipToLODActor`) is hostile. A guest's game has no AI controllers, so there the
+  filing alone decides. Checked in a live world against about 45 species.
+- **Interface colors**: the SCA.B theme in use, through
+  `UserInterfaceStatics.GetGlobalColorLinear` by color name (under a microsecond each,
+  read every 2 s with the markers): `SCABOSAccentThree` as the accent, `Augusta_MapColorBg`
+  as the surface and `HeaderText` as the text, reported as `WorldSnapshot.palette`. These
+  three keep their roles in every theme the game offers (`GlobalColorTheme_*`, one default
+  per character), and match the game's own screens to the pixel (Max's theme: `#fbec85`,
+  `#382e17`, `#ffe7b2`). A name a theme lacks reads as black and is left out.
 - **Buggy**: the player's `PetMasterComponent` (`CurrentPetFull`, health state, behavior).
   Orders: call over (`ServerWhistle`), follow me and roam, and send home
   (`ServerTrySendPetHome`). Follow me and roam are the game's only two behaviors
@@ -238,6 +257,15 @@ Measured walking in the park with a release agent: a tick takes 0.04 ms at the m
 0.6 ms at the 95th percentile and about 1.6 ms at the 99th (snapshots at 30 Hz, the slow
 reads every half second). Since then the slow reads are made in two halves, creatures and
 markers, which never share a frame except on arriving in a world.
+
+While something moves with the game's camera over it (waypoint, pings, danger alert,
+friends), the app asks for a sample every game frame instead of 30 a second, and nearby
+creatures' positions are read from memory on each. Measured in a cave at 62 to 88 frames a
+second: a sample takes 0.18 ms of the game thread at the median, 0.36 ms at the 95th
+percentile, so about 21 ms a second against 10 at 30 Hz, around 0.13 ms more per frame; no
+change in frame rate stood out from the scene's own swings. Most of a sample is finding the
+local player (`UeCx::local`, about 0.14 ms, 20 µs a call on average and called some 14 times
+a frame), which predates this.
 
 ## Testing
 
