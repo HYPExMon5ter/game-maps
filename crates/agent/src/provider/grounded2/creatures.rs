@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use game_maps_protocol::{CompanionOrderOption, CompanionStat, CompanionStatus, Creature, CreatureKind, Vec3};
-use unreal_runtime::{Args, FName, FString, FVector, Function, Obj, Property, TArray, Unreal};
+use unreal_runtime::{Args, FName, FString, FVector, Function, Obj, Property, TArray, TableRow, Unreal};
 
 use crate::unreal::{to_proto, UeCx};
 
@@ -20,11 +20,18 @@ const ATTITUDE_HOSTILE: u8 = 2;
 /// `EHealthState`
 const HEALTH_INCAPACITATED: u8 = 1;
 const HEALTH_DEAD: u8 = 2;
+/// `EBehaviorType`
+const BEHAVIOR_FLEE: u8 = 11;
 /// `ELootBagType`
 const PLAYER_BACKPACK: u8 = 1;
 /// `EActivePetBehaviorType`
 const BEHAVIOR_FOLLOW: u8 = 0;
 const BEHAVIOR_ROAM: u8 = 1;
+
+/// Where the game's own list of creatures (the one its Playgrounds editor offers) files each
+/// of them, by how they treat players: `....Creatures.Friendly`, `.Neutral`, `.Hostile`,
+/// `.Boss` and so on.
+const CREATURE_CATEGORY: &str = "Category.ActorPlacement.BuildingGrid.Creatures.";
 
 pub struct CreatureMembers {
     lod_manager: Property,
@@ -40,9 +47,11 @@ pub struct CreatureMembers {
     full_actor: Option<Property>,
     root: Option<Property>,
     root_location: Option<Property>,
+    categories: Option<Categories>,
     type_name: Arc<Function>,
-    /// What a creature's AI is going after.
+    /// What a creature's AI is going after, or running from.
     target: Option<Arc<Function>>,
+    behavior: Option<Behavior>,
     team_class: Obj,
     relationship: Arc<Function>,
     pet_master_class: Option<Obj>,
@@ -81,8 +90,10 @@ impl CreatureMembers {
             full_actor: ue.property_of(base, "FullActor", "Object<Actor>").ok(),
             root: class("/Script/Engine.Actor").ok().and_then(|a| ue.property_of(a, "RootComponent", "Object<SceneComponent>").ok()),
             root_location: class("/Script/Engine.SceneComponent").ok().and_then(|c| ue.property_of(c, "RelativeLocation", "Struct<Vector>").ok()),
+            categories: Categories::resolve(ue).ok(),
             type_name: ue.function(character, "GetCharacterTypeName")?,
             target: ue.function(character, "GetBlackboardTargetActor").ok(),
+            behavior: Behavior::resolve(ue).ok(),
             team_class: team,
             relationship: ue.function(team, "GetRelationshipToLODActor")?,
             pet_master_class: pet_master,
@@ -100,6 +111,82 @@ impl CreatureMembers {
     }
 }
 
+/// Where a creature's AI says what it's doing.
+struct Behavior {
+    /// `Pawn.Controller`: only the host has the ones of creatures.
+    controller: Property,
+    class: Obj,
+    desired: Arc<Function>,
+}
+
+impl Behavior {
+    fn resolve(ue: &Unreal) -> unreal_runtime::Result<Self> {
+        let class = ue.find_struct("/Script/Maine.SurvivalAIController")?;
+        Ok(Self {
+            controller: ue.property_of(ue.find_struct("/Script/Engine.Pawn")?, "Controller", "Object<Controller>")?,
+            class,
+            desired: ue.function(class, "GetDesiredBehavior")?,
+        })
+    }
+}
+
+/// What a creature does about players, by where the game files it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Temper {
+    /// Attacks on sight.
+    Aggressive,
+    /// Runs from players, ignores them, or only fights back.
+    Peaceful,
+    /// Not filed anywhere: waves and summons. Its team decides.
+    Unfiled,
+}
+
+impl Temper {
+    fn of(category: &str) -> Self {
+        match category.strip_prefix(CREATURE_CATEGORY) {
+            // The last two are the creatures under control of a machine.
+            Some("Hostile" | "Boss" | "ORC" | "OGRR") => Self::Aggressive,
+            Some(_) => Self::Peaceful,
+            None => Self::Unfiled,
+        }
+    }
+}
+
+/// How a creature's row in the game's character table is found, and what it says.
+struct Categories {
+    /// `SurvivalCharacter.CharacterData`
+    row: Property,
+    row_struct: Property,
+    /// The category's tag, from the start of the row.
+    tag: usize,
+}
+
+impl Categories {
+    fn resolve(ue: &Unreal) -> unreal_runtime::Result<Self> {
+        let class = |path: &str| ue.find_struct(path);
+        let placement = ue.property_of(class("/Script/Maine.SurvivalCharacterData")?, "PlacementData", "Struct<PlacementData>")?;
+        let category = ue.property_of(class("/Script/Maine.PlacementData")?, "UGCSubcategoryTag", "Struct<GameplayTag>")?;
+        let name = ue.property_of(class("/Script/GameplayTags.GameplayTag")?, "TagName", "Name")?;
+        Ok(Self {
+            row: ue.property_of(class("/Script/Maine.SurvivalCharacter")?, "CharacterData", "Struct<DataTableRowHandle>")?,
+            row_struct: ue.property_of(class("/Script/Engine.DataTable")?, "RowStruct", "Object<ScriptStruct>")?,
+            tag: placement.offset + category.offset + name.offset,
+        })
+    }
+}
+
+/// What a creature is to the player, whose team looks at it with this `attitude`. That one
+/// is neutral towards nearly everything, enemies included: it tells who's tamed.
+/// `after_player`: it's going after a player, whatever it's like otherwise.
+fn kind_of(attitude: Option<u8>, temper: Temper, after_player: bool) -> CreatureKind {
+    match (attitude, temper) {
+        _ if after_player => CreatureKind::Hostile,
+        (Some(ATTITUDE_FRIENDLY), _) => CreatureKind::Friendly,
+        (_, Temper::Aggressive) | (Some(ATTITUDE_HOSTILE), Temper::Unfiled) => CreatureKind::Hostile,
+        _ => CreatureKind::Animal,
+    }
+}
+
 /// Reads creatures and the buggy, remembering what doesn't change.
 #[derive(Default)]
 pub struct Creatures {
@@ -110,6 +197,8 @@ pub struct Creatures {
     pet_names: HashMap<Obj, (FName, String)>,
     /// Whether a LOD actor class is a creature's, so each class is looked up once.
     creature_classes: HashMap<Obj, bool>,
+    /// What the game's character table says of each kind of creature, by its row.
+    tempers: HashMap<TableRow, Temper>,
     /// The player's `TeamComponent` and `PetMasterComponent`, with the character they're of.
     team: Option<(Obj, Obj)>,
     pet_master: Option<(Obj, Obj)>,
@@ -142,7 +231,7 @@ impl Creatures {
         let creatures: Vec<Obj> = actors.as_slice().iter().copied().filter(|&lod| lod != 0 && is_creature(ue.class_of(lod)) && ue.alive(lod)).collect();
         let mut out = Vec::new();
         for lod in creatures {
-            if skip.is_some() && m.full_actor.as_ref().and_then(|p| ue.get_obj(lod, p)) == skip {
+            if skip.is_some() && full_actor(cx, m, lod) == skip {
                 continue;
             }
             let Some(position) = position_of(cx, m, lod) else { continue };
@@ -150,18 +239,10 @@ impl Creatures {
             if dx * dx + dz * dz > CREATURE_RANGE * CREATURE_RANGE {
                 continue;
             }
-            // Most bugs are neutral until provoked: one going after a player counts as
-            // hostile, whatever its team says.
             let target = m.target.as_ref().and_then(|f| cx.call_get::<Obj>(lod, f)).filter(|&t| t != 0);
-            let kind = if target.is_some_and(|t| players.contains(&t)) {
-                CreatureKind::Hostile
-            } else {
-                match team.and_then(|t| relationship(cx, &m.relationship, t, lod)) {
-                    Some(ATTITUDE_HOSTILE) => CreatureKind::Hostile,
-                    Some(ATTITUDE_FRIENDLY) => CreatureKind::Friendly,
-                    _ => CreatureKind::Animal,
-                }
-            };
+            let after_player = target.is_some_and(|t| players.contains(&t)) && !is_fleeing(cx, m, lod);
+            let attitude = team.and_then(|t| relationship(cx, &m.relationship, t, lod));
+            let kind = kind_of(attitude, self.temper(cx, m, lod), after_player);
             let object = ue.object_name(lod);
             let (name, species) = match self.names.get(&lod).filter(|(of, ..)| *of == object) {
                 Some((_, name, species)) => (name.clone(), species.clone()),
@@ -183,11 +264,26 @@ impl Creatures {
         out
     }
 
+    /// What the game's character table says of this creature's kind.
+    unsafe fn temper(&mut self, cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Temper {
+        let ue = &cx.ue;
+        let Some((c, actor)) = m.categories.as_ref().zip(full_actor(cx, m, lod)) else { return Temper::Unfiled };
+        let row: TableRow = ue.get(actor, &c.row);
+        if let Some(&known) = self.tempers.get(&row) {
+            return known;
+        }
+        let Some(data) = ue.table_row(row, &c.row_struct) else { return Temper::Unfiled };
+        let temper = Temper::of(&ue.fname(((data + c.tag) as *const FName).read_unaligned()));
+        self.tempers.insert(row, temper);
+        temper
+    }
+
     /// Forgets the names read so far: they're kept by object, and another world's objects
     /// can be where these were.
     pub fn forget(&mut self) {
         self.names.clear();
         self.pet_names.clear();
+        self.tempers.clear();
         self.team = None;
         self.pet_master = None;
     }
@@ -311,16 +407,30 @@ unsafe fn is_backpack(ue: &Unreal, m: &CreatureMembers, actor: Obj, owner: [u32;
     ue.class_of(actor) == class && ue.alive(actor) && ue.get::<u8>(actor, type_prop) == PLAYER_BACKPACK && ue.get::<[u32; 4]>(actor, owner_prop) == owner
 }
 
-/// A LOD actor's position: its real actor's root when it has one (a characters' root
-/// isn't attached to anything, so its relative location is where it is), else asked.
+/// A LOD actor's position: its real actor's root when it has one, else asked.
 unsafe fn position_of(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<Vec3> {
+    root_position(cx, m, lod).or_else(|| cx.call_get::<FVector>(lod, &m.location).map(to_proto))
+}
+
+/// The real actor of a LOD actor, near players.
+unsafe fn full_actor(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<Obj> {
+    cx.ue.get_obj(lod, m.full_actor.as_ref()?)
+}
+
+/// Whether a creature with a target is running from it: one that flees keeps who it flees
+/// from as its target, the way one that attacks does.
+unsafe fn is_fleeing(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> bool {
+    let Some(b) = &m.behavior else { return false };
+    let controller = full_actor(cx, m, lod).and_then(|actor| cx.ue.get_obj(actor, &b.controller)).filter(|&c| cx.ue.is_a(c, b.class));
+    controller.and_then(|c| cx.call_get::<u8>(c, &b.desired)) == Some(BEHAVIOR_FLEE)
+}
+
+/// Where the root of a LOD actor's real actor is (a character's isn't attached to anything,
+/// so its relative location is where it is).
+unsafe fn root_position(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<Vec3> {
     let ue = &cx.ue;
-    let from_root = (|| {
-        let actor = ue.get_obj(lod, m.full_actor.as_ref()?)?;
-        let root = ue.get_obj(actor, m.root.as_ref()?)?;
-        Some(ue.get::<FVector>(root, m.root_location.as_ref()?))
-    })();
-    from_root.or_else(|| cx.call_get::<FVector>(lod, &m.location)).map(to_proto)
+    let root = ue.get_obj(full_actor(cx, m, lod)?, m.root.as_ref()?)?;
+    Some(to_proto(ue.get::<FVector>(root, m.root_location.as_ref()?)))
 }
 
 unsafe fn relationship(cx: &UeCx, f: &Function, team: Obj, lod: Obj) -> Option<u8> {
@@ -328,4 +438,34 @@ unsafe fn relationship(cx: &UeCx, f: &Function, team: Obj, lod: Obj) -> Option<u
     args.set("Other", lod).ok()?;
     cx.ue.call(team, &mut args).ok()?;
     args.get::<u8>("ReturnValue").ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creatures_are_enemies_by_what_they_do() {
+        let filed = |category: &str| Temper::of(&format!("{CREATURE_CATEGORY}{category}"));
+        for aggressive in ["Hostile", "Boss", "ORC", "OGRR"] {
+            assert_eq!(filed(aggressive), Temper::Aggressive);
+        }
+        for peaceful in ["Friendly", "Neutral", "Buggy"] {
+            assert_eq!(filed(peaceful), Temper::Peaceful);
+        }
+        assert_eq!(Temper::of("None"), Temper::Unfiled);
+
+        const NEUTRAL: Option<u8> = Some(1);
+        // A wolf spider the player hasn't met yet, and a ladybug before and after it was hit.
+        assert_eq!(kind_of(NEUTRAL, Temper::Aggressive, false), CreatureKind::Hostile);
+        assert_eq!(kind_of(NEUTRAL, Temper::Peaceful, false), CreatureKind::Animal);
+        assert_eq!(kind_of(NEUTRAL, Temper::Peaceful, true), CreatureKind::Hostile);
+        // A tamed one, whatever its kind is like in the wild.
+        assert_eq!(kind_of(Some(ATTITUDE_FRIENDLY), Temper::Aggressive, false), CreatureKind::Friendly);
+        // A wave goes for the player's base: it's an enemy once it or its team is.
+        assert_eq!(kind_of(NEUTRAL, Temper::Unfiled, false), CreatureKind::Animal);
+        assert_eq!(kind_of(Some(ATTITUDE_HOSTILE), Temper::Unfiled, false), CreatureKind::Hostile);
+        // An aphid's team would have everyone as its enemy.
+        assert_eq!(kind_of(Some(ATTITUDE_HOSTILE), Temper::Peaceful, false), CreatureKind::Animal);
+    }
 }
