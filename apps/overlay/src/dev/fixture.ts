@@ -16,7 +16,6 @@ import { readOptions, type Options } from './options'
 import { makePeople, stroll, type MadeUp } from './people'
 
 const GAME_IDS = ['sons-of-the-forest', 'grounded-2', 'valheim', 'enshrouded', 'sunkenland', 'subnautica-2', 'stranded-deep']
-const TICK_MS = 33
 /** How long an app takes to answer, and a game to move someone. */
 const ANSWER_MS = 1200
 const TRAVEL_MS = 1500
@@ -391,9 +390,28 @@ async function change(to: Partial<Options>) {
   if (gone || to.people || to.app || to.world || to.requests || to.pings) connectFriends()
   if ('track' in to) track()
   if ('behind' in to) showBehind()
+  if (to.hz) send()
   tell('agent-status', status())
   tell('overlay-mode', options.mode)
   tell('world-snapshot', world())
+}
+
+let ticking = 0
+let friends = false
+
+/** The world, as often as `hz` says; friends connect once the map shows it. */
+function send() {
+  clearInterval(ticking)
+  ticking = window.setInterval(() => {
+    if (![...listeners.values()].some((l) => l.event === 'world-update')) return
+    if (!friends && selectCanTeleport(useStore.getState())) {
+      friends = true
+      connectFriends()
+      track()
+    }
+    const { world: _world, ...update } = world()
+    tell('world-update', update)
+  }, 1000 / options.hz)
 }
 
 export async function startFixture() {
@@ -405,16 +423,5 @@ export async function startFixture() {
   gather()
   showBehind()
   Object.assign(window, { fixture: change })
-  // The world comes as often as from the app; friends connect once the map shows it.
-  let friends = false
-  setInterval(() => {
-    if (![...listeners.values()].some((l) => l.event === 'world-update')) return
-    if (!friends && selectCanTeleport(useStore.getState())) {
-      friends = true
-      connectFriends()
-      track()
-    }
-    const { world: _world, ...update } = world()
-    tell('world-update', update)
-  }, TICK_MS)
+  send()
 }

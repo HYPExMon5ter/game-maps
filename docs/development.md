@@ -66,6 +66,7 @@ another checkout's `games` folder if this one has none. What the address can say
 | `checks` | What's in the way of the game, such as `needs_admin,map_outdated` |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
 | `still` | Nobody moves, for screenshots |
+| `hz` | How many snapshots a second: 30 (the default) as on the map, 120 as while markers are over the game |
 
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload. Worlds the game generates (Valheim, Stranded Deep) have no map there.

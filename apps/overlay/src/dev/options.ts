@@ -44,6 +44,8 @@ export interface Options {
   screen: ScreenKind
   /** Nobody moves. */
   still: boolean
+  /** How many snapshots come a second: 30 as on the map, up to 120 while something is drawn over the game. */
+  hz: number
   /** Saved UI settings (see `settings/model`). */
   settings: SavedSettings
 }
@@ -82,6 +84,7 @@ export function readOptions(search: string): Options {
     behind: q.get('behind'),
     screen: one(q.get('screen'), ['desktop', 'handheld', 'tv'], 'desktop'),
     still: q.has('still'),
+    hz: Math.min(120, Math.max(1, Number(q.get('hz') ?? 30))),
     settings: {
       onboarding: { welcomed: true, fogTip: true, star: true },
       fogOfWar: false,
