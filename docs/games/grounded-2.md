@@ -154,6 +154,15 @@ ground isn't loaded yet (World Partition streams around the player) can't be tra
 player is moved there in flying movement mode, held until a line trace finds the ground
 (10 s at most), then set on it, or sent back if it never loads.
 
+The whole world has a floor under it, 887 m down, which is always loaded. The trace stops at
+500 m down so it isn't taken for the ground (the deepest pin is 265 m down). A character's
+position is its middle, a meter over its feet: the game refuses a spot that has them in the
+ground.
+
+Loading or dropping part of the world has the engine collect garbage, and actors ignore every
+call meanwhile, with no error and the return value left as it was. The agent does nothing for
+those frames (`Engine::answers`).
+
 A guest sends one native `ServerRequestTeleport` for a resolved destination.
 For a map point the client first needs a ground trace or the game's survey
 elevation. The map reports when neither is available. It never puts a guest
