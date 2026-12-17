@@ -366,9 +366,11 @@ function GameRow({
           {checks.linux_build && (
             <Warning>
               {t("This is the Linux version of {{game}}, and Game Maps can only connect to the Windows one. To switch, open the game's properties in Steam, then Compatibility, and choose a Proton version. The two versions keep their saves in different places, so check first that yours are in Steam Cloud or backed up.", { game: game.name })}
-              <Button className="mt-1.5 flex" onClick={openProperties}>
-                <ExternalLink className="size-3.5" /> {t('Open its properties in Steam')}
-              </Button>
+              <div className="mt-1.5">
+                <Button onClick={openProperties}>
+                  <ExternalLink className="size-3.5" /> {t('Open its properties in Steam')}
+                </Button>
+              </div>
             </Warning>
           )}
           {checks.no_compositor && (
