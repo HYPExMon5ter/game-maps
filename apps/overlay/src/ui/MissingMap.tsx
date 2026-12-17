@@ -46,7 +46,7 @@ function MissingPack() {
   const download = () => void backend.installMapPack(game.id).catch((e: unknown) => logUiError(`could not download the map: ${String(e)}`))
   return (
     <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-      <div className="glass pointer-events-auto w-[320px] rounded-2xl p-4 text-center">
+      <div data-area="notice" className="glass pointer-events-auto w-[320px] rounded-2xl p-4 text-center">
         <p className="font-display text-[15px] font-semibold">{t("The {{game}} map isn't downloaded yet", { game: game.name })}</p>
         <p className={`mt-1 text-[12.5px] ${view.tone === 'error' ? 'text-danger' : 'text-ink-dim'}`}>{view.text}</p>
         {view.progress !== null && (

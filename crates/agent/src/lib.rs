@@ -6,6 +6,7 @@
 //! named pipe → on `Detach`, unhook and unload itself. The game folder is never modified.
 
 mod agent;
+mod controller;
 mod diff;
 mod engine;
 mod filelog;
@@ -129,10 +130,12 @@ fn run() -> bool {
     }
 
     let refresher = is_keen.then(MemoryRefresher::start);
+    let controller = controller::Reader::start(shared);
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime.block_on(pipe::serve(shared, rx)),
         Err(e) => filelog::write(&format!("tokio runtime failed: {e}")),
     }
+    drop(controller);
     drop(refresher);
     filelog::write("detaching");
     // A tick to undo what was only for the app, before ticks stop.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CopyChooser, type View } from './cull3d'
+import { CopyChooser, GROWN, type View } from './cull3d'
 import type { MeshPart, Unpacked } from './objects3d'
 
 /** Numbers from 0 to 1, the same ones every time. */
@@ -14,7 +14,7 @@ const SIDE = 256
 
 /** A map of `models` on `squares` by `squares` of its squares, with copies all over it. */
 function randomMap(random: () => number, models: number, squares: number): Unpacked {
-  const mesh = (error: number): MeshPart => ({ error, min: [0, 0, 0], span: [1, 1, 1], vertices: 0, indices: 0, count: 3, wide: false })
+  const mesh = (error: number): MeshPart => ({ error, min: [0, 0, 0], span: [1, 1, 1], vertices: 0, indices: 0, count: 3, solid: 3, open: 0, wide: false })
   const spheres: number[] = []
   const scales: number[] = []
   const boxes: number[] = []
@@ -24,7 +24,8 @@ function randomMap(random: () => number, models: number, squares: number): Unpac
   const around = (box: number[], other: number[]) => box.map((v, k) => (k < 3 ? Math.min(v, other[k]) : Math.max(v, other[k])))
   const nothing = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
   const squareBoxes = Array.from({ length: squares * squares }, () => nothing)
-  const made = Array.from({ length: models }, () => {
+  // Every third one is small, and some are mirrored.
+  const made = Array.from({ length: models }, (_, i) => {
     const size = 0.5 + random() * 30
     const levels = [0.05, 0.4, 2].slice(0, 1 + Math.floor(random() * 3)).map(mesh)
     const first = largest.length
@@ -48,7 +49,7 @@ function randomMap(random: () => number, models: number, squares: number): Unpac
       groupSquares.push(square)
       squareBoxes[square] = around(squareBoxes[square], box)
     }
-    return { size, levels, first, count: largest.length - first, copies: scales.length - before }
+    return { size, levels, first, count: largest.length - first, copies: scales.length - before, mirrored: i % 4 === 0, near: i % 3 === 0 ? 8 : 0 }
   })
   return {
     vertices: new Uint8Array(0),
@@ -60,9 +61,9 @@ function randomMap(random: () => number, models: number, squares: number): Unpac
     models: made,
     groups: { copies: new Uint32Array(groupCopies), boxes: new Float64Array(boxes), largest: new Float32Array(largest), squares: new Uint32Array(groupSquares) },
     squares: new Float64Array(squareBoxes.flat()),
-    merged: Array.from({ length: 40 }, () => {
+    merged: Array.from({ length: 40 }, (_, i) => {
       const at = [random() * SIDE * squares, 0, random() * SIDE * squares]
-      return { levels: [0.1, 0.5].map(mesh), box: new Float64Array([...at, ...at.map((v, k) => v + [128, 40, 128][k])]) }
+      return { levels: [0.1, 0.5].map(mesh), box: new Float64Array([...at, ...at.map((v, k) => v + [128, 40, 128][k])]), near: i % 2 ? 8 : 0 }
     }),
   }
 }
@@ -77,11 +78,11 @@ function lookAt([x, y, z]: number[], distance: number, turn: number, tilt: numbe
   const row = (axis: number[], scale: number) => [...axis.map((v) => v * scale), -scale * axis.reduce((sum, v, k) => sum + v * eye[k], 0)]
   const depth = row(forward, 1)
   const rows = [row(right, 1.5), row(up, 3), depth.map((v, k) => (v * (far + near) - (k === 3 ? 2 * far * near : 0)) / (far - near)), depth]
-  return { clip: new Float64Array([0, 1, 2, 3].flatMap((column) => rows.map((r) => r[column]))), width: 1600, smallest: 9, error: 1.2 }
+  return { clip: new Float64Array([0, 1, 2, 3].flatMap((column) => rows.map((r) => r[column]))), width: 1600, smallest: 9, near: 24, error: 1.2 }
 }
 
 /** The same choice as `CopyChooser` makes, one copy after the other and with no shortcuts. */
-function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: m, width, smallest, error }: View) {
+function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: m, width, smallest, near, error }: View) {
   const planes = [0, 1, 2, 3, 4, 5].map((i) => {
     const plane = [0, 1, 2, 3].map((k) => m[k * 4 + 3] + (i % 2 ? -1 : 1) * m[k * 4 + (i >> 1)])
     return plane.map((v) => v / Math.hypot(plane[0], plane[1], plane[2]))
@@ -95,25 +96,28 @@ function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: 
   const scale = (Math.hypot(m[0], m[4], m[8]) * width) / 2
   const levelFor = (levels: MeshPart[], pixels: number) => Math.max(0, levels.findLastIndex((l) => l.error * pixels <= error))
 
-  const out: { mesh: MeshPart; size: number; copies: number[] }[] = []
-  for (const { size, levels, first, count } of models) {
+  const out: { mesh: MeshPart; size: number; mirrored: boolean; shown: number; copies: number[] }[] = []
+  for (const { size, levels, first, count, mirrored, near: small } of models) {
+    const least = small ? near : smallest
     const found: number[][] = levels.map(() => [])
     for (let g = first; g < first + count; g++) {
       const box = groups.boxes.slice(g * 6, g * 6 + 6)
-      if (!inView(box) || (size * groups.largest[g] * scale) / nearest(box) < smallest) continue
+      if (!inView(box) || (size * groups.largest[g] * scale) / nearest(box) < least) continue
       for (let i = groups.copies[g * 2]; i < groups.copies[g * 2] + groups.copies[g * 2 + 1]; i++) {
         const at = [...spheres.slice(i * 4, i * 4 + 3)]
         const pixels = (scales[i] * scale) / Math.max(distance(at), 1e-12)
-        if (size * pixels < smallest) continue
+        if (size * pixels < least) continue
         if (!whollyInView(box) && planes.some((p) => over(p, at) < -spheres[i * 4 + 3])) continue
         found[levelFor(levels, pixels)].push(i)
       }
     }
-    levels.forEach((mesh, level) => found[level].length && out.push({ mesh, size, copies: found[level] }))
+    levels.forEach((mesh, level) => found[level].length && out.push({ mesh, size, mirrored, shown: 1, copies: found[level] }))
   }
-  for (const { levels, box } of merged) {
+  for (const { levels, box, near: small } of merged) {
     const pixels = scale / nearest(box)
-    if (inView(box) && (box[3] - box[0] + box[5] - box[2]) * pixels >= smallest * 2) out.push({ mesh: levels[levelFor(levels, pixels)], size: 0, copies: [scales.length] })
+    const larger = small ? (small * pixels) / near : ((box[3] - box[0] + box[5] - box[2]) * pixels) / 2 / smallest
+    const shown = small ? Math.min(1, (larger - 1) / (GROWN - 1)) : 1
+    if (inView(box) && larger >= 1) out.push({ mesh: levels[levelFor(levels, pixels)], size: 0, mirrored: false, shown, copies: [scales.length] })
   }
   return out
 }
@@ -130,8 +134,14 @@ describe('CopyChooser', () => {
       const spot = [random() * SIDE * 8, 20, random() * SIDE * 8]
       const view = lookAt(spot, 30 * 60 ** random(), random() * 2 * Math.PI, random() * 1.25)
       const count = chooser.choose(view)
-      const chosen = chooser.draws.slice(0, chooser.drawCount).map(({ mesh, size, first, count }) => ({ mesh, size, copies: [...chooser.ids.slice(first, first + count)] }))
-      expect(chosen).toEqual(plainly(map, view))
+      const chosen = chooser.draws.map(({ mesh, size, mirrored, shown, first, count }) => ({ mesh, size, mirrored, shown: expect.closeTo(shown, 6), copies: [...chooser.ids.slice(first, first + count)] }))
+      const all = plainly(map, view)
+      // In what order is another matter.
+      expect(chosen).toHaveLength(all.length)
+      expect(all).toEqual(expect.arrayContaining(chosen))
+      expect(chooser.triangles).toBe(all.reduce((n, d) => n + d.copies.length, 0))
+      const distances = chooser.draws.map((d) => d.distance)
+      expect(distances).toEqual([...distances].sort((a, b) => a - b))
       drawn += count - 1
       left += map.scales.length - (count - 1)
     }

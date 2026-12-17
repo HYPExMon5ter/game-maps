@@ -69,10 +69,11 @@ def adds_detail(tile: Image.Image, above: Image.Image) -> bool:
 
 def write_tiles(
     img: Image.Image, out_dir: str, tile_zoom: int, tile_x: int, tile_y: int, layer: str = "surface",
-    *, detail: Image.Image | None = None, folder: str = "tiles", gap: int = 0, side: int = TILE,
+    *, detail: Image.Image | None = None, detail_zooms: int = 1, folder: str = "tiles", gap: int = 0, side: int = TILE,
 ) -> tuple[int, int]:
     """Write a pyramid for `<folder>/<layer>` (RGB or RGBA), optionally with a separate
-    close-up at the same or double resolution. Keep the lower zooms unchanged.
+    close-up at the same or double resolution, for the closest `detail_zooms`. Keep the
+    lower zooms unchanged.
 
     Takes `img` over: a large map doesn't fit in memory twice, so its tile seams are matched
     in place. A close-up tile that shows no more than the one above it isn't written
@@ -118,13 +119,12 @@ def write_tiles(
                 n = 2**z
                 if level.width != n * side:
                     level = level.resize((n * side, n * side), Image.LANCZOS)
-                smaller = level
+                # Below the close-up's own zooms the levels start from the untouched overview.
+                source = overview if max_zoom - z + 1 == detail_zooms else level
+                width = max(n // 2, 1) * side
+                smaller = source if source.width == width else source.resize((width, width), Image.LANCZOS)
                 if z == max_zoom:
-                    # Only the closest level is ever enlarged. The next one starts from the
-                    # untouched overview.
-                    width = max(n // 2, 1) * side
-                    smaller = overview if overview.width == width else overview.resize((width, width), Image.LANCZOS)
-                    match_tile_edges(level, side)
+                    match_tile_edges(level, side)  # only the closest level is ever enlarged
                 shown = widened(level, gap).convert("RGBa") if gap and z < max_zoom else level
                 abs_z = z + tile_zoom
                 quality = 92 if enhanced and z == max_zoom else 88

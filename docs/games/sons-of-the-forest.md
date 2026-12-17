@@ -251,7 +251,8 @@ Cave GA reported the player indoors and marked the cave found.
 
 - The surface is the terrain's own heights, up to zoom 7 (about 0.98 m per pixel), with the
   game's trees, rocks and buildings on it as models. What's shorter than 3 m stays painted
-  on the ground.
+  on the ground: undergrowth as models (down to 1.5 m, over a million) took 30 MB more and
+  only showed at the very closest.
 - A plant's outline is in its material's `_Alpha` picture. The alpha of its colour picture is
   how shiny it is.
 - Leaves are drawn greener than their pictures (`LEAF_TINT`): the game lights them through
@@ -272,8 +273,9 @@ Cave GA reported the player indoors and marked the cave found.
 - Walls face into the cave only. The viewer draws front faces only, so the walls between
   the camera and a passage aren't drawn and never hide it.
 - Sizes: about 22 MB for all 14 (Cave D 7.3 MB, 359k triangles). With the terrain tiles
-  and the surface models they're the map's 3D pack, about 57 MB zipped, which the app downloads only when the
-  player first picks 3D (`tools/mappack/publish.py`, `EXTRAS` in `mappacks.rs`).
+  and the surface models they're the map's 3D pack, about 92 MB zipped (more than half of it
+  pictures of the ground), which the app downloads only when the player first picks 3D
+  (`tools/mappack/publish.py`, `EXTRAS` in `mappacks.rs`).
   They're not simplified: quadric simplification moved the outlines away from the walls.
 - Some caves are still several pieces routes can't join (see "Filling the cave scans
   from collision"). The model shows them all.

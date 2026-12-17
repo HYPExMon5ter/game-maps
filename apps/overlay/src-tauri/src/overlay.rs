@@ -323,6 +323,7 @@ fn apply_with(app: &AppHandle, next: OverlayMode, return_focus: bool) {
     if let Some(link) = app.try_state::<Arc<AgentLink>>() {
         // Before the map takes the focus: the game may react to losing it at once.
         link.map_in_front(next == OverlayMode::Open);
+        link.share_controller(app);
     }
     match next {
         OverlayMode::Hidden => {

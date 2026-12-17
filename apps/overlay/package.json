@@ -16,6 +16,7 @@
     "app:build": "tauri build"
   },
   "dependencies": {
+    "@bbc/tv-lrud-spatial": "0.0.18",
     "@dnd-kit/dom": "^0.5.4",
     "@dnd-kit/react": "^0.5.4",
     "@tauri-apps/api": "^2",

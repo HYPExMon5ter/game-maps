@@ -42,7 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYDOWN, WM_KEYUP, WM_NULL, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use crate::gauge::Gauge;
+use crate::gauge::{Gauge, Inside};
 use crate::lock;
 
 /// Process id of the connected app (0 while none is connected).
@@ -94,14 +94,14 @@ fn app_in_front() -> bool {
 }
 
 /// Makes a detour, still off (see [`enable`]).
-unsafe fn create(target: *mut c_void, detour: *mut c_void, original: &AtomicUsize) -> Result<usize, String> {
+pub unsafe fn create(target: *mut c_void, detour: *mut c_void, original: &AtomicUsize) -> Result<usize, String> {
     let trampoline = MinHook::create_hook(target, detour).map_err(|e| format!("{e:?}"))?;
     original.store(trampoline as usize, Ordering::SeqCst);
     Ok(target as usize)
 }
 
 /// Turns the detours at `targets` on together. How many went on, or why one didn't.
-unsafe fn enable(targets: &[usize]) -> Result<usize, String> {
+pub unsafe fn enable(targets: &[usize]) -> Result<usize, String> {
     let results = crate::hook::switch(targets, true);
     let on: Vec<usize> = targets.iter().zip(&results).filter(|(_, r)| r.is_ok()).map(|(&t, _)| t).collect();
     let count = on.len();
@@ -538,8 +538,14 @@ pub fn take_hooked() -> Vec<usize> {
     std::mem::take(&mut *lock(&HOOKED))
 }
 
-/// Threads inside one of this module's detours right now.
+/// Threads inside one of the detours right now: this module's, and the controller's.
 static INSIDE: Gauge = Gauge::new();
+
+/// Counts the calling thread as inside a detour made with [`create`] until the guard is
+/// dropped.
+pub fn enter() -> Inside<'static> {
+    INSIDE.enter()
+}
 
 /// Whether a game thread is inside one of the detours, with this module on its stack: it
 /// returns here sooner or later (a thread waiting in `GetMessage`, whenever a message

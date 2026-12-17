@@ -11,10 +11,12 @@ in a fullscreen or ordinary window, in:
 
 - GE-Proton 9 and 11, also inside Steam's container (Steam Linux Runtime 4)
 - KDE Plasma's window manager (KWin 6.8) on Wayland, and Openbox with picom on X11
-- gamescope 3.17, which is what Steam's Game mode runs in, with a stand-in for Steam
+- gamescope 3.17, which is what Steam's Game mode runs in, with a stand-in for Steam, at the
+  size of a Steam Deck and of 1080p and 4K televisions, and changing between them
+- A simulated Xbox 360 controller
 
 **Not tried yet:** any of the supported games, a real Steam Deck or Steam Machine with its
-touchscreen and controller, GNOME, Flatpak Steam, games on an SD card, and NVIDIA, AMD and
+touchscreen and controller, Steam Input, GNOME, Flatpak Steam, games on an SD card, and NVIDIA, AMD and
 Intel graphics. If you have one of them, an
 [issue](https://github.com/HYPExMon5ter/game-maps/issues/new/choose) saying what works is a
 big help.
@@ -60,17 +62,25 @@ It starts in the background, connects, and quits when the game does. If the game
 launch options, put this right before `%command%`. Without Game Maps in that folder the game
 won't start, so take the option out again before you delete the file.
 
-- **Opening the map:** give a button the **M** key in the game's controller layout. A
-  keyboard works too.
-- **Using the map:** give a trackpad or stick the mouse in that layout, for pointing at
-  things on the map.
+- **Opening the map:** hold both sticks in for a moment. The same closes it. To use another
+  button, give it the **M** key in the game's controller layout.
+- **Using the map:** with the [controller](../README.md#controller), the touchscreen, or a
+  mouse. The bottom of the map shows what each button does. While the map is open, the game
+  doesn't get the controller. If the game's layout turns a stick or button into a mouse or
+  keys, the map gets the mouse or the keys.
+- **Typing:** choose a text field with **A** or touch it, and a keyboard appears. It has the
+  letters of Game Maps' language: English, Spanish, Portuguese or Russian. Chinese has only
+  Latin letters here. To type Chinese, use a real keyboard or Desktop mode.
+- **On a television:** text and controls are larger, for reading from a sofa. If they're
+  still too small or too large, change the interface size in the settings.
+- **Docking a Steam Deck:** the map changes its size with the screen. If the game keeps its
+  resolution, that happens the next time you open the map.
 - **Steam's menus:** opening one closes the map and hides the mini-map while it's open.
-- **Typing:** Game mode shows either the map or Steam's on-screen keyboard, so searching the
-  map needs a real keyboard.
 - **The performance overlay:** older versions of SteamOS can show either that or the
   mini-map.
 
-Change settings in Desktop mode, or with the gear on the map.
+Change settings in Desktop mode, or with the gear on the map. Choosing a new key for
+something needs a keyboard.
 
 ## Help
 

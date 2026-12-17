@@ -5,14 +5,21 @@
 //                         by its texture, water, or unseen), and its colour, which is
 //                         `texture` x `color`, with the three `masked` colours in
 //                         place of `color` where the channels of the `mask` texture are,
-//                         and whether its back is drawn too
+//                         how often the texture repeats over one unit of the texture
+//                         coordinates (`tiling`), and whether its back is drawn too
 //   models/meshes.bin     a mesh's vertices (x, y, z, u, v: 32-bit floats), then its
 //                         triangles' indices (32 bits each), part by part
 //   models/instances.bin  each copy: its mesh's number, then its 3x4 matrix (the X, Y and Z
 //                         axes with their scale, then the position), as Unreal multiplies
 //                         them (row vectors)
 //   models/textures/      the materials' colour textures, at about the size the 3D map shows
-//                         them; those of layered materials are painted here (LayeredPaint.cs)
+//                         them; those of layered materials are painted here (LayeredPaint.cs).
+//                         One that's cut out is larger, and each of its pixels is either
+//                         there or not: how much of it is left when it's made smaller is
+//                         only right then
+//
+// A texture may cover several repeats of the texture coordinates, with a picture of its own on
+// each (UDIM). Each of those is a texture here, and a part of the mesh.
 //
 // Positions are as the game has them: Unreal centimetres, Z up.
 
@@ -20,6 +27,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Component.SplineMesh;
 using CUE4Parse.UE4.Assets.Exports.Component.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
@@ -31,11 +39,10 @@ using SkiaSharp;
 
 sealed class Models : IDisposable
 {
-    // A mesh is kept at the first level of detail this light, or its last.
-    const int MaxTriangles = 4000;
     // Copies smaller than this (centimetres across) don't show on a map.
     const double MinSize = 300.0;
-    const int TextureSide = 128;
+    const int TextureSide = 256;
+    const int CutOutSide = 1024;
     // Where a material has the texture its surface is coloured by, best first, and what's
     // there when it isn't used.
     static readonly string[] ColorTextures = ["PM_Diffuse", "Diffuse", "Diffuse (VT)", "Diffuse Color", "Diffuse Color (VT)", "Diffuse_01", "Albedo", "diffuse", "Base Color", "BaseColor"];
@@ -49,10 +56,11 @@ sealed class Models : IDisposable
     readonly string folder;
     readonly BinaryWriter meshBin, instances;
     readonly Dictionary<string, (int Id, float Radius)?> meshIds = new();
+    readonly Dictionary<string, Blocks> blocksOf = new();
     readonly Dictionary<string, int> materialIds = new(), looks = new();
     readonly List<object> meshes = new();
     readonly List<object> materials = new();
-    readonly HashSet<string> textures = new();
+    readonly Dictionary<string, (string Name, bool Gaps)?> textures = new();
     readonly LayeredPaint layered = new(TextureSide);
     int copies;
 
@@ -75,8 +83,11 @@ sealed class Models : IDisposable
                 var parent = instanced.GetAbsoluteTransform();
                 foreach (var instance in instanced.GetInstances()) Add(many, instance.TransformData * parent);
                 break;
-            // A spline mesh is bent along its spline: its plain mesh isn't where it shows.
-            case UStaticMeshComponent component when export.Class?.Name.ToString() is "StaticMeshComponent":
+            case USplineMeshComponent spline:
+                if (Bent(spline) is { } bent) Add(bent, spline.GetAbsoluteTransform());
+                break;
+            // The landscape is read by itself.
+            case UStaticMeshComponent component when export.Class?.Name.ToString() is not "LandscapeNaniteComponent":
                 if (Mesh(component) is { } one) Add(one, component.GetAbsoluteTransform());
                 break;
         }
@@ -91,27 +102,54 @@ sealed class Models : IDisposable
         Console.Error.WriteLine($"{copies} copies of {meshes.Count} models, {textures.Count} textures");
     }
 
+    /// What a component shows, if it does: a part of a blueprint only says what it changed, and
+    /// the rest is in what it was made from.
+    static (FPackageIndex Mesh, FPackageIndex?[] Overrides)? Shown(UStaticMeshComponent component) =>
+        Inherited<FPackageIndex>(component, "StaticMesh", i => !i.IsNull) is { } mesh && !Hidden(component)
+            ? (mesh, Inherited<FPackageIndex?[]>(component, "OverrideMaterials", m => m.Length > 0) ?? [])
+            : null;
+
     (int Id, float Radius)? Mesh(UStaticMeshComponent component)
     {
-        // A part of a blueprint only says what it changed: the rest is in what it was made from.
-        if (Inherited<FPackageIndex>(component, "StaticMesh", i => !i.IsNull) is not { } reference) return null;
-        if (Hidden(component)) return null;
-        var overrides = Inherited<FPackageIndex?[]>(component, "OverrideMaterials", m => m.Length > 0) ?? [];
-        var key = string.Join('|', overrides.Select(o => Material(o is { IsNull: false } ? o.Load<UMaterialInterface>() : null).ToString()).Prepend(reference.ToString()));
+        if (Shown(component) is not var (reference, overrides)) return null;
+        // Many only have materials of their own that look the same.
+        var key = string.Join('|', overrides.Select(o => Material(o is { IsNull: false } ? o.Load<UMaterialInterface>() : null, 0, 0).ToString()).Prepend(reference.ToString()));
         if (meshIds.TryGetValue(key, out var known)) return known;
         (int, float)? found = null;
-        if (reference.Load<UStaticMesh>() is { RenderData: { Bounds: { } bounds } data } mesh)
+        if (reference.Load<UStaticMesh>() is { } mesh && Finest(mesh) is { } lod)
         {
-            var lods = data.LODs?.Where(l => l is { SkipLod: false, PositionVertexBuffer: not null, VertexBuffer: not null, IndexBuffer: not null, Sections.Length: > 0 }).ToList() ?? [];
-            if ((lods.FirstOrDefault(l => l.IndexBuffer!.Length / 3 <= MaxTriangles) ?? lods.LastOrDefault()) is { } lod)
-            {
-                found = (meshes.Count, bounds.SphereRadius);
-                Write(mesh, lod, overrides);
-            }
+            found = (meshes.Count, mesh.RenderData!.Bounds!.SphereRadius);
+            Write(mesh, lod, lod.PositionVertexBuffer!.Verts, overrides);
         }
         meshIds[key] = found;
         return found;
     }
+
+    /// The mesh of one stretch of a cable, root or vine, bent along its spline. Hardly any two
+    /// are the same.
+    (int Id, float Radius)? Bent(USplineMeshComponent component)
+    {
+        if (Shown(component) is not var (reference, overrides) || reference.Load<UStaticMesh>() is not { } mesh || Finest(mesh) is not { } lod) return null;
+        var axis = component.ForwardAxis;
+        var slices = new Dictionary<float, FTransform>();
+        var positions = lod.PositionVertexBuffer!.Verts.Select(v =>
+        {
+            var along = axis switch { ESplineMeshAxis.X => v.X, ESplineMeshAxis.Y => v.Y, _ => v.Z };
+            if (!slices.TryGetValue(along, out var slice)) slices[along] = slice = component.CalcSliceTransform(along);
+            return slice.TransformPosition(axis switch { ESplineMeshAxis.X => new(0, v.Y, v.Z), ESplineMeshAxis.Y => new(v.X, 0, v.Z), _ => new(v.X, v.Y, 0) });
+        }).ToArray();
+        var (low, high) = (positions[0], positions[0]);
+        foreach (var p in positions) (low, high) = (new(Math.Min(low.X, p.X), Math.Min(low.Y, p.Y), Math.Min(low.Z, p.Z)), new(Math.Max(high.X, p.X), Math.Max(high.Y, p.Y), Math.Max(high.Z, p.Z)));
+        var radius = (high - low).Size() / 2;
+        // Most are too small to show, and each would be written.
+        if (!Large(radius, component.GetAbsoluteTransform())) return null;
+        var id = meshes.Count;
+        Write(mesh, lod, positions, overrides);
+        return (id, radius);
+    }
+
+    static FStaticMeshLODResources? Finest(UStaticMesh mesh) => mesh.RenderData is not { Bounds: not null, LODs: { } lods } ? null :
+        lods.FirstOrDefault(l => l is { SkipLod: false, PositionVertexBuffer.Verts.Length: > 0, VertexBuffer: not null, IndexBuffer: not null, Sections.Length: > 0 });
 
     static T? Inherited<T>(UObject component, string property, Func<T, bool> set) where T : class
     {
@@ -130,13 +168,13 @@ sealed class Models : IDisposable
         return false;
     }
 
-    void Write(UStaticMesh mesh, FStaticMeshLODResources lod, FPackageIndex?[] overrides)
+    void Write(UStaticMesh mesh, FStaticMeshLODResources lod, FVector[] positions, FPackageIndex?[] overrides)
     {
         var offset = meshBin.BaseStream.Position;
-        var positions = lod.PositionVertexBuffer!.Verts;
+        var uvs = lod.VertexBuffer!.UV;
         for (var i = 0; i < positions.Length; i++)
         {
-            var uv = lod.VertexBuffer!.UV[i].UV[0];
+            var uv = uvs[i].UV[0];
             foreach (var value in new[] { positions[i].X, positions[i].Y, positions[i].Z, uv.U, uv.V }) meshBin.Write(value);
         }
         var parts = new List<object>();
@@ -145,52 +183,94 @@ sealed class Models : IDisposable
             var slot = section.MaterialIndex;
             var own = slot < overrides.Length && overrides[slot] is { IsNull: false } set ? set.Load<UMaterialInterface>() : null;
             var material = own ?? (slot < mesh.Materials?.Length ? mesh.Materials[slot]?.Load<UMaterialInterface>() : null);
-            for (var i = 0; i < section.NumTriangles * 3; i++) meshBin.Write((uint)lod.IndexBuffer![(int)section.FirstIndex + i]);
-            parts.Add(new { material = Material(material), indices = section.NumTriangles * 3 });
+            var blocks = material is null ? Blocks.One : BlocksOf(material);
+            // A triangle is in one block: the one its middle is in.
+            var triangles = Enumerable.Range(0, section.NumTriangles)
+                .Select(t => Enumerable.Range((int)section.FirstIndex + t * 3, 3).Select(i => (int)lod.IndexBuffer![i]).ToArray())
+                .GroupBy(t => (X: Block(t.Average(i => uvs[i].UV[0].U), blocks.X), Y: Block(t.Average(i => uvs[i].UV[0].V), blocks.Y)));
+            foreach (var block in triangles)
+            {
+                foreach (var i in block.SelectMany(t => t)) meshBin.Write((uint)i);
+                parts.Add(new { material = Material(material, block.Key.X, block.Key.Y), indices = block.Count() * 3 });
+            }
         }
         meshes.Add(new { name = mesh.Name, vertices = positions.Length, offset, parts });
+
+        static int Block(float at, int blocks) => blocks == 1 ? 0 : ((int)MathF.Floor(at) % blocks + blocks) % blocks;
     }
 
-    int Material(UMaterialInterface? material)
+    static bool Layered(UMaterialInterface material) => Shader(material) == "MM_ML_Basic";
+
+    /// How many repeats of the texture coordinates a material has pictures for.
+    Blocks BlocksOf(UMaterialInterface material)
     {
-        if (material is null) return -1;
         var path = material.GetPathName();
-        if (materialIds.TryGetValue(path, out var known)) return known;
+        if (blocksOf.TryGetValue(path, out var known)) return known;
+        return blocksOf[path] = Layered(material) ? layered.BlocksOf(material) : ColorTexture(Look(material)) is { } texture ? Blocks.Of(texture) : Blocks.One;
+    }
+
+    static CMaterialParams2 Look(UMaterialInterface material)
+    {
         var look = new CMaterialParams2();
         material.GetParams(look, EMaterialDepth.AllLayers);
+        return look;
+    }
+
+    static UTexture2D? ColorTexture(CMaterialParams2 look) => ColorTextures
+        .Select(slot => look.Textures.TryGetValue(slot, out var reference) && reference.TryLoad(out var loaded) ? loaded as UTexture2D : null)
+        .FirstOrDefault(t => t is not null && !Stub.IsMatch(t.Name));
+
+    /// The number of a material, for what's in the block `x`, `y` of its textures.
+    int Material(UMaterialInterface? material, int x, int y)
+    {
+        if (material is null) return -1;
+        var place = $"{material.GetPathName()} {x} {y}";
+        if (materialIds.TryGetValue(place, out var known)) return known;
+        var look = Look(material);
         var shader = Shader(material);
         var kind = Unseen.IsMatch(shader) ? "unseen" : Water.IsMatch(shader) ? "water" : look.BlendMode switch { EBlendMode.BLEND_Opaque => "opaque", EBlendMode.BLEND_Masked => "masked", _ => "unseen" };
-        var name = "";
+        var solid = kind is "opaque" or "masked";
+        // What's less opaque than this is a gap.
+        var cut = kind == "masked" ? CutOff(material) : 0;
+        (string Name, bool Gaps)? picture = null;
         float[] color = [1, 1, 1];
         var mask = "";
         float[][]? masked = null;
-        if (kind is "opaque" or "masked" && shader == "MM_ML_Basic")
+        var tiling = 1f;
+        if (solid && Layered(material))
         {
-            using var picture = layered.Paint(material);
+            using var painted = layered.Paint(material, x, y);
             // Many come out the same.
-            name = $"Layered_{Convert.ToHexString(SHA256.HashData(picture.Bytes))[..16]}";
-            if (textures.Add(name)) Save(picture, name);
+            var gaps = Cut(painted, cut);
+            var name = $"Layered_{Convert.ToHexString(SHA256.HashData(painted.Bytes))[..16]}";
+            if (textures.TryAdd(name, picture = (name, gaps))) Save(painted, name);
         }
-        else
+        else if (solid)
         {
-            foreach (var slot in ColorTextures)
-            {
-                if (!look.Textures.TryGetValue(slot, out var reference) || !reference.TryLoad(out var loaded) || loaded is not UTexture2D texture || Stub.IsMatch(texture.Name)) continue;
-                if (Save(texture)) name = texture.Name;
-                if (name != "") break;
-            }
-            (color, mask, masked) = Dye(look, shader, name != "");
+            if (ColorTexture(look) is { } texture) picture = Save(texture, cut, x, y);
+            (color, mask, masked) = Dye(look, shader, picture is not null, x, y);
+            // Where the mask is of a tiled texture isn't known, and it's more to look at.
+            if (picture is not null && mask == "") tiling = new[] { "UV Tiling", "UVTiling" }.Select(n => look.Scalars.TryGetValue(n, out var times) && times > 0 ? Rounded(times) : 1).Aggregate((a, b) => a * b);
         }
+        if (kind == "masked" && picture is not { Gaps: true }) kind = "opaque";
         // Many only differ in what a map doesn't show, or are copies made for one place.
-        var entry = new { texture = name, kind, color, mask, masked, twoSided = TwoSided(material) };
+        var entry = new { texture = picture?.Name ?? "", kind, color, mask, masked, tiling, twoSided = TwoSided(material) };
         var key = JsonSerializer.Serialize(entry);
         if (!looks.TryGetValue(key, out var id))
         {
             id = looks[key] = materials.Count;
-            materials.Add(new { name = material.Name, entry.texture, entry.kind, entry.color, entry.mask, entry.masked, entry.twoSided });
+            materials.Add(new { name = material.Name, entry.texture, entry.kind, entry.color, entry.mask, entry.masked, entry.tiling, entry.twoSided });
         }
-        return materialIds[path] = id;
+        return materialIds[place] = id;
     }
+
+    static float CutOff(UUnrealMaterial? material) => material switch
+    {
+        UMaterialInstance { BasePropertyOverrides: { bOverride_OpacityMaskClipValue: true } own } => own.OpacityMaskClipValue,
+        UMaterialInstance { Parent: { IsNull: false } parent } => CutOff(parent.Load() as UUnrealMaterial),
+        UMaterial root => root.OpacityMaskClipValue,
+        _ => 1 / 3f,
+    };
 
     static bool TwoSided(UUnrealMaterial? material) => material switch
     {
@@ -211,7 +291,7 @@ sealed class Models : IDisposable
     /// What a material does to the colour of its texture, worked out from the names its shader
     /// gives its parameters (the shaders themselves aren't in the game's files): multiplies it
     /// by `Color`, or by `Masked` instead where the red, green and blue of its `Mask` are.
-    (float[] Color, string Mask, float[][]? Masked) Dye(CMaterialParams2 look, string shader, bool textured)
+    (float[] Color, string Mask, float[][]? Masked) Dye(CMaterialParams2 look, string shader, bool textured, int x, int y)
     {
         float[]? Named(string name) => look.Colors.TryGetValue(name, out var c) ? [Rounded(c.R), Rounded(c.G), Rounded(c.B)] : null;
         bool On(string name) => look.Switches.TryGetValue(name, out var on) && on;
@@ -232,10 +312,10 @@ sealed class Models : IDisposable
             case "mm_basic" when textured:
                 return (Named("base_color") ?? white, "", null);
             case "MM_Vertex_Blend_Tintable" when textured:
-                return Named("Default Tint") is { } own && MaskOf(look) is { } walls ? (own, walls, [Named("Color Tint 01") ?? own, Named("Color Tint 02") ?? own, Named("Color Tint 03") ?? own]) : (white, "", null);
+                return Named("Default Tint") is { } own && MaskOf(look, x, y) is { } walls ? (own, walls, [Named("Color Tint 01") ?? own, Named("Color Tint 02") ?? own, Named("Color Tint 03") ?? own]) : (white, "", null);
             case "mm_basic_tintable" when textured:
                 string[] channels = ["01 (R)", "02 (G)", "03 (B)"];
-                return MaskOf(look) is { } parts
+                return MaskOf(look, x, y) is { } parts
                     ? (white, parts, channels.Select(c => On($"Use Color Tint {c}") ? Named($"Color Tint {c}") ?? white : white).ToArray())
                     : (white, "", null);
             default:
@@ -245,34 +325,68 @@ sealed class Models : IDisposable
 
     static float Rounded(float c) => MathF.Round(c, 3);
 
-    string? MaskOf(CMaterialParams2 look) =>
-        look.Textures.TryGetValue("Tint Mask", out var reference) && reference.TryLoad(out var loaded) && loaded is UTexture2D mask && !Stub.IsMatch(mask.Name) && Save(mask) ? mask.Name : null;
+    string? MaskOf(CMaterialParams2 look, int x, int y) =>
+        look.Textures.TryGetValue("Tint Mask", out var reference) && reference.TryLoad(out var loaded) && loaded is UTexture2D mask && !Stub.IsMatch(mask.Name) ? Save(mask, 0, x, y)?.Name : null;
 
-    /// A texture at the size closest above `side`: the full one is up to 4096 across.
+    /// A texture at the size closest above `side` for each of its blocks: the full one is up to
+    /// 4096 across.
     public static CTexture? Decoded(UTexture2D texture, int side)
     {
+        var (across, down) = Blocks.Of(texture);
         var mip = texture.PlatformData.Mips.LastOrDefault(m => m.SizeX >= side && m.SizeY >= side && m.EnsureValidBulkData(null, 0)) ?? texture.GetFirstMip();
         // A virtual texture has no mips, it's pieced together.
-        return mip is null ? TextureDecoder.Decode(texture, side) : TextureDecoder.Decode(texture, mip);
+        return mip is null ? TextureDecoder.Decode(texture, side * Math.Max(across, down)) : TextureDecoder.Decode(texture, mip);
     }
 
-    bool Save(UTexture2D texture)
+    /// Writes the block `x`, `y` of a texture. Says what it's called and whether it has gaps:
+    /// where it's less opaque than `cut` (0: nowhere).
+    (string Name, bool Gaps)? Save(UTexture2D texture, float cut, int x, int y)
     {
-        if (!textures.Add(texture.Name)) return true;
-        if (Decoded(texture, TextureSide) is not { } decoded)
-        {
-            textures.Remove(texture.Name);
-            return false;
-        }
-        using var small = Resized(decoded, TextureSide);
-        Save(small, texture.Name);
-        return true;
+        var blocks = Blocks.Of(texture);
+        (x, y) = (x % blocks.X, y % blocks.Y);
+        var name = texture.Name + (blocks == Blocks.One ? "" : $"_{x}_{y}") + (cut > 0 ? FormattableString.Invariant($"_cut{cut:0.###}") : "");
+        if (textures.TryGetValue(name, out var known)) return known;
+        var side = cut > 0 ? CutOutSide : TextureSide;
+        if (Decoded(texture, side) is not { } decoded) return textures[name] = null;
+        if (cut > 0) side = Math.Clamp(Math.Max(decoded.Width / blocks.X, decoded.Height / blocks.Y), TextureSide, CutOutSide);
+        using var all = Resized(decoded, side * blocks.X, side * blocks.Y);
+        using var picture = new SKBitmap(side, side, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        all.ExtractSubset(picture, new SKRectI(x * side, y * side, (x + 1) * side, (y + 1) * side));
+        var gaps = Cut(picture, cut);
+        Save(picture, name);
+        return textures[name] = (name, gaps);
     }
 
-    public static SKBitmap Resized(CTexture decoded, int side)
+    /// Makes each pixel of a picture opaque or a gap. Says whether there are any.
+    static bool Cut(SKBitmap picture, float cut)
+    {
+        if (cut <= 0) return false;
+        var pixels = picture.Pixels;
+        picture.Pixels = [.. pixels.Select(p => p.WithAlpha(p.Alpha >= cut * 255 ? byte.MaxValue : byte.MinValue))];
+        return pixels.Any(p => p.Alpha < cut * 255);
+    }
+
+    /// A texture at another size. Its alpha often isn't how opaque it is, and can be 0 all over:
+    /// Skia weighs colours by it, the game doesn't.
+    public static SKBitmap Resized(CTexture decoded, int width, int height)
     {
         using var bitmap = decoded.ToSkBitmap();
-        return bitmap.Resize(new SKImageInfo(side, side, SKColorType.Rgba8888, SKAlphaType.Unpremul), SKFilterQuality.High);
+        var size = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        using var weighed = bitmap.Resize(size, SKFilterQuality.High);
+        SetAlpha(bitmap, _ => byte.MaxValue);
+        var small = bitmap.Resize(size, SKFilterQuality.High);
+        var alpha = weighed.GetPixelSpan().ToArray();
+        SetAlpha(small, i => alpha[i * 4 + 3]);
+        return small;
+    }
+
+    /// Sets only the alpha of a picture. Through `Pixels` the colour of what's see-through
+    /// would be lost.
+    public static void SetAlpha(SKBitmap picture, Func<int, byte> alpha)
+    {
+        using var map = picture.PeekPixels();
+        var bytes = map.GetPixelSpan<byte>();
+        for (var i = 0; i * 4 < bytes.Length; i++) bytes[i * 4 + 3] = alpha(i);
     }
 
     void Save(SKBitmap picture, string name)
@@ -283,11 +397,13 @@ sealed class Models : IDisposable
 
     void Add((int Id, float Radius) mesh, FTransform at)
     {
-        var scale = Math.Max(Math.Abs(at.Scale3D.X), Math.Max(Math.Abs(at.Scale3D.Y), Math.Abs(at.Scale3D.Z)));
-        if (mesh.Radius * 2 * scale < MinSize || at.ContainsNaN()) return;
+        if (!Large(mesh.Radius, at) || at.ContainsNaN()) return;
         var m = at.ToMatrixWithScale();
         instances.Write(mesh.Id);
         foreach (var value in new[] { m.M00, m.M01, m.M02, m.M10, m.M11, m.M12, m.M20, m.M21, m.M22, m.M30, m.M31, m.M32 }) instances.Write(value);
         copies++;
     }
+
+    static bool Large(float radius, FTransform at) =>
+        radius * 2 * Math.Max(Math.Abs(at.Scale3D.X), Math.Max(Math.Abs(at.Scale3D.Y), Math.Abs(at.Scale3D.Z))) >= MinSize;
 }

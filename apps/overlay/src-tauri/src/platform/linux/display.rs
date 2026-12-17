@@ -31,6 +31,8 @@ x11rb::atom_manager! {
         GAMESCOPE_FOCUSED_WINDOW,
         GAMESCOPE_FOCUSABLE_WINDOWS,
         GAMESCOPE_EXTERNAL_OVERLAY,
+        GAMESCOPECTRL_BASELAYER_APPID,
+        STEAM_GAME,
         STEAM_OVERLAY,
         STEAM_INPUT_FOCUS,
     }
@@ -134,6 +136,12 @@ impl Display {
     pub fn top_windows(&self) -> Vec<Window> {
         let tree = self.connection.query_tree(self.root).ok().and_then(|cookie| cookie.reply().ok());
         tree.map(|tree| tree.children).unwrap_or_default()
+    }
+
+    /// Whether this is Steam's Game mode, and not a gamescope someone started on the desktop.
+    /// There, Steam says which of its apps to show.
+    pub fn is_game_mode(&self) -> bool {
+        self.gamescope.is_some() && !self.numbers(self.root, self.atoms.GAMESCOPECTRL_BASELAYER_APPID).is_empty()
     }
 
     /// In Game mode: whether one of Steam's menus is open and takes the input.

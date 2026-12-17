@@ -5,6 +5,7 @@ import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import { useShallow } from 'zustand/react/shallow'
 import { findPin, mapPointDestination, moverDestination, navigateTo, newCustomPinAt, pinDestination, travelTo, worldDestination } from '../lib/actions'
 import { backend } from '../lib/backend'
+import { useControllerFocus } from '../lib/focusNav'
 import type { GameMap, Pin } from '../lib/game'
 import { sendablePlayers, sendPlayer } from '../lib/moving'
 import type { CompanionStatus, RemotePlayer, Vec3 } from '../lib/protocol'
@@ -26,6 +27,7 @@ import { MissingMap } from './MissingMap'
 import { Download3D } from './Download3D'
 import { FogTip } from './Onboarding'
 import { Compass } from './Compass'
+import { ControllerCursor, ControllerHints } from './ControllerHints'
 import { LiveDetails } from './LiveDetails'
 import { MapAreas, MapScaleAndCoords, MapZoomControls } from './MapHud'
 import { PinDetails } from './PinDetails'
@@ -36,7 +38,7 @@ import { applyRect, trackDrag } from './dragRect'
 import { useDismiss } from './useDismiss'
 import { TravelPrompt } from './TravelPrompt'
 import { LinkProblem, TopBar } from './TopBar'
-import { useSettings } from '../settings/store'
+import { useMapFills, useSettings } from '../settings/store'
 import { IS_MAP_WINDOW } from '../lib/view'
 
 const LayoutEditor = lazy(() => import('./LayoutEditor').then((m) => ({ default: m.LayoutEditor })))
@@ -120,9 +122,11 @@ function ContextMenu({
     setShift((s) => (s.x === x && s.y === y ? s : { x, y }))
   }, [at, pin])
   useDismiss(true, ref, onClose)
+  useControllerFocus(ref, at)
   return (
     <div
       ref={ref}
+      data-menu
       className="glass surface-in scroll-thin pointer-events-auto absolute z-20 max-h-[min(360px,calc(100%-16px))] w-[200px] overflow-y-auto rounded-xl p-1"
       style={{ left: Math.max(0, at.x - shift.x) / scale, top: Math.max(0, at.y - shift.y) / scale }}
       onMouseDown={(e) => e.stopPropagation()}
@@ -240,7 +244,7 @@ function Toast() {
   return (
     <div
       role="status"
-      className={`glass surface-in pointer-events-none absolute bottom-5 left-1/2 z-40 flex w-max max-w-[min(90%,560px)] -translate-x-1/2 items-center gap-2 rounded-[18px] px-4 py-2 text-center text-[13px] ${
+      className={`glass surface-in pointer-events-none absolute bottom-5 controller:bottom-16 left-1/2 z-40 flex w-max max-w-[min(90%,560px)] -translate-x-1/2 items-center gap-2 rounded-[18px] px-4 py-2 text-center text-[13px] ${
         isError ? 'border-danger/35 text-danger' : ''
       }`}
     >
@@ -311,7 +315,7 @@ function panelPadding(uiScale: number, sidebarOpen: boolean) {
 /** The full map: over the game (sized and see-through per the settings), or filling the map window. */
 export function FullMap() {
   const opacity = useSettings((s) => (IS_MAP_WINDOW ? 1 : s.ui.opacity))
-  const fills = useSettings((s) => IS_MAP_WINDOW || s.ui.mapMaximized)
+  const fills = useMapFills() || IS_MAP_WINDOW
   const mapPanel = useSettings((s) => s.ui.mapPanel)
   const screen = useWindowSize()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -348,11 +352,16 @@ export function FullMap() {
     [],
   )
   // Keyboard shortcuts from App.tsx: `[` toggles sidebar; `Esc` dismisses the top-most
-  // card/panel before closing the overlay.
+  // card/panel before closing the overlay. The controller has a button for the settings.
   useEffect(() => {
     const onToggleSidebar = () => setSidebarOpen((open) => !open)
+    const onToggleSettings = () => setSettingsOpen((open) => !open)
     window.addEventListener('gm:toggle-sidebar', onToggleSidebar)
-    return () => window.removeEventListener('gm:toggle-sidebar', onToggleSidebar)
+    window.addEventListener('gm:toggle-settings', onToggleSettings)
+    return () => {
+      window.removeEventListener('gm:toggle-sidebar', onToggleSidebar)
+      window.removeEventListener('gm:toggle-settings', onToggleSettings)
+    }
   }, [])
   useEffect(() => {
     const onDismiss = (e: Event) => {
@@ -422,8 +431,10 @@ export function FullMap() {
         {/* Interface layer, scaled for the screen size; the map underneath is not. Paused
             while the map is closed: it would keep up with every snapshot for nobody. */}
         <Activity mode={shown ? 'visible' : 'hidden'}>
-        <div className="pointer-events-none absolute inset-0" style={{ zoom: uiScale }}>
-          <div className="absolute inset-0 flex flex-col gap-3 p-3">
+        <div data-interface className="pointer-events-none absolute inset-0" style={{ zoom: uiScale }}>
+          <ControllerCursor />
+          {/* Some televisions cut the edges of the picture off. */}
+          <div className="absolute inset-0 flex flex-col gap-3 p-3 tv:p-5">
             {/* Above the sidebar and cards: its menus open over them. */}
             <div className="pointer-events-auto relative z-30">
               <TopBar
@@ -438,24 +449,24 @@ export function FullMap() {
             </div>
             <div className="flex min-h-0 flex-1 gap-3">
               {sidebarOpen && (
-                <div className="pointer-events-auto min-h-0">
+                <div data-area="sidebar" className="pointer-events-auto min-h-0">
                   <Sidebar onEditPin={setEditing} onPinMenu={openPinMenu} />
                 </div>
               )}
               <div className="relative flex min-w-0 flex-1 items-end justify-center">
                 {mode3d !== 'caves' && (
-                  <div className="absolute bottom-0 left-0 flex max-w-full flex-col items-start gap-2">
+                  <div data-area="tools" className="absolute bottom-0 left-0 flex max-w-full flex-col items-start gap-2">
                     <MapAreas />
                     <MapScaleAndCoords uiScale={uiScale} />
                   </div>
                 )}
                 {mode3d === 'caves' && data3d && (
-                  <div className="pointer-events-auto">
+                  <div data-area="tools" className="pointer-events-auto">
                     <Cave3DControls data={data3d} />
                   </div>
                 )}
                 {mode3d === 'surface' && (
-                  <div className="pointer-events-auto">
+                  <div data-area="tools" className="pointer-events-auto">
                     <Surface3DControls />
                   </div>
                 )}
@@ -468,7 +479,7 @@ export function FullMap() {
                 <SyncRequests />
                 <div className="flex items-end gap-2">
                   {tracking && (
-                    <div className="pointer-events-auto">
+                    <div data-area="tracking" className="pointer-events-auto">
                       <Compass />
                     </div>
                   )}
@@ -476,10 +487,11 @@ export function FullMap() {
                 </div>
               </div>
             </div>
+            <ControllerHints turns={mode3d !== null} />
           </div>
 
           {settingsOpen && narrowForSettings && (
-            <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
+            <div data-modal className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/35 p-3" onMouseDown={() => setSettingsOpen(false)}>
               <div className="h-[min(600px,100%)] w-[min(620px,100%)]" onMouseDown={(e) => e.stopPropagation()}>
                 <SettingsPanel onClose={() => setSettingsOpen(false)} />
               </div>

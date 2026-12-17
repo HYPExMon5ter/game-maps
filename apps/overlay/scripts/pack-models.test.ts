@@ -80,7 +80,7 @@ beforeAll(async () => {
   execFileSync('bun', [join(import.meta.dirname, 'pack-models.ts'), folder, join(folder, 'objects.bin')], { stdio: 'pipe' })
   await MeshoptDecoder.ready
   const file = readFileSync(join(folder, 'objects.bin'))
-  objects = unpackObjects(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer, MeshoptDecoder)
+  objects = unpackObjects([file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer], MeshoptDecoder)
 }, 60_000)
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }))

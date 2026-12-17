@@ -3,7 +3,9 @@
 
 import { t, useLanguage } from '../i18n'
 import { Search, X } from 'lucide-react'
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { controllerInUse } from '../lib/controller'
+import { useControllerFocus } from '../lib/focusNav'
 import { isTouch } from '../lib/touch'
 import { CloseButton } from '../ui/controls'
 import { applicableSettings, CATEGORIES, categoryOf, GameIcon, type CategoryId, type SettingDef, type SettingsContext } from './registry'
@@ -21,6 +23,8 @@ export interface SettingsViewProps {
 
 export function SettingsView({ window, initialGameId, initialCategory = 'general', onClose, onError }: SettingsViewProps) {
   useLanguage()
+  const panel = useRef<HTMLDivElement>(null)
+  useControllerFocus(panel)
   const games = useSettings((s) => s.games)
   const [category, setCategory] = useState<CategoryId>(initialCategory)
   const [query, setQuery] = useState('')
@@ -46,14 +50,14 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
+    <div ref={panel} className="@container flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
         <h2 className="font-display text-[16px] font-semibold">{t('Settings')}</h2>
         <label className="ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-panel-raised px-2.5 py-1.5 focus-within:ring-1 focus-within:ring-accent/60">
           <Search className="size-3.5 shrink-0 text-ink-faint" />
           <input
             type="search"
-            autoFocus={!isTouch()}
+            autoFocus={!isTouch() && !controllerInUse()}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('Search settings')}
@@ -85,7 +89,7 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
           {CATEGORIES.filter((c) => counts(c.id) > 0).map((c) => <option key={c.id} value={c.id}>{t(c.title)}</option>)}
         </select>
       )}
-      <div className="flex min-h-0 flex-1">
+      <div data-columns className="flex min-h-0 flex-1">
         <nav className="scroll-thin hidden w-40 @[450px]:flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line p-2" aria-label={t('Settings categories')}>
           {CATEGORIES.map((c) => {
             const n = counts(c.id)
@@ -94,7 +98,9 @@ export function SettingsView({ window, initialGameId, initialCategory = 'general
             return (
               <button
                 key={c.id}
+                id={`settings-${c.id}`}
                 type="button"
+                data-first={active || undefined}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => {
                   setQuery('')

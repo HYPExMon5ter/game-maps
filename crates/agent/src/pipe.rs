@@ -48,6 +48,7 @@ pub async fn serve(shared: &'static Shared, mut outbox: mpsc::Receiver<Outgoing>
         }
         let detach = session(shared, server, &mut outbox).await;
         crate::focus::set_app_pid(0);
+        crate::controller::set(false, false);
         shared.set_connected(false);
         if detach {
             return;
@@ -125,6 +126,7 @@ async fn session(shared: &Shared, pipe: impl AsyncRead + AsyncWrite, outbox: &mu
                     Ok(AppMessage::Detach) => return true,
                     // Not a command: the game may react to losing the keyboard before its next frame.
                     Ok(AppMessage::MapInFront { in_front }) => crate::focus::set_map_in_front(in_front),
+                    Ok(AppMessage::Controller { to_map, opens_map }) if compatible => crate::controller::set(to_map, opens_map),
                     Ok(message) if compatible => {
                         if let Some(command) = command(message) {
                             shared.push_command(command);
@@ -143,7 +145,7 @@ async fn session(shared: &Shared, pipe: impl AsyncRead + AsyncWrite, outbox: &mu
 /// What the game's main thread has to do about `message`, if anything.
 fn command(message: AppMessage) -> Option<Command> {
     Some(match message {
-        AppMessage::Hello { .. } | AppMessage::Detach | AppMessage::MapInFront { .. } => return None,
+        AppMessage::Hello { .. } | AppMessage::Detach | AppMessage::MapInFront { .. } | AppMessage::Controller { .. } => return None,
         AppMessage::SetHotkeys { hotkeys } => Command::SetHotkeys(hotkeys),
         AppMessage::SetStreamRate { max_hz } => Command::SetStreamRate(max_hz),
         AppMessage::MapOpened => Command::MapOpened,

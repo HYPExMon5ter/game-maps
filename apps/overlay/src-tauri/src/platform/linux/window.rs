@@ -5,6 +5,7 @@
 //! a game in front it's an ordinary fullscreen window, which desktops know how to give the
 //! keyboard.
 
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -23,7 +24,7 @@ use super::kwin;
 use super::process::uptime;
 use super::startup::environment_for_others;
 use crate::lock;
-use crate::platform::Rect;
+use crate::platform::{Rect, ScreenKind};
 
 /// A process id nothing has: someone else's window is in front, whoever that is.
 const SOMEONE_ELSE: u32 = u32::MAX;
@@ -305,6 +306,29 @@ fn ask_sway_for_keyboard() {
     }
 }
 
+/// What the player looks at. It changes as a Steam Deck is put in its dock or taken out.
+pub fn screen_kind() -> ScreenKind {
+    if !display().is_some_and(Display::is_game_mode) {
+        ScreenKind::Desktop
+    } else if shows_on_built_in_screen(Path::new("/sys/class/drm")) {
+        ScreenKind::Handheld
+    } else {
+        ScreenKind::Tv
+    }
+}
+
+/// Whether the picture goes to the device's own screen. Game mode shows it on one screen
+/// only, and the kernel says which connector that is. The size doesn't tell: a handheld can
+/// have as many pixels as a television.
+fn shows_on_built_in_screen(connectors: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(connectors) else { return false };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let built_in = ["-eDP-", "-LVDS-", "-DSI-"].iter().any(|kind| name.to_string_lossy().contains(kind));
+        built_in && std::fs::read_to_string(entry.path().join("enabled")).is_ok_and(|state| state.trim() == "enabled")
+    })
+}
+
 /// `over_game`: the game is in front, so the overlay goes over it. Otherwise it's a window
 /// like any other.
 pub fn show_overlay(win: &WebviewWindow, over_game: bool) {
@@ -357,6 +381,10 @@ fn tell_gamescope(window: &gtk::ApplicationWindow, shown: bool) {
     display.set_number(id, display.atoms.GAMESCOPE_EXTERNAL_OVERLAY, (shown && !map_open).into());
     display.set_number(id, display.atoms.STEAM_OVERLAY, (shown && map_open).into());
     display.set_number(id, display.atoms.STEAM_INPUT_FOCUS, (shown && map_open).into());
+    // Steam sets the controller up for the app that has the input. That's still the game:
+    // the map gets the controller from there.
+    let game = display.numbers(display.root, display.atoms.GAMESCOPE_FOCUSED_APP_GFX).first().copied();
+    display.set_number(id, display.atoms.STEAM_GAME, game.filter(|_| shown && map_open).unwrap_or(0));
 }
 
 /// Whether clicks go through the overlay to what's under it.
@@ -473,5 +501,22 @@ mod tests {
         assert_eq!(key_symbol(0x6B), Some(0xffab)); // Number pad +
         assert_eq!(key_symbol(0x28), Some(0xff54)); // Down
         assert_eq!(key_symbol(0xFF), None);
+    }
+
+    #[test]
+    fn a_docked_handheld_shows_on_the_television() {
+        let drm = std::env::temp_dir().join(format!("game-maps-drm-{}", std::process::id()));
+        let light = |connector: &str, state: &str| {
+            std::fs::create_dir_all(drm.join(connector)).unwrap();
+            std::fs::write(drm.join(connector).join("enabled"), format!("{state}\n")).unwrap();
+        };
+        assert!(!shows_on_built_in_screen(&drm), "nothing to read");
+        light("card0-eDP-1", "enabled");
+        light("card0-DP-1", "disabled");
+        assert!(shows_on_built_in_screen(&drm));
+        light("card0-eDP-1", "disabled");
+        light("card0-DP-1", "enabled");
+        assert!(!shows_on_built_in_screen(&drm));
+        std::fs::remove_dir_all(&drm).unwrap();
     }
 }

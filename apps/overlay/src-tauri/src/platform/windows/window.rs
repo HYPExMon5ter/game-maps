@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOZORDER,
 };
 
-use crate::platform::Rect;
+use crate::platform::{Rect, ScreenKind};
 
 /// The game's main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +105,11 @@ pub fn can_show_hud() -> bool {
 /// Whether the HUD's window has to be as large as the game, however small the HUD is.
 pub fn hud_must_cover_game() -> bool {
     false
+}
+
+/// What the player looks at. Windows has no mode of its own for a television.
+pub fn screen_kind() -> ScreenKind {
+    ScreenKind::Desktop
 }
 
 pub fn show_overlay(win: &WebviewWindow, _over_game: bool) {

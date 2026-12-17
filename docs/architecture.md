@@ -49,6 +49,8 @@ On Linux, where the game runs in Wine, there's a helper between the agent and th
 | Playing together | Copies of the app in the same multiplayer session connect peer to peer over WebRTC ([Trystero](https://github.com/dmotz/trystero)), finding each other through public Nostr relays. On Linux the backend makes the connections, because WebKitGTK comes without WebRTC. The room and its password come from the game session (e.g. the Steam lobby), so only players in it can join, and the relays see an opaque topic and encrypted offers. | Nothing to host or pay for, works for any game whose session can be read, and on by default without exposing anything outside the session. |
 | Hotkeys | The agent watches for the configured keys (map: default **M**; zoom: **Num +/-** and **=/-**) only while the game is focused. While the app is connected, the game doesn't see the map hotkey through Unity's legacy `Input` API, so a game map on the same key stays closed; without the app it works as usual. While the full map is open it has focus and handles the same keys itself, and the game sees no keyboard or mouse input (`crates/agent/src/focus.rs`). | No global hook, no conflict when typing outside the game, and only one map opens. |
 
+| Controller | The agent detours the functions the game reads its controller with (XInput and Windows.Gaming.Input, `crates/agent/src/controller.rs`). With the map closed it only looks at what the game reads, for both sticks held in. While the map is open the game reads a controller at rest, and the agent reads the real one and sends what changes; the page turns it into moves, zooms and presses (`lib/controller.ts`, `ui/useControllerInput.ts`). What's still held as the map closes stays hidden from the game until it's let go. | The game's controller is the one Steam Input makes, so the map has the same buttons, on Windows and in Proton. The web's Gamepad API and reading `/dev/input` would also see the real one behind it, and neither keeps the input from the game. Nothing is read with the map closed. |
+
 ## Game model
 
 Each game is a folder `games/<id>/`. `game.json` ships with the app; everything else
@@ -254,7 +256,12 @@ program place a window over another one's, and Wine's windows are in XWayland to
   have to go when the window is hidden, or gamescope draws its last picture on. It only looks
   for them on the first of its displays, Steam's, while games get another, so the app moves
   there when it starts. The overlay always covers the whole screen, as gamescope puts anything
-  smaller in the middle.
+  smaller in the middle. The open map carries the game's Steam number (`STEAM_GAME`), because
+  Steam picks the controller layout by the app that has the input.
+- **On a television or a handheld** things need another size than on a desk, and the
+  resolution doesn't say which it is. In Game mode the app asks the kernel whether the
+  device's own screen is on (`screen_kind`), as it starts, when its window changes size and
+  when the map opens (`lib/screen.ts`).
 - **Who's in front** comes from the X server's focus, and in Game mode from what gamescope
   says on its root window. When one of Steam's menus wants the input, the map closes, because
   gamescope gives it to either of the two.

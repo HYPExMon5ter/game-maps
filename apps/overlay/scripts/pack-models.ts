@@ -9,6 +9,9 @@
 // there a few times is put in place here and merged with its neighbours, so a town is a
 // few draw calls rather than thousands.
 //
+// The small models, which are only drawn close to the camera, get a file of their own in the
+// same format, `near.bin`: it has `near` in its header.
+//
 // `objects.bin` (little-endian): "GMO1", u32 length of a JSON header, the header (an
 // `ObjectsHeader`, see `src/lib/objects3d.ts`) padded to 4 bytes, then the blocks it
 // points at, each aligned to 4 bytes and compressed by meshoptimizer:
@@ -52,23 +55,22 @@ interface Soup {
 }
 
 const STRIDE = 5
-/** Side of the squares copies are grouped by, and merged models are cut into (metres). */
-const COPY_SQUARE = 256
-const MERGE_SQUARE = 128
 /** Up to this many triangles in all its copies, a model is merged with its neighbours. */
 const MERGE_TRIANGLES = 6000
-/** How far a surface may move at each level of detail, for merged models (metres). */
-const MERGED_ERRORS = [0.12, 0.5, 1.8]
+/** How far a surface may move at each level of detail, for merged models (metres). The first
+ * is a pixel and a half where the map's zoom ends. */
+const MERGED_ERRORS = [0.12, 0.4, 1.3, 4]
 /** The same for copied ones: a share of the model's size, and at most so much (metres). */
 const COPY_ERRORS = [
-  { share: 1 / 200, most: 0.12 },
-  { share: 1 / 60, most: 0.6 },
-  { share: 1 / 18, most: 3 },
+  { share: 1 / 250, most: 0.08 },
+  { share: 1 / 90, most: 0.3 },
+  { share: 1 / 35, most: 1.2 },
+  { share: 1 / 14, most: 5 },
 ]
 /** Triangles left of a tree's leaves at each level of detail. */
-const LEAF_TRIANGLES = [320, 96, 30]
+const LEAF_TRIANGLES = [320, 160, 70, 30]
 /** The same for leaves that are shaped rather than cut out of a picture: each is less. */
-const SHAPED_LEAF_TRIANGLES = [1600, 400, 110]
+const SHAPED_LEAF_TRIANGLES = [1600, 700, 270, 100]
 /** This many pieces, of so many triangles on average, are leaves or needles. */
 const LOOSE_PIECES = 40
 const LOOSE_TRIANGLES = 16
@@ -82,7 +84,16 @@ if (!folder || !output) throw new Error('usage: bun scripts/pack-models.ts <fold
 
 await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready])
 
-const { materials, models } = JSON.parse(readFileSync(join(folder, 'models.json'), 'utf8')) as { materials: Material[]; models: Model[] }
+const { near, materials, models } = JSON.parse(readFileSync(join(folder, 'models.json'), 'utf8')) as {
+  /** Given if these are the small models, which are only drawn close to the camera: the most
+   * one measures (metres). */
+  near?: number
+  materials: Material[]
+  models: Model[]
+}
+/** Side of the squares copies are grouped by, and merged models are cut into (metres). */
+const COPY_SQUARE = near ? 128 : 256
+const MERGE_SQUARE = near ? 64 : 128
 const file = readFileSync(join(folder, 'models.bin'))
 const source = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer
 
@@ -377,6 +388,7 @@ function worthwhile(levels: { soup: Soup; error: number }[]): typeof levels {
 
 const header: ObjectsHeader = {
   version: 1,
+  near,
   square: COPY_SQUARE,
   materials: materials.map((m) => [m.layer, ...m.tint, m.clip, m.share, m.solid ? 1 : 0]),
   models: [],
@@ -401,17 +413,16 @@ for (const model of models) {
   })
   const whole = bounds(joined(parts.map((p) => p.soup)))
   const size = Math.max(...whole.max.map((v, k) => v - whole.min[k])) * scale
-  const at = (errors: number[]) =>
-    errors.map((error, level) => ({
-      error,
-      soup: joined(parts.map((p) => (p.leaves ? thinned(p.soup, p.leaves[level], error / scale, level) : simplified(p.soup, error / scale, level)))),
-    }))
+  const at = (error: number, level: number) => ({
+    error,
+    soup: joined(parts.map((p) => (p.leaves ? thinned(p.soup, p.leaves[level], error / scale, level) : simplified(p.soup, error / scale, level)))),
+  })
 
   const errors = COPY_ERRORS.map(({ share, most }) => Math.min(size * share, most))
-  const finest = at(errors.slice(0, 1))[0]
+  const finest = at(errors[0], 0)
   if (!finest.soup.indices.length) continue
   if (model.copies <= 2 || (finest.soup.indices.length / 3) * model.copies <= MERGE_TRIANGLES) {
-    const levels = at(MERGED_ERRORS)
+    const levels = MERGED_ERRORS.map(at)
     for (let i = 0; i < model.copies; i++) {
       const m = matrices.subarray(i * 12, i * 12 + 12)
       const placed = levels.map(({ soup }) => transformed(soup, m))
@@ -425,7 +436,7 @@ for (const model of models) {
     continue
   }
 
-  const levels = worthwhile([finest, ...at(errors).slice(1)])
+  const levels = worthwhile([finest, ...errors.slice(1).map((error, i) => at(error, i + 1))])
   // Copies by square of the map, so whole squares out of view are skipped.
   const order = Array.from({ length: model.copies }, (_, i) => {
     const x = Math.floor(matrices[i * 12 + 3] / COPY_SQUARE)

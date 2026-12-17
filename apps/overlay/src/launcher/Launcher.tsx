@@ -9,6 +9,7 @@ import { backend, events, type GameEntry, type PackStatus, type SetupChecks, typ
 import { logUiError } from '../lib/errors'
 import { ON_LINUX } from '../lib/platform'
 import type { LinkStatus } from '../lib/protocol'
+import { useTv } from '../lib/screen'
 import { useTouch } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
 import { unlisten } from '../lib/unlisten'
@@ -90,9 +91,12 @@ export function Launcher() {
   // Settings open on the game they were asked for, or the one running.
   const [settings, setSettings] = useState<{ gameId: string | null } | null>(null)
   const onSettingsError = useCallback((message: string) => setError(message), [setError])
-  // A window among others on a desktop; on a touch screen it's as hard to read as the map.
+  // A window among others on a desktop; on a touch screen or a television it's as hard to
+  // read as the map.
   const uiScale = useUiScale()
-  const zoom = useTouch() ? uiScale : 1
+  const touch = useTouch()
+  const tv = useTv()
+  const zoom = touch || tv ? uiScale : 1
 
   return (
     <div className={`mx-auto flex h-full max-w-2xl flex-col gap-3 px-4 pb-4 pt-3 ${data.starting ? 'invisible' : ''}`} style={{ zoom }}>

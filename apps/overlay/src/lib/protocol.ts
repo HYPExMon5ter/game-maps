@@ -284,6 +284,17 @@ export interface PinConfig {
   fullscreen: boolean
 }
 
+/** What the player's controller is doing. Sticks and triggers are exactly 0 at rest. */
+export interface ControllerState {
+  /** One bit per button, as XInput has them (see `lib/controller`). */
+  buttons: number
+  /** Right and up are positive, up to 1. */
+  left: [number, number]
+  right: [number, number]
+  /** Left and right, 0 to 1. */
+  triggers: [number, number]
+}
+
 export interface AgentLog {
   level: 'debug' | 'info' | 'warn' | 'error'
   message: string

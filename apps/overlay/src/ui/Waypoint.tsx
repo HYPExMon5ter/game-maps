@@ -4,7 +4,7 @@ import { formatDistance } from '../lib/compass'
 import type { CameraView, GroundPoint, Vec3 } from '../lib/protocol'
 import { breadcrumbs, type Crumb } from '../lib/route'
 import { resolveTracked } from '../lib/tracking'
-import { projectPoint, projectToScreen } from '../lib/waypoint'
+import { EDGE, labelSide, projectPoint, projectToScreen } from '../lib/waypoint'
 import { useStore } from '../state/store'
 import { useSettings } from '../settings/store'
 import { ScreenMarker, type Placement } from './ScreenMarker'
@@ -43,7 +43,7 @@ export function Waypoint() {
     const p = local.position
     const meters = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) / game.unitsPerMeter
     return {
-      screen: projectToScreen(local.camera, t, window.innerWidth, window.innerHeight),
+      screen: projectToScreen(local.camera, t, window.innerWidth, window.innerHeight, EDGE, labelSide(EDGE)),
       distance: formatDistance(meters, units),
       opacity: meters < ARRIVED_METERS ? meters / ARRIVED_METERS : 1,
     }
@@ -57,7 +57,7 @@ export function Waypoint() {
         place={place}
         name={name}
         className="transition-opacity will-change-transform"
-        labelClassName="max-w-[220px] px-2.5 text-center text-[12px] touch:text-[15px]"
+        labelClassName="max-w-[220px] px-2.5 text-center text-[12px] touch:text-[15px] tv:text-[16px]"
         icon={
           <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true" className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
             <path d="M13 33 C13 33 2 19 2 12 A11 11 0 0 1 24 12 C24 19 13 33 13 33 Z" fill="var(--color-accent)" stroke="#fff" strokeWidth="2" />

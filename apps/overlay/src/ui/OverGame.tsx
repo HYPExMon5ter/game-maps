@@ -13,6 +13,7 @@ import { MAX_THREATS, nearbyHostiles } from '../lib/danger'
 import type { Vec3 } from '../lib/protocol'
 import { DANGER_EDGE, PING_EDGE, screenPoint } from '../lib/overGame'
 import { PING_MS, useSyncStore } from '../lib/sync/sync'
+import { labelSide } from '../lib/waypoint'
 import { useGameSetting, useSettings } from '../settings/store'
 import { setText, useDrawn } from '../state/live'
 import { useStore } from '../state/store'
@@ -21,7 +22,7 @@ import { ScreenMarker, type Placement } from './ScreenMarker'
 /** How far above a player's feet their marker sits. */
 const FRIEND_HEAD_METERS = 2
 /** The other players' and pings' labels. */
-const LABEL = 'max-w-[180px] px-2 text-[11.5px] touch:text-[14px]'
+const LABEL = 'max-w-[180px] px-2 text-[11.5px] touch:text-[14px] tv:text-[15px]'
 
 type State = ReturnType<typeof useStore.getState>
 
@@ -62,7 +63,7 @@ function FriendMarker({ id }: { id: string }) {
     const at = s.snapshot?.others.find((o) => o.id === id)?.position
     const meters = at ? metersAway(s, at) : null
     if (!at || meters === null || !s.snapshot || !s.game) return null
-    const screen = screenPoint(s.snapshot, { ...at, y: at.y + FRIEND_HEAD_METERS * s.game.unitsPerMeter }, PING_EDGE)
+    const screen = screenPoint(s.snapshot, { ...at, y: at.y + FRIEND_HEAD_METERS * s.game.unitsPerMeter }, PING_EDGE, labelSide(PING_EDGE))
     return screen && { screen, distance: formatDistance(meters, units) }
   }
   return (
@@ -94,7 +95,7 @@ export function PingMarkers() {
       key={ping.id}
       place={(s) => {
         const meters = metersAway(s, ping.position)
-        const screen = meters !== null && s.snapshot ? screenPoint(s.snapshot, ping.position, PING_EDGE) : null
+        const screen = meters !== null && s.snapshot ? screenPoint(s.snapshot, ping.position, PING_EDGE, labelSide(PING_EDGE)) : null
         if (meters === null || !screen) return null
         return { screen, distance: formatDistance(meters, units), opacity: Math.max(0.2, 1 - (Date.now() - ping.at) / PING_MS) }
       }}
@@ -178,7 +179,7 @@ export function DangerAlert() {
   })
   return (
     <>
-      <div ref={label} className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-red-600/90 px-3 py-0.5 text-[12.5px] touch:text-[15px] font-semibold text-white shadow-lg" />
+      <div ref={label} className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-red-600/90 px-3 py-0.5 text-[12.5px] touch:text-[15px] tv:text-[16px] font-semibold text-white shadow-lg" />
       {Array.from({ length: MAX_THREATS }, (_, i) => (
         <div key={i}>
           <span

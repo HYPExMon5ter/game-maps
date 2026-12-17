@@ -10,11 +10,12 @@ import { CLOUD_COLOR } from '../lib/clouds'
 import { logUiError } from '../lib/errors'
 import { changedCells, isExplored, type CellRect, type Fog } from '../lib/fog'
 import { gameAssetUrl } from '../lib/map3d'
-import type { ObjectsInfo, ObjectsLook } from '../lib/objects3d'
-import type { ObjectsReply, ObjectsRequest } from '../lib/objects3d.worker'
-import { COPIES_PER_ROW, NORMAL_OFFSET, UV_STEPS, VERTEX_BYTES, type MeshPart, type Unpacked } from '../lib/objects3d'
+import type { ObjectsInfo, ObjectsLook, TextureSheet } from '../lib/objects3d'
+import type { ObjectsReply, ObjectsRequest, Pictures } from '../lib/objects3d.worker'
+import { COPIES_PER_ROW, NORMAL_OFFSET, UV_STEPS, VERTEX_BYTES, type MeshPart } from '../lib/objects3d'
+import { Pace } from '../lib/pace3d'
 import type { Projection } from '../lib/projection'
-import { CopyChooser, worldToClip, type TerrainScale, type View } from '../lib/cull3d'
+import { CopyChooser, GROWN, worldToClip, type Draw, type TerrainScale, type View } from '../lib/cull3d'
 import { FOG_SHADE } from './style'
 
 export const MODELS_LAYER = 'models'
@@ -26,6 +27,9 @@ const UPLOAD_SLICE = 1024 * 1024
 /** Steps of height colours in the texture `look.ramp` is turned into. */
 const RAMP_STEPS = 512
 
+/** In a row of the texture that says which copies are drawn. */
+const IDS_PER_ROW = 1024
+
 /** How far a surface may be off on screen (pixels) for a level of detail to do. */
 const ERROR = 1.2
 
@@ -35,28 +39,28 @@ precision highp int;
 uniform mat4 u_clip;
 uniform highp sampler2D u_copies;
 uniform highp sampler2D u_materials;
-uniform vec3 u_min;
-uniform vec3 u_span;
-uniform vec2 u_grow; // pixels a metre spans at a distance of 1, and the model's size
-layout(location = 0) in vec3 a_pos;
-layout(location = 1) in uint a_material;
-layout(location = 2) in vec2 a_uv;
-layout(location = 3) in uint a_copy;
-layout(location = 4) in vec2 a_normal;
+uniform highp usampler2D u_ids;
+// The model's lowest corner and its first place in u_ids, then its sides and how many times
+// the size it shows from it is at a distance of 1 (0: it's there at once).
+uniform vec4 u_draw[2];
+layout(location = 0) in uvec4 a_vertex; // position and material
+layout(location = 1) in ivec2 a_uv;
+layout(location = 2) in vec2 a_normal;
 out vec3 v_world;
 out vec3 v_normal;
 out vec2 v_uv;
 flat out vec4 v_tint;
 flat out vec3 v_surface;
-flat out float v_side;
 out float v_open;
 void main() {
-  ivec2 at = ivec2(int(a_copy % ${COPIES_PER_ROW}u) * 3, int(a_copy / ${COPIES_PER_ROW}u));
+  int place = int(u_draw[0].w) + gl_InstanceID;
+  int copy = int(texelFetch(u_ids, ivec2(place % ${IDS_PER_ROW}, place / ${IDS_PER_ROW}), 0).r);
+  ivec2 at = ivec2(copy % ${COPIES_PER_ROW} * 3, copy / ${COPIES_PER_ROW});
   vec4 row0 = texelFetch(u_copies, at, 0);
   vec4 row1 = texelFetch(u_copies, at + ivec2(1, 0), 0);
   vec4 row2 = texelFetch(u_copies, at + ivec2(2, 0), 0);
-  v_side = dot(row0.xyz, cross(row1.xyz, row2.xyz));
-  vec4 p = vec4(u_min + a_pos * u_span, 1.0);
+  vec3 share = vec3(a_vertex.xyz) / 65535.0;
+  vec4 p = vec4(u_draw[0].xyz + share * u_draw[1].xyz, 1.0);
   vec3 stretch = row0.xyz * row0.xyz + row1.xyz * row1.xyz + row2.xyz * row2.xyz;
   vec3 n = vec3(a_normal, 1.0 - abs(a_normal.x) - abs(a_normal.y));
   n.xy += mix(vec2(1.0), vec2(-1.0), greaterThanEqual(n.xy, vec2(0.0))) * max(-n.z, 0.0);
@@ -64,28 +68,36 @@ void main() {
   n /= max(stretch, vec3(1e-12));
   v_normal = normalize(vec3(dot(row0.xyz, n), dot(row1.xyz, n), dot(row2.xyz, n)));
   v_open = 1.0;
-  if (u_grow.y > 0.0) {
-    v_open = mix(0.5, 1.15, a_pos.y);
+  if (u_draw[1].w > 0.0) {
+    // How far up the copy it is, whichever way its model was made and it has been turned.
+    vec3 rise = row1.xyz * u_draw[1].xyz;
+    float up = dot(abs(rise), mix(1.0 - share, share, greaterThan(rise, vec3(0.0))));
+    v_open = mix(0.5, 1.15, up / max(dot(abs(rise), vec3(1.0)), 1e-9));
     // Copies rise out of the ground picture as they come near, rather than appear at once.
-    float size = u_grow.y * sqrt(max(stretch.x, max(stretch.y, stretch.z)));
+    float size = u_draw[1].w * sqrt(max(stretch.x, max(stretch.y, stretch.z)));
     float w = (u_clip * vec4(row0.w, row1.w, row2.w, 1.0)).w;
-    p.xyz *= clamp((size * u_grow.x / max(w, 1e-9) - SMALLEST) / (FULL - SMALLEST), 0.05, 1.0);
+    p.xyz *= clamp((size / max(w, 1e-9) - 1.0) / ${GROWN - 1}, 0.05, 1.0);
   }
   v_world = vec3(dot(row0, p), dot(row1, p), dot(row2, p));
-  v_uv = a_uv * (1.0 / ${UV_STEPS}.0);
-  int m = int(a_material) * 2;
+  v_uv = vec2(a_uv) * (1.0 / ${UV_STEPS}.0);
+  int m = int(a_vertex.w) * 2;
   v_tint = texelFetch(u_materials, ivec2(m % 1024, m / 1024), 0);
   v_surface = texelFetch(u_materials, ivec2(m % 1024 + 1, m / 1024), 0).xyz;
   gl_Position = u_clip * vec4(v_world, 1.0);
 }`
 
-const FRAGMENT = `#version 300 es
-precision highp float;
+/** With `GAPS` it leaves out pixels: the gaps in a leaf, what's unexplored, what's too close to
+ * the camera. A graphics card that has to work out a pixel to know whether it's there can't
+ * skip those behind it early on, so most things are drawn without. */
+const FRAGMENT = `precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray u_textures;
+uniform sampler2DArray u_sharp; // larger pictures of the first textures, which u_textures is without
+uniform float u_sharpCount;
+uniform vec2 u_tile; // pixels a side of the textures of either
 uniform sampler2D u_ramp;
 uniform sampler2D u_fog;
-uniform vec4 u_tone; // gain, gamma, contrast, texture size
+uniform vec3 u_tone; // gain, gamma, contrast
 uniform vec3 u_rampRange; // lowest, 1 / span, whether there is one
 uniform vec4 u_water; // level, 1 / deepest, 1 / clear, most (0: there's no water)
 uniform vec2 u_snow; // from, 1 / fade (0: there's no snow)
@@ -98,36 +110,44 @@ uniform vec2 u_fogUse; // whether there is any, whether it hides
 uniform sampler2D u_tint;
 uniform vec4 u_tintPlace; // west, north, 1 / width, 1 / height
 uniform float u_tintShare; // 0: there is none
-uniform vec2 u_cut; // things are whole from this far from the camera, and how fast they go before that
 in vec3 v_world;
 in vec3 v_normal;
 in vec2 v_uv;
 flat in vec4 v_tint;
 flat in vec3 v_surface; // texture, clip, whether its back is left out
-flat in float v_side;
+#ifdef GAPS
+uniform vec2 u_cut; // things are whole from this far from the camera, and how fast they go before that
+uniform float u_shown; // how much of things shows
+#endif
 in float v_open; // how much light gets between the leaves here: less further down
 out vec4 color;
 const vec3 SUN = vec3(-0.4494, 0.7989, 0.3995);
 void main() {
   float clipped = v_surface.y;
-  // A copy that's mirrored has its fronts the other way round.
-  if (v_surface.z > 0.0 && gl_FrontFacing == (v_side > 0.0)) discard;
+#ifdef GAPS
+  // The axes are left-handed, so what's called the front here is the back.
+  if (v_surface.z > 0.0 && gl_FrontFacing) discard;
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if ((u_cut.x - 1.0 / gl_FragCoord.w) * u_cut.y > grain) discard;
+  if (max((u_cut.x - 1.0 / gl_FragCoord.w) * u_cut.y, 1.0 - u_shown) > grain) discard;
+#endif
   vec3 base = v_tint.rgb;
-  vec2 texel = v_uv * u_tone.w;
-  vec2 dx = dFdx(texel), dy = dFdy(texel);
+  vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
   vec3 across = dFdx(v_world), up = dFdy(v_world);
   if (v_surface.x >= 0.0) {
-    vec4 t = texture(u_textures, vec3(v_uv, v_surface.x));
+    bool sharp = v_surface.x < u_sharpCount;
+    vec4 t = sharp ? textureGrad(u_sharp, vec3(v_uv, v_surface.x), dx, dy) : textureGrad(u_textures, vec3(v_uv, v_surface.x - u_sharpCount), dx, dy);
+#ifdef GAPS
     // A cut-out's smaller pictures are fainter: without this, far leaves would vanish.
-    float level = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+    float level = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + log2(sharp ? u_tile.y : u_tile.x));
     if (clipped > 0.0 && t.a * (1.0 + level * 0.3) < clipped) discard;
+#endif
     base *= t.rgb / max(t.a, 0.004);
   }
-  vec2 fogAt = (v_world.xz - u_fogPlace.xy) * u_fogPlace.zw;
-  float unexplored = u_fogUse.x * (1.0 - texture(u_fog, fogAt).r);
+  float unexplored = 0.0;
+  if (u_fogUse.x > 0.0) unexplored = 1.0 - texture(u_fog, (v_world.xz - u_fogPlace.xy) * u_fogPlace.zw).r;
+#ifdef GAPS
   if (u_fogUse.y > 0.0 && unexplored > 0.5) discard;
+#endif
   // The face's own normal, on the side that's looked at (the axes are left-handed), and the
   // vertices' smooth one, which hides the facets. Where they differ a lot there's an edge.
   vec3 face = normalize(cross(up, across));
@@ -138,14 +158,16 @@ void main() {
   // What faces away gets some light from all around, or the sides of things are black.
   float light = 0.62 + (sun > 0.0 ? 0.47 : 0.22) * sun;
   if (clipped > 0.0) light = mix(light, 0.95, 0.45) * v_open;
-  vec3 c = u_tone.x * pow(base, vec3(u_tone.y));
+  vec3 c = u_tone.x * (u_tone.y == 1.0 ? base : pow(base, vec3(u_tone.y)));
   if (u_rampRange.z > 0.0) c = mix(texture(u_ramp, vec2((v_world.y - u_rampRange.x) * u_rampRange.y, 0.5)).rgb, c, v_tint.a);
   float snow = clamp((v_world.y - u_snow.x) * u_snow.y, 0.0, 1.0) * clamp(n.y * 1.6, 0.0, 1.0);
   c = mix(c, u_snowColor, snow * 0.85) * pow(light, u_tone.z);
   float depth = u_water.x - v_world.y;
   if (u_water.w > 0.0 && depth > 0.0) c = mix(mix(u_shallow, u_deep, min(depth * u_water.y, 1.0)), c, u_water.w * exp(-depth * u_water.z));
-  vec4 tint = u_tintShare * texture(u_tint, vec2(v_world.x - u_tintPlace.x, u_tintPlace.y - v_world.z) * u_tintPlace.zw);
-  c = c * (1.0 - tint.a) + tint.rgb;
+  if (u_tintShare > 0.0) {
+    vec4 tint = u_tintShare * texture(u_tint, vec2(v_world.x - u_tintPlace.x, u_tintPlace.y - v_world.z) * u_tintPlace.zw);
+    c = c * (1.0 - tint.a) + tint.rgb;
+  }
   color = vec4(mix(c, u_fogColor.rgb, unexplored * u_fogColor.a), 1.0);
 }`
 
@@ -153,31 +175,33 @@ void main() {
  * it would only be in the way. */
 const CUT = [0.3, 0.38]
 
-/** Copies smaller than this on screen (pixels) are left to the picture of the ground. */
-export const SMALLEST = 9
-/** From this size on they stand at their full height. */
-export const FULL = 16
+/** Copies smaller than this on screen (pixels) are left to the picture of the ground, and the
+ * same for the models that are only drawn close to the camera. */
+const SMALLEST = 9
+const SMALLEST_NEAR = 24
+
+/** How long the camera is still before the models get all their detail (milliseconds). */
+const STILL_AFTER = 150
 
 const NO_WATER: NonNullable<ObjectsLook['water']> = { level: 0, shallow: [0, 0, 0], deep: [0, 0, 0], deepest: 1, clear: 1, most: 0 }
 
-type Uniforms = Record<string, WebGLUniformLocation | null>
+type Loaded = Exclude<ObjectsReply, { error: string }>
+
+interface Program {
+  program: WebGLProgram
+  uniforms: Record<string, WebGLUniformLocation | null>
+}
 
 interface Gpu {
   gl: WebGL2RenderingContext
-  program: WebGLProgram
-  uniforms: Uniforms
+  /** What's drawn whole, and what has parts left out. */
+  whole: Program
+  gaps: Program
   vertices: WebGLBuffer
   indices: WebGLBuffer
-  ids: WebGLBuffer
-  arrays: Map<MeshPart, WebGLVertexArrayObject>
-  textures: { copies: WebGLTexture; materials: WebGLTexture; pictures: WebGLTexture; ramp: WebGLTexture; fog: WebGLTexture; tint: WebGLTexture }
-}
-
-/** The models' textures, one after the other. */
-interface Pictures {
-  data: Uint8Array<ArrayBuffer> | null
-  tile: number
-  count: number
+  /** By where the vertices start that indices count from. */
+  arrays: Map<number, WebGLVertexArrayObject>
+  textures: Record<'copies' | 'ids' | 'materials' | 'plain' | 'sharp' | 'ramp' | 'fog' | 'tint', WebGLTexture>
 }
 
 /** Draws a game's models, if its map has any, and knows where heights are on screen. It's put
@@ -193,13 +217,16 @@ export class ModelsLayer implements CustomLayerInterface {
   #terrain: () => TerrainScale
   #worker: Worker | null = null
   /** The models, until they're sent to the graphics card. */
-  #loaded: { objects: Unpacked; pictures: Pictures } | null = null
+  #loaded: Loaded | null = null
   /** What's left to send, some of it every frame (see `UPLOAD_MS`). */
   #uploads: Slices | null = null
   /** Says which of them to draw, once they're all there. */
   #chooser: CopyChooser | null = null
-  /** Pixels a side of their textures. */
-  #tile: number
+  /** How finely, and the timer that says the camera is still. */
+  #pace = new Pace()
+  #still: ReturnType<typeof setTimeout> | undefined
+  #resting = false
+  #textures: ObjectsInfo['textures']
   #map: MlMap | null = null
   #gpu: Gpu | null = null
   #fog: { fog: Fog; hide: boolean } | null = null
@@ -217,6 +244,8 @@ export class ModelsLayer implements CustomLayerInterface {
   #drawn = false
   /** The same for the graphics card. */
   #clip32 = new Float32Array(16)
+  /** What each draw has of its own (`u_draw`). */
+  #own = new Float32Array(8)
   /** What the copies were last chosen for. */
   #chosenFor = new Float64Array(16)
 
@@ -226,7 +255,7 @@ export class ModelsLayer implements CustomLayerInterface {
     this.#look = info?.look ?? { gain: 1, gamma: 1 }
     this.#terrain = terrain
     this.hasModels = info !== undefined
-    this.#tile = info?.textures?.tile ?? 1
+    this.#textures = info?.textures
     if (!info) return
     const { textures } = info
     this.#worker = new Worker(new URL('../lib/objects3d.worker.ts', import.meta.url), { type: 'module' })
@@ -234,12 +263,16 @@ export class ModelsLayer implements CustomLayerInterface {
       this.#worker?.terminate()
       this.#worker = null
       if ('error' in data) return logUiError(`3D models: ${data.error}`)
-      this.#loaded = { objects: data.objects, pictures: { data: data.textures, tile: this.#tile, count: textures?.count ?? 1 } }
+      this.#loaded = data
       this.#startUpload()
     }
     this.#worker.onerror = (e) => logUiError(`3D models: ${e.message}`)
     const url = (file: string) => new URL(gameAssetUrl(gameId, file), location.href).href
-    const request: ObjectsRequest = { file: url(info.file), textures: textures && { url: url(textures.file), tile: textures.tile, columns: textures.columns, count: textures.count } }
+    const sheet = <T extends TextureSheet>(s: T) => ({ ...s, file: url(s.file) })
+    const request: ObjectsRequest = {
+      files: [info.file, ...(info.near ? [info.near] : [])].map(url),
+      textures: textures && { ...sheet(textures), sharp: textures.sharp && sheet(textures.sharp) },
+    }
     this.#worker.postMessage(request)
   }
 
@@ -278,24 +311,19 @@ export class ModelsLayer implements CustomLayerInterface {
   onAdd(map: MlMap, context: WebGLRenderingContext | WebGL2RenderingContext) {
     const gl = context as WebGL2RenderingContext
     this.#map = map
-    const program = link(gl, VERTEX.replaceAll('SMALLEST', SMALLEST.toFixed(1)).replaceAll('FULL', FULL.toFixed(1)), FRAGMENT)
-    const uniforms: Uniforms = {}
-    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
-      const name = gl.getActiveUniform(program, i)!.name
-      uniforms[name] = gl.getUniformLocation(program, name)
-    }
     const gpu: Gpu = {
       gl,
-      program,
-      uniforms,
+      whole: link(gl, VERTEX, `#version 300 es\n${FRAGMENT}`),
+      gaps: link(gl, VERTEX, `#version 300 es\n#define GAPS\n${FRAGMENT}`),
       vertices: gl.createBuffer(),
       indices: gl.createBuffer(),
-      ids: gl.createBuffer(),
       arrays: new Map(),
       textures: {
         copies: gl.createTexture(),
+        ids: gl.createTexture(),
         materials: gl.createTexture(),
-        pictures: gl.createTexture(),
+        plain: gl.createTexture(),
+        sharp: gl.createTexture(),
         ramp: gl.createTexture(),
         fog: gl.createTexture(),
         tint: gl.createTexture(),
@@ -310,6 +338,7 @@ export class ModelsLayer implements CustomLayerInterface {
   onRemove(map: MlMap) {
     const gpu = this.#gpu
     map.off('resize', this.#measure)
+    clearTimeout(this.#still)
     this.#map = null
     this.#gpu = null
     this.#uploads?.return()
@@ -317,8 +346,8 @@ export class ModelsLayer implements CustomLayerInterface {
     this.#chooser = null
     if (!gpu) return
     const { gl } = gpu
-    gl.deleteProgram(gpu.program)
-    for (const buffer of [gpu.vertices, gpu.indices, gpu.ids]) gl.deleteBuffer(buffer)
+    for (const { program } of [gpu.whole, gpu.gaps]) gl.deleteProgram(program)
+    for (const buffer of [gpu.vertices, gpu.indices]) gl.deleteBuffer(buffer)
     for (const texture of Object.values(gpu.textures)) gl.deleteTexture(texture)
     for (const array of gpu.arrays.values()) gl.deleteVertexArray(array)
   }
@@ -331,10 +360,15 @@ export class ModelsLayer implements CustomLayerInterface {
   /** Once there are models, and a map to show them on. */
   #startUpload() {
     if (!this.#gpu || !this.#loaded) return
-    const { objects, pictures } = this.#loaded
+    const loaded = this.#loaded
     this.#loaded = null
-    this.#chooser = new CopyChooser(objects)
-    this.#uploads = upload(this.#gpu, objects, pictures, this.#look)
+    this.#chooser = new CopyChooser(loaded.objects, IDS_PER_ROW)
+    const { gl, textures } = this.#gpu
+    gl.activeTexture(gl.TEXTURE7)
+    gl.bindTexture(gl.TEXTURE_2D, textures.ids)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32UI, IDS_PER_ROW, this.#chooser.ids.length / IDS_PER_ROW)
+    plain(gl, gl.TEXTURE_2D, gl.NEAREST)
+    this.#uploads = upload(this.#gpu, loaded, this.#look)
     this.#map?.triggerRepaint()
   }
 
@@ -359,43 +393,121 @@ export class ModelsLayer implements CustomLayerInterface {
     // MapLibre may have fewer pixels than the screen: it keeps very large maps in bounds.
     const ratio = gl.drawingBufferWidth / this.#size.width
     const chosenFor = this.#chosenFor
-    if (clip.some((v, i) => v !== chosenFor[i])) {
+    const moved = clip.some((v, i) => v !== chosenFor[i])
+    if (moved || this.#resting) {
       chosenFor.set(clip)
-      const view: View = { clip, width: gl.drawingBufferWidth, smallest: SMALLEST * ratio, error: ERROR * ratio }
+      if (moved) this.#resting = false
+      else if ((this.#resting = this.#pace.rest())) this.#map?.triggerRepaint()
+      const { coarseness } = this.#pace
+      const view: View = {
+        clip,
+        width: gl.drawingBufferWidth,
+        smallest: SMALLEST * ratio * Math.sqrt(coarseness),
+        near: SMALLEST_NEAR * ratio * coarseness,
+        error: ERROR * ratio * coarseness,
+      }
       const count = chooser.choose(view)
-      gpu.gl.bindVertexArray(null)
-      gpu.gl.bindBuffer(gl.ARRAY_BUFFER, gpu.ids)
-      gpu.gl.bufferSubData(gl.ARRAY_BUFFER, 0, chooser.ids, 0, count)
+      if (moved) this.#keepPace(chooser.triangles)
+      plainPixels(gpu.gl)
+      gl.activeTexture(gl.TEXTURE7)
+      gl.bindTexture(gl.TEXTURE_2D, gpu.textures.ids)
+      gpu.gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, IDS_PER_ROW, Math.ceil(count / IDS_PER_ROW), gpu.gl.RED_INTEGER, gl.UNSIGNED_INT, chooser.ids)
     }
-    if (chooser.drawCount) this.#draw(gpu, chooser, fov)
+    if (chooser.draws.length) this.#draw(gpu, chooser.draws, fov)
   }
 
-  #draw(gpu: Gpu, { draws, drawCount }: CopyChooser, fov: number) {
-    const { gl, uniforms: u, textures } = gpu
+  /** After a frame with the camera moving: how long it takes until there can be another, and
+   * whether the camera moves on. */
+  #keepPace(triangles: number) {
+    this.#pace.drew(triangles)
+    const start = document.timeline.currentTime as number
+    requestAnimationFrame((now) => this.#pace.took(now - start))
+    clearTimeout(this.#still)
+    this.#still = setTimeout(() => {
+      this.#resting = true
+      this.#map?.triggerRepaint()
+    }, STILL_AFTER)
+  }
+
+  #draw(gpu: Gpu, draws: Draw[], fov: number) {
+    const { gl } = gpu
     const clip = this.#clip
-    const { width, height } = this.#size
     /** How far away what the camera looks at is, as clip space has it. */
-    const focus = height / 2 / Math.tan(fov / 2)
-    const look = this.#look
-    gl.useProgram(gpu.program)
+    const focus = this.#size.height / 2 / Math.tan(fov / 2)
+    const perMetre = (Math.hypot(clip[0], clip[4], clip[8]) * this.#size.width) / 2
+    /** Pixels of the picture to one of the page's. */
+    const ratio = gl.drawingBufferWidth / this.#size.width
+    this.#clip32.set(clip)
+    this.#updateFog(gpu)
+    this.#updateTint(gpu)
     gl.disable(gl.BLEND)
-    gl.disable(gl.CULL_FACE)
-    this.#useFog(gpu)
-    this.#useTint(gpu)
-    const bind = (unit: number, target: number, texture: WebGLTexture, uniform: string) => {
+    gl.cullFace(gl.FRONT)
+    const { textures } = gpu
+    const bind = (unit: number, target: number, texture: WebGLTexture) => {
       gl.activeTexture(gl.TEXTURE0 + unit)
       gl.bindTexture(target, texture)
-      gl.uniform1i(u[uniform], unit)
     }
-    bind(0, gl.TEXTURE_2D, textures.copies, 'u_copies')
-    bind(1, gl.TEXTURE_2D, textures.materials, 'u_materials')
-    bind(2, gl.TEXTURE_2D_ARRAY, textures.pictures, 'u_textures')
-    bind(3, gl.TEXTURE_2D, textures.ramp, 'u_ramp')
-    bind(4, gl.TEXTURE_2D, textures.fog, 'u_fog')
-    bind(5, gl.TEXTURE_2D, textures.tint, 'u_tint')
-    this.#clip32.set(clip)
+    bind(0, gl.TEXTURE_2D, textures.copies)
+    bind(1, gl.TEXTURE_2D, textures.materials)
+    bind(2, gl.TEXTURE_2D_ARRAY, textures.plain)
+    bind(3, gl.TEXTURE_2D, textures.ramp)
+    bind(4, gl.TEXTURE_2D, textures.fog)
+    bind(5, gl.TEXTURE_2D, textures.tint)
+    bind(6, gl.TEXTURE_2D_ARRAY, textures.sharp)
+    bind(7, gl.TEXTURE_2D, textures.ids)
+
+    // There are hundreds of these, and what's changed between two of them costs more than the
+    // draw itself: hence so little of it.
+    let used: Program | null = null
+    let vertices = -1
+    let mirrored = false
+    let shownBefore = 1
+    const own = this.#own
+    /** Draws `count` of each mesh's indices, from `from` on. */
+    const pass = (of: (mesh: MeshPart) => [from: number, count: number], gaps: boolean) => {
+      for (const { mesh, size, smallest, shown, mirrored: turned, distance, first, count } of draws) {
+        const [from, indices] = of(mesh)
+        if (!indices) continue
+        const program = gaps || shown < 1 || this.#fog?.hide || distance < CUT[1] * focus ? gpu.gaps : gpu.whole
+        if (program !== used) {
+          gl.useProgram(program.program)
+          this.#setUniforms(gl, program, focus)
+          used = program
+          shownBefore = 1
+        }
+        if (shown !== shownBefore) gl.uniform1f(program.uniforms.u_shown, shown)
+        shownBefore = shown
+        if (turned !== mirrored) gl.frontFace(turned ? gl.CW : gl.CCW)
+        mirrored = turned
+        if (mesh.vertices !== vertices) gl.bindVertexArray(this.#arrayOf(gpu, mesh.vertices))
+        vertices = mesh.vertices
+        own.set(mesh.min)
+        own[3] = first
+        own.set(mesh.span, 4)
+        own[7] = (size * perMetre * ratio) / smallest
+        gl.uniform4fv(program.uniforms['u_draw[0]'], own)
+        gl.drawElementsInstanced(gl.TRIANGLES, indices, mesh.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, mesh.indices + from * (mesh.wide ? 4 : 2), count)
+      }
+    }
+    gl.frontFace(gl.CCW)
+    gl.enable(gl.CULL_FACE)
+    pass((mesh) => [0, mesh.solid], false)
+    gl.disable(gl.CULL_FACE)
+    pass((mesh) => [mesh.solid, mesh.open], false)
+    pass((mesh) => [mesh.solid + mesh.open, mesh.count - mesh.solid - mesh.open], true)
+    gl.frontFace(gl.CCW)
+    gl.bindVertexArray(null)
+  }
+
+  /** What's the same for everything a program draws in a frame. */
+  #setUniforms(gl: WebGL2RenderingContext, { uniforms: u }: Program, focus: number) {
+    const look = this.#look
+    for (const [unit, sampler] of ['u_copies', 'u_materials', 'u_textures', 'u_ramp', 'u_fog', 'u_tint', 'u_sharp', 'u_ids'].entries()) gl.uniform1i(u[sampler], unit)
+    if (u.u_shown) gl.uniform1f(u.u_shown, 1)
     gl.uniformMatrix4fv(u.u_clip, false, this.#clip32)
-    gl.uniform4f(u.u_tone, look.gain, look.gamma, look.contrast ?? look.gamma, this.#tile)
+    gl.uniform3f(u.u_tone, look.gain, look.gamma, look.contrast ?? look.gamma)
+    gl.uniform1f(u.u_sharpCount, this.#textures?.sharp?.count ?? 0)
+    gl.uniform2f(u.u_tile, this.#textures?.tile ?? 1, this.#textures?.sharp?.tile ?? 1)
     const [low, high] = look.ramp ? [look.ramp[0][0], look.ramp[look.ramp.length - 1][0]] : [0, 1]
     gl.uniform3f(u.u_rampRange, low, 1 / (high - low), look.ramp ? 1 : 0)
     const { from, fade, color } = look.snow ?? { from: 0, fade: Infinity, color: [0, 0, 0] }
@@ -406,87 +518,73 @@ export class ModelsLayer implements CustomLayerInterface {
     gl.uniform3f(u.u_shallow, shallow[0] / 255, shallow[1] / 255, shallow[2] / 255)
     gl.uniform3f(u.u_deep, deep[0] / 255, deep[1] / 255, deep[2] / 255)
     gl.uniform2f(u.u_cut, CUT[1] * focus, 1 / ((CUT[1] - CUT[0]) * focus))
-    const perMetre = (Math.hypot(clip[0], clip[4], clip[8]) * width) / 2
-    for (let i = 0; i < drawCount; i++) {
-      const { mesh, size, first, count } = draws[i]
-      gl.bindVertexArray(this.#arrayOf(gpu, mesh))
-      gl.bindBuffer(gl.ARRAY_BUFFER, gpu.ids)
-      gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, 0, first * 4)
-      gl.uniform3fv(u.u_min, mesh.min)
-      gl.uniform3fv(u.u_span, mesh.span)
-      gl.uniform2f(u.u_grow, perMetre, size)
-      gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, mesh.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, mesh.indices, count)
-    }
-    gl.bindVertexArray(null)
+    const { minEast, maxEast, minNorth, maxNorth } = this.#projection
+    gl.uniform4f(u.u_tintPlace, minEast, maxNorth, 1 / (maxEast - minEast), 1 / (maxNorth - minNorth))
+    gl.uniform1f(u.u_tintShare, this.#tintShare)
+    gl.uniform2f(u.u_fogUse, this.#fog ? 1 : 0, this.#fog?.hide ? 1 : 0)
+    if (!this.#fog) return
+    const { fog } = this.#fog
+    gl.uniform4f(u.u_fogPlace, fog.minEast, fog.minNorth, 1 / (fog.width * fog.cell), 1 / (fog.height * fog.cell))
+    gl.uniform4f(u.u_fogColor, CLOUD_COLOR[0] / 255, CLOUD_COLOR[1] / 255, CLOUD_COLOR[2] / 255, FOG_SHADE)
   }
 
-  #arrayOf(gpu: Gpu, mesh: MeshPart): WebGLVertexArrayObject {
-    const known = gpu.arrays.get(mesh)
+  #arrayOf(gpu: Gpu, vertices: number): WebGLVertexArrayObject {
+    const known = gpu.arrays.get(vertices)
     if (known) return known
     const { gl } = gpu
     const array = gl.createVertexArray()
     gl.bindVertexArray(array)
     gl.bindBuffer(gl.ARRAY_BUFFER, gpu.vertices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpu.indices)
-    for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i)
-    gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, VERTEX_BYTES, mesh.vertices)
-    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, VERTEX_BYTES, mesh.vertices + 6)
-    gl.vertexAttribPointer(2, 2, gl.SHORT, false, VERTEX_BYTES, mesh.vertices + 8)
-    gl.vertexAttribDivisor(3, 1)
-    gl.vertexAttribPointer(4, 2, gl.BYTE, true, VERTEX_BYTES, mesh.vertices + NORMAL_OFFSET)
-    gpu.arrays.set(mesh, array)
+    for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i)
+    // Read as they are: others than these, Direct3D needs a converted copy of.
+    gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_SHORT, VERTEX_BYTES, vertices)
+    gl.vertexAttribIPointer(1, 2, gl.SHORT, VERTEX_BYTES, vertices + 8)
+    gl.vertexAttribPointer(2, 2, gl.BYTE, true, VERTEX_BYTES, vertices + NORMAL_OFFSET)
+    gpu.arrays.set(vertices, array)
     return array
   }
 
-  #useTint({ gl, uniforms: u, textures }: Gpu) {
-    if (this.#tint !== undefined) {
-      gl.activeTexture(gl.TEXTURE5)
-      gl.bindTexture(gl.TEXTURE_2D, textures.tint)
-      plainPixels(gl)
-      if (this.#tint) {
-        // See-through edges would otherwise have a dark rim.
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.#tint)
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-      } else {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
-      }
-      plain(gl, gl.TEXTURE_2D, gl.LINEAR)
-      this.#tint = undefined
+  #updateTint({ gl, textures }: Gpu) {
+    if (this.#tint === undefined) return
+    gl.activeTexture(gl.TEXTURE5)
+    gl.bindTexture(gl.TEXTURE_2D, textures.tint)
+    plainPixels(gl)
+    if (this.#tint) {
+      // See-through edges would otherwise have a dark rim.
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.#tint)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
     }
-    const { minEast, maxEast, minNorth, maxNorth } = this.#projection
-    gl.uniform4f(u.u_tintPlace, minEast, maxNorth, 1 / (maxEast - minEast), 1 / (maxNorth - minNorth))
-    gl.uniform1f(u.u_tintShare, this.#tintShare)
+    plain(gl, gl.TEXTURE_2D, gl.LINEAR)
+    this.#tint = undefined
   }
 
-  #useFog({ gl, uniforms: u, textures }: Gpu) {
-    gl.uniform2f(u.u_fogUse, this.#fog ? 1 : 0, this.#fog?.hide ? 1 : 0)
+  #updateFog({ gl, textures }: Gpu) {
+    if (!this.#fogStale) return
+    this.#fogStale = false
     if (!this.#fog) {
       // One explored cell, which lets go of the ones there were.
-      if (this.#fogStale) uploadCells(gl, textures.fog, new Uint8Array([255]), 1, 1)
-      this.#fogStale = false
+      uploadCells(gl, textures.fog, new Uint8Array([255]), 1, 1)
       this.#fogDrawn = null
       return
     }
     const { fog } = this.#fog
-    const { width, height, cell } = fog
-    if (this.#fogStale) {
-      this.#fogStale = false
-      if (this.#fogDrawn?.length !== fog.bits.length) {
-        uploadCells(gl, textures.fog, cellBytes(fog, { left: 0, top: 0, right: width, bottom: height }), width, height)
-        this.#fogDrawn = fog.bits.slice()
-      } else {
-        const changed = changedCells(this.#fogDrawn, fog.bits, width, height)
-        if (changed) updateCells(gl, textures.fog, cellBytes(fog, changed), changed)
-        this.#fogDrawn.set(fog.bits)
-      }
+    const { width, height } = fog
+    if (this.#fogDrawn?.length !== fog.bits.length) {
+      uploadCells(gl, textures.fog, cellBytes(fog, { left: 0, top: 0, right: width, bottom: height }), width, height)
+      this.#fogDrawn = fog.bits.slice()
+    } else {
+      const changed = changedCells(this.#fogDrawn, fog.bits, width, height)
+      if (changed) updateCells(gl, textures.fog, cellBytes(fog, changed), changed)
+      this.#fogDrawn.set(fog.bits)
     }
-    gl.uniform4f(u.u_fogPlace, fog.minEast, fog.minNorth, 1 / (width * cell), 1 / (height * cell))
-    gl.uniform4f(u.u_fogColor, CLOUD_COLOR[0] / 255, CLOUD_COLOR[1] / 255, CLOUD_COLOR[2] / 255, FOG_SHADE)
   }
 }
 
-function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
+function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Program {
   const program = gl.createProgram()
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vertex],
@@ -503,7 +601,12 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Web
     const logs = (gl.getAttachedShaders(program) ?? []).map((s) => gl.getShaderInfoLog(s))
     logUiError(`3D models: ${[gl.getProgramInfoLog(program), ...logs].join(' ')}`)
   }
-  return program
+  const uniforms: Program['uniforms'] = {}
+  for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
+    const { name } = gl.getActiveUniform(program, i)!
+    uniforms[name] = gl.getUniformLocation(program, name)
+  }
+  return { program, uniforms }
 }
 
 function plain(gl: WebGL2RenderingContext, target: number, filter: number) {
@@ -524,9 +627,7 @@ function plainPixels(gl: WebGL2RenderingContext) {
  * Sends the models to the graphics card, a slice at a time: MapLibre may draw between two of
  * them. Each array is let go of once it's there, rather than holding on to a second set.
  */
-function* upload({ gl, vertices, indices, ids, textures }: Gpu, objects: Unpacked, pictures: Pictures, look: ObjectsLook): Slices {
-  gl.bindBuffer(gl.ARRAY_BUFFER, ids)
-  gl.bufferData(gl.ARRAY_BUFFER, (objects.scales.length + 1) * 4, gl.DYNAMIC_DRAW)
+function* upload({ gl, vertices, indices, textures }: Gpu, { objects, plain, sharp }: Loaded, look: ObjectsLook): Slices {
   uploadMaterials(gl, textures.materials, objects.materials)
   uploadRamp(gl, textures.ramp, look.ramp)
   yield* uploadBuffer(gl, gl.ARRAY_BUFFER, vertices, objects.vertices)
@@ -535,8 +636,9 @@ function* upload({ gl, vertices, indices, ids, textures }: Gpu, objects: Unpacke
   objects.indices = new Uint8Array(0)
   yield* uploadCopies(gl, textures.copies, objects.copies)
   objects.copies = new Float32Array(0)
-  yield* uploadPictures(gl, textures.pictures, pictures)
-  pictures.data = null
+  yield* uploadPictures(gl, textures.sharp, sharp)
+  if (sharp) sharp.data = new Uint8Array(0)
+  yield* uploadPictures(gl, textures.plain, plain)
 }
 
 type Slices = Generator<void, void, void>
@@ -547,6 +649,8 @@ function* uploadBuffer(gl: WebGL2RenderingContext, target: number, buffer: WebGL
   for (let at = 0; at < data.length; at += UPLOAD_SLICE) {
     gl.bindBuffer(target, buffer)
     gl.bufferSubData(target, at, data, at, Math.min(UPLOAD_SLICE, data.length - at))
+    // Left bound, some of these would get in the way of what MapLibre sends.
+    gl.bindBuffer(target, null)
     yield
   }
 }
@@ -570,16 +674,18 @@ function* uploadCopies(gl: WebGL2RenderingContext, texture: WebGLTexture, copies
  * By way of a buffer, as a texture that's filled a slice at a time is cleared first: each of
  * its hundreds of layers by itself, which takes longer than all the rest.
  */
-function* uploadPictures(gl: WebGL2RenderingContext, texture: WebGLTexture, { data, tile, count }: Pictures): Slices {
+function* uploadPictures(gl: WebGL2RenderingContext, texture: WebGLTexture, pictures: Pictures | null): Slices {
   const target = gl.TEXTURE_2D_ARRAY
-  const buffer = data && gl.createBuffer()
+  // Without any there's still one, as the shader asks for it.
+  const { data, tile, count } = pictures ?? { data: new Uint8Array(4), tile: 1, count: 1 }
+  const buffer = gl.createBuffer()
   try {
-    if (buffer) yield* uploadBuffer(gl, gl.ARRAY_BUFFER, buffer, data)
+    // A buffer that's been used for one kind of thing is slow, or refused, for pixels.
+    yield* uploadBuffer(gl, gl.PIXEL_UNPACK_BUFFER, buffer, data)
     plainPixels(gl)
     gl.bindTexture(target, texture)
     gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer)
-    if (buffer) gl.texImage3D(target, 0, gl.RGBA8, tile, tile, count, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0)
-    else gl.texImage3D(target, 0, gl.RGBA8, tile, tile, count, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.texImage3D(target, 0, gl.RGBA8, tile, tile, count, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0)
     // MapLibre's own pictures come straight from memory.
     gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null)
   } finally {
@@ -590,7 +696,7 @@ function* uploadPictures(gl: WebGL2RenderingContext, texture: WebGLTexture, { da
   gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
   const sharper = gl.getExtension('EXT_texture_filter_anisotropic')
-  if (sharper) gl.texParameteri(target, sharper.TEXTURE_MAX_ANISOTROPY_EXT, 4)
+  if (sharper) gl.texParameteri(target, sharper.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(sharper.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
 }
 
 /** Two texels a material: colour and share, then texture and the alpha of its gaps. */

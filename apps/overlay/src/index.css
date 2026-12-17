@@ -20,6 +20,41 @@
 
 /* Where the interface is made for fingers (see `lib/touch.ts`). */
 @custom-variant touch (html[data-touch] &);
+/* On a television (see `lib/screen.ts`). */
+@custom-variant tv (html[data-tv] &);
+/* While a controller was used last (see `lib/controller.ts`). */
+@custom-variant controller (html[data-controller] &);
+/* Any of them: controls are large, so there's room for fewer of them. */
+@custom-variant large (html:is([data-touch], [data-tv], [data-controller]) &);
+/* Tailwind's own, but for the mouse that was left lying somewhere while a controller is used. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover:where(html:not([data-controller]) *) {
+      @slot;
+    }
+  }
+}
+
+/* From across the room, small and faint text is the first to go. With the page's and the
+   interface's scale, 13 px here are 24 on a 1080p television: the size Steam asks of games. */
+html[data-tv] {
+  --color-ink-dim: rgb(232 237 242 / 0.78);
+  --color-ink-faint: rgb(232 237 242 / 0.66);
+}
+
+html[data-tv] :is([class*='text-[9'], [class*='text-[10'], [class*='text-[11'], [class*='text-[12'], .text-xs):not([class*='tv:text-']) {
+  font-size: 13px;
+}
+
+html[data-tv] .player-remote-label {
+  font-size: 15px;
+}
+
+/* WebKit hands a line width down from an `<svg>` already multiplied by the page's zoom, and
+   then scales the drawing as well. One on the shapes themselves comes out right. */
+html[data-tv] .lucide > * {
+  stroke-width: 2;
+}
 
 /* The map zooms with two fingers, the page around it doesn't. */
 html {
@@ -94,6 +129,21 @@ button:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
+}
+
+/* With a controller, focus is the cursor: it has to stand out from across the room, also on
+   controls that mark their own. */
+html[data-controller] :is(button, a, input, select, textarea, summary, [role='button']):focus {
+  outline: 3px solid #fff;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 6px var(--color-accent);
+  scroll-margin: 12px;
+}
+
+/* The mouse stays where it was left, usually in the middle of things. */
+html[data-controller],
+html[data-controller] * {
+  cursor: none !important;
 }
 
 /* Crisp custom range sliders matching the dark glass theme. */
@@ -219,8 +269,8 @@ html[data-touch] input[type='range']::-webkit-slider-thumb {
   cursor: pointer;
 }
 
-/* The dot is smaller than a fingertip. */
-html[data-touch] .player-remote-clickable::before {
+/* The dot is smaller than a fingertip, and hard to hit with a stick. */
+html:is([data-touch], [data-controller]) .player-remote-clickable::before {
   content: '';
   position: absolute;
   inset: -12px;
