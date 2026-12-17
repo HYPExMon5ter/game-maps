@@ -1,11 +1,11 @@
-// Click-to-rebind key field, shared by the launcher and the map's settings.
+// Click-to-rebind key field, drawn like the key on the keyboard.
 
 import { t } from '../i18n'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { hotkeyLabel, vkFromCode } from '../lib/keys'
 import type { Hotkey, HotkeyAction } from '../lib/protocol'
-import { Button } from './controls'
+import { Button, CloseButton } from './controls'
 
 export function HotkeyInput({
   value,
@@ -25,8 +25,8 @@ export function HotkeyInput({
   onReset?: () => void
   /** Turns the binding off; offered while one is set. */
   onClear?: () => void
-  /** Accessible name of the key field. */
-  label?: string
+  /** What the key does. */
+  label: string
 }) {
   const [capturing, setCapturing] = useState(false)
   const field = useRef<HTMLDivElement>(null)
@@ -58,23 +58,31 @@ export function HotkeyInput({
     }
   }, [capturing, onChange, action])
 
+  const key = capturing ? t('Press a key…') : value ? hotkeyLabel(value) : t('Off')
   return (
-    <div className="flex gap-1.5" ref={field}>
-      <Button
-        tone={capturing ? 'primary' : 'default'}
-        className="min-w-24"
-        title={t('Click, then press the key you want (Esc cancels)')}
-        aria-label={label}
-        onClick={() => setCapturing((c) => !c)}
-      >
-        {capturing ? t('Press a key…') : value ? hotkeyLabel(value) : t('Off')}
-      </Button>
-      {onClear && value && !capturing && (
-        <Button title={t('Turn this key off')} aria-label={label ? t('Turn off {{key}}', { key: label }) : t('Turn off')} onClick={onClear}>
-          <X className="size-3.5" />
+    <div className="flex items-center gap-1" ref={field}>
+      {onReset && !isDefault && !capturing && (
+        <Button small tone="plain" onClick={onReset}>
+          {t('Reset')}
         </Button>
       )}
-      {onReset && !isDefault && !capturing && <Button onClick={onReset}>{t('Reset')}</Button>}
+      {onClear && value && !capturing && (
+        <CloseButton label={t('Turn off {{key}}', { key: label })} onClick={onClear}>
+          <X className="size-3.5" />
+        </CloseButton>
+      )}
+      <button
+        type="button"
+        title={t('Click, then press the key you want (Esc cancels)')}
+        aria-label={`${label}: ${key}`}
+        aria-pressed={capturing}
+        onClick={() => setCapturing((c) => !c)}
+        className={`h-8 min-w-11 cursor-pointer rounded-lg border border-b-3 px-2.5 text-body leading-none font-semibold transition-colors touch:h-11 ${
+          capturing ? 'border-accent bg-accent text-accent-ink' : `border-line-strong bg-raised hover:bg-well ${value ? '' : 'text-ink-dim'}`
+        }`}
+      >
+        {key}
+      </button>
     </div>
   )
 }
