@@ -1,0 +1,287 @@
+// A made-up game, for working on the interface in a normal browser (see docs/development.md).
+// It answers what the pages ask the app's backend, sends them the world as the app does, and
+// stands in for friends' copies of the app. Only loaded by development builds outside Tauri.
+
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import type { AppSettings, GameEntry, PackStatus } from '../lib/backend'
+import { loadGame, type GameDefinition, type Pin } from '../lib/game'
+import type { Capabilities, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
+import type { SyncMessage } from '../lib/sync/messages'
+import { SYNC_VERSION } from '../lib/sync/messages'
+import { attachRoom, handlers } from '../lib/sync/sync'
+import { IS_MAP_WINDOW } from '../lib/view'
+import { selectCanTeleport, useStore } from '../state/store'
+import { readOptions, type Options } from './options'
+import { makePeople, stroll, type MadeUp } from './people'
+
+const GAME_IDS = ['sons-of-the-forest', 'grounded-2', 'valheim', 'enshrouded', 'sunkenland', 'subnautica-2', 'stranded-deep']
+const TICK_MS = 33
+/** How long an app takes to answer, and a game to move someone. */
+const ANSWER_MS = 1200
+const TRAVEL_MS = 1500
+
+/** What each game can do, as its agent says it. */
+const CAPABILITIES: Record<string, Partial<Capabilities>> = {
+  'grounded-2': { move_players: 'host', gather_players: true, game_pings: true, resource_survey: true },
+  'subnautica-2': { move_players: 'host', game_pings: true },
+  valheim: { move_players: 'anyone', game_map: true, game_pings: true },
+  enshrouded: { game_pings: true, game_waypoint: true },
+  sunkenland: { game_map: true },
+}
+
+const key = (action: HotkeyAction, vk: number): Hotkey => ({ action, vk })
+
+const appSettings: AppSettings = {
+  default_hook_mode: 'auto',
+  hook_modes: {},
+  map_hotkeys: {},
+  zoom_keys: { zoom_in: [key('zoom_in', 0x6b), key('zoom_in', 0xbb)], zoom_out: [key('zoom_out', 0x6d), key('zoom_out', 0xbd)] },
+  back_key: key('teleport_back', 0x74),
+  action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78) },
+  controller_opens_map: true,
+  auto_update: true,
+  map_window: null,
+  analytics: false,
+}
+
+let options: Options
+let games: GameEntry[] = []
+let here: Vec3 = { x: 0, y: 0, z: 0 }
+let others: MadeUp[] = []
+let frame = 0
+const before: Vec3[] = []
+const peerOf = (person: MadeUp) => `fixture-${person.id}`
+
+// Events, as Tauri has them ---------------------------------------------------------------
+
+const listeners = new Map<number, { event: string; handler: number }>()
+let lastListener = 0
+
+function tell(event: string, payload: unknown) {
+  const { runCallback } = (window as unknown as { __TAURI_INTERNALS__: { runCallback(id: number, data: unknown): void } }).__TAURI_INTERNALS__
+  for (const [id, l] of listeners) if (l.event === event) runCallback(l.handler, { event, id, payload })
+}
+
+// The world -------------------------------------------------------------------------------
+
+const status = (): LinkStatus => ({
+  state: 'connected',
+  game_id: options.game,
+  pid: 1,
+  capabilities: { live_location: true, teleport: true, other_players: true, hotkeys: true, move_players: 'nobody', ...CAPABILITIES[options.game] },
+  message: null,
+})
+
+function environment(): WorldSnapshot['environment'] {
+  if (!options.clock) return undefined
+  const [hour, minute] = options.clock.split(':').map(Number)
+  return { day: 11, hour, minute, season: null, weather: null }
+}
+
+function world(): WorldSnapshot {
+  const seconds = options.still ? 0 : performance.now() / 1000
+  return {
+    frame: ++frame,
+    local: { ...stroll(here, seconds / 2, 0), layer: 'surface' },
+    others: others.map(({ home, usesApp: _usesApp, ...person }, i) => ({ ...person, ...stroll(home, seconds, i + 1) })),
+    world: { id: 'fixture', name: 'Made-up world', kind: options.world },
+    ...(options.clock && { environment: environment() }),
+    ...(options.palette && { palette: options.palette }),
+  }
+}
+
+/** Somewhere worth looking at: the pin nearest the middle of them all. */
+async function start(gameId: string): Promise<Vec3> {
+  const pins = (await loadGame(gameId, true)).pins.filter((p) => (p.layer ?? 'surface') === 'surface')
+  if (!pins.length) return { x: 0, y: 30, z: 0 }
+  const mean = (axis: 'x' | 'z') => pins.reduce((sum, p) => sum + p.position[axis], 0) / pins.length
+  const [x, z] = [mean('x'), mean('z')]
+  const off = (p: Pin) => Math.hypot(p.position.x - x, p.position.z - z)
+  return { ...pins.reduce((a, b) => (off(b) < off(a) ? b : a)).position }
+}
+
+function placeOf(target: TeleportTarget): Vec3 {
+  return target.kind === 'position' ? target.position : (others.find((p) => p.id === target.id)?.home ?? here)
+}
+
+function goTo(position: Vec3) {
+  before.push(here)
+  here = { ...position }
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Friends' copies of the app --------------------------------------------------------------
+
+const answering = new Map<string, ReturnType<typeof setTimeout>>()
+
+function answer(person: MadeUp, message: Extract<SyncMessage, { type: 'teleport' }>) {
+  const nth = others.indexOf(person)
+  const said = options.answers === 'mixed' ? (['yes', 'yes', 'no', 'yes', 'none'] as const)[(nth / 2) % 5 | 0] : options.answers
+  const { ask } = message
+  if (said === 'none' || !ask) return
+  answering.set(ask, setTimeout(() => {
+    handlers.onMessage(peerOf(person), { type: 'answer', ask, answer: said })
+    if (said === 'yes') setTimeout(() => (person.home = message.toSender ? here : message.target.position), TRAVEL_MS)
+  }, ANSWER_MS + nth * 90))
+}
+
+function connectFriends() {
+  attachRoom(
+    {
+      send(message, peerId) {
+        if (message.type === 'cancel') clearTimeout(answering.get(message.ask))
+        if (message.type !== 'teleport') return
+        for (const person of others) if (person.usesApp && (!peerId || peerId === peerOf(person))) answer(person, message)
+      },
+      leave: () => Promise.resolve(),
+      probe: () => Promise.resolve({ ms: 42, route: null }),
+    },
+    'fixture',
+  )
+  const friends = others.filter((p) => p.usesApp)
+  for (const person of friends) {
+    handlers.onPeerJoin(peerOf(person))
+    handlers.onMessage(peerOf(person), { type: 'hello', version: SYNC_VERSION, name: person.name, player: `player-${person.id}`, teleports: true })
+  }
+  for (let i = 0; i < options.requests && friends.length; i++) {
+    const from = friends[i % friends.length]
+    const target = { name: 'Marked spot', position: from.home, layer: 'surface' as const }
+    handlers.onMessage(peerOf(from), i % 3 === 2 ? { type: 'track', target } : { type: 'teleport', target, toSender: i % 2 === 0, ask: `fixture-${frame}-${i}` })
+  }
+}
+
+// What the pages ask ----------------------------------------------------------------------
+
+const saved = new Map<string, unknown>()
+const packs = (): PackStatus[] => GAME_IDS.map((game_id) => ({ game_id, installed: 'development', available: null, downloading: null, error: null, extras: { '3d': { installed: 'development', downloading: null, error: null } } }))
+
+function setMode(mode: OverlayMode) {
+  options.mode = mode
+  tell('overlay-mode', mode)
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const commands: Record<string, (args: any) => unknown> = {
+  'plugin:event|listen': ({ event, handler }: { event: string; handler: number }) => {
+    listeners.set(++lastListener, { event, handler })
+    return lastListener
+  },
+  'plugin:event|unlisten': ({ eventId }: { eventId: number }) => void listeners.delete(eventId),
+  'plugin:event|emit': ({ event, payload }: { event: string; payload: unknown }) => tell(event, payload),
+  'plugin:app|version': () => '0.0.0',
+  'plugin:store|load': () => 1,
+  'plugin:store|get': ({ key }: { key: string }) => [saved.get(key) ?? null, saved.has(key)],
+  'plugin:store|set': ({ key, value }: { key: string; value: unknown }) => void saved.set(key, value),
+  'plugin:store|delete': ({ key }: { key: string }) => saved.delete(key),
+  'plugin:store|keys': () => [...saved.keys()],
+  'plugin:store|entries': () => [...saved.entries()],
+  get_status: status,
+  get_last_snapshot: world,
+  get_overlay_mode: () => options.mode,
+  get_app_settings: () => appSettings,
+  get_map_packs: packs,
+  get_setup_checks: () => ({ needs_admin: false, exclusive_fullscreen: false, map_outdated: false, no_compositor: false, linux_build: null }),
+  get_update_state: () => ({ state: 'up_to_date' }),
+  get_autostart: () => false,
+  list_games: () => games,
+  list_monitors: () => [{ name: 'Made-up monitor', width: screen.width, height: screen.height, primary: true }],
+  system_locale: () => navigator.language,
+  screen_kind: () => 'desktop',
+  load_fog: () => new ArrayBuffer(0),
+  close_overlay: () => setMode('pinned'),
+  open_map: () => setMode('open'),
+  teleport: ({ target }: { target: TeleportTarget }) => {
+    goTo(placeOf(target))
+    return null
+  },
+  teleport_back_steps: () => before.length,
+  teleport_back: () => {
+    here = before.pop() ?? here
+    return null
+  },
+  move_player: async ({ player, to }: { player: string; to: TeleportTarget | null }) => {
+    const person = others.find((p) => p.id === player)
+    if (!person) throw new Error('that player has left')
+    const at = to ? placeOf(to) : here
+    await wait(300)
+    setTimeout(() => (person.home = at), TRAVEL_MS)
+    return false
+  },
+  gather_players: () => void setTimeout(() => others.forEach((p) => (p.home = here)), TRAVEL_MS),
+  companion_orders: () => [],
+  find_path: ({ to }: { to: Vec3 }) => ({ corners: [here, to], complete: true }),
+  check_route: ({ points }: { points: Vec3[] }) => ({ blocked: [], checked: points.length }),
+  probe_ground: ({ points }: { points: Vec3[] }) => points.map((p) => ({ y: p.y, visible: true })),
+  log_ui_error: ({ message }: { message: string }) => console.error(message),
+  log_ui_info: ({ message }: { message: string }) => console.info(message),
+}
+/** Settings the backend keeps: these answer with all of them. */
+const SETTERS: Record<string, (args: never) => Partial<AppSettings>> = {
+  set_auto_update: ({ enabled }: { enabled: boolean }) => ({ auto_update: enabled }),
+  set_analytics: ({ enabled }: { enabled: boolean }) => ({ analytics: enabled }),
+  set_controller_opens_map: ({ enabled }: { enabled: boolean }) => ({ controller_opens_map: enabled }),
+  set_back_key: ({ key }: { key: Hotkey | null }) => ({ back_key: key }),
+  set_map_window: ({ monitor }: { monitor: string | null }) => ({ map_window: monitor }),
+  set_hook_mode: ({ gameId, mode }: { gameId: string; mode: AppSettings['default_hook_mode'] }) => ({ hook_modes: { ...appSettings.hook_modes, [gameId]: mode } }),
+  set_all_hook_modes: ({ mode }: { mode: AppSettings['default_hook_mode'] }) => ({ default_hook_mode: mode, hook_modes: {} }),
+}
+
+function answerCommand(name: string, args: unknown): unknown {
+  if (name in SETTERS) return { ...Object.assign(appSettings, SETTERS[name](args as never)) }
+  if (name in commands) return commands[name](args)
+  // Nothing a browser can do, or not made up yet.
+  console.debug(`fixture: ${name}`, args)
+  return null
+}
+
+// Starting it -----------------------------------------------------------------------------
+
+async function listGames(): Promise<GameEntry[]> {
+  return Promise.all(
+    GAME_IDS.map(async (id) => {
+      const game = (await (await fetch(`/games/${id}/game.json`)).json()) as GameDefinition & { steamAppId: number | null; liveFeatures?: boolean }
+      const { name, process, steamAppId, defaultHotkeys, liveFeatures, worldMaps, gameMap } = game
+      return { id, name, process, steamAppId, defaultHotkeys, liveFeatures: !!liveFeatures, worldMaps, gameMap }
+    }),
+  )
+}
+
+function gather() {
+  others = options.world === 'single_player' ? [] : makePeople(options.people - 1, here, options.app)
+}
+
+/** Changes the made-up game while it runs, from the console: `fixture({ people: 40, clock: '23:00' })`. */
+async function change(to: Partial<Options>) {
+  const gone = to.game && to.game !== options.game
+  Object.assign(options, to)
+  if (gone) here = await start(options.game)
+  if (gone || to.people || to.app || to.world) gather()
+  if (gone || to.people || to.app || to.world || to.requests) connectFriends()
+  tell('agent-status', status())
+  tell('overlay-mode', options.mode)
+  tell('world-snapshot', world())
+}
+
+export async function startFixture() {
+  options = readOptions(location.search)
+  saved.set('settings', options.settings)
+  mockWindows(IS_MAP_WINDOW ? 'map' : location.pathname.includes('launcher') ? 'launcher' : 'overlay')
+  mockIPC((name, args) => answerCommand(name, args))
+  ;[games, here] = await Promise.all([listGames(), start(options.game)])
+  gather()
+  // Something behind what's drawn over the game.
+  document.documentElement.style.background = 'linear-gradient(#7d97a6, #a9b49b 45%, #3f4a35)'
+  Object.assign(window, { fixture: change })
+  // The world comes as often as from the app; friends connect once the map shows it.
+  let friends = false
+  setInterval(() => {
+    if (![...listeners.values()].some((l) => l.event === 'world-update')) return
+    if (!friends && selectCanTeleport(useStore.getState())) {
+      friends = true
+      connectFriends()
+    }
+    const { world: _world, ...update } = world()
+    tell('world-update', update)
+  }, TICK_MS)
+}

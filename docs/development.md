@@ -39,6 +39,34 @@ of the app (or a page using Trystero with app id `game-maps-overlay`, password a
 room `<game id>/any-name`) in the same room connects to it. Remove the item when
 done.
 
+### In a browser
+
+The interface also runs in a normal browser, with a made-up game instead of the app around
+it: `bun run dev`, then `http://localhost:5173/?game=grounded-2&people=12` for the map and
+`/launcher.html` for the launcher. Tiles and icons come from `games/`; set `GAME_MAPS_DATA` to
+another checkout's `games` folder if this one has none. What the address can say (see
+`src/dev/options.ts`):
+
+| | |
+|---|---|
+| `game`, `people` | Which game, and how many are in it, you included (1 to 40) |
+| `world` | `hosted`, `joined` or `single_player` |
+| `app`, `answers` | Who uses Game Maps (`some`, `all`, `none`), and what they say when asked (`mixed`, `yes`, `no`, `none`) |
+| `requests` | How many of them ask you something |
+| `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |
+| `mode` | `open`, `pinned` (what's drawn over the game) or `hidden` |
+| `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
+| `still` | Nobody moves, for screenshots |
+
+In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
+kept after a reload. Worlds the game generates (Valheim, Stranded Deep) have no map there.
+
+Messages are translated in `src/i18n/<language>.json`. `bun run messages new.json` adds new ones
+to every language and keeps the files sorted; `bun run messages` lists what's missing. Run it
+after a merge too.
+
+### Other screens
+
 On a touch screen (a Steam Deck, for one) text and controls are larger and holding a
 finger down does what a right click does. To see it on a PC, turn on the dev tools'
 device toolbar at 1280x800 and reload. Style for it with `touch:` classes, and give

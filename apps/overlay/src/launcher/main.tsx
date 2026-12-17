@@ -11,6 +11,8 @@ import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { LongPress } from '../ui/LongPress'
 import { OnScreenKeyboard } from '../ui/OnScreenKeyboard'
 
+// In a browser, without the app around it: a made-up game (see docs/development.md).
+if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) await (await import('../dev/fixture')).startFixture()
 
 startErrorLogging()
 markPlatform()
