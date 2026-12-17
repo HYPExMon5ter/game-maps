@@ -48,7 +48,7 @@ choose a pin to see its picture when the game has one. Tracked and selected
 pins stand out, and a height cut hides pins above it along with the geometry.
 
 The **2D / 3D** switch in the top bar turns the map 3D. The first time, Game Maps asks
-before downloading the 3D map (about 57 MB, on top of the regular map), shows its
+before downloading the 3D map (about 92 MB, on top of the regular map), shows its
 progress, and opens it as soon as it's there; it stays up to date from then on. Without
 it, nothing extra is downloaded. On the surface the island tilts so you
 can see its hills and valleys. Underground, every cave and bunker is shown as open-topped

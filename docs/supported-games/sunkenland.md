@@ -42,7 +42,7 @@ Click the picture to enlarge it. Resource and supply pins can also show the
 matching item image.
 
 Choose **3D** to see the islands, their buildings and what's sunk between them, from the
-game's own models (about 34 MB).
+game's own models (about 38 MB).
 
 <img src="../images/sunkenland/surface-3d.jpg" alt="The islands in 3D, with the drowned city under water" width="900">
 

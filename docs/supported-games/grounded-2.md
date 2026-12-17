@@ -17,7 +17,7 @@ Park and the Abyss.**
 
 | | |
 |---|---|
-| **Map** | Both regions in their in-game orientation, with an optional 3D view of the park (about 31 MB) |
+| **Map** | Both regions in their in-game orientation, with an optional 3D view of the park (about 55 MB) |
 | **Pins** | 10,809 locations, including 185 bismuth deposits and 103 pinecone nodes |
 | **Pictures** | 149 landmark photos covering 159 places, plus item and resource images |
 | **Live markers** | Your party, buggy, nearby bugs, trail flags, waypoints, objectives and collectibles |
