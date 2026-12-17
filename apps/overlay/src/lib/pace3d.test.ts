@@ -67,10 +67,10 @@ describe('Pace', () => {
     expect(Math.max(...frames.map((f) => f.coarseness))).toBe(COARSEST)
   })
 
-  it('uses the room a fast machine has', () => {
+  it('uses the room a fast machine has within seconds', () => {
     const frames = move(new Pace(), 1500, machine({ rate: 1_500_000 }), inView(12_000_000))
     expect(frames[20].coarseness).toBeGreaterThan(1.5)
-    expect(frames.at(-1)!.coarseness).toBe(1)
+    expect(frames.slice(300).every((f) => f.coarseness === 1)).toBe(true)
   })
 
   it('gives back what it took when that was not why frames are late', () => {

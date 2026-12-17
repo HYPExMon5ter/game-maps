@@ -38,6 +38,9 @@ const TIMED = 20
 const TIMED_FOR = 700
 /** Longer frames count as this long. */
 const LONGEST = 400
+/** A step back up of the budget: while none has been too much yet, and after that. */
+const BOLD = 1.5
+const CAUTIOUS = 1.15
 /** Frames between two steps back up, and for how long a budget that was too much is. */
 const CALM = 60
 const CAREFUL = 1800
@@ -116,7 +119,8 @@ export class Pace {
     } else if (this.#before) {
       this.#judge(this.#before, now)
     } else if (now.time < this.#best * EASY && this.coarseness > 1 && this.#since >= CALM) {
-      this.#change(Math.min(this.#budget * 1.15, this.#careful ? Math.max(this.#ceiling, this.#budget) : Infinity))
+      const step = this.#ceiling === Infinity ? BOLD : CAUTIOUS
+      this.#change(Math.min(this.#budget * step, this.#careful ? Math.max(this.#ceiling, this.#budget) : Infinity))
     }
   }
 
