@@ -586,6 +586,10 @@ impl Provider<UnrealEngine> for Grounded2 {
         }
     }
 
+    fn carrying_on(&self) -> bool {
+        self.landing.is_some()
+    }
+
     unsafe fn find_path(&mut self, cx: &UeCx, from: Vec3, to: Vec3) -> Result<PathInfo, String> {
         // Pins and map clicks can be a little above or below the ground, off the navigation
         // mesh: try again from the ground there.

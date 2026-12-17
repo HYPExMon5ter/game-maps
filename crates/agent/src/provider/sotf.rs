@@ -788,6 +788,10 @@ impl Provider for SonsOfTheForest {
         }
     }
 
+    fn carrying_on(&self) -> bool {
+        self.landing.is_some()
+    }
+
     unsafe fn begin_export(&mut self, cx: &Cx) -> Result<(), String> {
         let transform = self.local_transform(cx);
         if !cx.unity.is_alive(transform) {

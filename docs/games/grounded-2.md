@@ -271,12 +271,13 @@ markers, which never share a frame except on arriving in a world.
 
 While something moves with the game's camera over it (waypoint, pings, danger alert,
 friends), the app asks for a sample every game frame instead of 30 a second, and nearby
-creatures' positions are read from memory on each. Measured in a cave at 62 to 88 frames a
-second: a sample takes 0.18 ms of the game thread at the median, 0.36 ms at the 95th
-percentile, so about 21 ms a second against 10 at 30 Hz, around 0.13 ms more per frame; no
-change in frame rate stood out from the scene's own swings. Most of a sample is finding the
-local player (`UeCx::local`, about 0.14 ms, 20 µs a call on average and called some 14 times
-a frame), which predates this.
+creatures' positions are read from memory on each. Measured in a cave with about 15
+creatures around, at 75 to 83 frames a second: a sample takes about 70 µs of the game thread
+at the median and 220 µs at the 95th percentile, 13 to 16 ms a second in all. Most of what's
+left is the slow reads and the calls into the game (`K2_GetActorLocation` and the like). The
+same took 550 to 790 µs a sample and 54 to 71 ms a second while `unreal-runtime` remembered
+only 32 readable regions: nearly all of it went to `VirtualQuery`, about 13 µs a call in this
+process. With the agent loaded and no app connected it takes about 0.13 ms a second.
 
 ## Testing
 

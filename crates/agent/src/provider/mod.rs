@@ -88,6 +88,12 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// Must run on the game's main thread.
     unsafe fn every_frame(&mut self, _cx: &E::Cx<'_>) {}
 
+    /// Whether [`Provider::every_frame`] has work under way. While it hasn't and no app is
+    /// connected, ticks leave the game alone.
+    fn carrying_on(&self) -> bool {
+        false
+    }
+
     /// Advances a running export; `Some` once it has finished. Called every frame.
     ///
     /// # Safety
