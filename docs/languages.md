@@ -5,7 +5,7 @@ Portuguese. On first launch it checks your Windows language. If it doesn't have 
 match, the question cycles through the available languages and the buttons stay in
 place. Choose one before setting up the map and deciding whether to share analytics.
 
-Use **Settings → General → Language** to change it later. The launcher, overlay and
+Use **Settings → App → Language** to change it later. The launcher, overlay and
 second map window update together. Existing installations keep their saved settings.
 Changing the language leaves your pins, notes, progress and game
 settings intact. Search works with translated and English pin names.

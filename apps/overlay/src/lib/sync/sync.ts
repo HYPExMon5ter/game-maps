@@ -473,7 +473,7 @@ export function shareTrack(target: SharedTarget) {
   if (forwarded({ kind: 'track', target })) return
   const sent = send({ type: 'track', target })
   logUiInfo(`play together: asked ${sent} player(s) to track ${target.name}`)
-  useStore.getState().notify(sent ? t('Tracking request for {{target}} sent to {{count}}', { target: sharedTargetName(target), count: sent }) : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), sent ? 'info' : 'error')
+  useStore.getState().notify(sent ? t('Tracking request for {{target}} sent to {{count}}', { target: sharedTargetName(target), count: sent }) : t('Nobody else is connected. See the connection check in Settings, Friends'), sent ? 'info' : 'error')
 }
 
 /**
@@ -488,7 +488,7 @@ export function shareTeleport(target: SharedTarget, { toSender = false, peerId, 
   logUiInfo(`play together: asked ${peers.length} player(s) to teleport to ${toSender ? 'this one' : target.name}`)
   if (ask && peers.length) return
   const text = peers.length === 1 ? t('Asked {{name}} to teleport', { name: peerName(peers[0].id) }) : t('Asked {{count}} players to teleport', { count: peers.length })
-  useStore.getState().notify(peers.length ? text : t('Nobody else is connected. See the connection check in Settings, Multiplayer'), peers.length ? 'info' : 'error')
+  useStore.getState().notify(peers.length ? text : t('Nobody else is connected. See the connection check in Settings, Friends'), peers.length ? 'info' : 'error')
 }
 
 /** Takes back a teleport `peerId` was asked for. */

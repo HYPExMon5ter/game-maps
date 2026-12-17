@@ -243,7 +243,7 @@ saves.
    (borderless) or a regular window. The map is drawn over the game and can't appear
    over exclusive fullscreen.
 2. Open **Game Maps**. On first launch it uses your system's language when supported.
-   Otherwise choose a language from the list. You can change it in **Settings → General**.
+   Otherwise choose a language from the list. You can change it in **Settings → App**.
 3. Choose how you want to play. **Discover as I play** keeps unexplored locations hidden.
    You can also reveal the whole map, with or without teleport.
 4. Choose whether to share [anonymous usage counts](#privacy). Nothing is sent unless
@@ -253,22 +253,21 @@ saves.
 
 <img src="docs/images/launcher.png" alt="The Game Maps window" width="420" align="right">
 
-The **Game Maps window** lists your games, one line each, with their status. Search
-the list, or show only games with live features (**Live**) or without (**Map only**).
-On each game:
+The **Game Maps window** shows the game that's running, or the one you played last, at
+the top with its status, world and who's playing with you. Below it are your other games,
+the last played first. On each game:
 
 - **Play:** start the game through Steam. **Connect** attaches to it when it's running.
-- **Map** (map icon): open that game's map without the game, to plan or look something
-  up. While a game is running, its own map is the one that opens.
-- **Pin** (pin icon): keep the games you play most at the top. With more than one pinned,
-  drag them by the dots on their left to change the order.
-- The **arrow** shows whether the map is downloaded and up to date, and opens that
-  game's settings.
+- **Map:** open that game's map without the game, to plan or look something up. While a
+  game is running, its own map is the one that opens. **Get map** downloads a map that
+  isn't there yet, and the line under the name says whether it's up to date.
 
-The **gear** opens the settings (the same as the map's): grouped by topic, with a
-search box. Settings marked with the game icon are kept per game, such as how Game Maps
-connects to it, the key that opens its map, and nearby creatures; the rest apply to
-every game.
+Updates, setup problems and errors show above the games.
+
+The **settings** button opens the settings (the same as the map's) on five pages: **Map**,
+**Playing**, **Friends**, **Keys** and **App**, with a search box. Choose a game under
+**For** to see the settings that are kept per game, such as how Game Maps connects to it,
+the key that opens its map, and nearby creatures; the rest apply to every game.
 
 Closing the window keeps Game Maps running in the system tray. Quit it from the tray
 icon. Not every Linux desktop has a tray, so there the window has a **Quit** button too, and
@@ -333,8 +332,8 @@ under **Settings → Keys**, for games that use both at once.
 
 Zoom out to see the main landmarks. Nearby resources that overlap turn into dots.
 Zoom in for individual icons and names. A selected pin, a tracked target and visible
-quest objectives get priority. In **Settings → Full map** you can change **Tracked and
-objective size**, **Pin names**, **Declutter pins** and **Pin previews**.
+quest objectives get priority. In **Settings → Map** you can change **Size of open and
+tracked pins**, **Names when zoomed in**, **Dots where pins overlap** and **Pictures on cards**.
 
 Choose **3D** on a supported map to see the download size before installing the terrain.
 You can return to **2D** at any time. Sons of the Forest also has 3D cave and bunker
@@ -347,7 +346,7 @@ Click a pin to see what's there. Click its picture for a larger view and press *
 to close it. **Track** the pin, **Teleport** if enabled, or **Mark found**. Players,
 companions and vehicles work the same way, with **Follow** to keep them centered. While
 tracking, a compass and a waypoint show over the game, and a walking route shows on the
-map (Settings → Tracking turns either off). Use **Show found** to leave out what you've
+map (Settings → Playing turns either off). Use **Show found** to leave out what you've
 collected. Collectibles are marked found when you walk up to them.
 
 <img src="docs/images/sidebar.png" alt="The sidebar with groups open" width="220" align="right">
@@ -361,7 +360,7 @@ A search also lists matching categories above the pins it finds.
 
 Any pin, including the game's, can hold your own note and a countdown of 5 to 60 minutes;
 both are in its details. To back up this world's pins or add some from a friend, use
-**Pins in a file** under Settings → Map content.
+**Your pins as a file** under Settings → Map.
 
 ### Companions and your bag
 
@@ -387,8 +386,7 @@ what the game lists there. Key finds are crossed off as they're taken.
 When you die, a pin marks the spot. It moves to your bag once the game drops it, so
 tracking it leads you to your gear, and it goes away when you pick the bag up. In Valheim
 and Enshrouded the pin is your grave, in Grounded 2 your backpack, and in Subnautica 2 your
-black box. Turn this off with **Mark where you die** under Settings → Map
-content.
+black box. Turn this off with **Pin where I die** under Settings → Playing.
 
 ### Worlds
 
@@ -411,41 +409,41 @@ the carrier; in Enshrouded, the Ancient Spires and the craftspeople's vaults.
 
 ### Fog of war
 
-Your choice on first start, and under Settings → Full map → **Fog of war** after that.
-Clouds cover the map and clear around you as you explore.
+Your choice on first start, and under Settings → Map → **Places you haven't been to**
+after that. Clouds cover the map and clear around you as you explore.
 
-- **Hide unexplored map** covers unexplored land; turned off, it's only shaded.
-- **Hide pins in unexplored areas** hides game pins there, on the map, in search and in
-  progress. Your own, found and tracked pins always show.
-- **Reveal distance** sets how far around you the map is revealed.
-- **Reset explored areas** starts this world over.
+- Show places you haven't been to, shade them, or cover them with clouds. Shaded and
+  covered, you can also hide their pins, on the map, in search and in progress. Your own,
+  found and tracked pins always show.
+- **How far you see** sets how far around you the map is revealed.
+- **Forget places** under **Start over** starts this world over.
 
 <br clear="right">
 
-<img src="docs/images/settings.png" alt="Settings, on the Full map page" width="380" align="right">
+<img src="docs/images/settings.png" alt="Settings, on the Map page" width="380" align="right">
 
 ### Mini-map and alerts
 
 The mini-map sits over the game while you're in a world and ignores the mouse. Pick its
-corner, size, opacity and rotation under Settings → **Mini-map**, or place it by hand with
-the **four arrows** in the top bar; each game keeps its own layout. **Hide for alerts** fades it out
-while danger markers or pings are on or next to it, so nothing is hidden behind it. The
-overlay goes away when you switch to another app or minimize the game, and comes back with
-the game. In games that report them, **Time and weather** adds the day, time, season and
-weather.
+corner, size, opacity and rotation under Settings → **Playing**, or place it by hand with
+the **four arrows** in the top bar; each game keeps its own layout. **Fade when danger is
+behind it** fades it out while danger markers or pings are on or next to it, so nothing is
+hidden behind it. The overlay goes away when you switch to another app or minimize the
+game, and comes back with the game. In games that report them, **Time and weather** adds
+the day, time, season and weather.
 
-The **Danger alert** (Settings → Map content) points toward hostiles within the alert
+**Warn me about enemies** (Settings → Playing) points toward hostiles within the alert
 distance, with a count at the top of the screen.
 
 ### Second monitor
 
-Turn on **Map window on another monitor** under Settings → Full map, and pick the screen.
+Turn on **Map window on another monitor** under Settings → App, and pick the screen.
 It's an ordinary window that follows you live and works like the full map while you keep
 playing. Closing the window turns it off.
 
 ### Playing together
 
-**Play together** is on by default (Settings → Multiplayer). Everyone in the same
+**Play together** is on by default (Settings → Friends). Everyone in the same
 multiplayer session running Game Maps finds each other automatically, with no account or
 server. It works between Windows and Linux.
 Host and guest travel work independently of **Play together**. You don't need Game Maps
@@ -463,7 +461,7 @@ to you. Going to someone yourself is instant. They're asked first, unless they t
 **Always accept requests** next to your name: then they get a 5-second countdown, with
 **Teleport now** and **Cancel**. Places the map warns about, like the Abyss, are always
 asked about. Everyone needs a version of Game Maps that has this and a game that supports
-teleport. Settings → Multiplayer lists who you always accept.
+teleport. Settings → Friends lists who you always accept.
 
 Players who don't have Game Maps, on a console or a friend's PC for example, can't be asked,
 so they're moved right away, where the game allows it. Going to them always works. Bringing
@@ -483,8 +481,8 @@ and distances, and **Share progress** merges found items and explored areas with
 who also turned it on. In Valheim your pins also go on the game's own map, where a
 cartography table can share them, and your pings use the game's ping, so players without
 Game Maps see them too. Pings also go out the game's way in Grounded 2, Enshrouded and
-Subnautica 2. In Sunkenland your pins become map marks everyone in the world can see. If you can't reach a friend, **Connection check** under
-Settings → Multiplayer tests your connection and says what's in the way.
+Subnautica 2. In Sunkenland your pins become map marks everyone in the world can see. If you can't reach a friend, **Connection to friends** under
+Settings → Friends tests your connection and says what's in the way.
 
 <br clear="right">
 
@@ -499,8 +497,8 @@ game starts.
   turn off *Install updates automatically*, it asks first instead. While Linux is a beta, a
   version can come out for Windows alone. Linux then stays on the one before.
 
-To check right now, use **Check for updates** under Settings → General. The arrow on a
-game in the Game Maps window shows its map's state, and a button to download it if it
+To check right now, use **Check for updates** under Settings → App. Each game in the
+Game Maps window says whether its map is up to date, with a button to download it if it
 doesn't arrive on its own.
 
 Your pins, found items, explored areas and settings stay through updates. Pins, found
@@ -530,7 +528,7 @@ Linux it also stays out of a game whose folder it can't read, since it can't che
   Game Maps window warns you if it detects exclusive fullscreen.
 - Check the game's status in the Game Maps window. It should say **Connected**. If
   hooking is set to *Manually*, click **Connect**.
-- If you changed the key, use the one under Settings → Keys → *Open / close map*.
+- If you changed the key, use the one under Settings → Keys → *Open and close the map*.
 </details>
 
 <details>
@@ -553,9 +551,9 @@ first download.
 <summary><b>The map opens but my position doesn't show</b></summary>
 
 Live features can stop after a game update or a failed connection. Game Maps keeps
-retrying, and meanwhile the map key still opens a plain map. Settings → Advanced →
-*Connection* shows what's happening. If a game update changed something Game Maps relies
-on, [open an issue](https://github.com/HYPExMon5ter/game-maps/issues/new/choose).
+retrying, and meanwhile the map key still opens a plain map. Settings → App →
+*Connection to the game* shows what's happening. If a game update changed something Game
+Maps relies on, [open an issue](https://github.com/HYPExMon5ter/game-maps/issues/new/choose).
 </details>
 
 <details>
@@ -578,7 +576,7 @@ source code is in this repository, and every release is built from it by
 <details>
 <summary><b>Reporting a problem</b></summary>
 
-Go to Settings → Advanced → **Report a problem** and save a report: your logs and setup
+Go to Settings → App → **Report a problem** and save a report: your logs and setup
 in one file, with your home folder and account name removed. Read it through, since it
 has player names from your sessions, then attach it to
 [a new issue](https://github.com/HYPExMon5ter/game-maps/issues/new/choose).
@@ -607,7 +605,7 @@ More detail: [Architecture](docs/architecture.md) ·
 Game Maps asks the first time you open it whether to send anonymous usage counts to
 [PostHog](https://posthog.com), so we know how many people use it, what they use and what
 breaks. Nothing is sent unless you choose **Share**. To change your answer, use **Share
-anonymous usage counts** under Settings → General.
+anonymous usage counts** under Settings → App.
 
 - **When the app starts:** whether this is its first run, whether it started on its own
   (with your system or a game), your Windows build number (nothing on Linux), your language
