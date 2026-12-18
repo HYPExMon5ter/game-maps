@@ -12,10 +12,11 @@ built the same way.
 Seen from above, the ceilings face away and aren't drawn, so the floors show through them.
 What hangs from a ceiling (stalactites, icicles), what's see-through or cut out of a picture
 (slime, gore, ropes), the rough black hulls around bunkers and snow caves and what's smaller
-than `MIN_SIZE` is left out: from above it would only hide the floors. Each model is the
-coarsest the game has of it, and the whole of an area is simplified once more
-(`apps/overlay/scripts/simplify-mesh.ts`). Every vertex gets the colour of its material's
-picture where it is.
+than `MIN_SIZE` is left out: from above it would only hide the floors. So are the surface's
+rocks and plants that reach down to a cave: there's no ground over the caves to hide them.
+Each model is the coarsest the game has of it, and the whole of an area is simplified once
+more (`apps/overlay/scripts/simplify-mesh.ts`), the small ones less (`Detail`). Every vertex gets the
+colour of its material's picture where it is.
 
 Only what players can see is kept: the rock under the ground has outsides no one sees,
 which from above would cover the caves. Players look from the places they reach (the caves'
@@ -58,6 +59,27 @@ SNOW_SCENE = 19
 
 
 @dataclass(frozen=True)
+class Detail:
+    """How an area is simplified."""
+
+    # How far a surface may move (metres).
+    error: float
+    # How much it counts to keep what players see apart from the rock they don't, against
+    # moving a surface (see `simplify-mesh.ts`); 0: not at all. Else a triangle reaches from a
+    # surface that's seen far into the unseen rock, and is kept whole: a shard over the floor.
+    seen_weight: float = 0.0
+
+
+# The caves and bunkers. A big cave from above is its walls, rocks and floors at a glance, a
+# bunker its rooms and corridors: kept apart from the unseen rock, they'd take one and a half
+# to two and a half times the space, and look the same.
+LARGE = Detail(0.5)
+# The snow caves and cellars are a room or two, seen close up: simplified less, and without
+# shards, they keep their beams, ladders and the shape of their ice at a few dozen kilobytes.
+SMALL = Detail(0.3, 1.0)
+
+
+@dataclass(frozen=True)
 class Area:
     id: str
     name: str
@@ -65,16 +87,17 @@ class Area:
     # Only these roots of its scenes; None: all of them. What's outside (the small bunkers'
     # `...External` roots hold their corridors) is left out by what players see.
     roots: str | None = None
+    detail: Detail = LARGE
 
 
 # The snow caves' letters in the game's scene aren't those of the map's pins, which name them
 # from west to east.
 AREAS = (
     *(Area(g.id, g.name, g.scenes) for g in GROUPS),
-    Area("snow-cave-a", "Snow Cave A", (SNOW_SCENE,), r"^IceCaveA"),
-    Area("snow-cave-b", "Snow Cave B", (SNOW_SCENE,), r"^IceCaveC"),
-    Area("snow-cave-c", "Snow Cave C", (SNOW_SCENE,), r"^IceCaveB"),
-    *(Area(f"cellar-{c.lower()}", f"Cellar {c}", (CELLAR_SCENE,), f"^Cellar{c}$") for c in "ABCDEFHKLMNOPQ"),
+    Area("snow-cave-a", "Snow Cave A", (SNOW_SCENE,), r"^IceCaveA", SMALL),
+    Area("snow-cave-b", "Snow Cave B", (SNOW_SCENE,), r"^IceCaveC", SMALL),
+    Area("snow-cave-c", "Snow Cave C", (SNOW_SCENE,), r"^IceCaveB", SMALL),
+    *(Area(f"cellar-{c.lower()}", f"Cellar {c}", (CELLAR_SCENE,), f"^Cellar{c}$", SMALL) for c in "ABCDEFHKLMNOPQ"),
 )
 
 # Left out, by name: what hangs from ceilings, and what's no surface of its own.
@@ -92,13 +115,16 @@ MIN_SIZE = 1.5
 MAX_PLACED_SIZE = 40.0
 # A placed piece belongs underground when its middle is this far below the ground (metres).
 BELOW_GROUND = 1.0
+# ...and, unless it's one of the caves' own (`Cave*`, whose mouths open to the surface), when
+# less than this share of it is above the ground. The rocks, cliffs and plants of the surface
+# that reach down to a cave are a fifth to a third out of the ground; a cave's pieces, none.
+SURFACE_SHARE = 0.05
+CAVE_PIECE = re.compile(r"^Cave")
 # How far outside a cave's collision its pieces may reach (metres).
 MARGIN = 6.0
 # A picture's colour is taken from this small a copy of it: the 3D view shows a surface's tone,
 # not its grain.
 TEXTURE_SIZE = 16
-# How far a surface may move when an area is simplified (metres).
-SIMPLIFY_ERROR = 0.5
 # What's kept is what a player can see: from eyes this high over floors (surfaces facing up
 # this much) with this much room up to a ceiling, one eye in each cube this wide (metres).
 FLOOR_NORMAL_Y = 0.6
@@ -114,7 +140,7 @@ VIEW_NEAR, VIEW_FAR = 0.05, 1000.0
 # The most of an eye's view that may be empty for it to count as inside.
 OPEN_VIEW = 0.25
 # How much farther than the nearest surface a simplified one may be and still be the one
-# seen there (metres): a few times `SIMPLIFY_ERROR`, for surfaces seen edge on.
+# seen there (metres): a few times the error areas are simplified by, for surfaces seen edge on.
 SEEN_DEPTH = 1.0
 
 
@@ -395,7 +421,8 @@ def _look(eye, forward, up) -> np.ndarray:
     return m
 
 
-def simplify(p: Piece, error: float) -> Piece:
+def simplify(p: Piece, detail: Detail, seen: np.ndarray | None = None) -> Piece:
+    """`p` simplified, keeping the line between the vertices `seen` and the others."""
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = os.path.join(tmp, "in.bin"), os.path.join(tmp, "out.bin")
         with open(src, "wb") as f:
@@ -403,7 +430,9 @@ def simplify(p: Piece, error: float) -> Piece:
             f.write(p.positions.astype("<f4").tobytes())
             f.write(p.colors.tobytes() + bytes(-p.colors.size % 4))
             f.write(p.faces.astype("<u4").tobytes())
-        subprocess.run(["bun", SIMPLIFIER, src, dst, str(error)], cwd=OVERLAY, check=True)
+            if seen is not None:
+                f.write(seen.astype(np.uint8).tobytes())
+        subprocess.run(["bun", SIMPLIFIER, src, dst, str(detail.error), str(detail.seen_weight)], cwd=OVERLAY, check=True)
         with open(dst, "rb") as f:
             data = f.read()
     n, i = (int(v) for v in np.frombuffer(data, "<u4", 2))
@@ -458,8 +487,9 @@ class Placed:
                         break
         return self._models[k]
 
-    def copies(self, indices: np.ndarray) -> list[Piece]:
-        """The pieces at these places, big enough to show and no landforms."""
+    def copies(self, indices: np.ndarray, terrain: dict) -> list[Piece]:
+        """The pieces at these places, big enough to show, no landforms and nothing of the
+        surface's."""
         out = []
         for i in indices:
             model = self.model(int(self.kind[i]))
@@ -469,6 +499,8 @@ class Placed:
             if not MIN_SIZE <= model.size * np.linalg.norm(m[:, :3], axis=0).max() <= MAX_PLACED_SIZE:
                 continue
             positions, faces = mesh3d.transform(model.positions, model.faces, m)
+            if of_the_surface(self.names[self.kind[i]], positions, terrain):
+                continue
             out.append(Piece(positions, model.colors, faces))
         return out
 
@@ -494,6 +526,12 @@ def ground_height(terrain: dict, p: np.ndarray) -> np.ndarray:
     r = np.clip(np.round((p[:, 2] - z0) / terrain["cell"]).astype(np.int64), 0, h.shape[0] - 1)
     c = np.clip(np.round((p[:, 0] - x0) / terrain["cell"]).astype(np.int64), 0, h.shape[1] - 1)
     return h[r, c]
+
+
+def of_the_surface(name: str, positions: np.ndarray, terrain: dict) -> bool:
+    """Whether a placed piece (`positions`: its vertices, placed) is one of the surface's that
+    reaches down to a cave, not one of the cave's own."""
+    return not CAVE_PIECE.search(name) and float((positions[:, 1] > ground_height(terrain, positions)).mean()) >= SURFACE_SHARE
 
 
 def reached_places(out: str) -> np.ndarray:
@@ -594,7 +632,7 @@ def main():
             continue
         inside = under & ~taken & ((centers >= lo) & (centers <= hi)).all(axis=1)
         taken |= inside
-        pieces += placed.copies(candidates[inside])
+        pieces += placed.copies(candidates[inside], terrain)
         whole = weld(merge(pieces))
         near = reached[((reached >= lo) & (reached <= hi)).all(axis=1)]
         eyes, start = viewpoints(whole, near)
@@ -602,8 +640,14 @@ def main():
             print(f"{area.id}: nothing found, skipped")
             continue
         # Simplified whole, then cut to what can be seen: cut first, the simplifier would
-        # have to keep every edge the cut leaves.
-        simple = simplify(whole, SIMPLIFY_ERROR)
+        # have to keep every edge the cut leaves. It may be told what's seen at full detail
+        # (see `Detail`), to keep the line between that and the rest instead.
+        marked = None
+        if area.detail.seen_weight:
+            seen, _ = visible_faces(whole, whole, eyes, start)
+            marked = np.zeros(len(whole.positions), bool)
+            marked[whole.faces[seen]] = True
+        simple = simplify(whole, area.detail, marked)
         seen, looked = visible_faces(whole, simple, eyes, start)
         print(f"  {area.id}: {looked} eyes of {len(start)} + {len(eyes)} see {int(seen.sum())} of {len(seen)} triangles ({time.time() - t0:.0f}s)")
         if not seen.any():
