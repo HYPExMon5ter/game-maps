@@ -48,7 +48,7 @@ use updates::{UpdateState, Updates};
 /// Passed when nobody asked to see the app, as when it's started at login: stay in the tray.
 pub(crate) const BACKGROUND_ARG: &str = "--background";
 const PROJECT_URL: &str = "https://github.com/HYPExMon5ter/game-maps";
-const PRIVACY_URL: &str = "https://github.com/HYPExMon5ter/game-maps#privacy";
+const PRIVACY_URL: &str = "https://hypexmon5ter.github.io/game-maps/privacy";
 const POSTHOG_URL: &str = "https://posthog.com";
 const ISSUES_URL: &str = "https://github.com/HYPExMon5ter/game-maps/issues/new/choose";
 
