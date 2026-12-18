@@ -284,13 +284,14 @@ export function FullMap() {
 /**
  * The bar of people, always in the middle of the map, and the 3D view's controls in a tab that
  * rises from it. The bar is at least as wide as the tab with its curves on either side. Beside
- * it the map's edge stays clear for its own curves, as `fitTray` counts.
+ * it the map's edge stays clear for its own curves, as `fitTray` counts. With its list open it
+ * reaches up the map, and stays clear of the tabs on the map's sides as well.
  */
 function BottomBar({ room, children }: { room: number; children: ReactNode }) {
   const list = useMapUi((s) => s.list === 'tray')
   const tab = Children.toArray(children).length > 0
   return (
-    <div className={`grid max-w-[calc(100%-90px)] grid-cols-[minmax(0,auto)] justify-items-center ${list ? 'min-w-[min(calc(100%-90px),840px)]' : ''}`}>
+    <div className={`grid max-w-[calc(100%-90px)] grid-cols-[minmax(0,auto)] justify-items-center ${list ? 'w-[min(calc(100%-144px),840px)]' : ''}`}>
       {tab && (
         <div ref={bottomTab} data-area="tools" data-side="bottom" className="map-tab pointer-events-auto relative! z-20 mx-8 max-w-[calc(100%-64px)] px-2 pt-1.5 pb-1">
           {children}

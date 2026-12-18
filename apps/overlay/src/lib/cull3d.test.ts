@@ -79,11 +79,11 @@ function lookAt([x, y, z]: number[], distance: number, turn: number, tilt: numbe
   const row = (axis: number[], scale: number) => [...axis.map((v) => v * scale), -scale * axis.reduce((sum, v, k) => sum + v * eye[k], 0)]
   const depth = row(forward, 1)
   const rows = [row(right, 1.5), row(up, 3), depth.map((v, k) => (v * (far + near) - (k === 3 ? 2 * far * near : 0)) / (far - near)), depth]
-  return { clip: new Float64Array([0, 1, 2, 3].flatMap((column) => rows.map((r) => r[column]))), width: 1600, smallest: 9, near: 24, error: 1.2 }
+  return { clip: new Float64Array([0, 1, 2, 3].flatMap((column) => rows.map((r) => r[column]))), width: 1600, smallest: 9, near: 24, error: 1.2, ceiling: Infinity }
 }
 
 /** The same choice as `CopyChooser` makes, one copy after the other and with no shortcuts. */
-function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: m, width, smallest, near, error }: View) {
+function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: m, width, smallest, near, error, ceiling }: View) {
   const planes = [0, 1, 2, 3, 4, 5].map((i) => {
     const plane = [0, 1, 2, 3].map((k) => m[k * 4 + 3] + (i % 2 ? -1 : 1) * m[k * 4 + (i >> 1)])
     return plane.map((v) => v / Math.hypot(plane[0], plane[1], plane[2]))
@@ -103,9 +103,10 @@ function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: 
     const found: number[][] = levels.map(() => [])
     for (let g = first; g < first + count; g++) {
       const box = groups.boxes.slice(g * 6, g * 6 + 6)
-      if (!inView(box) || (size * groups.largest[g] * scale) / nearest(box) < least) continue
+      if (box[1] > ceiling || !inView(box) || (size * groups.largest[g] * scale) / nearest(box) < least) continue
       for (let i = groups.copies[g * 2]; i < groups.copies[g * 2] + groups.copies[g * 2 + 1]; i++) {
         const at = [...spheres.slice(i * 4, i * 4 + 3)]
+        if (at[1] - spheres[i * 4 + 3] > ceiling) continue
         const pixels = (scales[i] * scale) / Math.max(distance(at), 1e-12)
         if (size * pixels < least) continue
         if (!whollyInView(box) && planes.some((p) => over(p, at) < -spheres[i * 4 + 3])) continue
@@ -118,7 +119,7 @@ function plainly({ models, groups, spheres, scales, merged }: Unpacked, { clip: 
     const pixels = scale / nearest(box)
     const larger = small ? (small * pixels) / near : ((box[3] - box[0] + box[5] - box[2]) * pixels) / 2 / smallest
     const shown = small ? Math.min(1, (larger - 1) / (GROWN - 1)) : 1
-    if (inView(box) && larger >= 1) out.push({ mesh: levels[levelFor(levels, pixels)], size: 0, mirrored: false, shown, copies: [scales.length] })
+    if (box[1] <= ceiling && inView(box) && larger >= 1) out.push({ mesh: levels[levelFor(levels, pixels)], size: 0, mirrored: false, shown, copies: [scales.length] })
   }
   return out
 }
@@ -134,6 +135,8 @@ describe('CopyChooser', () => {
     for (let i = 0; i < 60; i++) {
       const spot = [random() * SIDE * 8, 20, random() * SIDE * 8]
       const view = lookAt(spot, 30 * 60 ** random(), random() * 2 * Math.PI, random() * 1.25)
+      // Half the time with what's above a height cut away.
+      if (i % 2) view.ceiling = random() * 80
       const count = chooser.choose(view)
       const chosen = chooser.draws.map(({ mesh, size, mirrored, shown, first, count }) => ({ mesh, size, mirrored, shown: expect.closeTo(shown, 6), copies: [...chooser.ids.slice(first, first + count)] }))
       const all = plainly(map, view)

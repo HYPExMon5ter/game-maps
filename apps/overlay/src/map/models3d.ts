@@ -292,6 +292,7 @@ export class ModelsRenderer {
   #smallest: number
   /** What the copies were last chosen for. */
   #chosenFor = new Float64Array(16)
+  #chosenUnder = HIGHEST
 
   /** `smallest`: copies smaller than this on screen (pixels) are left out. */
   constructor(gameId: string, info: ObjectsInfo | undefined, water: Water[], projection: Projection, smallest = SMALLEST) {
@@ -350,10 +351,9 @@ export class ModelsRenderer {
     this.#host?.requestRender()
   }
 
-  /** Cuts away everything above this height (Infinity: nothing). */
+  /** Cuts away everything above this height (Infinity: nothing), from the next frame drawn on. */
   setCeiling(height: number) {
     this.#ceiling = Math.min(height, HIGHEST)
-    this.#host?.requestRender()
   }
 
   /** The fog of war over the models; call it again when more has been explored. `hide`:
@@ -490,9 +490,10 @@ export class ModelsRenderer {
     // MapLibre may have fewer pixels than the screen: it keeps very large maps in bounds.
     const ratio = gl.drawingBufferWidth / this.#size.width
     const chosenFor = this.#chosenFor
-    const moved = clip.some((v, i) => v !== chosenFor[i])
+    const moved = clip.some((v, i) => v !== chosenFor[i]) || this.#ceiling !== this.#chosenUnder
     if (moved || this.#resting) {
       chosenFor.set(clip)
+      this.#chosenUnder = this.#ceiling
       if (moved) this.#resting = false
       else if ((this.#resting = this.#pace.rest())) this.#host?.requestRender()
       const { coarseness } = this.#pace
@@ -502,6 +503,7 @@ export class ModelsRenderer {
         smallest: this.#smallest * ratio * Math.sqrt(coarseness),
         near: SMALLEST_NEAR * ratio * coarseness,
         error: ERROR * ratio * coarseness,
+        ceiling: this.#ceiling,
       }
       const count = chooser.choose(view)
       if (moved) this.#keepPace(chooser.triangles)

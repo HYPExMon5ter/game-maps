@@ -17,6 +17,8 @@ export interface View {
   near: number
   /** How far a surface may be off, in pixels, for a level of detail to do. */
   error: number
+  /** What's wholly above this height is cut away, and left out. */
+  ceiling: number
 }
 
 /** A thing this many times as large on screen as the smallest that's drawn is all there. Up to
@@ -162,7 +164,7 @@ export class CopyChooser {
   }
 
   /** Looks at the map from somewhere else. Says how many of `ids` are in use. */
-  choose({ clip: m, width, smallest, near, error }: View): number {
+  choose({ clip: m, width, smallest, near, error, ceiling }: View): number {
     const { models, groups, squares, spheres, scales, merged } = this.#objects
     const planes = this.#planes
     const inSquare = this.#squares
@@ -171,7 +173,7 @@ export class CopyChooser {
     const counts = this.#counts
     const ids = this.ids
     frustum(m, planes)
-    for (let i = 0; i < inSquare.length; i++) inSquare[i] = crossed(planes, squares, i * 6, ALL)
+    for (let i = 0; i < inSquare.length; i++) inSquare[i] = squares[i * 6 + 1] > ceiling ? OUTSIDE : crossed(planes, squares, i * 6, ALL)
     const [wx, wy, wz, w0] = [m[3], m[7], m[11], m[15]]
     /** Pixels a world unit spans at a distance of 1. */
     const scale = (Math.hypot(m[0], m[4], m[8]) * width) / 2
@@ -191,7 +193,7 @@ export class CopyChooser {
       let n = 0
       for (let g = first; g < first + count; g++) {
         const around = inSquare[groups.squares[g]]
-        if (around === OUTSIDE) continue
+        if (around === OUTSIDE || groups.boxes[g * 6 + 1] > ceiling) continue
         const closest = nearest(m, groups.boxes, g * 6)
         if (large * groups.largest[g] < closest) continue
         const cut = around && crossed(planes, groups.boxes, g * 6, around)
@@ -200,6 +202,7 @@ export class CopyChooser {
           const x = spheres[i * 4]
           const y = spheres[i * 4 + 1]
           const z = spheres[i * 4 + 2]
+          if (y - spheres[i * 4 + 3] > ceiling) continue
           const distance = Math.max(wx * x + wy * y + wz * z + w0, NEAREST)
           if (large * scales[i] < distance) continue
           if (cut) {
@@ -233,7 +236,7 @@ export class CopyChooser {
     const inPlace = total
     ids[total++] = scales.length
     for (const { levels, box, near: small } of merged) {
-      if (crossed(planes, box, 0, ALL) === OUTSIDE) continue
+      if (box[1] > ceiling || crossed(planes, box, 0, ALL) === OUTSIDE) continue
       const distance = Math.max(nearest(m, box, 0), NEAREST)
       // Small things by how large they are themselves, and others by the square they're on.
       const least = small ? near : smallest

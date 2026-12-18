@@ -47,13 +47,14 @@ const PIN_MARGIN = 10
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
 
-/** The underground pins the 3D view shows: those inside a cave or bunker. */
-function cavePins(game: GameDefinition, data: Map3D, pins: ReturnType<typeof shownPins>): ReturnType<typeof shownPins> {
+/** The underground pins, of which the 3D view shows those the filters let through: those inside
+ * a cave or bunker. Thousands of pins in hundreds of rooms, so only worked out when they change. */
+function cavePins(game: GameDefinition, data: Map3D, pins: Pin[]): Pin[] {
   const entrances = new Set(game.categories.filter((c) => c.entrance).map((c) => c.id))
   const areas = undergroundAreas(data)
   // On a map without a layer of caves, where a pin is says it all.
   const below = (pin: Pin) => !!data.underground || pin.layer === 'caves' || entrances.has(pin.category)
-  return pins.filter(({ pin }) => below(pin) && areas.some((a) => areaContains(a, pin.position, PIN_MARGIN)))
+  return pins.filter((pin) => below(pin) && areas.some((a) => areaContains(a, pin.position, PIN_MARGIN)))
 }
 
 export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Insets }) {
@@ -270,12 +271,13 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   const showFound = useStore((s) => s.showFound)
   const hiddenByFog = usePinFog()
   const allPins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
+  const underground = useMemo(() => game && cavePins(game, data, allPins), [game, data, allPins])
   useEffect(() => {
-    if (!cave || !game || !active) return
+    if (!cave || !game || !underground || !active) return
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const found = new Set(foundIds)
-    const shown = cavePins(game, data, shownPins(allPins, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog }))
+    const shown = shownPins(underground, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog })
     const rank = pinRanks(game.categories)
     const markers: PinMarker[] = shown.map(({ pin, look }) => ({
       rank: rank(pin),
@@ -297,7 +299,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     return () => {
       cancelled = true
     }
-  }, [cave, game, data, allPins, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
+  }, [cave, game, underground, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
 
   // Clicks, the right-click menu and the hover tip (positioned directly via DOM ref so
   // hovering never triggers React re-renders and stays clamped inside the viewport).
