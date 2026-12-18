@@ -34,8 +34,10 @@ export interface Options {
   markers: boolean
   /** How many pings friends made. */
   pings: number
-  /** What's tracked from the start: the nearest place, a player or a companion. */
-  track: 'place' | 'player' | 'companion' | null
+  /** What's tracked from the start: the nearest place, the place with the longest name, a player or a companion. */
+  track: 'place' | 'long' | 'player' | 'companion' | null
+  /** The player teleported once already, so there's somewhere to go back to. */
+  back: boolean
   /** Which way the game's camera looks, in degrees; null: with the player. */
   look: number | null
   /** The address of a picture behind what's drawn over the game. */
@@ -81,7 +83,8 @@ export function readOptions(search: string): Options {
     creatures: Number(q.get('creatures') ?? 0),
     markers: q.has('markers'),
     pings: Number(q.get('pings') ?? 0),
-    track: one(q.get('track'), ['place', 'player', 'companion', null], null),
+    track: one(q.get('track'), ['place', 'long', 'player', 'companion', null], null),
+    back: q.has('back'),
     look: q.has('look') ? Number(q.get('look')) : null,
     behind: q.get('behind'),
     screen: one(q.get('screen'), ['desktop', 'handheld', 'tv'], 'desktop'),

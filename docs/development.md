@@ -55,7 +55,8 @@ another checkout's `games` folder if this one has none. What the address can say
 | `requests` | How many of them ask you something |
 | `pings` | How many of them have pinged a place |
 | `creatures`, `markers` | How many creatures are around you; a companion who needs help and a locator |
-| `track` | What's tracked: a `place`, a `player` or a `companion` |
+| `track` | What's tracked: a `place`, the place with the `long`est name, a `player` or a `companion` |
+| `back` | There's a place to teleport back to |
 | `look` | Which way you face, in degrees |
 | `behind` | A picture's address, to see what's over the game on top of it |
 | `screen` | `desktop`, `handheld` or `tv` |
