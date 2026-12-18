@@ -26,8 +26,8 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
   if (failed) return null
 
   // A photo's box takes the photo's own shape, so it fills the pane edge to edge. On a short
-  // screen the box gets lower to keep the action buttons close at hand: the entire image
-  // stays visible, and a blur of itself fills the sides.
+  // screen the box gets lower to keep the action buttons close at hand, and the photo still
+  // covers it, trimmed at the top and bottom; enlarging it shows the whole picture.
   const label = t('Enlarge {{name}}', { name })
   return (
     <>
@@ -40,7 +40,6 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
         style={photo ? { aspectRatio: shape } : undefined}
         className={`group relative grid w-full shrink cursor-zoom-in place-items-center overflow-hidden rounded-t-card bg-well ${photo ? 'max-h-[clamp(92px,calc(100vh-525px),240px)] min-h-20' : 'h-[clamp(74px,15vh,130px)] py-2'}`}
       >
-        {photo && loaded && <img src={url} alt="" draggable={false} className="absolute size-full scale-125 object-cover opacity-50 blur-lg" />}
         <img
           src={url}
           alt={name}
@@ -54,7 +53,7 @@ function Picture({ url, photo, name }: { url: string; photo: boolean; name: stri
             setLoaded(true)
           }}
           onError={() => setFailed(true)}
-          className={`absolute size-full object-contain ${photo ? '' : 'p-2.5 drop-shadow-lg'} ${loaded ? '' : 'invisible'}`}
+          className={`absolute size-full ${photo ? 'object-cover' : 'object-contain p-2.5 drop-shadow-lg'} ${loaded ? '' : 'invisible'}`}
         />
         <span className="absolute bottom-2.5 left-2.5 rounded-control bg-panel p-1.5 text-ink-dim group-hover:text-ink">
           <Expand className="size-3.5" />
