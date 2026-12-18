@@ -23,7 +23,8 @@ import { dragPeople } from '../ui/people/dragPeople'
 import { Face, ManyFaces } from '../ui/people/Face'
 import { faces, facesMoved } from './faces'
 import { frame } from './frame'
-import { layoutPeople, type PersonPoint, type Piece } from './peopleLayout'
+import { layoutPeople, pieceRects, type PersonPoint, type Piece } from './peopleLayout'
+import { markPins } from './style'
 
 interface Props {
   map: MlMap
@@ -37,6 +38,8 @@ const NAME_MAX = 150
 const NAME_FONT = '600 14px Commissioner, sans-serif'
 /** How far apart the dots of a line are. */
 const DOT_GAP = 11
+/** How often the pins under people's faces and names are looked for (ms): not with every frame. */
+const COVER_MS = 200
 
 const measure = document.createElement('canvas').getContext('2d')
 const widths = new Map<string, number>()
@@ -68,6 +71,10 @@ export function MapPeople({ map, projection, project }: Props) {
   const elements = useRef(new Map<string, HTMLElement>())
   /** The map's size, read again only when it changes. */
   const size = useRef<{ width: number; height: number } | null>(null)
+  /** Pins whose names are hidden under people's, and the timer that looks for them again. */
+  const covered = useRef(new Set<string>())
+  const covering = useRef(0)
+  const scaledNameWidth = useCallback((name: string) => nameWidth(name) * uiScale, [uiScale])
 
   const draw = useCallback(() => {
     const { snapshot, selectedLiveId, selectedPinId, tracked } = useStore.getState()
@@ -100,7 +107,7 @@ export function MapPeople({ map, projection, project }: Props) {
     const keepClear = pin && tracked.kind !== 'live' ? [at(pin)] : []
     const open = selectedPinId && tracked?.kind === 'pin' && tracked.id === selectedPinId ? null : selectedPinId
     if (open) keepClear.push(...pinPoint(open, at))
-    const next = layoutPeople(points, { width, height, scale: uiScale, tabs: mapEdges(), keepClear, nameWidth: (name) => nameWidth(name) * uiScale }, laidOut.current)
+    const next = layoutPeople(points, { width, height, scale: uiScale, tabs: mapEdges(), keepClear, nameWidth: scaledNameWidth }, laidOut.current)
     const changed = signature(next) !== signature(laidOut.current)
     laidOut.current = next
     if (changed) setPieces(next)
@@ -110,7 +117,11 @@ export function MapPeople({ map, projection, project }: Props) {
     }
     facesMoved(next)
     if (lines.current) drawLines(lines.current, { width, height, scale: uiScale, at })
-  }, [map, projection, project, uiScale])
+    covering.current ||= window.setTimeout(() => {
+      covering.current = 0
+      coverPins(map, laidOut.current, { scale: uiScale, nameWidth: scaledNameWidth }, covered.current)
+    }, COVER_MS)
+  }, [map, projection, project, uiScale, scaledNameWidth])
 
   // New faces are put where they belong before they're seen.
   useLayoutEffect(() => {
@@ -151,13 +162,17 @@ export function MapPeople({ map, projection, project }: Props) {
       onMapEdges(soon),
     ]
     soon()
+    const hidden = covered.current
     return () => {
       cancelAnimationFrame(frame)
+      clearTimeout(covering.current)
+      covering.current = 0
       map.off('move', moved)
       map.off('render', now)
       map.off('resize', resized)
       for (const stop of unsubscribe) stop()
       facesMoved([])
+      if (map.getSource('pins')) markPins(map, 'covered', hidden, new Set())
     }
   }, [map, draw])
 
@@ -289,6 +304,23 @@ function openFace(key: string, tick: boolean, map: MlMap, projection: Projection
   if (tick && id !== YOU && selectPeople(state).find((p) => p.id === id)?.way) return togglePicked(id)
   if (state.selectedLiveId === id) state.clearSelection()
   else state.selectLive(id)
+}
+
+/**
+ * Hides the names of pins that a face or a name is on, as their names would be drawn over each
+ * other. `covered`: those hidden now, kept up to date here.
+ */
+function coverPins(map: MlMap, pieces: readonly Piece[], area: Parameters<typeof pieceRects>[1], covered: Set<string>) {
+  if (!map.getLayer('pins')) return
+  const under = new Set<string>()
+  for (const piece of pieces) {
+    for (const r of pieceRects(piece, area)) {
+      for (const pin of map.queryRenderedFeatures([[r.left, r.top], [r.right, r.bottom]], { layers: ['pins'] })) {
+        if (pin.id !== undefined) under.add(String(pin.id))
+      }
+    }
+  }
+  markPins(map, 'covered', covered, under)
 }
 
 /** The open pin, for names to keep clear of. */

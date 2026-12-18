@@ -209,10 +209,28 @@ function onFrame(off: Piece[], within: Piece[], { width, height, scale, tabs }: 
   return pieces
 }
 
-type Rect = Pick<Box, 'left' | 'right' | 'top' | 'bottom'>
+export type Rect = Pick<Box, 'left' | 'right' | 'top' | 'bottom'>
 const overlap = (a: Rect, b: Rect) => b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top
 const around = (p: { x: number; y: number }, r: number): Rect => ({ left: p.x - r, right: p.x + r, top: p.y - r, bottom: p.y + r })
 const SIDES: NameSide[] = ['below', 'above', 'right', 'left']
+
+/** Where a piece's name would be on each side of it. */
+function nameRects(p: Piece, { scale, nameWidth }: Pick<Area, 'scale' | 'nameWidth'>): Record<NameSide, Rect> {
+  const full = nameWidth(p.name) + 4 * scale
+  const half = full / 2
+  return {
+    below: { left: p.x - half, right: p.x + half, top: p.y + 23 * scale, bottom: p.y + 41 * scale },
+    above: { left: p.x - half, right: p.x + half, top: p.y - 41 * scale, bottom: p.y - 23 * scale },
+    right: { left: p.x + 24 * scale, right: p.x + 24 * scale + full, top: p.y - 9 * scale, bottom: p.y + 9 * scale },
+    left: { left: p.x - 24 * scale - full, right: p.x - 24 * scale, top: p.y - 9 * scale, bottom: p.y + 9 * scale },
+  }
+}
+
+/** What a piece covers of the map: its face, and its name where it has one. */
+export function pieceRects(p: Piece, area: Pick<Area, 'scale' | 'nameWidth'>): Rect[] {
+  const face = around(p, 20 * area.scale)
+  return p.nameSide ? [face, nameRects(p, area)[p.nameSide]] : [face]
+}
 
 /** Puts each name where nobody stands; without room there's none until the pointer is over them. */
 function placeNames(pieces: (Piece & { flat?: boolean })[], { width, height, scale, tabs, keepClear, nameWidth }: Area) {
@@ -225,14 +243,7 @@ function placeNames(pieces: (Piece & { flat?: boolean })[], { width, height, sca
   pieces.forEach((p, own) => {
     p.nameSide = null
     if (!p.name) return
-    const full = nameWidth(p.name) + 4 * scale
-    const half = full / 2
-    const at: Record<NameSide, Rect> = {
-      below: { left: p.x - half, right: p.x + half, top: p.y + 23 * scale, bottom: p.y + 41 * scale },
-      above: { left: p.x - half, right: p.x + half, top: p.y - 41 * scale, bottom: p.y - 23 * scale },
-      right: { left: p.x + 24 * scale, right: p.x + 24 * scale + full, top: p.y - 9 * scale, bottom: p.y + 9 * scale },
-      left: { left: p.x - 24 * scale - full, right: p.x - 24 * scale, top: p.y - 9 * scale, bottom: p.y + 9 * scale },
-    }
+    const at = nameRects(p, { scale, nameWidth })
     // From the frame, a name goes into the map.
     const inward: NameSide[] = p.flat ? [p.y < height / 2 ? 'below' : 'above'] : [p.x < width / 2 ? 'right' : 'left']
     p.nameSide = (p.turn === null ? SIDES : inward).find((side) => free(at[side], own)) ?? null

@@ -257,22 +257,24 @@ const CREATURE_SCALE = 0.85
 
 const ICON_ANCHOR: ExpressionSpecification = ['coalesce', ['get', 'anchor'], 'center']
 
-/** Whether a pin is found, as its feature state says (see `markFoundPins`). */
+/** Whether a pin is found, as its feature state says (see `markPins`). */
 const IS_FOUND: ExpressionSpecification = ['boolean', ['feature-state', 'found'], false]
+/** Whether a person's face or name is on a pin, which then has no name of its own. */
+const IS_COVERED: ExpressionSpecification = ['boolean', ['feature-state', 'covered'], false]
 
 /**
- * Sets which pins are drawn as found. `marked`: the ones that are, kept up to date here, so
- * only those that changed are touched.
+ * Sets which pins have `state`: those in `ids`. `marked`: the ones that have it, kept up to
+ * date here, so only those that changed are touched.
  */
-export function markFoundPins(ml: Pick<MlMap, 'setFeatureState' | 'removeFeatureState'>, marked: Set<string>, found: ReadonlySet<string>) {
+export function markPins(ml: Pick<MlMap, 'setFeatureState' | 'removeFeatureState'>, state: 'found' | 'covered', marked: Set<string>, ids: ReadonlySet<string>) {
   for (const id of marked) {
-    if (found.has(id)) continue
-    ml.removeFeatureState({ source: 'pins', id }, 'found')
+    if (ids.has(id)) continue
+    ml.removeFeatureState({ source: 'pins', id }, state)
     marked.delete(id)
   }
-  for (const id of found) {
+  for (const id of ids) {
     if (marked.has(id)) continue
-    ml.setFeatureState({ source: 'pins', id }, { found: true })
+    ml.setFeatureState({ source: 'pins', id }, { [state]: true })
     marked.add(id)
   }
 }
@@ -502,7 +504,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
           'text-color': '#ffffff',
           'text-halo-color': LABEL_HALO,
           'text-halo-width': 1.6,
-          'text-opacity': ['case', IS_FOUND, 0.5, 1],
+          'text-opacity': ['case', IS_COVERED, 0, IS_FOUND, 0.5, 1],
         },
       },
       {
