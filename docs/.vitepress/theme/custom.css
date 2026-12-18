@@ -1,0 +1,154 @@
+/* The app's look (Design A): ink on paper, Commissioner, and its flared cut for titles.
+   The colours are the app's own, from apps/overlay/src/lib/theme/colors.ts. */
+
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../../../apps/overlay/src/fonts/commissioner-latin-full-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../../../apps/overlay/src/fonts/commissioner-latin-ext-full-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: Commissioner;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../../../apps/overlay/src/fonts/commissioner-cyrillic-full-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+:root {
+  --vp-font-family-base: Commissioner, 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif;
+
+  /* Paper */
+  --vp-c-bg: #f5f7f2;
+  --vp-c-bg-alt: #e7ebe3;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #e7ebe3;
+  --vp-c-divider: rgb(22 35 29 / 0.13);
+  --vp-c-gutter: rgb(22 35 29 / 0.13);
+  --vp-c-border: rgb(22 35 29 / 0.34);
+
+  /* Ink */
+  --vp-c-text-1: #16231d;
+  --vp-c-text-2: #4f5e56;
+  --vp-c-text-3: #66746c;
+
+  /* Links and marks: the app's "fine" green; buttons are ink, as the app's main button. */
+  --vp-c-brand-1: #1c733e;
+  --vp-c-brand-2: #175f33;
+  --vp-c-brand-3: #16231d;
+  --vp-c-brand-soft: #d9efdf;
+  --vp-button-brand-text: #f5f7f2;
+  --vp-button-brand-hover-text: #f5f7f2;
+  --vp-button-brand-hover-bg: #2a3b33;
+  --vp-button-brand-active-text: #f5f7f2;
+  --vp-button-brand-active-bg: #2a3b33;
+  --vp-button-alt-bg: #e7ebe3;
+  --vp-button-alt-hover-bg: #dbe1d7;
+
+  --vp-c-danger-1: #c22c17;
+  --vp-c-danger-soft: #fbe2dc;
+
+  --vp-home-hero-name-color: #16231d;
+  --vp-home-hero-image-background-image: none;
+  --vp-code-bg: #e7ebe3;
+  --vp-sidebar-bg-color: #eef1ea;
+  --vp-nav-bg-color: #f5f7f2;
+  --vp-local-search-bg: #f5f7f2;
+  --vp-local-search-result-bg: #ffffff;
+}
+
+.dark {
+  --vp-c-bg: #18211e;
+  --vp-c-bg-alt: #0f1614;
+  --vp-c-bg-elv: #1f2a26;
+  --vp-c-bg-soft: #0f1614;
+  --vp-c-divider: rgb(238 243 236 / 0.13);
+  --vp-c-gutter: rgb(238 243 236 / 0.13);
+  --vp-c-border: rgb(238 243 236 / 0.36);
+
+  --vp-c-text-1: #eef3ec;
+  --vp-c-text-2: #a9b8af;
+  --vp-c-text-3: #8a9a91;
+
+  --vp-c-brand-1: #7fd69b;
+  --vp-c-brand-2: #9de2b2;
+  --vp-c-brand-3: #eef3ec;
+  --vp-c-brand-soft: #1d3a29;
+  --vp-button-brand-text: #16231d;
+  --vp-button-brand-hover-text: #16231d;
+  --vp-button-brand-hover-bg: #d3ddd4;
+  --vp-button-brand-active-text: #16231d;
+  --vp-button-brand-active-bg: #d3ddd4;
+  --vp-button-alt-bg: #26322d;
+  --vp-button-alt-hover-bg: #2f3d37;
+
+  --vp-c-danger-1: #ff7d68;
+  --vp-c-danger-soft: #4a211b;
+
+  --vp-home-hero-name-color: #eef3ec;
+  --vp-code-bg: #0f1614;
+  --vp-sidebar-bg-color: #131b18;
+  --vp-nav-bg-color: #18211e;
+  --vp-local-search-bg: #18211e;
+  --vp-local-search-result-bg: #1f2a26;
+}
+
+/* Titles in the flared cut, as names of places and titles in the app. */
+.vp-doc h1,
+.vp-doc h2,
+.VPHero .name,
+.VPHero .text,
+.VPFeature .title,
+.games .name {
+  font-variation-settings: 'FLAR' 100, 'VOLM' 100;
+}
+.vp-doc h1 {
+  letter-spacing: -0.01em;
+}
+
+/* Pictures of the app: framed like a card. */
+.vp-doc img {
+  border-radius: 12px;
+}
+.vp-doc p > img,
+.vp-doc figure img {
+  border: 1px solid var(--vp-c-divider);
+}
+
+/* The hero picture is a screenshot, not a logo: full width above the text on a phone, beside
+   it on a wide screen. */
+.VPHero .image {
+  margin: 0 0 32px;
+}
+.VPHero .image-container {
+  transform: none;
+  width: 100%;
+  height: auto;
+}
+.VPHero .image-bg {
+  display: none;
+}
+.VPHero .image-src {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  border-radius: 14px;
+  border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 18px 50px -20px rgb(15 22 20 / 0.45);
+}
+@media (min-width: 960px) {
+  .VPHero.has-image .image {
+    flex: 1.3;
+    margin: 0;
+  }
+}
