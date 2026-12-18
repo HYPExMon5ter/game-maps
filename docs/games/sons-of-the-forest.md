@@ -296,29 +296,48 @@ Cave GA reported the player indoors and marked the cave found.
 - Triangles face the side Unity's normal is on, (b - a) x (c - a): with Unity's axes as they
   are, that's OpenGL's counterclockwise. Turning z around for OpenGL's handedness also
   turns every triangle inside out; it looked right only with culling off.
-- Each area is simplified as a whole with the surface colours as attributes (meshoptimizer,
-  `apps/overlay/scripts/simplify-mesh.ts`), then cut to what's seen. Cutting first left
-  edges the simplifier had to keep (Cave A: 478k triangles). Caves and bunkers move by up
-  to 0.5 m. The snow caves and cellars move by up to 0.3 m, and the simplifier is told which
-  vertices are seen at full detail and keeps the line between them and the unseen rock:
-  without it, triangles reached from a seen wall far into the rock and were kept whole, as
-  shards over the floors (the snow caves' ice was all splinters, the cellars' floors under
-  rock facets). A smaller error alone didn't do it: 0.1 m still left shards, as did
-  meshoptimizer's `Regularize` and `PreserveFolds`. For the big areas the same costs one
-  and a half to two and a half times the space for no difference seen from the distance
-  they're looked at: Cave H's shaft is as jumbled from above at full detail.
+- The bunkers and the big caves' rock are simplified as a whole with the surface colours as
+  attributes (meshoptimizer, `apps/overlay/scripts/simplify-mesh.ts`), moving by up to
+  0.5 m, then cut to what's seen. Cut first, they'd keep every edge the cut leaves (Cave A:
+  478k triangles).
+- The snow caves, the cellars and the caves' props are cut to what's seen at full detail
+  first, then simplified to 0.1 m with meshoptimizer's `Regularize` (even triangles, about
+  twice as many). Simplified whole, triangles reached from a seen wall far into the unseen
+  rock and were kept whole: the snow caves' ice was all spikes and splinters, the cellars'
+  floors lay under rock facets. Telling the simplifier which vertices were seen only made
+  them fewer. The cut leaves pinholes (triangles too small or edge on for any eye) that
+  would hold every edge around them, so unseen triangles between two or three seen ones are
+  kept, twice over, and the models come out much smaller.
+- Props are what's not of a rock or ground material (`ROCK`: `HellCaveChunk*`, `CaveRock*`,
+  `GrayRockRemix*`, `RockPile*`, …); what's placed is all rock. At 0.5 m the planks,
+  ladders and scaffolds were pruned (Cave H's scaffold was gone). Telling props by scene
+  instead (what's in a cave's scene, not placed) doesn't do: Cave D's scene holds most of
+  its rock (9.6M of its 21M triangles), and finely it came to 39 MB.
+- In the snow caves and cellars, groups of pieces under 12 m² all told and more than about
+  half a metre from everything else are dropped: debris by Cellar O's ladder and Cellar B's
+  floor, rock backs floating about Cellar F. Nearness is measured over points half a metre
+  apart on every triangle, or a crate on one big floor triangle would be dropped. The
+  bunkers and big caves keep theirs: a bunker's lockers stand apart like that.
+- Decals are left out (`DECALS`: materials `Blood*`, `Leak*`, `Trace`, `Crack*`,
+  `Puddle*`): the game blends them over the floor; drawn solid they were the dark red strip
+  across Bunker A and patches in the Residential and Food bunkers. The cellars' bloody bone
+  piles, thoraxes and gibs are models and stay red.
+- Floors players can stand on (facing up, with 1.8 m clear above or nothing) are drawn 20%
+  lighter, other upward faces (tops of rocks under a low ceiling) 20% darker, so where one
+  walks stands out from above (`shade_floors`).
+- Cave H's shaft is a tall chamber of rock fins: it's as jumbled from above at full detail.
 - Each vertex has the colour of its material's picture there (sampled from a 16x16 copy).
   Meshes carry the colours after their indices (see `mesh3d.py`); apps before 0.13.0 don't
   read them and tint by height as before.
 - The water is still drawn from the routing grids (`3d/<id>-water.bin`, `cave_water.py`,
   written by `sotf_caves.py`): where routes swim, at the surface. The game's own lake
   surfaces reach far into the rock.
-- Sizes (2026-12-17): 31 areas, 1.18M triangles, 21.4 MB with colours (11.9 MB zipped),
-  where the 14 grid models were 1.08M triangles, 21.8 MB (13.0 MB zipped). Cave D is the
-  largest, 7.9 MB; the snow caves are 23 to 34 KB zipped each and the cellars 27 to
-  193 KB (1.4 MB together, from 0.3 MB before their finer detail). Drawing costs the
-  same as with the grid models: 0.4 to 1.0 ms CPU a frame, the GPU 0.07 to 0.14 ms
-  (1600x1000). A full run takes about 33 minutes.
+- Sizes (2026-12-18): 31 areas, 1.53M triangles, 27.0 MB with colours (15.2 MB zipped),
+  from 1.18M, 22.0 MB (12.3 MB zipped) before the fine detail, decals and floor shading.
+  Cave D is the largest, 9.9 MB (4.8 MB zipped); the snow caves are 75 to 125 KB zipped
+  each and the cellars 57 to 469 KB (3.0 MB together). Drawing costs the same as before:
+  0.2 to 0.9 ms CPU a frame, the GPU 0.05 to 0.4 ms (1600x1000). A full run takes about
+  65 minutes, Cave D 35 of them.
 - The models stay one per cave or bunker as before (`cave-a`, `bunker-food`, …), with the
   bounds from `build/groups.json`; the Luxury bunker's includes Cave E. The snow caves and
   cellars are new ones, bounded by their scenes' renderers.

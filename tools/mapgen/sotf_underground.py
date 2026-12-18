@@ -11,12 +11,14 @@ built the same way.
 
 Seen from above, the ceilings face away and aren't drawn, so the floors show through them.
 What hangs from a ceiling (stalactites, icicles), what's see-through or cut out of a picture
-(slime, gore, ropes), the rough black hulls around bunkers and snow caves and what's smaller
-than `MIN_SIZE` is left out: from above it would only hide the floors. So are the surface's
-rocks and plants that reach down to a cave: there's no ground over the caves to hide them.
-Each model is the coarsest the game has of it, and the whole of an area is simplified once
-more (`apps/overlay/scripts/simplify-mesh.ts`), the small ones less (`Detail`). Every vertex gets the
-colour of its material's picture where it is.
+(slime, gore, ropes), what's painted over a surface (blood, leaks), the rough black hulls
+around bunkers and snow caves and what's smaller than `MIN_SIZE` is left out: from above it
+would only hide the floors. So are the surface's rocks and plants that reach down to a cave:
+there's no ground over the caves to hide them. Each model is the coarsest the game has of it,
+and an area is simplified once more (`apps/overlay/scripts/simplify-mesh.ts`): the bunkers
+and the big caves' rock coarsely, the rest finely (`Detail`). Every vertex gets the colour
+of its material's picture where it is, a shade lighter where players can stand
+(`shade_floors`).
 
 Only what players can see is kept: the rock under the ground has outsides no one sees,
 which from above would cover the caves. Players look from the places they reach (the caves'
@@ -43,6 +45,8 @@ import time
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh3d  # noqa: E402
@@ -60,23 +64,23 @@ SNOW_SCENE = 19
 
 @dataclass(frozen=True)
 class Detail:
-    """How an area is simplified."""
+    """How a part of an area is simplified."""
 
     # How far a surface may move (metres).
     error: float
-    # How much it counts to keep what players see apart from the rock they don't, against
-    # moving a surface (see `simplify-mesh.ts`); 0: not at all. Else a triangle reaches from a
-    # surface that's seen far into the unseen rock, and is kept whole: a shard over the floor.
-    seen_weight: float = 0.0
+    # Simplified whole and then cut to what's seen (coarse), or cut first, with the pinholes
+    # the cut leaves closed, and simplified into even triangles (fine; see `shown`). Coarsely,
+    # a triangle may reach from a surface that's seen far into the rock that isn't, and is kept
+    # whole: a shard. Finely, there are none, but the same error takes about twice the triangles.
+    fine: bool = False
 
 
-# The caves and bunkers. A big cave from above is its walls, rocks and floors at a glance, a
-# bunker its rooms and corridors: kept apart from the unseen rock, they'd take one and a half
-# to two and a half times the space, and look the same.
-LARGE = Detail(0.5)
-# The snow caves and cellars are a room or two, seen close up: simplified less, and without
-# shards, they keep their beams, ladders and the shape of their ice at a few dozen kilobytes.
-SMALL = Detail(0.3, 1.0)
+# A big cave from above is its walls, rocks and floors at a glance, a bunker its rooms and
+# corridors.
+COARSE = Detail(0.5)
+# The snow caves and cellars are a room or two, seen close up; a cave's props (its ladders,
+# scaffolds, planks and crates) are thin. Coarsely, they'd be shards and stumps, or gone.
+FINE = Detail(0.1, fine=True)
 
 
 @dataclass(frozen=True)
@@ -87,17 +91,20 @@ class Area:
     # Only these roots of its scenes; None: all of them. What's outside (the small bunkers'
     # `...External` roots hold their corridors) is left out by what players see.
     roots: str | None = None
-    detail: Detail = LARGE
+    # How the area is simplified, and what isn't rock in its scenes (`ROCK`) when apart from
+    # that (None: with it).
+    detail: Detail = COARSE
+    props: Detail | None = None
 
 
 # The snow caves' letters in the game's scene aren't those of the map's pins, which name them
 # from west to east.
 AREAS = (
-    *(Area(g.id, g.name, g.scenes) for g in GROUPS),
-    Area("snow-cave-a", "Snow Cave A", (SNOW_SCENE,), r"^IceCaveA", SMALL),
-    Area("snow-cave-b", "Snow Cave B", (SNOW_SCENE,), r"^IceCaveC", SMALL),
-    Area("snow-cave-c", "Snow Cave C", (SNOW_SCENE,), r"^IceCaveB", SMALL),
-    *(Area(f"cellar-{c.lower()}", f"Cellar {c}", (CELLAR_SCENE,), f"^Cellar{c}$", SMALL) for c in "ABCDEFHKLMNOPQ"),
+    *(Area(g.id, g.name, g.scenes, props=FINE if g.id.startswith("cave-") else None) for g in GROUPS),
+    Area("snow-cave-a", "Snow Cave A", (SNOW_SCENE,), r"^IceCaveA", FINE),
+    Area("snow-cave-b", "Snow Cave B", (SNOW_SCENE,), r"^IceCaveC", FINE),
+    Area("snow-cave-c", "Snow Cave C", (SNOW_SCENE,), r"^IceCaveB", FINE),
+    *(Area(f"cellar-{c.lower()}", f"Cellar {c}", (CELLAR_SCENE,), f"^Cellar{c}$", FINE) for c in "ABCDEFHKLMNOPQ"),
 )
 
 # Left out, by name: what hangs from ceilings, and what's no surface of its own.
@@ -107,6 +114,16 @@ SKIPPED_NAMES = re.compile("|".join(SKIPPED_OBJECTS) + r"|lightblocker|occluder|
 # walls: the rough hull around a bunker's rooms or a snow cave, and the boxes that keep
 # daylight out of a bunker.
 SKIPPED_MATERIALS = re.compile(r"invisible|shadow|occlu|fog|glow|lightray|spittle|caustic|water|decal|^cavecozy$|^pureblack", re.I)
+# What's painted over a surface (`BloodI`, `BlloodD`, `BloodDLowOpacity`, `LeakB`, `Trace`):
+# blended into it in the game, solid dark patches here. Bloody things (`BonePileABloody`,
+# `DeskBlood`, `BloodBath`) stay.
+DECALS = re.compile(r"^(bl+ood([a-z]|hand|screen)?|leak|trace|crack|puddle)[a-z]?(lowopacity|old|albedo)?$", re.I)
+# The materials of rock and ground (`HellCaveChunkL`, `CaveRockD`, `CaveFloorC`, `RockPileA`,
+# `GrayRockRemixMedRoundB`, `BeachCliffTopB...`, `DirtOverhangA...`, `BunkerExteriorConcrete`,
+# `GenericEntranceAB...`, `StreamGLakeMossTerrainBlend`), in the caves' scenes: most of Cave
+# D's, little of the others'. The rest are props (`WoodenPlank`, `BonePileA`, `Crate`,
+# `StepLadder`). What's placed is all rock.
+ROCK = re.compile(r"rock|cave|cliff|dirt|terrain|exterior|entrance", re.I)
 # Things less long than this (metres) are left out.
 MIN_SIZE = 1.5
 # Placed pieces longer than this (metres) are the island's mountain and coastal cliffs, half
@@ -142,6 +159,16 @@ OPEN_VIEW = 0.25
 # How much farther than the nearest surface a simplified one may be and still be the one
 # seen there (metres): a few times the error areas are simplified by, for surfaces seen edge on.
 SEEN_DEPTH = 1.0
+# How many times pinholes in what's seen are closed before it's simplified finely.
+HOLE_PASSES = 2
+# Groups of pieces of a finely simplified area that are less than this far from the others
+# (metres) and less than this large all told (square metres) are dropped (`without_fragments`).
+FRAGMENT_LINK = 0.5
+FRAGMENT_AREA = 12.0
+# How much lighter floors players stand on are, and how much darker other upward faces
+# (`shade_floors`), and the grid it's measured on (metres).
+FLOOR_SHADE = 0.2
+SHADE_CELL = 0.5
 
 
 @dataclass
@@ -151,6 +178,8 @@ class Piece:
     positions: np.ndarray  # (n, 3) float32
     colors: np.ndarray  # (n, 3) uint8
     faces: np.ndarray  # (m, 3) int64
+    # Of a rock or ground material (`ROCK`).
+    rock: bool = False
 
     @property
     def size(self) -> float:
@@ -164,12 +193,12 @@ class Colors:
         self.assets = assets
         self._textures: dict = {}
 
-    def material(self, ref) -> tuple[np.ndarray | None, np.ndarray, tuple] | None:
-        """(small picture or None, colour, tiling), or None when it isn't drawn here."""
+    def material(self, ref) -> tuple[np.ndarray | None, np.ndarray, tuple, bool, bool] | None:
+        """(small picture or None, colour, tiling, two-sided, rock), or None when it isn't drawn here."""
         if ref is None:
             return None
         m = read_material(self.assets, ref)
-        if m.transparent or m.alpha_clip is not None or SKIPPED_MATERIALS.search(m.name):
+        if m.transparent or m.alpha_clip is not None or SKIPPED_MATERIALS.search(m.name) or DECALS.match(m.name):
             return None
         picture = None
         if m.texture is not None:
@@ -179,7 +208,7 @@ class Colors:
             picture = self._textures[m.texture]
         # Plants keep a placeholder pink there, fully transparent.
         color = np.array(m.color[:3] if m.color[3] > 0 else (1.0, 1.0, 1.0), np.float32)
-        return picture, color, m.tiling, m.two_sided
+        return picture, color, m.tiling, m.two_sided, bool(ROCK.search(m.name))
 
     def paint(self, mesh, positions: np.ndarray, parts: slice, materials: list) -> list[Piece]:
         """Each submesh that's drawn as a piece of its own (`positions`: the mesh's, placed),
@@ -191,7 +220,7 @@ class Colors:
                 continue
             used, faces = np.unique(faces, return_inverse=True)
             faces = faces.reshape(-1, 3)
-            picture, color, (su, sv, ou, ov), two_sided = look
+            picture, color, (su, sv, ou, ov), two_sided, rock = look
             if two_sided:
                 # Both sides are drawn: which one shows is up to what's seen (`visible_faces`).
                 faces = np.concatenate([faces, faces[:, ::-1]])
@@ -203,7 +232,7 @@ class Colors:
                 c = np.broadcast_to(picture.mean(axis=(0, 1)), (len(used), 3))
             else:
                 c = np.full((len(used), 3), 255.0, np.float32)
-            out.append(Piece(positions[used], np.clip(c * color, 0, 255).astype(np.uint8), faces))
+            out.append(Piece(positions[used], np.clip(c * color, 0, 255).astype(np.uint8), faces, rock))
         return out
 
 
@@ -220,7 +249,7 @@ def renderer_pieces(scene: Hierarchy, colors: Colors, tid: int, root: np.ndarray
         positions, _ = rd.geometry(mesh)
         pieces = colors.paint(mesh, positions, rd.parts, rd.materials)
         if np.linalg.det(rd.matrix[:3, :3]) < 0:
-            pieces = [Piece(p.positions, p.colors, p.faces[:, ::-1]) for p in pieces]
+            pieces = [Piece(p.positions, p.colors, p.faces[:, ::-1], p.rock) for p in pieces]
         out += pieces
     return out
 
@@ -421,8 +450,8 @@ def _look(eye, forward, up) -> np.ndarray:
     return m
 
 
-def simplify(p: Piece, detail: Detail, seen: np.ndarray | None = None) -> Piece:
-    """`p` simplified, keeping the line between the vertices `seen` and the others."""
+def simplify(p: Piece, detail: Detail) -> Piece:
+    """`p` simplified, finely into even triangles."""
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = os.path.join(tmp, "in.bin"), os.path.join(tmp, "out.bin")
         with open(src, "wb") as f:
@@ -430,9 +459,7 @@ def simplify(p: Piece, detail: Detail, seen: np.ndarray | None = None) -> Piece:
             f.write(p.positions.astype("<f4").tobytes())
             f.write(p.colors.tobytes() + bytes(-p.colors.size % 4))
             f.write(p.faces.astype("<u4").tobytes())
-            if seen is not None:
-                f.write(seen.astype(np.uint8).tobytes())
-        subprocess.run(["bun", SIMPLIFIER, src, dst, str(detail.error), str(detail.seen_weight)], cwd=OVERLAY, check=True)
+        subprocess.run(["bun", SIMPLIFIER, src, dst, str(detail.error), *(["even"] if detail.fine else [])], cwd=OVERLAY, check=True)
         with open(dst, "rb") as f:
             data = f.read()
     n, i = (int(v) for v in np.frombuffer(data, "<u4", 2))
@@ -440,6 +467,110 @@ def simplify(p: Piece, detail: Detail, seen: np.ndarray | None = None) -> Piece:
     colors = np.frombuffer(data, np.uint8, n * 3, 8 + n * 12).reshape(n, 3)
     faces = np.frombuffer(data, "<u4", i, 8 + n * 12 + (n * 3 + 3) // 4 * 4).reshape(-1, 3).astype(np.int64)
     return Piece(positions.copy(), colors.copy(), faces)
+
+
+def compact(p: Piece, faces: np.ndarray) -> Piece:
+    """These of `p`'s triangles, with only the vertices they use."""
+    used, faces = np.unique(p.faces[faces], return_inverse=True)
+    return Piece(p.positions[used], p.colors[used], faces.reshape(-1, 3))
+
+
+def closed(faces: np.ndarray, seen: np.ndarray, part: np.ndarray) -> np.ndarray:
+    """Which of `part`'s triangles are seen, with the pinholes closed: those no eye saw (too
+    small or edge on from all of them) between two or three that are, `HOLE_PASSES` times
+    over. Left open, the simplifier would have to keep every edge around them."""
+    which = np.nonzero(part)[0]
+    seen = seen[which]
+    edges = np.sort(faces[which][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    edge = np.unique(edges, axis=0, return_inverse=True)[1].reshape(-1)
+    owner = np.repeat(np.arange(len(which)), 3)
+    for _ in range(HOLE_PASSES):
+        # The other seen triangles along each side of each triangle.
+        across = np.bincount(edge, seen[owner], minlength=edge.max() + 1)[edge] - seen[owner]
+        seen = seen | ((across > 0).reshape(-1, 3).sum(axis=1) >= 2)
+    out = np.zeros(len(faces), bool)
+    out[which] = seen
+    return out
+
+
+def without_fragments(p: Piece) -> Piece:
+    """`p` less what lies apart from the rest: groups of pieces under `FRAGMENT_AREA` all told,
+    none of them within about `FRAGMENT_LINK` of the others. Around a small cave that's debris
+    by its entrance and the backs of rocks seen through gaps, floating about it."""
+    n = len(p.positions)
+    edges = np.concatenate([p.faces[:, [0, 1]], p.faces[:, [1, 2]]])
+    count, piece = connected_components(coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(n, n)), directed=False)
+    t = p.positions[p.faces].astype(np.float64)
+    area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
+    points, owner = surface_points(t, FRAGMENT_LINK)
+    # Pieces with points in a box of the same grid are near; two grids, half a box apart, so
+    # that near pieces on either side of a box's wall are too.
+    boxes = [np.unique(np.floor(points / FRAGMENT_LINK + shift).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1)
+             for shift in (0.0, 0.5)]
+    box = np.concatenate([count + boxes[0], count + boxes[0].max() + 1 + boxes[1]])
+    size = box.max() + 1
+    owner = np.tile(piece[p.faces[owner, 0]], 2)
+    _, group = connected_components(coo_matrix((np.ones(len(box)), (owner, box)), shape=(size, size)), directed=False)
+    group = group[piece[p.faces[:, 0]]]
+    return Piece(p.positions, p.colors, p.faces[np.bincount(group, area)[group] >= FRAGMENT_AREA])
+
+
+def surface_points(tris: np.ndarray, spacing: float) -> tuple[np.ndarray, np.ndarray]:
+    """Points over triangles (n, 3, xyz), at most `spacing` apart along their sides, and the
+    triangle each is on: a big flat floor triangle is near what stands on it, not only its corners."""
+    sides = np.linalg.norm(tris - tris[:, [1, 2, 0]], axis=2).max(axis=1)
+    steps = np.maximum(np.ceil(sides / spacing), 1).astype(np.int64)
+    points, owner = [], []
+    for k in np.unique(steps):
+        which = np.nonzero(steps == k)[0]
+        i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
+        keep = i + j <= k
+        weights = np.stack([k - i[keep] - j[keep], i[keep], j[keep]], axis=1) / k
+        points.append(np.einsum("pc,tcx->tpx", weights, tris[which]).reshape(-1, 3))
+        owner.append(np.repeat(which, len(weights)))
+    return np.concatenate(points), np.concatenate(owner)
+
+
+def shade_floors(p: Piece) -> Piece:
+    """`p` with the floors players can stand on (facing up, with `HEADROOM` over them or
+    nothing) `FLOOR_SHADE` lighter, and what else faces up (the tops of rocks under a low
+    ceiling) as much darker: from above, where one walks stands out from the rock about it."""
+    up = np.nonzero(mesh3d.vertex_normals(p.positions, p.faces)[:, 1] >= FLOOR_NORMAL_Y)[0]
+    if not len(up):
+        return p
+    lo, hi = p.positions.min(axis=0), p.positions.max(axis=0)
+    width, height = int((hi[0] - lo[0]) / SHADE_CELL) + 1, int((hi[2] - lo[2]) / SHADE_CELL) + 1
+    cells, y, _ = mesh3d.column_hits(p.positions[p.faces], lo[0], lo[2], SHADE_CELL, width, height)
+    # In order of cell, then height (well under 10 km).
+    key = np.sort(cells * 1e4 + y)
+    v = p.positions[up].astype(np.float64)
+    at = (np.floor((v[:, 2] - lo[2]) / SHADE_CELL) * width + np.floor((v[:, 0] - lo[0]) / SHADE_CELL)) * 1e4 + v[:, 1]
+    # The next surface over each, past the one it's on (which slopes across a cell).
+    above = np.searchsorted(key, at + SHADE_CELL, "right")
+    low = (above < len(key)) & (key[np.minimum(above, len(key) - 1)] < at + HEADROOM)
+    shade = np.ones(len(p.positions))
+    shade[up] = np.where(low, 1 - FLOOR_SHADE, 1 + FLOOR_SHADE)
+    return Piece(p.positions, np.clip(np.round(p.colors * shade[:, None]), 0, 255).astype(np.uint8), p.faces)
+
+
+def shown(whole: Piece, props: np.ndarray | None, eyes: np.ndarray, start: np.ndarray, area: Area) -> tuple[Piece, int]:
+    """What players see of an area (`whole`; `props`: which of its triangles are props, when
+    simplified apart), simplified as `area` says, and from how many eyes."""
+    parts = [(np.ones(len(whole.faces), bool), area.detail)] if props is None else [(~props, area.detail), (props, area.props)]
+    out, seen, looked = [], None, 0
+    for part, detail in parts:
+        if detail.fine:
+            if seen is None:
+                seen, looked = visible_faces(whole, whole, eyes, start)
+            out.append(simplify(compact(whole, closed(whole.faces, seen, part)), detail))
+        else:
+            simple = simplify(compact(whole, part), detail)
+            visible, looked = visible_faces(whole, simple, eyes, start)
+            out.append(Piece(simple.positions, simple.colors, simple.faces[visible]))
+    p = merge(out)
+    if props is None and area.detail.fine:
+        p = without_fragments(p)
+    return shade_floors(p), looked
 
 
 def load_with_externals(assets: Assets, data_dir: str, files) -> None:
@@ -501,7 +632,8 @@ class Placed:
             positions, faces = mesh3d.transform(model.positions, model.faces, m)
             if of_the_surface(self.names[self.kind[i]], positions, terrain):
                 continue
-            out.append(Piece(positions, model.colors, faces))
+            # The caves' modular rock and the boulders in them.
+            out.append(Piece(positions, model.colors, faces, rock=True))
         return out
 
     def centers(self, which: np.ndarray) -> np.ndarray:
@@ -633,27 +765,23 @@ def main():
         inside = under & ~taken & ((centers >= lo) & (centers <= hi)).all(axis=1)
         taken |= inside
         pieces += placed.copies(candidates[inside], terrain)
-        whole = weld(merge(pieces))
+        if area.props is None:
+            whole, props = weld(merge(pieces)), None
+        else:
+            # Welded apart, so that no triangle has corners in both.
+            apart = weld(merge([p for p in pieces if not p.rock]))
+            whole = merge([apart, weld(merge([p for p in pieces if p.rock]))])
+            props = np.arange(len(whole.faces)) < len(apart.faces)
         near = reached[((reached >= lo) & (reached <= hi)).all(axis=1)]
         eyes, start = viewpoints(whole, near)
         if not len(start):
             print(f"{area.id}: nothing found, skipped")
             continue
-        # Simplified whole, then cut to what can be seen: cut first, the simplifier would
-        # have to keep every edge the cut leaves. It may be told what's seen at full detail
-        # (see `Detail`), to keep the line between that and the rest instead.
-        marked = None
-        if area.detail.seen_weight:
-            seen, _ = visible_faces(whole, whole, eyes, start)
-            marked = np.zeros(len(whole.positions), bool)
-            marked[whole.faces[seen]] = True
-        simple = simplify(whole, area.detail, marked)
-        seen, looked = visible_faces(whole, simple, eyes, start)
-        print(f"  {area.id}: {looked} eyes of {len(start)} + {len(eyes)} see {int(seen.sum())} of {len(seen)} triangles ({time.time() - t0:.0f}s)")
-        if not seen.any():
+        simple, looked = shown(whole, props, eyes, start, area)
+        print(f"  {area.id}: {looked} eyes of {len(start)} + {len(eyes)} see {len(simple.faces)} triangles ({time.time() - t0:.0f}s)")
+        if not len(simple.faces):
             print(f"{area.id}: nothing seen, skipped")
             continue
-        simple = Piece(simple.positions, simple.colors, simple.faces[seen])
         file = f"{area.id}.bin"
         entry = {"id": area.id, "name": area.name, "file": f"3d/{file}",
                  **mesh3d.write_mesh(os.path.join(mesh_dir, file), simple.positions, simple.faces, simple.colors)}
