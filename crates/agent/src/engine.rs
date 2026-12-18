@@ -36,6 +36,10 @@ pub trait Engine: Send + Sync + Sized + 'static {
         true
     }
 
+    /// A tick that doesn't ask [`Engine::answers`]: nothing it reads of the game but the keys.
+    /// What an engine kept from an earlier tick's answer isn't this one's.
+    fn unasked(&self) {}
+
     /// The camera the player sees through.
     ///
     /// # Safety

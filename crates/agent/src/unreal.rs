@@ -532,6 +532,12 @@ impl Engine for UnrealEngine {
         at.is_none_or(|(_, at)| at.is_some())
     }
 
+    fn unasked(&self) {
+        // Found again if anything asks: the last tick's player may be gone.
+        *lock(&self.this_tick) = None;
+        *lock(&self.pawn_at) = None;
+    }
+
     unsafe fn camera(&self) -> Option<CameraView> {
         let (location, rotation, fov_x) = self.view()?;
         let aspect = self.window.aspect();
