@@ -210,8 +210,8 @@ built from `docs/` with [VitePress](https://vitepress.dev) and published by the
 [Docs workflow](https://github.com/HYPExMon5ter/game-maps/blob/master/.github/workflows/docs.yml)
 whenever a change to `docs/` reaches `master`, or by hand from **Actions → Docs → Run
 workflow**. The Markdown stays readable on GitHub: links go to `.md` files and pictures sit in
-`docs/images/`, which the site also serves at a fixed address (`/game-maps/images/…`) for
-release notes. Drafts of the release notes are kept in `docs/releases/`, which the site leaves
+`docs/images/`, the site also serving those at its top at a fixed address
+(`/game-maps/images/…`) for release notes. Drafts of the release notes are kept in `docs/releases/`, which the site leaves
 out.
 
 To see it while writing:
