@@ -64,6 +64,21 @@ class MeshFiles(unittest.TestCase):
         # Few enough vertices left for 16-bit indices (positions and normals padded to 4 bytes).
         self.assertEqual(len(data), mesh3d.HEADER.size + 20 + 8 + 3 * 2)
 
+    def test_colors_follow_the_indices_for_the_vertices_kept(self):
+        p = np.array([[0, 0, 0], [9, 9, 9], [1, 0, 0], [0, 0, 1]], np.float32)
+        f = np.array([[0, 2, 3]], np.uint32)
+        colors = np.array([[10, 20, 30], [99, 99, 99], [40, 50, 60], [70, 80, 90]], np.uint8)
+        plain = mesh3d.encode_mesh(p, f)
+        data = mesh3d.encode_mesh(p, f, colors)
+        # The same file up to the indices (readers without colours stop there), then the
+        # colours of the vertices kept, padded to 4 bytes.
+        self.assertEqual(data[:len(plain)], plain)
+        start = len(plain) + (-len(plain) % 4)
+        self.assertEqual(data[start:start + 9], bytes([10, 20, 30, 40, 50, 60, 70, 80, 90]))
+        self.assertEqual(len(data), start + 12)
+        q, _, g = mesh3d.decode_mesh(data)
+        self.assertTrue(np.allclose(q[g], p[f], atol=1e-3))
+
     def test_index_entry_has_bounds_and_count(self):
         p = np.array([[0, 0, 0], [1, 2, 3], [4, 5, 6]], np.float32)
         f = np.array([[0, 1, 2]], np.uint32)

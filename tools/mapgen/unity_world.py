@@ -120,6 +120,10 @@ class Assets:
                 added.append(key)
         return added
 
+    def externals(self, key: str) -> list[str]:
+        """Keys of the files a loaded file refers to."""
+        return self._externals[key]
+
     def resolve(self, owner: str, pptr: dict) -> tuple[str, int] | None:
         """(file key, path id) a PPtr in `owner` points to, if that file is loaded."""
         fid, pid = pptr.get("m_FileID", 0), pptr.get("m_PathID", 0)
@@ -302,27 +306,30 @@ class Renderer:
         return pos, mesh.submeshes[self.parts]
 
 
-def lod_excluded_renderers(h: Hierarchy, tid: int) -> set[tuple[str, int]]:
-    """Renderers in every LODGroup below `tid` that aren't in the group's LOD 0."""
+def lod_excluded_renderers(h: Hierarchy, tid: int, coarsest: bool = False) -> set[tuple[str, int]]:
+    """Renderers in every LODGroup below `tid` that aren't in the group's LOD 0 (or, with
+    `coarsest`, in its last one)."""
     out = set()
     for t in h.descendants(tid):
         g = h.component(t, "LODGroup")
         if not g or not g.get("m_LODs"):
             continue
-        for lod in g["m_LODs"][1:]:
+        lods = g["m_LODs"][::-1] if coarsest else g["m_LODs"]
+        for lod in lods[1:]:
             for r in lod["renderers"]:
                 ref = h.assets.resolve(h.key, r["renderer"])
                 if ref:
                     out.add(ref)
-        for r in g["m_LODs"][0]["renderers"]:
+        for r in lods[0]["renderers"]:
             ref = h.assets.resolve(h.key, r["renderer"])
             out.discard(ref)
     return out
 
 
-def collect_renderers(h: Hierarchy, tid: int, root: np.ndarray | None = None, include_inactive: bool = False) -> list[Renderer]:
-    """Enabled MeshRenderers (with MeshFilters) below `tid`, LOD 0 only."""
-    skip = lod_excluded_renderers(h, tid)
+def collect_renderers(h: Hierarchy, tid: int, root: np.ndarray | None = None, include_inactive: bool = False, coarsest: bool = False) -> list[Renderer]:
+    """Enabled MeshRenderers (with MeshFilters) below `tid`, LOD 0 only (or the last LOD, with
+    `coarsest`)."""
+    skip = lod_excluded_renderers(h, tid, coarsest)
     out = []
     for t in h.descendants(tid, active_only=not include_inactive):
         n = h.nodes[t]
