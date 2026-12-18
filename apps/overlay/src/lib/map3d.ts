@@ -169,11 +169,15 @@ function roomContains(room: number[], p: Vec3, margin: number): boolean {
   return outsideRoom(room, p.x - room[0], p.y - room[1], p.z - room[2]) <= margin
 }
 
-/** How far a spot, as seen from a room's middle, is outside of it. */
+/**
+ * How far a spot, as seen from a room's middle, is outside of it. A room with no thickness
+ * holds nothing (older packs rounded some thin ones flat).
+ */
 function outsideRoom(room: number[], x: number, y: number, z: number): number {
   let furthest = 0
   for (let i = 3; i < 12; i += 3) {
     const half = Math.hypot(room[i], room[i + 1], room[i + 2])
+    if (half === 0) return Infinity
     furthest = Math.max(furthest, Math.abs(x * room[i] + y * room[i + 1] + z * room[i + 2]) / half - half)
   }
   return furthest

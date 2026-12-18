@@ -117,6 +117,14 @@ describe('an area of rooms', () => {
     expect(areaAt([cave, corridor], { x: 60, y: 5, z: 20 }, SOTF)?.id).toBe('cave')
     expect(areaAt([cave, corridor], { x: 60, y: 900, z: 60 }, SOTF, false)?.id).toBe('corridor')
   })
+
+  it('has nothing in a room without thickness', () => {
+    // A small place far off, with a sheet of a room as older packs have them.
+    const sheet = { ...mesh('sheet', [500, 0, 500], [510, 10, 510]), rooms: [[505, 5, 505, 5, 0, 0, 0, 0, 0, 0, 5, 0], [505, 5, 505, 5, 0, 0, 0, 0, 5, 0, 5, 0]] }
+    expect(areaContains(sheet, { x: 505, y: 5, z: 600 }, 0)).toBe(false)
+    expect(areaAt([corridor, sheet], { x: 60, y: 5, z: 60 }, SOTF)?.id).toBe('corridor')
+    expect(areaAt([corridor, sheet], { x: 60, y: 5, z: 60 }, SOTF, false)?.id).toBe('corridor')
+  })
 })
 
 describe('trueScaleExaggeration', () => {
