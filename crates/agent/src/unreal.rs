@@ -109,6 +109,7 @@ struct Members {
     pov_fov: Property,
     get_location: Arc<Function>,
     get_rotation: Arc<Function>,
+    teleport: Arc<Function>,
     line_trace: Option<Arc<Function>>,
     sphere_trace: Option<Arc<Function>>,
     hit_location: Option<Property>,
@@ -149,6 +150,7 @@ impl Members {
             pov_fov: ue.property_of(view, "FOV", "Float")?,
             get_location: ue.function(actor, "K2_GetActorLocation")?,
             get_rotation: ue.function(actor, "K2_GetActorRotation")?,
+            teleport: ue.function(actor, "K2_TeleportTo")?,
             line_trace: ue.function(kismet, "LineTraceSingleForObjects").ok(),
             sphere_trace: ue.function(kismet, "SphereTraceSingleForObjects").ok(),
             hit_location: hit.and_then(|h| ue.property(h, "ImpactPoint").ok()),
@@ -188,6 +190,9 @@ pub struct UnrealEngine {
     /// The local player as found at the start of this tick (see [`Engine::answers`]): asked
     /// for a few times a tick, and nothing the agent does in one makes it another.
     this_tick: Mutex<Option<Option<Local>>>,
+    /// Where that player's pawn was then. Only a teleport moves it within a tick, and every
+    /// one the agent makes goes through [`UnrealEngine::teleport`], which forgets it.
+    pawn_at: Mutex<Option<(Obj, FVector)>>,
     /// For the camera's aspect ratio.
     window: GameWindow,
     /// Localized text already looked up, by string table and id.
@@ -220,6 +225,7 @@ impl UnrealEngine {
             notes: Mutex::new(notes),
             version: Mutex::new(None),
             this_tick: Mutex::new(None),
+            pawn_at: Mutex::new(None),
             texts: Mutex::new(Default::default()),
             window: GameWindow::new(Some("UnrealWindow")),
         }
@@ -272,11 +278,19 @@ impl UnrealEngine {
         Some(Local { world, controller, pawn })
     }
 
-    /// An actor's position, if it answers (see [`Engine::answers`]).
+    /// An actor's position, if it answers (see [`Engine::answers`]). The local player's pawn's
+    /// is the one read when the tick started, as long as it hasn't been teleported since.
     ///
     /// # Safety
     /// Game thread only; `actor` must be a live actor.
     pub unsafe fn location(&self, actor: Obj) -> Option<FVector> {
+        match *lock(&self.pawn_at) {
+            Some((pawn, at)) if pawn == actor => Some(at),
+            _ => self.ask_location(actor),
+        }
+    }
+
+    unsafe fn ask_location(&self, actor: Obj) -> Option<FVector> {
         // A call that's ignored leaves the answer as it was: without this, the map's origin.
         const UNANSWERED: FVector = FVector { x: f64::NAN, y: f64::NAN, z: f64::NAN };
         let m = self.members.as_ref()?;
@@ -284,6 +298,22 @@ impl UnrealEngine {
         args.set("ReturnValue", UNANSWERED).ok()?;
         self.ue.call(actor, &mut args).ok()?;
         args.get::<FVector>("ReturnValue").ok().filter(|v| !v.x.is_nan())
+    }
+
+    /// Moves `actor` to `position`, turned to `rotation`, with `K2_TeleportTo`: whether the
+    /// game took it there (it refuses a spot without room).
+    ///
+    /// # Safety
+    /// Game thread only; `actor` must be a live actor.
+    pub unsafe fn teleport(&self, actor: Obj, position: FVector, rotation: FRotator) -> Result<bool, String> {
+        // Where the player was this tick isn't where they are any more.
+        *lock(&self.pawn_at) = None;
+        let m = self.members.as_ref().ok_or("the engine's members were not found")?;
+        let mut args = Args::new(&m.teleport);
+        args.set("DestLocation", position).map_err(|e| e.to_string())?;
+        args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
+        self.ue.call(actor, &mut args).map_err(|e| e.to_string())?;
+        Ok(args.get_bool("ReturnValue").unwrap_or(false))
     }
 
     /// The controller actor itself often stays at zero yaw. Use the camera the
@@ -496,7 +526,10 @@ impl Engine for UnrealEngine {
         // A tick starts here: the player found in the last one may be gone.
         let local = self.find_local();
         *lock(&self.this_tick) = Some(local);
-        local.and_then(|l| l.pawn).is_none_or(|pawn| self.location(pawn).is_some())
+        // Where the pawn is, which is what a sample asks first.
+        let at = local.and_then(|l| l.pawn).map(|pawn| (pawn, self.ask_location(pawn)));
+        *lock(&self.pawn_at) = at.and_then(|(pawn, at)| Some((pawn, at?)));
+        at.is_none_or(|(_, at)| at.is_some())
     }
 
     unsafe fn camera(&self) -> Option<CameraView> {

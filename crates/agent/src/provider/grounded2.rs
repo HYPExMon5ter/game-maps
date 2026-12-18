@@ -62,7 +62,6 @@ struct Members {
     character: Option<(Obj, Option<Property>, Option<Property>)>,
     /// The colors the game's map draws the characters in, in order.
     character_colors: Option<(Property, Property)>,
-    teleport: std::sync::Arc<Function>,
     character_movement: Property,
     set_movement_mode: std::sync::Arc<Function>,
     player_state: Property,
@@ -94,7 +93,6 @@ impl Members {
             character_colors: ue.property_of(world, "OwningGameInstance", "Object<GameInstance>").ok().zip(
                 ue.find_struct("/Script/Maine.SurvivalGameInstance").ok().and_then(|c| ue.property_of(c, "PlayerColors", "Array<Struct<Color>>").ok()),
             ),
-            teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
             character_movement: ue.property_of(ue.find_struct("/Script/Engine.Character")?, "CharacterMovement", "Object<CharacterMovementComponent>")?,
             set_movement_mode: ue.function(ue.find_struct("/Script/Engine.CharacterMovementComponent")?, "SetMovementMode")?,
             player_state: ue.property_of(ue.find_struct("/Script/Engine.Controller")?, "PlayerState", "Object<PlayerState>")?,
@@ -294,11 +292,7 @@ impl Grounded2 {
             args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
             return cx.ue.call(pawn, &mut args).map_err(|e| e.to_string());
         }
-        let mut args = Args::new(&self.m.teleport);
-        args.set("DestLocation", from_proto(position)).map_err(|e| e.to_string())?;
-        args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
-        cx.ue.call(pawn, &mut args).map_err(|e| e.to_string())?;
-        if args.get_bool("ReturnValue").unwrap_or(false) {
+        if cx.teleport(pawn, from_proto(position), rotation)? {
             Ok(())
         } else {
             Err("the game refused the teleport".into())

@@ -7,7 +7,7 @@ mod world;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
-use unreal_runtime::{Args, FRotator, FString, Function, Obj, Property, TArray, Unreal};
+use unreal_runtime::{FRotator, FString, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
 use crate::unreal::{dir_to_proto, from_proto, set_north, to_proto, North, UeCx, UnrealEngine};
@@ -38,7 +38,6 @@ struct Members {
     pawn_of_state: Property,
     player_name: Property,
     player_state: Property,
-    teleport: std::sync::Arc<Function>,
     /// `UWEGameplayPlayerState.MainPlayerCharacter`: the player's own body, which isn't
     /// their pawn while they pilot a vehicle.
     character: Option<Property>,
@@ -62,7 +61,6 @@ impl Members {
             pawn_of_state: ue.property_of(state, "PawnPrivate", "Object<Pawn>")?,
             player_name: ue.property_of(state, "PlayerNamePrivate", "Str")?,
             player_state: ue.property_of(ue.find_struct("/Script/Engine.Controller")?, "PlayerState", "Object<PlayerState>")?,
-            teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
             character: own_state.and_then(|s| ue.property_of(s, "MainPlayerCharacter", "Object<Character>").ok()),
             player_color: own_state.and_then(|s| ue.function(s, "GetPlayerColor").ok()),
             health: ue.find_struct("SN2PlayerCharacter").ok().and_then(|c| Some((c, ue.property_of(c, "HealthSetComponent", "Object<UWEHealthSetComponent>").ok()?))),
@@ -267,11 +265,7 @@ impl Subnautica2 {
         // The game moves the player to the nearest free spot, and refuses when there's none:
         // right on the seabed or against a wall there often isn't.
         for above in ROOM_ABOVE {
-            let mut args = Args::new(&self.m.teleport);
-            args.set("DestLocation", from_proto(Vec3::new(position.x, position.y + above, position.z))).map_err(|e| e.to_string())?;
-            args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
-            cx.ue.call(pawn, &mut args).map_err(|e| e.to_string())?;
-            if args.get_bool("ReturnValue").unwrap_or(false) {
+            if cx.teleport(pawn, from_proto(Vec3::new(position.x, position.y + above, position.z)), rotation)? {
                 return Ok(());
             }
         }
