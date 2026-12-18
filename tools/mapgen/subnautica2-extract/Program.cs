@@ -3,6 +3,8 @@
 //   landscape.json, landscape.bin   the seabed's height fields (the level's Landscape actors)
 //   meshes.json, meshes.bin         every static mesh placed in the level: one low-detail
 //                                   copy of each mesh, and where each copy stands
+//   materials.json, textures/,      what the meshes are painted with (see Materials.cs)
+//   curves/
 //   world.json                      every actor that isn't scenery, with its class, the label
 //                                   the developers gave it, its texts and the data it points at;
 //                                   what's in those classes and data assets; and the named
@@ -34,6 +36,7 @@ using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Component;
 using CUE4Parse.UE4.Assets.Exports.Component.StaticMesh;
+using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Objects.Core.Math;
@@ -167,6 +170,7 @@ Console.Error.WriteLine($"reading {levels.Count} levels");
 // don't fit in memory.
 var meshIds = new Dictionary<string, (int Id, float Radius)?>();
 var meshIndex = new List<object>();
+var materials = new Materials(outDir);
 using var meshBin = new BinaryWriter(File.Create(Path.Combine(outDir, "meshes.bin")));
 using var instances = new BinaryWriter(File.Create(Path.Combine(outDir, "instances.bin")));
 var instanceCount = 0;
@@ -265,6 +269,7 @@ Console.Error.WriteLine($"{actors.Count} actors, {instanceCount} mesh copies of 
 if (unreadMeshes > 0) Console.Error.WriteLine($"{unreadMeshes} meshes couldn't be read: is --engine {engine} the game's engine version?");
 WriteJson("meshes.json", new { instances = instanceCount, meshes = meshIndex });
 WriteJson("landscape.json", new { pieces = landscape });
+materials.Write();
 
 // --- what the actors are --------------------------------------------------------------------
 
@@ -355,16 +360,25 @@ void WriteJson(string file, object value)
     JsonSerializer.Serialize(stream, value);
 }
 
-// The mesh a component shows, written to `meshes.bin` the first time it's met: its
-// vertices (three floats each), then its triangles' indices (32 bits each).
+// The mesh a component shows, written to `meshes.bin` the first time it's met with these
+// materials: its vertices (three floats each), then its triangles' indices (32 bits each),
+// part by part, each painted with one material (see Materials.cs).
 (int Id, float Radius)? Mesh(UStaticMeshComponent component)
 {
     // A part of a blueprint only says what it changed: the rest is in what it was made from.
+    // Materials are set where the mesh is or after: looking further would load every
+    // blueprint for each of the level's hundreds of thousands of parts.
     FPackageIndex? reference = null;
+    FPackageIndex?[]? overrides = null;
     for (UObject? o = component; o is not null && reference is null; o = o.Template?.Load())
+    {
         if (o.TryGetValue(out FPackageIndex set, "StaticMesh") && !set.IsNull) reference = set;
+        if (overrides is null && o.TryGetValue(out FPackageIndex?[] materialsSet, "OverrideMaterials") && materialsSet.Length > 0) overrides = materialsSet;
+    }
     if (reference is null) return null;
-    var path = reference.ToString();
+    // A material by what it looks like: many parts have a copy of their own.
+    var own = (overrides ?? []).Select(o => o is { IsNull: false } set ? materials.Id(set.Load<UMaterialInterface>()) : -1).ToArray();
+    var path = $"{reference}|{string.Join(',', own)}";
     if (meshIds.TryGetValue(path, out var known)) return known;
     (int, float)? found = null;
     var mesh = reference.Load<UStaticMesh>();
@@ -375,16 +389,25 @@ void WriteJson(string file, object value)
         if ((lods.FirstOrDefault(l => l.IndexBuffer!.Length / 3 <= MaxTriangles) ?? lods.LastOrDefault()) is { } lod)
         {
             var verts = lod.PositionVertexBuffer!.Verts;
-            var count = lod.IndexBuffer!.Length;
-            found = (meshIndex.Count, bounds.SphereRadius);
-            meshIndex.Add(new { name = mesh.Name, vertices = verts.Length, indices = count, offset = meshBin.BaseStream.Position });
+            var offset = meshBin.BaseStream.Position;
             foreach (var v in verts)
             {
                 meshBin.Write(v.X);
                 meshBin.Write(v.Y);
                 meshBin.Write(v.Z);
             }
-            for (var i = 0; i < count; i++) meshBin.Write((uint)lod.IndexBuffer[i]);
+            var parts = new List<object>();
+            var count = 0;
+            foreach (var section in lod.Sections ?? [])
+            {
+                var slot = section.MaterialIndex;
+                var material = slot < own.Length && own[slot] >= 0 ? own[slot] : materials.Id(slot < mesh.Materials?.Length ? mesh.Materials[slot]?.Load<UMaterialInterface>() : null);
+                for (var i = 0; i < section.NumTriangles * 3; i++) meshBin.Write((uint)lod.IndexBuffer![(int)section.FirstIndex + i]);
+                parts.Add(new { material, indices = section.NumTriangles * 3 });
+                count += section.NumTriangles * 3;
+            }
+            found = (meshIndex.Count, bounds.SphereRadius);
+            meshIndex.Add(new { name = mesh.Name, vertices = verts.Length, indices = count, offset, parts });
         }
     }
     meshIds[path] = found;

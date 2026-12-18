@@ -87,7 +87,20 @@ the data: the areas players tell apart in it (Great Jaw Farms, Tar Flats, Tar Tr
 aren't zones of their own, so the map can't outline them.
 
 **3D.** The ground is the Landscape alone, and the rocks, spires, coral and wrecks stand on it
-as models, coloured by depth like the chart. The Landscape is several sheets laid over each
+as models in the game's own colours, with 30% of the chart's depth colour over them so
+depth still reads. The shaders aren't in the game's files, so a material's colour is
+worked out from what its parameters are called (`Paints`): most of the world is
+`M_LayerStandard`, a colour texture or a grey one that a row of a colour curve atlas
+colours, then a tint, saturation and hue; what people built is `M_Trimsheet_LayerStandard`,
+coloured by its own curve atlas. Each material is one average colour: no textures, which
+would cost texture coordinates in every vertex and a texture sheet. Glass, the shadow
+casters and water volumes of bases aren't drawn. The same rock is often painted differently
+from one biome to the next, and each paint job is a model of its own; one with fewer than
+30 copies is drawn like the closest in colour with more, or the pack would place those
+copies one by one and grow to two and a half times its size. The ground's pictures and the
+far-away zooms keep the chart's colours.
+
+The Landscape is several sheets laid over each
 other, which one grid of heights would join with walls that aren't there. Where a sheet ends
 (`sheet_ends`) and past the world's edge, the ground's pictures are see-through, and the app
 leaves a hole.
@@ -217,7 +230,7 @@ dotnet run -c Release --project tools/mapgen/subnautica2-extract -- --game "D:/S
 python -I tools/pins/subnautica2.py --out games/subnautica-2 <data dir>/world.json
 ```
 
-The extract takes about five minutes and the map a few more. `--engine` is the engine
+The extract takes about seven minutes and the map ten more. `--engine` is the engine
 version the files are read as: CUE4Parse's own `GAME_Subnautica2` profile by default,
 which reads 0.2.0.0 (UE 5.7). The game's first builds (UE 5.6) read as `GAME_UE5_6`, and
 with the wrong version meshes can't be read, which the tool says and fails on. After a

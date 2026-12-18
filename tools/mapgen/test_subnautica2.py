@@ -1,9 +1,13 @@
 """Tests for the Subnautica 2 map: python -I -m unittest discover -s tools/mapgen"""
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import subnautica2  # noqa: E402
@@ -186,6 +190,69 @@ class Regions(unittest.TestCase):
         ring = np.array(outline["polygons"][0][0])
         self.assertGreater(ring[:, 0].min(), subnautica2.MIN_EAST + 190 * subnautica2.BIOME_CELL)
         self.assertLess(ring[:, 0].max(), subnautica2.MIN_EAST + 270 * subnautica2.BIOME_CELL)
+
+
+class Paints(unittest.TestCase):
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data)
+        os.makedirs(os.path.join(self.data, "textures"))
+        os.makedirs(os.path.join(self.data, "curves"))
+        # Row 1 of the atlas runs from black to pure red (linear).
+        atlas = np.zeros((2, 256, 4), np.float16)
+        atlas[1, :, 0] = np.linspace(0, 1, 256)
+        atlas.tofile(os.path.join(self.data, "curves", "Curve_Atlas.bin"))
+        Image.new("RGB", (4, 4), (255, 255, 255)).save(os.path.join(self.data, "textures", "T_White_BCM.png"))
+        Image.new("RGB", (4, 4), (128, 0, 0)).save(os.path.join(self.data, "textures", "T_Red_BCM.png"))
+        plain = {"blend": "BLEND_Opaque", "colors": {}, "scalars": {}, "switches": {}}
+        self.materials = [
+            {**plain, "name": "MI_Coral", "shader": "M_LayerStandard", "textures": {"BCM BaseColor|Metallic Map": "T_White_BCM", "Curve_Base_Atlas": "Curve_Atlas"},
+             "scalars": {"CurveAtlas Gradient": 1}, "switches": {"Use BaseColor Curve Atlas?": True}},
+            {**plain, "name": "MI_Rock", "shader": "M_LayerStandard", "textures": {"PM_Diffuse": "T_Red_BCM"}, "colors": {"BaseColor Tint": [0.5, 1, 1, 1]}},
+            {**plain, "name": "MI_Glass", "shader": "M_BaseBuilding_Glass", "blend": "BLEND_Translucent", "textures": {}},
+            {**plain, "name": "MI_Shadow", "shader": "M_Basebuilding_InvisibleShadowCatcher", "textures": {}},
+            {**plain, "name": "MI_Blank", "shader": "M_Blockout_Opaque_01", "textures": {}},
+        ]
+        with open(os.path.join(self.data, "materials.json"), "w") as f:
+            json.dump({"materials": self.materials, "curves": {"Curve_Atlas": [256, 2]}, "linear": []}, f)
+
+    def test_a_grey_texture_takes_its_colours_from_a_row_of_the_curve_atlas(self):
+        np.testing.assert_allclose(subnautica2.Paints(self.data).color(0), [1, 0, 0], atol=1e-3)
+
+    def test_a_colour_texture_is_tinted_in_linear_light(self):
+        red = subnautica2.to_linear(np.array(128 / 255))
+        np.testing.assert_allclose(subnautica2.Paints(self.data).color(1), [subnautica2.to_srgb(red * 0.5), 0, 0], atol=1e-3)
+
+    def test_glass_and_shadow_casters_are_not_seen(self):
+        paints = subnautica2.Paints(self.data)
+        self.assertEqual([paints.seen(i) for i in (-1, 0, 2, 3)], [True, True, False, False])
+
+    def test_parts_are_painted_with_the_games_colour_or_their_kinds(self):
+        made = []
+
+        class Models:
+            def material(self, layer, tint, clip, share, solid):
+                made.append((np.round(tint, 3).tolist(), share))
+                return len(made) - 1
+
+        faces = np.arange(12, dtype=np.uint32)
+        mesh = {"parts": [{"material": 0, "indices": 3}, {"material": 2, "indices": 3}, {"material": 4, "indices": 3}, {"material": -1, "indices": 3}]}
+        parts = subnautica2.painted(Models(), subnautica2.Paints(self.data), mesh, faces, "structure")
+        # The glass goes; the blank one and the one without a material take the kind's colour.
+        self.assertEqual([p[0].tolist() for p in parts], [[[2, 1, 0]], [[8, 7, 6]], [[11, 10, 9]]])
+        kind = (np.round(np.asarray(subnautica2.STRUCTURE_COLOR) / 255, 3).tolist(), 0.75)
+        self.assertEqual([made[i] for _, i in parts], [([1.0, 0.0, 0.0], subnautica2.PAINT_SHARE), kind, kind])
+
+    def test_a_rare_paint_job_is_drawn_like_the_closest_common_one(self):
+        red, pink, blue, navy = (np.array(c, np.float32) for c in ([1, 0, 0], [1, 0.3, 0.3], [0, 0, 1], [0, 0, 0.5]))
+        many = subnautica2.VARIANT_COPIES
+        # Blue has the most copies, red enough of its own; pink and navy have few.
+        self.assertEqual(subnautica2.drawn_as([many, 3, many * 2, 1], [red, pink, blue, navy]), [0, 0, 2, 2])
+        # The one with the most copies is always kept.
+        self.assertEqual(subnautica2.drawn_as([2, 5], [red, blue]), [1, 1])
+
+    def test_a_hue_shift_turns_about_grey(self):
+        np.testing.assert_allclose(subnautica2.hue_shifted(np.array([1.0, 0.0, 0.0]), 1 / 3), [0, 1, 0], atol=1e-6)
 
 
 if __name__ == "__main__":
