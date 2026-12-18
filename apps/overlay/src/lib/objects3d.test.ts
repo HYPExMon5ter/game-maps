@@ -188,7 +188,7 @@ describe('CopyChooser', () => {
     clip[13] = -north
     clip[14] = height - 0.2
     clip[15] = height
-    return { clip, width: 1000, smallest: 9, near: 24, error: 1 }
+    return { clip, width: 1000, smallest: 9, near: 24, error: 1, ceiling: Infinity }
   }
   const choose = (view: View) => {
     const chooser = new CopyChooser(objects)
