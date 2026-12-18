@@ -17,6 +17,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
+import itertools
 import json
 import os
 import re
@@ -85,11 +87,26 @@ WATER_COVER = 0.55
 # labs inside of something. Zones larger than REGION are parts of the park.
 DEEP = 3.0
 REGION = 400.0
+# Some zones are sheets a few millimetres thick. They are made at least this thick (half,
+# metres), so that they keep a shape at the 0.1 m the app gets them in.
+THINNEST = 0.1
 INDOORS = {"Statue_Lab", "Statue_Lab_NoMusic", "Statue_Checkpoint", "PumpkinPatch_Facility", "PumpkinPatch_Scarecrow",
            "IceCart_Cart", "IceCart_Tunnels", "Picnic_Cooler", "PineHill_Tarantula_Corridor", "Abyss_Facility"}
 # How far outside a zone (metres) the middle of one of its walls or floors may be.
 WALLS = 8.0
 SMALLEST_BURIED = 3.0
+# Rooms are built from kits of floors, walls and ceilings: the models (by name) of which at
+# least this share is in rooms, of at least so many places. Tunnels run on past the zones, as
+# kit pieces buried this deep (metres) that touch the rooms, or touch those, this close (metres).
+KIT, KIT_PLACES = 0.5, 3
+BURIED_KIT = 2.0
+TOUCHING = 0.5
+# A lab inside of something above the ground, such as BURG.L's statue, is in its walls: what's
+# seen of it from outside, from above and around, is that thing. A model is part of it when at
+# least SEEN of its surface is, as points this far apart (metres) on squares this wide.
+LOOKED_FROM = [(0.0, -1.0, 0.0), *((np.cos(a), 0.0, np.sin(a)) for a in np.arange(8) * np.pi / 4)]
+SEEN = 0.25
+SEEN_SPACING, SEEN_CELL = 1.0, 2.0
 # Spots looked for in all rooms in one go.
 AT_ONCE = 4096
 # The squares (metres) water under the ground is cut into, to leave out what's in the rock.
@@ -452,26 +469,38 @@ class Rooms:
     def __getitem__(self, which) -> Rooms:
         return Rooms(self.middles[which], self.sides[which])
 
+    def bounds(self) -> tuple[np.ndarray, np.ndarray]:
+        """The lowest and highest corner of all of them."""
+        reach = np.abs(self.sides).sum(axis=1)
+        return (self.middles - reach).min(axis=0), (self.middles + reach).max(axis=0)
+
     def contain(self, points: np.ndarray, margin: float = 0.0) -> np.ndarray:
         """Which points are in one of them, or this close to one."""
-        inside = np.zeros(len(points), dtype=bool)
+        return self.holding(points, margin) >= 0
+
+    def holding(self, points: np.ndarray, margin: float = 0.0) -> np.ndarray:
+        """The first of them each point is in, or this close to, or -1."""
+        out = np.full(len(points), -1)
         for some in range(0, len(points), AT_ONCE):
             away = points[some:some + AT_ONCE, None] - self.middles
             along = np.abs(np.einsum("prk,rsk->prs", away, self.sides))
-            inside[some:some + AT_ONCE] = (along <= self.half * (self.half + margin)).all(axis=2).any(axis=1)
-        return inside
+            inside = (along <= self.half * (self.half + margin)).all(axis=2)
+            out[some:some + AT_ONCE] = np.where(inside.any(axis=1), inside.argmax(axis=1), -1)
+        return out
 
 
-def underground_rooms(zones: list[dict], place: Place) -> tuple[Rooms, list[str]]:
-    """The level's named zones that the map's ground or a wall hides, and what the game calls
-    each: burrows, the levels of anthills, labs. Not the regions, which are zones too."""
-    middles, sides = np.array([z["middle"] for z in zones]), np.array([z["sides"] for z in zones])
-    rooms = Rooms(middles[:, [1, 2, 0]] / CM, sides[..., [1, 2, 0]] / CM)
+def underground_rooms(zones: list[dict], place: Place) -> tuple[Rooms, list[str], np.ndarray]:
+    """The level's named zones that the map's ground or a wall hides, what the game calls
+    each (burrows, the levels of anthills, labs), and which are inside of something above the
+    ground. Not the regions, which are zones too."""
+    middles, sides = np.array([z["middle"] for z in zones]), np.array([z["sides"] for z in zones])[..., [1, 2, 0]] / CM
+    sides *= np.maximum(1, THINNEST / np.linalg.norm(sides, axis=2, keepdims=True))
+    rooms = Rooms(middles[:, [1, 2, 0]] / CM, sides)
     ground = place.ground[place.cells(rooms.middles[:, 0], rooms.middles[:, 2])]
     region = np.array([z["zone"].endswith("_Area") for z in zones]) | (rooms.half.max(axis=1) > REGION / 2)
     indoors = np.array([z["zone"] in INDOORS for z in zones])
     kept = np.flatnonzero(~region & (indoors | (rooms.middles[:, 1] < ground - DEEP)))
-    return rooms[kept], [zones[i]["name"] for i in kept]
+    return rooms[kept], [zones[i]["name"] for i in kept], indoors[kept]
 
 
 def areas(rooms: Rooms, names: list[str]) -> list[dict]:
@@ -479,10 +508,10 @@ def areas(rooms: Rooms, names: list[str]) -> list[dict]:
     out = []
     for name in sorted(set(names)):
         own = rooms[[i for i, n in enumerate(names) if n == name]]
-        reach = np.abs(own.sides).sum(axis=1)
+        low, high = own.bounds()
         out.append({
             "id": re.sub(r"\W+", "-", name.lower()).strip("-"), "name": name,
-            "min": (own.middles - reach).min(axis=0).round(1).tolist(), "max": (own.middles + reach).max(axis=0).round(1).tolist(),
+            "min": low.round(1).tolist(), "max": high.round(1).tolist(),
             "rooms": [[round(float(v), 1) for v in (*middle, *side.ravel())] for middle, side in zip(own.middles, own.sides)],
         })
     return out
@@ -499,20 +528,134 @@ def level_sheet(low: np.ndarray, high: np.ndarray, rooms: Rooms) -> tuple[np.nda
     return positions, (np.arange(len(corners))[:, None, None] * 4 + [[0, 1, 2], [0, 2, 3]]).reshape(-1, 3)
 
 
+def lowest_ground(place: Place, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """How low the ground gets under each box: at its corners, the middles of its sides and
+    its middle."""
+    middle = (low + high) / 2
+    return np.min([place.ground[place.cells(east, north)] for east in (low[:, 0], middle[:, 0], high[:, 0]) for north in (low[:, 2], middle[:, 2], high[:, 2])], axis=0)
+
+
+def touching(low: np.ndarray, high: np.ndarray, kept: np.ndarray, more: np.ndarray) -> np.ndarray:
+    """`kept`, and those of `more` whose boxes touch one of them, or touch those, and so on."""
+    out = kept.copy()
+    side = 16.0
+
+    def squares(i: int) -> Iterator[tuple[int, ...]]:
+        a, b = np.floor((low[i] - TOUCHING) / side).astype(int), np.floor((high[i] + TOUCHING) / side).astype(int)
+        return itertools.product(*(range(a[k], b[k] + 1) for k in range(3)))
+
+    waiting: dict[tuple[int, ...], list[int]] = {}
+    for i in np.flatnonzero(more & ~kept):
+        for square in squares(i):
+            waiting.setdefault(square, []).append(i)
+    queue = collections.deque(np.flatnonzero(kept))
+    while queue:
+        i = queue.popleft()
+        for square in squares(i):
+            for j in waiting.get(square, ()):
+                if not out[j] and (low[j] <= high[i] + TOUCHING).all() and (low[i] <= high[j] + TOUCHING).all():
+                    out[j] = True
+                    queue.append(j)
+    return out
+
+
+def room_copies(kinds: np.ndarray, low: np.ndarray, high: np.ndarray, rooms: Rooms, names: list[str], indoors: np.ndarray,
+                place: Place) -> tuple[np.ndarray, np.ndarray]:
+    """Which copies the underground shows, by their boxes and what their models are called
+    (`kinds`): what's in a room, but not what's over the ground in one under it, which is the
+    grass and stones around its way in. The kits of floors and walls rooms are built from are
+    there all the same, and where they're buried, they're there as far as they touch. And
+    which copies are of a kit."""
+    middle = (low + high) / 2
+    room = rooms.holding(middle, WALLS)
+    inside = room >= 0
+    _, places = np.unique(names, return_inverse=True)
+    used = np.unique(kinds[inside] * (places.max() + 1) + places[room[inside]]) // (places.max() + 1)
+    kit = ((np.bincount(kinds, inside) / np.bincount(kinds) >= KIT) & (np.bincount(used, minlength=kinds.max() + 1) >= KIT_PLACES))[kinds]
+    below = inside & ~indoors[room]
+    under = below & (middle[:, 1] < place.ground[place.cells(middle[:, 0], middle[:, 2])])
+    kept = (inside & indoors[room]) | under | (below & kit)
+    return touching(low, high, kept, kit & (high[:, 1] < lowest_ground(place, low, high) - BURIED_KIT)), kit
+
+
+def seen_from_outside(points: np.ndarray, owners: np.ndarray, count: int) -> np.ndarray:
+    """The share of each of `count` things' surface that's in sight from far away in one of the
+    directions LOOKED_FROM: `points` all over them, and whose each one is."""
+    seen = np.zeros(len(points), dtype=bool)
+    for look in np.array(LOOKED_FROM):
+        across = np.cross(look, (1.0, 0, 0) if abs(look[1]) > 0.5 else (0, 1.0, 0))
+        squares = np.floor(points @ np.stack([across, np.cross(look, across)]).T / SEEN_CELL).astype(np.int64)
+        depth = points @ look
+        order = np.lexsort((depth, squares[:, 1], squares[:, 0]))
+        starts = np.flatnonzero(np.r_[True, (np.diff(squares[order], axis=0) != 0).any(axis=1)])
+        # The nearest in each square, and what's as near: a surface that faces this way.
+        nearest = np.repeat(depth[order[starts]], np.diff(np.r_[starts, len(order)]))
+        seen[order[depth[order] <= nearest + SEEN_CELL]] = True
+    return np.bincount(owners, seen, count) / np.maximum(np.bincount(owners, minlength=count), 1)
+
+
+def surfaces(level: Level, picked: dict[int, tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    """Points all over some copies, and whose each one is. `picked`: for a model (by its
+    number), which of its copies, and what to call each."""
+    points, owners = [], []
+    for mesh in level.meshes():
+        if mesh.index in picked:
+            which, names = picked[mesh.index]
+            some = scattered(mesh.vertices[:, :3], mesh.solid, mesh.matrices[which], SEEN_SPACING)
+            points.append(some.reshape(-1, 3))
+            owners.append(np.repeat(names, some.shape[1]))
+    return np.concatenate(points), np.concatenate(owners)
+
+
+def by_model(meshes: np.ndarray, copies: np.ndarray, which: np.ndarray) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+    """Some of a list of copies (`meshes`: of which model each is, `copies`: which of its copies),
+    by model: the copies, and where they are in the list."""
+    at = np.flatnonzero(which)
+    at = at[np.argsort(meshes[at], kind="stable")]
+    models, starts = np.unique(meshes[at], return_index=True)
+    return {int(m): (copies[some], some) for m, some in zip(models, np.split(at, starts[1:]))}
+
+
+def lab_walls(level: Level, maybe: np.ndarray, meshes: np.ndarray, copies: np.ndarray, low: np.ndarray, high: np.ndarray,
+              rooms: Rooms, names: list[str]) -> np.ndarray:
+    """Which copies are what a lab above the ground is in: those that may be (`maybe`), are in
+    one of its `rooms` and are seen from outside, among everything around it."""
+    middle = (low + high) / 2
+    labs = [rooms[[n == name for n in names]] for name in sorted(set(names))]
+    around = [((low <= lab.bounds()[1] + WALLS) & (high >= lab.bounds()[0] - WALLS)).all(axis=1) for lab in labs]
+    walls = np.zeros(len(low), dtype=bool)
+    if not labs or not maybe.any():
+        return walls
+    points, owners = surfaces(level, by_model(meshes, copies, np.any(around, axis=0)))
+    for lab, near in zip(labs, around):
+        mine = near[owners]
+        walls |= maybe & lab.contain(middle, WALLS) & (seen_from_outside(points[mine], owners[mine], len(low)) >= SEEN)
+    return walls
+
+
 def write_underground(level: Level, data: dict, place: Place, out: str, map_id: str) -> None:
     """The rooms under the ground, with the game's own models."""
-    rooms, names = underground_rooms(data["zones"], place)
+    rooms, names, indoors = underground_rooms(data["zones"], place)
     shown, water = Shown(level, SMALLEST_BURIED), Water()
+    found = []
     for mesh in level.meshes():
-        matrices = mesh.matrices[shown.models.standing(mesh.low, mesh.high, mesh.matrices)]
-        lowest, highest = boxes(mesh.low, mesh.high, matrices)
-        middle = (lowest + highest) / 2
-        inside = rooms.contain(middle, WALLS) & ((highest - lowest).max(axis=1) < REGION)
-        shown.add(mesh, matrices[inside], LAMPLIGHT)
+        standing = shown.models.standing(mesh.low, mesh.high, mesh.matrices)
+        lowest, highest = boxes(mesh.low, mesh.high, mesh.matrices)
         for _, color in mesh.water(level):
-            for low, high in zip(lowest, highest):
+            for low, high in zip(lowest[standing], highest[standing]):
                 if high[1] - low[1] < SHEET_CELL:
                     water.add(lit(color, LAMPLIGHT), *level_sheet(low, high, rooms))
+        if len(mesh.solid):
+            which = np.flatnonzero(standing & ((highest - lowest).max(axis=1) < REGION))
+            found.append((np.full(len(which), mesh.index), which, lowest[which], highest[which]))
+    meshes, copies, low, high = (np.concatenate(column) for column in zip(*found))
+    _, kinds = np.unique([level.listed[i]["name"] for i in meshes], return_inverse=True)
+    kept, kit = room_copies(kinds, low, high, rooms, names, indoors, place)
+    kept &= ~lab_walls(level, kept & ~kit, meshes, copies, low, high, rooms[indoors], [n for n, i in zip(names, indoors) if i])
+    chosen = by_model(meshes, copies, kept)
+    for mesh in level.meshes():
+        if mesh.index in chosen:
+            shown.add(mesh, mesh.matrices[chosen[mesh.index][0]], LAMPLIGHT)
     mesh3d.update_index(out, map_id, underground={
         "areas": areas(rooms, names),
         "objects": shown.models.pack(shown.layers, out, map_id, LOOK, "underground-"),
