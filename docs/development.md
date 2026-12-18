@@ -58,7 +58,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `creatures`, `markers` | How many creatures are around you; a companion who needs help and a locator |
 | `track` | What's tracked: a `place`, the place with the `long`est name, a `player` or a `companion` |
 | `back` | There's a place to teleport back to |
-| `look` | Which way you face, in degrees |
+| `look`, `pitch` | Which way you face, and how far you look down (up when less than 0), in degrees |
 | `behind` | A picture's address, to see what's over the game on top of it |
 | `screen` | `desktop`, `handheld` or `tv` |
 | `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |

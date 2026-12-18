@@ -42,6 +42,8 @@ export interface Options {
   back: boolean
   /** Which way the game's camera looks, in degrees; null: with the player. */
   look: number | null
+  /** How far the game's camera looks down, in degrees (up when less than 0). */
+  pitch: number
   /** The address of a picture behind what's drawn over the game. */
   behind: string | null
   /** What it's looked at on, as the system says. The app only asks on Linux (see `lib/screen`). */
@@ -89,6 +91,7 @@ export function readOptions(search: string): Options {
     track: one(q.get('track'), ['place', 'long', 'player', 'companion', null], null),
     back: q.has('back'),
     look: q.has('look') ? Number(q.get('look')) : null,
+    pitch: Number(q.get('pitch') ?? 0),
     behind: q.get('behind'),
     screen: one(q.get('screen'), ['desktop', 'handheld', 'tv'], 'desktop'),
     still: q.has('still'),
