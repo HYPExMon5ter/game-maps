@@ -19,6 +19,8 @@ export const EDGE = 48
 /** How much of the screen's height at the bottom is kept clear: games put their hotbar and
  * health there, under which a marker would hide what matters most. */
 const GAME_HUD_BAND = 0.15
+/** The same at the top, where games put a boss's health and their compass. */
+const GAME_TOP_BAND = 0.12
 /** Half of the widest label on a television, where the text is large, and some air. */
 const TV_LABEL_SIDE = 124
 
@@ -52,8 +54,9 @@ export function projectPoint(camera: CameraView, p: Vec3, width: number, height:
 /**
  * Screen position of `target` for a `width` x `height` screen (Unity cameras: +Y up,
  * +Z forward). Targets off screen or behind the camera are pinned to the screen edge,
- * `margin` pixels in (`side` at the left and right), in their direction. At the bottom they
- * stay above the game's own HUD (`GAME_HUD_BAND`), and what's under it counts as off screen.
+ * `margin` pixels in (`side` at the left and right), in their direction. At the bottom and the
+ * top they stay clear of the game's own HUD (`GAME_HUD_BAND`, `GAME_TOP_BAND`), and what's
+ * behind it counts as off screen.
  */
 export function projectToScreen(camera: CameraView, target: Vec3, width: number, height: number, margin = EDGE, side = margin): ScreenPoint {
   const forward = norm(camera.forward)
@@ -69,18 +72,19 @@ export function projectToScreen(camera: CameraView, target: Vec3, width: number,
   const halfW = width / 2
   const halfH = height / 2
   const bottom = Math.max(margin, height * GAME_HUD_BAND)
+  const top = Math.max(margin, height * GAME_TOP_BAND)
   const angle = (Math.atan2(cx, cy) * 180) / Math.PI
 
   if (cz > 0.01) {
     const x = halfW + (cx / (cz * tanX)) * halfW
     const y = halfH - (cy / (cz * tanY)) * halfH
-    if (x >= side && x <= width - side && y >= margin && y <= height - bottom) {
+    if (x >= side && x <= width - side && y >= top && y <= height - bottom) {
       return { x, y, onScreen: true, angle }
     }
   }
   // Off screen or behind: on the edge, along the direction from the screen center.
   const dx = Math.sin((angle * Math.PI) / 180)
   const dy = -Math.cos((angle * Math.PI) / 180)
-  const scale = Math.min((halfW - side) / Math.max(Math.abs(dx), 1e-6), (dy > 0 ? halfH - bottom : halfH - margin) / Math.max(Math.abs(dy), 1e-6))
+  const scale = Math.min((halfW - side) / Math.max(Math.abs(dx), 1e-6), (dy > 0 ? halfH - bottom : halfH - top) / Math.max(Math.abs(dy), 1e-6))
   return { x: halfW + dx * scale, y: halfH + dy * scale, onScreen: false, angle }
 }

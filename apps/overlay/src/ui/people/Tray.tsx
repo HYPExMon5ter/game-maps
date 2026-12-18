@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp, Footprints, Heart, ListChecks, Undo2 } from 'lu
 import { useCallback, useMemo, useState } from 'react'
 import { t } from '../../i18n'
 import { teleportBack, teleportToLive } from '../../lib/actions'
-import { formatDistance } from '../../lib/compass'
+import { formatDistance, type Units } from '../../lib/compass'
 import { hotkeyLabel } from '../../lib/keys'
 import { bottomTab } from '../../lib/mapEdges'
 import { canWalk } from '../../lib/party/orders'
@@ -85,14 +85,17 @@ function Party({ room }: { room: number }) {
   const players = useMemo(() => people.filter((p) => p.kind === 'player'), [people])
   const companions = useMemo(() => people.filter((p) => p.kind === 'companion'), [people])
   const everyone = offered && players.filter((p) => p.way).length > 1
-  const fit = fitTray(room, players.length, companions.length, everyone)
+  const youLine = useYouLine()
+  const youWidth = lineWidth(youLine)
+  const fit = fitTray(room, players.length, companions.length, everyone, youWidth - YOU_BODY.tight)
   const seats = useSeats(players, fit.players)
   const list = useMapUi((s) => s.list === 'tray')
   const view = useMapUi((s) => s.view)
   const seated = seats.slice(0, fit.players)
   const more = seats.slice(fit.players)
   const chips = fit.foldCompanions ? seated : [...seated, ...companions]
-  const extra = shareRoom([...chips.map((p) => wantsMore(p, fit.size)), everyone ? bringAllWantsMore(fit) : 0], fit.spare)
+  const youMore = fit.bare ? 0 : youWidth - (fit.size === 'wide' ? YOU_BODY.wide : YOU_BODY.tight) - fit.you
+  const [youExtra, ...extra] = shareRoom([youMore, ...chips.map((p) => wantsMore(p, fit.size)), everyone ? bringAllWantsMore(fit) : 0], fit.spare)
   // The card's own list has the ticked people, with its place to send them to.
   const cardList = useMapUi((s) => s.list === 'card')
   return (
@@ -101,7 +104,7 @@ function Party({ room }: { room: number }) {
       {!cardList && <PicksBar to={null} onSendTo={() => startPlacing(useParty.getState().picked)} className="w-0 min-w-full border-b border-line" />}
       <TripBar onSeeWho={fit.list ? () => openList('tray', 'answers') : undefined} className="w-0 min-w-full border-b border-line" />
       <div className="flex items-stretch justify-center pt-2">
-        <YouChip fit={fit} />
+        <YouChip fit={fit} line={youLine} extra={fit.you + youExtra} />
         {chips.map((p, i) => (
           <Chip key={p.id} person={p} size={fit.size} extra={extra[i]} />
         ))}
@@ -124,22 +127,27 @@ const SMALL_BODY = CHIP_SMALL - 63
 const BESIDE_NAME = 58
 /** Longer names than this are cut short all the same: they'd take the room of whole people. */
 const LONGEST_NAME = 170
+/** The same for what the player tracks, which has the row's room before anyone else's name. */
+const LONGEST_TARGET = 420
+
+/** A chip's name, its other line, and what the player tracks. */
+const FONTS = { name: '600 15px', line: '400 14px', target: '600 16px' }
 
 const widths = new Map<string, number>()
 let pen: CanvasRenderingContext2D | null = null
 
-/** How wide a chip's text is (interface pixels), up to `LONGEST_NAME`: its name, `bold`, or its other line. */
-function textWidth(text: string, bold: boolean): number {
-  const font = `${bold ? '600 15px' : '400 14px'} ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans') || 'sans-serif'}`
-  let width = widths.get(font + text)
+/** How wide a chip's text is (interface pixels), up to `longest`. */
+function textWidth(text: string, font: keyof typeof FONTS, longest = LONGEST_NAME): number {
+  const css = `${FONTS[font]} ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans') || 'sans-serif'}`
+  let width = widths.get(css + text)
   if (width === undefined) {
     pen ??= document.createElement('canvas').getContext('2d')!
-    pen.font = font
-    width = Math.min(LONGEST_NAME, Math.ceil(pen.measureText(text).width) + 2)
+    pen.font = css
+    width = Math.ceil(pen.measureText(text).width) + 2
     // Measured with the fallback font until the real one is there: not kept.
-    if (document.fonts.status === 'loaded') widths.set(font + text, width)
+    if (document.fonts.status === 'loaded') widths.set(css + text, width)
   }
-  return width
+  return Math.min(longest, width)
 }
 
 /** How much room a chip of this size has for its name. */
@@ -151,23 +159,51 @@ function nameRoom(person: Person, size: TrayFit['size']): number {
 
 /** How much wider than its part a chip would like to be. Who can't be moved says so under their name. */
 function wantsMore(person: Person, size: TrayFit['size']): number {
-  const name = textWidth(personLabel(person), true) - nameRoom(person, size)
-  const below = person.kind === 'player' && !person.way ? textWidth(t("Can't be moved"), false) - (size === 'wide' ? BODY.wide : nameRoom(person, size)) : 0
+  const name = textWidth(personLabel(person), 'name') - nameRoom(person, size)
+  const below = person.kind === 'player' && !person.way ? textWidth(t("Can't be moved"), 'line') - (size === 'wide' ? BODY.wide : nameRoom(person, size)) : 0
   return Math.max(name, below)
 }
 
 // The player --------------------------------------------------------------------------
 
-function YouChip({ fit: { size, bare } }: { fit: TrayFit }) {
-  const you = useStore(selectYou)
-  const hasTrack = useStore((s) => s.tracked !== null)
+/** What's on the player's second line: the name of what they track, and whether they can go back. */
+interface YouLine {
+  tracked: string | null
+  back: boolean
+  units: Units
+}
+
+function useYouLine(): YouLine {
+  const tracked = useStore((s) => (s.tracked ? resolveTracked(s.tracked, s.snapshot).name : null))
   const canBack = useStore((s) => s.backSteps > 0)
-  const canTeleport = useCanTeleport()
   const offered = useTeleportOffered()
-  const back = offered && canBack
+  const units = useSettings((s) => s.ui.units)
+  return { tracked, back: offered && canBack, units }
+}
+
+/** How wide the player's second line is at each size (interface pixels). */
+const YOU_BODY = { wide: YOU_WIDE - 84, tight: YOU_TIGHT - 72 }
+/** Beside the tracked name: the dot before it, and the arrow back or a gap before the distance. */
+const BEFORE_TARGET = 28
+const BACK_ARROW = 38
+const BEFORE_DISTANCE = 8
+/** A distance with as many digits as they have, for the room the one beside the name needs. */
+const LONG_DISTANCE = 8888
+
+/** How wide the player's second line would like to be, for the whole name of what they track. */
+function lineWidth({ tracked, back, units }: YouLine): number {
+  if (tracked === null) return 0
+  const after = back ? BACK_ARROW : BEFORE_DISTANCE + textWidth(formatDistance(LONG_DISTANCE, units), 'target')
+  return BEFORE_TARGET + textWidth(tracked, 'target', LONGEST_TARGET) + after
+}
+
+/** `extra`: room the row had left for the name of what's tracked (interface pixels). */
+function YouChip({ fit: { size, bare }, line: { tracked, back }, extra }: { fit: TrayFit; line: YouLine; extra: number }) {
+  const you = useStore(selectYou)
+  const canTeleport = useCanTeleport()
   const wide = size === 'wide'
   return (
-    <div className={`${CHIP} ${wide ? 'gap-3 px-3.5' : 'gap-2.5 pr-2 pl-2.5'}`} style={bare ? undefined : { width: wide ? YOU_WIDE : YOU_TIGHT }}>
+    <div className={`${CHIP} ${wide ? 'gap-3 px-3.5' : 'gap-2.5 pr-2 pl-2.5'}`} style={bare ? undefined : { width: (wide ? YOU_WIDE : YOU_TIGHT) + extra }}>
       <FaceButton person={you} label={t('Show yourself on the map')} />
       {!bare && (
         <div className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
@@ -177,8 +213,8 @@ function YouChip({ fit: { size, bare } }: { fit: TrayFit }) {
             </b>
           </span>
           <span className="flex min-h-7 min-w-0 items-center gap-1 touch:min-h-10">
-            {hasTrack ? (
-              <Target alone={!back} />
+            {tracked !== null ? (
+              <Target name={tracked} alone={!back} />
             ) : (
               !back && (
                 <span className="truncate pl-0.5 text-ink-dim" title={t('Nothing tracked')}>
@@ -186,7 +222,7 @@ function YouChip({ fit: { size, bare } }: { fit: TrayFit }) {
                 </span>
               )
             )}
-            {back && <BackButton short={hasTrack} disabled={!canTeleport} />}
+            {back && <BackButton short={tracked !== null} disabled={!canTeleport} />}
           </span>
         </div>
       )}
@@ -207,9 +243,8 @@ function BackButton({ short, disabled }: { short: boolean; disabled: boolean }) 
 }
 
 /** What the player is on the way to. It opens how to get there, and shows it on the map. */
-function Target({ alone }: { alone: boolean }) {
+function Target({ name, alone }: { name: string; alone: boolean }) {
   const units = useSettings((s) => s.ui.units)
-  const name = useStore((s) => (s.tracked ? resolveTracked(s.tracked, s.snapshot).name : ''))
   const distance = useStore((s) => {
     const to = s.tracked && resolveTracked(s.tracked, s.snapshot).position
     const from = s.snapshot?.local?.position
@@ -372,7 +407,7 @@ const bringAllLabel = (list: boolean) => (list ? t('Bring all') : t('Bring every
 
 /** How much wider "Bring all" would like to be: its name wraps between words, but not in one. */
 function bringAllWantsMore(fit: TrayFit): number {
-  const longest = Math.max(...bringAllLabel(fit.list).split(' ').map((word) => textWidth(word, true)))
+  const longest = Math.max(...bringAllLabel(fit.list).split(' ').map((word) => textWidth(word, 'name')))
   return longest - bringAllRoom(fit)
 }
 

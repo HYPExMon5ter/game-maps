@@ -44,7 +44,7 @@ import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
-import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markFoundPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
+import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
@@ -436,7 +436,7 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
     }
     if (!active) return
     if (marked.current?.map !== map) marked.current = { map, found: new Set() }
-    markFoundPins(map, marked.current.found, foundSet(foundIds))
+    markPins(map, 'found', marked.current.found, foundSet(foundIds))
   }, [map, active, foundIds])
 
   // Which ids are found only matters here while found pins are left out.

@@ -36,8 +36,16 @@ describe('projectToScreen', () => {
     expect(low.onScreen).toBe(false)
     expect(low.y).toBeCloseTo(H * 0.85)
     expect(projectToScreen(camera, { x: 0, y: -1, z: -10 }, W, H).y).toBeCloseTo(H * 0.85)
-    // The top keeps its own margin.
-    expect(projectToScreen(camera, { x: 0, y: 30, z: 10 }, W, H).y).toBeCloseTo(48)
+  })
+
+  it("keeps clear of the game's own HUD at the top", () => {
+    expect(projectToScreen(camera, { x: 0, y: 7, z: 10 }, W, H).onScreen).toBe(true)
+    const high = projectToScreen(camera, { x: 0, y: 9, z: 10 }, W, H)
+    expect(high.onScreen).toBe(false)
+    expect(high.y).toBeCloseTo(H * 0.12)
+    expect(projectToScreen(camera, { x: 0, y: 30, z: 10 }, W, H).y).toBeCloseTo(H * 0.12)
+    // On a short screen the edge's own margin is more.
+    expect(projectToScreen(camera, { x: 0, y: 30, z: 10 }, W, 300).y).toBeCloseTo(48)
   })
 })
 

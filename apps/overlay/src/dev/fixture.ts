@@ -87,13 +87,15 @@ function environment(): WorldSnapshot['environment'] {
   return { day: 11, hour, minute, season: null, weather: null }
 }
 
-/** Looking from behind the player's eyes, or wherever `look` says. */
+/** Looking from behind the player's eyes, or wherever `look` and `pitch` say. */
 function camera(position: Vec3, forward: Vec3): CameraView {
-  const turn = options.look === null ? null : (options.look * Math.PI) / 180
+  const turn = options.look === null ? Math.atan2(forward.x, forward.z) : (options.look * Math.PI) / 180
+  const down = (options.pitch * Math.PI) / 180
+  const [level, drop] = [Math.cos(down), Math.sin(down)]
   return {
     position: { ...position, y: position.y + 1.7 },
-    forward: turn === null ? forward : { x: Math.sin(turn), y: 0, z: Math.cos(turn) },
-    up: { x: 0, y: 1, z: 0 },
+    forward: options.look === null && !down ? forward : { x: Math.sin(turn) * level, y: -drop, z: Math.cos(turn) * level },
+    up: { x: Math.sin(turn) * drop, y: level, z: Math.cos(turn) * drop },
     fov_y: 60,
     aspect: window.innerWidth / window.innerHeight,
   }
