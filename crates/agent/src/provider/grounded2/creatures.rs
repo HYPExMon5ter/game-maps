@@ -187,6 +187,13 @@ fn kind_of(attitude: Option<u8>, temper: Temper, after_player: bool) -> Creature
     }
 }
 
+/// A creature as it was listed: its LOD actor, and the real actor with its root while it has
+/// one, which [`Creatures::follow`] reads where it is from.
+struct Listed {
+    lod: Obj,
+    root: Option<(Obj, Obj)>,
+}
+
 /// Reads creatures and the buggy, remembering what doesn't change.
 #[derive(Default)]
 pub struct Creatures {
@@ -199,8 +206,8 @@ pub struct Creatures {
     creature_classes: HashMap<Obj, bool>,
     /// What the game's character table says of each kind of creature, by its row.
     tempers: HashMap<TableRow, Temper>,
-    /// The LOD actors of the creatures last listed, in the same order.
-    listed: Vec<Obj>,
+    /// The creatures last listed, in the same order.
+    listed: Vec<Listed>,
     /// The player's `TeamComponent` and `PetMasterComponent`, with the character they're of.
     team: Option<(Obj, Obj)>,
     pet_master: Option<(Obj, Obj)>,
@@ -237,7 +244,12 @@ impl Creatures {
             if skip.is_some() && full_actor(cx, m, lod) == skip {
                 continue;
             }
-            let Some(position) = position_of(cx, m, lod) else { continue };
+            let root = root_of(cx, m, lod);
+            let position = match root {
+                Some((_, root)) => root_position(cx, m, root),
+                None => cx.call_get::<FVector>(lod, &m.location).map(to_proto),
+            };
+            let Some(position) = position else { continue };
             let (dx, dz) = (position.x - around.x, position.z - around.z);
             if dx * dx + dz * dz > CREATURE_RANGE * CREATURE_RANGE {
                 continue;
@@ -258,7 +270,7 @@ impl Creatures {
                     (name, species)
                 }
             };
-            self.listed.push(lod);
+            self.listed.push(Listed { lod, root });
             out.push(Creature { id: format!("{lod:x}"), kind, name, species, position });
         }
         // Creatures come and go; forget names of ones no longer around.
@@ -274,9 +286,14 @@ impl Creatures {
     /// # Safety
     /// Game thread only.
     pub unsafe fn follow(&self, cx: &UeCx, m: &CreatureMembers, creatures: &mut [Creature]) {
-        for (creature, &lod) in creatures.iter_mut().zip(&self.listed) {
-            // One that's gone stays where it was until the next list is without it.
-            if let Some(position) = cx.ue.alive(lod).then(|| root_position(cx, m, lod)).flatten() {
+        let (Some(full_actor), Some(root_of_actor)) = (&m.full_actor, &m.root) else { return };
+        for (creature, listed) in creatures.iter_mut().zip(&self.listed) {
+            let Some((actor, root)) = listed.root else { continue };
+            // Still the real actor and root it was listed with: the LOD actor holds the real
+            // one and that holds its root, so neither has been let go of. Otherwise, or once
+            // it's gone, it stays where it was until the next list.
+            let same = cx.ue.alive(listed.lod) && cx.ue.get::<Obj>(listed.lod, full_actor) == actor && cx.ue.get::<Obj>(actor, root_of_actor) == root;
+            if let Some(position) = same.then(|| root_position(cx, m, root)).flatten() {
                 creature.position = position;
             }
         }
@@ -426,11 +443,6 @@ unsafe fn is_backpack(ue: &Unreal, m: &CreatureMembers, actor: Obj, owner: [u32;
     ue.class_of(actor) == class && ue.alive(actor) && ue.get::<u8>(actor, type_prop) == PLAYER_BACKPACK && ue.get::<[u32; 4]>(actor, owner_prop) == owner
 }
 
-/// A LOD actor's position: its real actor's root when it has one, else asked.
-unsafe fn position_of(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<Vec3> {
-    root_position(cx, m, lod).or_else(|| cx.call_get::<FVector>(lod, &m.location).map(to_proto))
-}
-
 /// The real actor of a LOD actor, near players.
 unsafe fn full_actor(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<Obj> {
     cx.ue.get_obj(lod, m.full_actor.as_ref()?)
@@ -444,12 +456,16 @@ unsafe fn is_fleeing(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> bool {
     controller.and_then(|c| cx.call_get::<u8>(c, &b.desired)) == Some(BEHAVIOR_FLEE)
 }
 
-/// Where the root of a LOD actor's real actor is (a character's isn't attached to anything,
-/// so its relative location is where it is).
-unsafe fn root_position(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<Vec3> {
-    let ue = &cx.ue;
-    let root = ue.get_obj(full_actor(cx, m, lod)?, m.root.as_ref()?)?;
-    Some(to_proto(ue.get::<FVector>(root, m.root_location.as_ref()?)))
+/// A LOD actor's real actor, near players, and that one's root.
+unsafe fn root_of(cx: &UeCx, m: &CreatureMembers, lod: Obj) -> Option<(Obj, Obj)> {
+    let actor = full_actor(cx, m, lod)?;
+    Some((actor, cx.ue.get_obj(actor, m.root.as_ref()?)?))
+}
+
+/// Where a creature's root is (a character's isn't attached to anything, so its relative
+/// location is where it is).
+unsafe fn root_position(cx: &UeCx, m: &CreatureMembers, root: Obj) -> Option<Vec3> {
+    Some(to_proto(cx.ue.get::<FVector>(root, m.root_location.as_ref()?)))
 }
 
 unsafe fn relationship(cx: &UeCx, f: &Function, team: Obj, lod: Obj) -> Option<u8> {
