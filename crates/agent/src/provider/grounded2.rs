@@ -29,10 +29,10 @@ const LANDING_WAIT: Duration = Duration::from_secs(10);
 /// `EMovementMode`
 const MOVE_WALKING: u8 = 1;
 const MOVE_FLYING: u8 = 5;
-/// Teleports land this far (meters) above the destination, so the player drops onto it.
+/// How far above another player (meters) someone joining them is put, so they drop beside them.
 const GROUND_CLEARANCE: f32 = 0.5;
-/// How far above the ground that was found a player is put: where they are is their middle,
-/// a meter over what they stand on. The game refuses a spot that has them in the ground.
+/// How far above the ground, found or asked for, a player is put: where they are is their
+/// middle, a meter over what they stand on. The game refuses a spot that has them in the ground.
 const STANDING_HEIGHT: f32 = 1.2;
 /// How far above and below an exact spot something to stand on is looked for before another
 /// player is put there.
@@ -62,7 +62,6 @@ struct Members {
     character: Option<(Obj, Option<Property>, Option<Property>)>,
     /// The colors the game's map draws the characters in, in order.
     character_colors: Option<(Property, Property)>,
-    teleport: std::sync::Arc<Function>,
     character_movement: Property,
     set_movement_mode: std::sync::Arc<Function>,
     player_state: Property,
@@ -94,7 +93,6 @@ impl Members {
             character_colors: ue.property_of(world, "OwningGameInstance", "Object<GameInstance>").ok().zip(
                 ue.find_struct("/Script/Maine.SurvivalGameInstance").ok().and_then(|c| ue.property_of(c, "PlayerColors", "Array<Struct<Color>>").ok()),
             ),
-            teleport: ue.function(ue.find_struct("/Script/Engine.Actor")?, "K2_TeleportTo")?,
             character_movement: ue.property_of(ue.find_struct("/Script/Engine.Character")?, "CharacterMovement", "Object<CharacterMovementComponent>")?,
             set_movement_mode: ue.function(ue.find_struct("/Script/Engine.CharacterMovementComponent")?, "SetMovementMode")?,
             player_state: ue.property_of(ue.find_struct("/Script/Engine.Controller")?, "PlayerState", "Object<PlayerState>")?,
@@ -294,11 +292,7 @@ impl Grounded2 {
             args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
             return cx.ue.call(pawn, &mut args).map_err(|e| e.to_string());
         }
-        let mut args = Args::new(&self.m.teleport);
-        args.set("DestLocation", from_proto(position)).map_err(|e| e.to_string())?;
-        args.set("DestRotation", rotation).map_err(|e| e.to_string())?;
-        cx.ue.call(pawn, &mut args).map_err(|e| e.to_string())?;
-        if args.get_bool("ReturnValue").unwrap_or(false) {
+        if cx.teleport(pawn, from_proto(position), rotation)? {
             Ok(())
         } else {
             Err("the game refused the teleport".into())
@@ -691,7 +685,8 @@ impl Provider<UnrealEngine> for Grounded2 {
             }
             TeleportTarget::Position { position, .. } => {
                 self.let_go(cx);
-                self.move_pawn(cx, pawn, Vec3::new(position.x, position.y + GROUND_CLEARANCE, position.z)).map(|()| None)
+                // A pin's spot is on what's there to stand on, like ground that was found.
+                self.move_pawn(cx, pawn, Vec3::new(position.x, position.y + STANDING_HEIGHT, position.z)).map(|()| None)
             }
             TeleportTarget::Player { id } => {
                 let p = self.others.iter().find(|o| &o.id == id).map(|o| o.position).ok_or("player not found")?;
@@ -728,7 +723,7 @@ impl Provider<UnrealEngine> for Grounded2 {
             Some(TeleportTarget::Position { position, snap_to_ground, .. }) => {
                 let ground = if *snap_to_ground { Self::ground(cx, *position) } else { cx.ground_below(*position, FOOTING) };
                 let ground = ground.ok_or("That place isn't loaded in your game. Go there first, then bring them to you.")?;
-                Vec3::new(position.x, if *snap_to_ground { ground + STANDING_HEIGHT } else { position.y + GROUND_CLEARANCE }, position.z)
+                Vec3::new(position.x, if *snap_to_ground { ground } else { position.y } + STANDING_HEIGHT, position.z)
             }
         };
         self.move_pawn(cx, pawn, destination)

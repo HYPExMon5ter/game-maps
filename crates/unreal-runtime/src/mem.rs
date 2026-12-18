@@ -69,13 +69,15 @@ impl Image {
     }
 }
 
-/// Readable regions remembered per thread, filed by the page each was asked about, so
+/// Readable regions remembered per thread, filed by the 64 KB block each was asked about, so
 /// reads don't ask the system about every pointer: objects are spread over many regions,
 /// and asking takes about 13 µs in a big game. The objects followed every frame (each
 /// creature's actors, the player's) are on a few hundred pages, which a short list kept
 /// evicting: it asked thousands of times a second.
-const CACHED_PAGES: usize = 2048;
-const PAGE: usize = 4096;
+const CACHED_BLOCKS: usize = 2048;
+/// What the system hands memory out in. The pages of a block are mostly one region: filed by
+/// page, it was asked about once for each of them.
+const BLOCK: usize = 0x10000;
 /// How long a region is trusted without asking again. Memory the game frees goes back
 /// to its allocator, which keeps it mapped, so a region rarely goes away; this bounds
 /// how long a stale entry could be believed.
@@ -94,23 +96,22 @@ impl Region {
     }
 }
 
-/// The regions seen, by page (a page holds the last one found there), and the one the last
+/// The regions seen, by block (a block holds the last one found there), and the one the last
 /// read was in: the next is mostly in the same one.
 struct Regions {
-    by_page: Box<[Region; CACHED_PAGES]>,
+    by_block: Box<[Region; CACHED_BLOCKS]>,
     last: Region,
 }
 
 impl Regions {
-    fn slot(page: usize) -> usize {
-        // Pages of objects that start allocations are 64 KB apart: spread over the slots.
-        (page.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (usize::BITS - CACHED_PAGES.trailing_zeros())) % CACHED_PAGES
+    fn slot(addr: usize) -> usize {
+        (addr / BLOCK).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (usize::BITS - CACHED_BLOCKS.trailing_zeros())
     }
 }
 
 thread_local! {
     // On the heap, and only for threads that read: the game has hundreds.
-    static REGIONS: RefCell<Regions> = RefCell::new(Regions { by_page: Box::new([Region::default(); CACHED_PAGES]), last: Region::default() });
+    static REGIONS: RefCell<Regions> = RefCell::new(Regions { by_block: Box::new([Region::default(); CACHED_BLOCKS]), last: Region::default() });
 }
 
 #[cfg(test)]
@@ -138,14 +139,14 @@ pub fn readable(addr: usize, len: usize) -> bool {
         if regions.last.holds(addr, end, now) {
             return true;
         }
-        let filed = regions.by_page[Regions::slot(addr / PAGE)];
+        let filed = regions.by_block[Regions::slot(addr)];
         if filed.holds(addr, end, now) {
             regions.last = filed;
             return true;
         }
         query_range(addr, end, |start, region_end| {
             let region = Region { start, end: region_end, seen_ms: now };
-            regions.by_page[Regions::slot(start / PAGE)] = region;
+            regions.by_block[Regions::slot(start)] = region;
             regions.last = region;
         })
     })
@@ -206,14 +207,16 @@ mod tests {
         let blocks: Vec<usize> = (0..96).map(|_| unsafe { VirtualAlloc(None, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize).collect();
         assert!(blocks.iter().all(|&b| b != 0));
         let queries = || QUERIES.with(|q| q.get());
-        let read_all = || blocks.iter().all(|&b| readable(b + 0x100, 8) && readable(b + 0x2100, 8));
+        // Two pages of each, the first of every block and then the second: each block is
+        // one region, which is only asked about once.
+        let read_all = || [0x100, 0x9100].iter().all(|&at| blocks.iter().all(|&b| readable(b + at, 8)));
         let before = queries();
         assert!(read_all());
         let first = queries() - before;
         assert!(read_all());
         let again = queries() - before - first;
-        assert!(first <= blocks.len() * 2, "{first} queries for {} blocks", blocks.len());
         // A few may share a slot; most are remembered.
+        assert!(first < blocks.len() + blocks.len() / 8, "{first} queries for {} blocks", blocks.len());
         assert!(again < blocks.len() / 8, "asked again {again} times");
         for b in blocks {
             unsafe { VirtualFree(b as *mut c_void, 0, MEM_RELEASE) }.unwrap();

@@ -56,6 +56,14 @@ class Coordinates(unittest.TestCase):
         # Unreal X forward, Y right, Z up -> agent x = Y, y = Z, z = X.
         self.assertEqual(grounded2.to_agent(100.0, 200.0, 300.0), {"x": 2.0, "y": 3.0, "z": 1.0})
 
+    def test_a_point_of_interest_inside_the_ground_is_stood_on_and_keeps_its_id(self):
+        data = {"pois": [{"name": "Snackbar Anthill", "category": "PointOfInterest.Wonder", "x": 100, "y": 200, "z": -2700}], "landmarks": []}
+        out = grounded2.Pins()
+        grounded2.add_level(out, data)
+        placed = {"x": 2.0, "y": -27.0, "z": 1.0}
+        self.assertEqual(out.pins[0]["position"], {**placed, "y": grounded2.STANDING_HEIGHTS["Snackbar Anthill"]})
+        self.assertEqual(out.pins[0]["id"], grounded2.pin_id("landmark", "Snackbar Anthill", placed))
+
 
 class Categories(unittest.TestCase):
     def test_items(self):

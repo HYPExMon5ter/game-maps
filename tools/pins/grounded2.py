@@ -40,6 +40,14 @@ POI_CATEGORIES = {
     "PointOfInterest.MIXR": "mixr",
 }
 
+# Points of interest the level puts inside what's there, and the height (meters) to stand at
+# instead, found in the game. Most of them are under something by design (a table, a leaf,
+# the house), so the ground above them is no better a place.
+STANDING_HEIGHTS = {
+    # 16 m into the mound; a teleport there falls through the world.
+    "Snackbar Anthill": -11.3,
+}
+
 LANDMARKS = {
     "BP_Teleporter_C": ("teleporter", "Teleporter"),
     "BP_BurgleStation_C": ("burgl", "BURG.L Station"),
@@ -149,8 +157,9 @@ class Pins:
         # Spatial grid by (category, name, cell_x, cell_z) for O(1) duplicate checks.
         self.grid: dict[tuple[str, str, int, int], list[dict]] = {}
 
-    def add(self, category: str, name: str, pos: dict, known_as: str | None = None, **extra) -> None:
-        """`known_as`: the name the pin's id was made from before it had this one."""
+    def add(self, category: str, name: str, pos: dict, known_as: str | None = None, known_at: dict | None = None, **extra) -> None:
+        """`known_as` and `known_at`: the name and position the pin's id was made from before
+        it had these."""
         gx = int(pos["x"] // DUPLICATE_RADIUS)
         gz = int(pos["z"] // DUPLICATE_RADIUS)
         for dx in (-1, 0, 1):
@@ -162,7 +171,7 @@ class Pins:
         # Ids are by the meter, duplicates by the half meter: two of a kind within a meter
         # of each other are two pins, and each needs an id of its own (found state and
         # selection go by it). The first keeps the plain id, so marks made on it stand.
-        base = pin_id(category, known_as or name, pos)
+        base = pin_id(category, known_as or name, known_at or pos)
         unique, n = base, 2
         while unique in self.ids:
             unique = f"{base}#{n}"
@@ -260,7 +269,10 @@ def add_level(pins: Pins, data: dict) -> None:
         if category and poi.get("name"):
             art = data.get("places", {}).get(poi.get("reward"))
             extra = {"photo": art["photo"], "icon": "game:" + art["icon"]} if art else {}
-            pins.add(category, poi["name"], to_agent(poi["x"], poi["y"], poi["z"]), **extra)
+            placed = to_agent(poi["x"], poi["y"], poi["z"])
+            height = STANDING_HEIGHTS.get(poi["name"])
+            pos = placed if height is None else {**placed, "y": height}
+            pins.add(category, poi["name"], pos, known_at=placed, **extra)
     for actor in data["landmarks"]:
         if actor["cls"] in LANDMARKS:
             category, name = LANDMARKS[actor["cls"]]

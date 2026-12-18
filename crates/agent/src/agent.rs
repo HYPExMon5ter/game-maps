@@ -379,20 +379,27 @@ impl<E: Engine> Ticker for Main<E> {
         st.last_frame = fc;
         // No app, and nothing one asked for still under way: the game is left alone. What
         // waits in the inbox was asked by an app that has gone, and isn't done anyway.
-        let busy = st.app_here || st.survey.is_some() || st.export.is_some() || st.provider.as_ref().is_some_and(|p| p.carrying_on());
-        if !busy && !s.connected.load(Ordering::Relaxed) {
+        let working = st.survey.is_some() || st.export.is_some() || st.provider.as_ref().is_some_and(|p| p.carrying_on());
+        let connected = s.connected.load(Ordering::Relaxed);
+        if !working && !st.app_here && !connected {
             return;
         }
-        if !unsafe { self.engine.answers() } {
+        // Whether the game answers is asked of it (in Unreal, finding the player and calling
+        // into the game) only when something is to be read or done: at a slow sample rate,
+        // most ticks only look at the keys.
+        let asked = working || !connected || s.inbox.try_lock().map_or(true, |inbox| !inbox.is_empty()) || sample_due(&st, s);
+        if !asked {
+            self.engine.unasked();
+        } else if !unsafe { self.engine.answers() } {
             return;
         }
         st.frame += 1;
 
         // The pipe thread is adding to it right now: next frame, rather than wait.
         let commands = match s.inbox.try_lock() {
-            Ok(mut inbox) => std::mem::take(&mut *inbox),
-            Err(std::sync::TryLockError::Poisoned(e)) => std::mem::take(&mut *e.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => Vec::new(),
+            Ok(mut inbox) if asked => std::mem::take(&mut *inbox),
+            Err(std::sync::TryLockError::Poisoned(e)) if asked => std::mem::take(&mut *e.into_inner()),
+            _ => Vec::new(),
         };
         let cx = self.engine.cx();
         let st = &mut *st;
@@ -655,7 +662,8 @@ impl<E: Engine> Ticker for Main<E> {
         // World snapshot, rate-limited. With the last one still waiting, the app is slow to
         // read: a newer one is taken once it has caught up.
         let Some(provider) = st.provider.as_mut() else { return };
-        if s.sample_waiting.load(Ordering::SeqCst) {
+        // Not due when the tick began, or the app was still reading the last one.
+        if !asked || s.sample_waiting.load(Ordering::SeqCst) {
             return;
         }
         let now = Instant::now();
@@ -686,6 +694,11 @@ impl<E: Engine> Ticker for Main<E> {
             }
         }
     }
+}
+
+/// Whether a sample of the world would be taken now.
+fn sample_due<E: Engine>(st: &MainState<E>, s: &Shared) -> bool {
+    st.provider.is_some() && !s.sample_waiting.load(Ordering::SeqCst) && next_sample(st.last_sample_at, Instant::now(), st.min_interval).is_some()
 }
 
 /// When the sample taken at `now` counts as taken, if one is due `interval` after the `last`.
@@ -928,6 +941,22 @@ pub(crate) mod tests {
         shared.tick();
         assert_eq!(seen.lock().unwrap().asked, asked + 1);
         assert_eq!(seen.lock().unwrap().frames_worked, worked + 1);
+    }
+
+    #[test]
+    fn ticks_with_nothing_to_read_leave_the_game_alone() {
+        let (shared, _outbox, seen) = connected(16);
+        shared.tick();
+        let (asked, worked) = { let s = seen.lock().unwrap(); (s.asked, s.frames_worked) };
+        // No sample due yet, nothing asked for.
+        shared.tick();
+        assert_eq!(seen.lock().unwrap().asked, asked);
+        assert_eq!(seen.lock().unwrap().frames_worked, worked + 1);
+
+        shared.push_command(teleport(1));
+        shared.tick();
+        assert_eq!(seen.lock().unwrap().asked, asked + 1);
+        assert_eq!(seen.lock().unwrap().teleports, 1);
     }
 
     #[test]

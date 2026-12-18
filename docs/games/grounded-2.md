@@ -296,6 +296,15 @@ same took 550 to 790 µs a sample and 54 to 71 ms a second while `unreal-runtime
 only 32 readable regions: nearly all of it went to `VirtualQuery`, about 13 µs a call in this
 process. With the agent loaded and no app connected it takes about 0.13 ms a second.
 
+Measured again at the same spot with about 17 creatures, 60 to 97 frames a second, after
+creatures were followed from the root they were listed with, readable memory was remembered
+by 64 KB block, and the game was asked whether it answers only on ticks with something to
+read: following the creatures takes 8 to 13 µs a sample instead of 19 to 35; a tick with
+nothing to do takes about 5 µs at the median instead of 13 to 19 (at 30 and 2 samples a
+second); in all the agent takes 131 µs a frame at 120 samples a second (was about 155), 86
+at 30 (108 to 122) and 56 at 2 (74 to 78). `VirtualQuery` is still the largest part: 170 to
+250 calls a second at about 22 µs each, 3.5 to 6 ms a second (was 210 to 730).
+
 ## Testing
 
 On Steam build 26399478, a fresh solo world verified optical discs, aquatic
