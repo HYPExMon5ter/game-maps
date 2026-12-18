@@ -16,7 +16,8 @@ import { useDismiss } from './useDismiss'
 const HELP = 'Drag to move · Shift-drag to turn · Right-drag to look around · Scroll to zoom · Double-click to look at a spot · Right-click for the menu'
 const TOUCH_HELP = 'Drag to turn · Two fingers to move and zoom · Double-tap to look at a spot · Press and hold for the menu'
 
-const SELECT = 'min-w-0 max-w-[180px] cursor-pointer rounded-md bg-well px-1.5 py-1 touch:py-2 text-small text-ink outline-none'
+/** Cut short where the tab is narrow, with the whole name on hover. */
+const SELECT = 'min-w-0 truncate cursor-pointer rounded-md bg-well px-1.5 py-1 touch:py-2 text-small text-ink outline-none'
 
 /** How much is cut away from above, to see the levels below. */
 const CUT_AWAY: { id: Clip['mode']; label: string; title: string }[] = [
@@ -63,6 +64,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   }
 
   const activeTilt = tilt?.view ?? 'angled'
+  const cutAway = CUT_AWAY.find((o) => o.id === clip.mode)!
 
   return (
     <div className="relative flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-small">
@@ -78,7 +80,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         value={current ?? ''}
         onChange={(e) => e.target.value && look(e.target.value)}
         aria-label={t('Place to look at')}
-        className={SELECT}
+        title={area ? t(area.name) : undefined}
+        className={`${SELECT} max-w-[260px]`}
       >
         {!current && <option value="">{t('Pick a place…')}</option>}
         {sorted.map((a) => (
@@ -95,8 +98,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
           value={clip.mode}
           onChange={(e) => setMode(e.target.value as Clip['mode'])}
           aria-label={t('Cut away from above')}
-          title={t(CUT_AWAY.find((o) => o.id === clip.mode)!.title)}
-          className={SELECT}
+          title={`${t(cutAway.label)}: ${t(cutAway.title)}`}
+          className={`${SELECT} max-w-[180px]`}
         >
           {CUT_AWAY.map((o) => (
             <option key={o.id} value={o.id} title={t(o.title)} className="bg-panel">
