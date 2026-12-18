@@ -11,9 +11,13 @@
 //
 // Pictures marked `retake` stand in for ones that should be taken in the real game: they keep
 // their file name, so a real one replaces them.
+//
+// Valheim's and Stranded Deep's maps are made by the app from each world. Pictures of them need
+// GAME_MAPS_WORLDS: a copy of the app's `worlds` folder (see docs/development.md), of which they
+// show each game's most recently changed world. Without it they're left out.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -50,6 +54,8 @@ interface Shot {
   keepMouse?: boolean
   /** It's a stand-in: what to take in the game itself. */
   retake?: string
+  /** A generated world of this game, from GAME_MAPS_WORLDS. */
+  world?: string
 }
 
 /** Grounded 2 in the game, from an earlier screenshot, behind what's drawn over it. */
@@ -109,10 +115,27 @@ function invoke(page: Page, cmd: string, args: unknown) {
   return page.evaluate(([cmd, args]) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke(cmd, args), [cmd, args] as const)
 }
 
+/** Only one kind of place on the map, picked through the search. */
+async function only(page: Page, kind: string) {
+  await page.getByRole('searchbox', { name: 'Find anything' }).fill(kind)
+  await page.waitForTimeout(600)
+  await page.getByRole('complementary').first().locator('li button').filter({ hasText: new RegExp(`^${kind}.*Only$`) }).first().click()
+  await page.waitForTimeout(2000)
+}
+
 /** The player is moved there, as a teleport from the map would. */
 async function standAt(page: Page, position: { x: number; y: number; z: number }, layer: 'surface' | 'caves' = 'surface') {
   await invoke(page, 'teleport', { target: { kind: 'position', position, snap_to_ground: false, layer } })
   await page.waitForTimeout(1500)
+}
+
+/** The player walks through these places (east, north), and what's on the way is explored. */
+async function walk(page: Page, path: [number, number][]) {
+  for (const [x, z] of path) {
+    await invoke(page, 'teleport', { target: { kind: 'position', position: { x, y: 40, z }, snap_to_ground: false, layer: 'surface' } })
+    await page.waitForTimeout(100)
+  }
+  await page.waitForTimeout(2000)
 }
 
 /** Tracks the first place the search finds, and closes its card. */
@@ -333,7 +356,90 @@ const SHOTS: Shot[] = [
     scale: 2,
     width: 520,
   },
-  // Valheim's worlds are made by the game, so the fixture has no map of one.
+  // On their own, as most play it.
+  { name: 'stranded-deep/map', url: map('stranded-deep', 'world=single_player&name=First voyage'), size: FULL, world: 'stranded-deep' },
+  {
+    name: 'stranded-deep/island',
+    url: map('stranded-deep', 'world=single_player&name=First voyage'),
+    size: FULL,
+    world: 'stranded-deep',
+    steps: async (page) => {
+      // Offshore, so the player isn't over what's on the island.
+      await standAt(page, { x: -110, y: 0, z: 40 })
+      await openPlace(page, 'Western Bottom Crest')
+      await page.getByRole('region', { name: 'Western Bottom Crest' }).getByRole('button', { name: 'Close' }).click()
+      await page.getByRole('button', { name: 'Clear search' }).click()
+      await zoom(page, 9)
+    },
+  },
+  { name: 'valheim/map', url: map('valheim'), size: FULL, world: 'valheim' },
+  {
+    name: 'valheim/pins',
+    url: map('valheim'),
+    size: FULL,
+    world: 'valheim',
+    steps: async (page) => {
+      // One far enough that the people around the player aren't under its card.
+      await openPlace(page, 'burial chambers', 60)
+      await page.getByRole('button', { name: 'Clear search' }).click()
+      await page.waitForTimeout(1500)
+    },
+  },
+  { name: 'valheim/bosses', url: map('valheim'), size: FULL, world: 'valheim', steps: (page) => only(page, 'Bosses') },
+  {
+    name: 'valheim/raspberries',
+    url: map('valheim'),
+    size: FULL,
+    world: 'valheim',
+    steps: async (page) => {
+      await only(page, 'Raspberries')
+      // Among the bushes the player has passed, west of the start.
+      await standAt(page, { x: -230, y: 40, z: 120 })
+      await page.getByRole('button', { name: /^Center on me/ }).click()
+      await page.waitForTimeout(1500)
+      await zoom(page, 11)
+    },
+  },
+  {
+    name: 'valheim/nearest-biome',
+    url: map('valheim'),
+    size: FULL,
+    world: 'valheim',
+    steps: async (page) => {
+      await page.getByRole('button', { name: 'Swamp', exact: true }).click()
+      await page.waitForTimeout(3000)
+      await zoom(page, 8)
+    },
+  },
+  {
+    name: 'valheim/fog-of-war',
+    url: map('valheim', `settings=${JSON.stringify({ fogOfWar: true, showTrail: false })}`),
+    size: FULL,
+    world: 'valheim',
+    steps: async (page) => {
+      // In from the east and around the start, as this world's own record of what's explored is
+      // thin, ending where the others are.
+      const around = Array.from({ length: 150 }, (_, i): [number, number] => {
+        const turn = Math.sqrt(1 - i / 149) * 8 * Math.PI
+        const far = (turn / (2 * Math.PI)) * 170 + Math.sin(turn * 3) * 40
+        return [Math.cos(turn) * far, Math.sin(turn) * far]
+      })
+      const [x, z] = around[0]
+      await walk(page, [...Array.from({ length: 20 }, (_, i): [number, number] => [1100 + (x - 1100) * (i / 19), 250 + (z - 250) * (i / 19)]), ...around])
+      await page.getByRole('button', { name: /^Center on me/ }).click()
+      await page.waitForTimeout(1500)
+      await zoom(page, 10)
+    },
+  },
+  {
+    name: 'valheim/mini-map',
+    url: page('/', 'valheim', 'mode=pinned&creatures=6&track=place&theme=dark&clock=16:40'),
+    size: [1600, 900],
+    dark: true,
+    world: 'valheim',
+    clip: { x: 1260, y: 0, width: 340, height: 440 },
+    width: 340,
+  },
   {
     name: 'valheim/boss-progress',
     url: map('valheim', 'theme=light&progress=defeated_eikthyr,defeated_gdking'),
@@ -372,9 +478,17 @@ async function settle(page: Page) {
   await page.waitForFunction("!document.body.innerText.includes('using Game Maps with you')", undefined, { timeout: 10_000 }).catch(() => {})
 }
 
+/** The id of a game's most recently changed world in GAME_MAPS_WORLDS, if there's one. */
+function cachedWorld(game: string): string | undefined {
+  const folder = process.env.GAME_MAPS_WORLDS && join(process.env.GAME_MAPS_WORLDS, game)
+  if (!folder || !existsSync(folder)) return undefined
+  const worlds = readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(folder, e.name, 'pins.json')))
+  return worlds.map((e) => ({ id: e.name, changed: statSync(join(folder, e.name)).mtimeMs })).toSorted((a, b) => b.changed - a.changed)[0]?.id
+}
+
 async function take(page: Page, shot: Shot) {
   if (shot.flown) await page.addInitScript(() => localStorage.setItem('game-maps:fly-keys-seen', '1'))
-  await page.goto(shot.url)
+  await page.goto(shot.world ? `${shot.url}&id=${encodeURIComponent(cachedWorld(shot.world)!)}` : shot.url)
   await settle(page)
   await shot.steps?.(page)
   // Away from the map, which shows the coordinates under the mouse.
@@ -400,8 +514,11 @@ function mapData(): string[] {
 
 async function main() {
   const only = process.argv.slice(2)
-  const shots = SHOTS.filter((s) => !only.length || only.some((o) => s.name.startsWith(o)))
-  if (!shots.length) throw new Error(`No picture starts with ${only.join(' or ')}`)
+  const named = SHOTS.filter((s) => !only.length || only.some((o) => s.name.startsWith(o)))
+  if (!named.length) throw new Error(`No picture starts with ${only.join(' or ')}`)
+  const shots = named.filter((s) => !s.world || cachedWorld(s.world))
+  const left = named.filter((s) => !shots.includes(s))
+  if (left.length) console.log(`Left out, with no world of their game in GAME_MAPS_WORLDS: ${left.map((s) => s.name).join(', ')}`)
   process.env.GAME_MAPS_DATA ??= mapData().join(delimiter)
   if (!process.env.GAME_MAPS_DATA) throw new Error('No map data in any checkout: generate it (see docs/development.md) or set GAME_MAPS_DATA')
   console.log(`Map data: ${process.env.GAME_MAPS_DATA.split(delimiter).join(', ')}`)

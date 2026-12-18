@@ -104,7 +104,9 @@ time) and saves it as WebP. Map data comes from this repository's checkouts that
 this one first and the main checkout last, unless `GAME_MAPS_DATA` says otherwise. The list of
 pictures and what's done before each is `SHOTS` in `scripts/screenshots.ts`. Those marked
 `retake` stand in for pictures to take in the game itself; a real one goes under the same
-name. Pictures that only the game can show, like Valheim's worlds, are taken by hand.
+name. The pictures of Valheim's and Stranded Deep's maps need `GAME_MAPS_WORLDS`, as above,
+and show each game's most recently changed world in it; without it they're left out. Pictures
+that only the game can show, like a waypoint over Valheim, are taken by hand.
 
 Messages are translated in `src/i18n/<language>.json`. `bun run messages new.json` adds new ones
 to every language and keeps the files sorted; `bun run messages` lists what's missing. Run it
