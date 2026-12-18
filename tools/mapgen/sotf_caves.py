@@ -556,6 +556,16 @@ def group_of(cave: dict, groups: dict) -> str | None:
     return best
 
 
+def listed_meshes(out_dir: str) -> set[str]:
+    """The cave and water files `3d/index.json` lists (names in `3d/`)."""
+    path = os.path.join(out_dir, "3d", "index.json")
+    if not os.path.exists(path):
+        return set()
+    with open(path) as f:
+        meshes = json.load(f).get("maps", {}).get("surface", {}).get("meshes", [])
+    return {os.path.basename(m[key]) for m in meshes for key in ("file", "water") if key in m}
+
+
 def write_models(caves: list[dict], out_dir: str, groups: dict) -> None:
     """Each cave's 3D model and water (see `cave_model.py`), and their list in
     `3d/index.json`. A model is named after the cave or bunker it's in; there's one per
@@ -587,9 +597,10 @@ def write_models(caves: list[dict], out_dir: str, groups: dict) -> None:
             written.add(water_file)
         entries.append(entry)
         print(f"  {name}: {entry['triangles']} triangles, {os.path.getsize(os.path.join(mesh_dir, file)) // 1024} KB")
-    for stale in glob.glob(os.path.join(mesh_dir, "*.bin")):
-        if os.path.basename(stale) not in written:
-            os.remove(stale)
+    # Only the caves' own files: the folder holds the surface's models too.
+    for stale in listed_meshes(out_dir) - written:
+        if os.path.exists(path := os.path.join(mesh_dir, stale)):
+            os.remove(path)
     order = list(groups)
     entries.sort(key=lambda e: (order.index(e["id"]) if e["id"] in order else len(order), e["id"]))
     mesh3d.update_index(out_dir, "surface", meshes=entries)
