@@ -44,6 +44,8 @@ export interface Options {
   screen: ScreenKind
   /** Nobody moves. */
   still: boolean
+  /** A controller was used last, so its hints and focus show (until the mouse moves). */
+  controller: boolean
   /** How many snapshots come a second: 30 as on the map, up to 120 while something is drawn over the game. */
   hz: number
   /** Saved UI settings (see `settings/model`). */
@@ -84,6 +86,7 @@ export function readOptions(search: string): Options {
     behind: q.get('behind'),
     screen: one(q.get('screen'), ['desktop', 'handheld', 'tv'], 'desktop'),
     still: q.has('still'),
+    controller: q.has('controller'),
     hz: Math.min(120, Math.max(1, Number(q.get('hz') ?? 30))),
     settings: {
       onboarding: { welcomed: true, fogTip: true, star: true },

@@ -3,6 +3,7 @@
 // stands in for friends' copies of the app. Only loaded by development builds outside Tauri.
 
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import { controllerUsed } from '../lib/controller'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
@@ -422,6 +423,7 @@ export async function startFixture() {
   ;[games, here] = await Promise.all([listGames(), start(options.game)])
   gather()
   showBehind()
+  if (options.controller) controllerUsed({ buttons: 1, left: [0, 0], right: [0, 0], triggers: [0, 0] })
   Object.assign(window, { fixture: change })
   send()
 }
