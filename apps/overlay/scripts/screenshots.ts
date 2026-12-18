@@ -1,0 +1,317 @@
+// The documentation's pictures of the interface, taken in a browser with the made-up game of
+// `src/dev/fixture.ts` and real map packs, as WebP into docs/images/.
+//
+//   bun run screenshots                  every picture
+//   bun run screenshots map launcher     only those whose name starts with one of these
+//
+// Map data is generated, so it's not in git: the pictures use what this repository's checkouts
+// have in `games/`, this one's first, the main checkout's last (it has every game, others may have
+// newer maps). GAME_MAPS_DATA, as for `bun run dev`, chooses the folders instead. Chromium is
+// downloaded the first time.
+//
+// Pictures marked `retake` stand in for ones that should be taken in the real game: they keep
+// their file name, so a real one replaces them.
+
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { mkdir } from 'node:fs/promises'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { chromium, type Locator, type Page } from 'playwright'
+import sharp from 'sharp'
+import { createServer } from 'vite'
+
+const ROOT = resolve(import.meta.dirname, '..')
+const OUT = resolve(ROOT, '../../docs/images')
+
+interface Shot {
+  /** The file under docs/images, without `.webp`. */
+  name: string
+  /** The page and its fixture options (see `src/dev/options.ts`). */
+  url: string
+  /** The window, in CSS pixels. */
+  size?: [number, number]
+  dark?: boolean
+  /** What to do before the picture is taken. */
+  steps?: (page: Page) => Promise<unknown>
+  /** Only this part of the page. */
+  part?: (page: Page) => Locator
+  /** How wide the picture is saved. */
+  width?: number
+  /** Pixels for each CSS pixel. */
+  scale?: number
+  /** As the Linux app, which asks what kind of screen it's on (`screen=tv`). */
+  linux?: boolean
+  /** The keys for flying in 3D have been seen, so they don't show by themselves. */
+  flown?: boolean
+  /** The mouse stays where the steps left it. */
+  keepMouse?: boolean
+  /** It's a stand-in: what to take in the game itself. */
+  retake?: string
+}
+
+/** Grounded 2 in the game, from an earlier screenshot, behind what's drawn over it. */
+const GAME = '/scripts/screenshots/grounded-2-game.webp'
+/** Behind the open map of other games: their banner, as the launcher has it. */
+const banner = (game: string) => (game === 'grounded-2' ? GAME : `/src/launcher/covers/${game}-hero.webp`)
+
+/** The fixture's options, `more` over the ones every picture has. */
+function page(path: string, game: string, more: string) {
+  const options = new URLSearchParams({ game, people: '4', name: 'Saturday co-op', still: '', behind: banner(game) })
+  for (const [key, value] of new URLSearchParams(more)) options.set(key, value)
+  return `${path}?${options}`
+}
+/** A game's map, open over the game, with a few friends. */
+const map = (game: string, more = '') => page('/', game, more)
+/** What's drawn over the game while playing. */
+const hud = (more = '') => page('/', 'grounded-2', `mode=pinned&${more}`)
+
+const FULL: [number, number] = [1920, 1080]
+
+/** Opens a place's card through the search. */
+async function openPlace(page: Page, search: string, nth = 0) {
+  await page.getByRole('searchbox', { name: 'Find anything' }).fill(search)
+  await page.waitForTimeout(600)
+  await page.getByRole('complementary').first().locator('li button').filter({ hasText: /\d+(\.\d+)? (mi|ft|m|km)$/ }).nth(nth).click()
+  await page.waitForTimeout(2500)
+}
+
+async function zoom(page: Page, steps: number) {
+  await page.getByRole('region', { name: 'Map' }).hover()
+  for (let i = 0; i < steps; i++) await page.keyboard.press(steps > 0 ? '=' : '-')
+  await page.waitForTimeout(1500)
+}
+
+async function settings(page: Page, tab: string) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: tab }).click()
+  await page.waitForTimeout(800)
+}
+
+/** Into 3D, closer by `steps` first. Models and textures take a while in software. */
+async function threeD(page: Page, steps = 0) {
+  await page.getByRole('button', { name: /Tilt and rotate/ }).click()
+  await page.waitForTimeout(4000)
+  // Closer with the wheel, toward the middle of the map.
+  const { width, height } = page.viewportSize()!
+  await page.mouse.move(width * 0.55, height * 0.5)
+  for (let i = 0; i < steps; i++) {
+    await page.mouse.wheel(0, -300)
+    await page.waitForTimeout(400)
+  }
+  await page.waitForTimeout(10000)
+}
+
+/** A button on the controller, pressed and let go, as the app tells the page. */
+async function controller(page: Page, buttons: number) {
+  for (const state of [buttons, 0])
+    await page.evaluate((buttons) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'controller', payload: { buttons, left: [0, 0], right: [0, 0], triggers: [0, 0] } }), state)
+  await page.waitForTimeout(800)
+}
+/** XInput's bits. */
+const DPAD_RIGHT = 0x0008
+
+const settingsPanel = (page: Page) => page.getByRole('complementary', { name: 'Settings' })
+
+const SHOTS: Shot[] = [
+  // The Game Maps window
+  { name: 'launcher', url: page('/launcher.html', 'grounded-2', 'people=4&theme=light'), size: [1100, 760], width: 1100 },
+  { name: 'launcher-dark', url: page('/launcher.html', 'grounded-2', 'people=4&theme=dark'), size: [1100, 760], width: 1100, dark: true },
+
+  // The map, its colours and its cards
+  { name: 'map', url: map('grounded-2', 'theme=light'), size: FULL, steps: (page) => zoom(page, 2) },
+  { name: 'map-dark', url: map('grounded-2', 'theme=dark&clock=22:30'), size: FULL, dark: true, steps: (page) => zoom(page, 2) },
+  { name: 'map-palette', url: map('grounded-2', 'palette=ff9d2e,2a1c12,f3e3c8'), size: FULL, steps: (page) => zoom(page, 2) },
+  {
+    name: 'pin-card',
+    url: map('grounded-2', 'theme=light'),
+    size: FULL,
+    steps: (page) => openPlace(page, 'ranger outpost'),
+    part: (page) => page.getByRole('region', { name: 'Ranger Outpost: Bridge' }),
+    width: 720,
+  },
+  {
+    name: 'sidebar',
+    url: map('sons-of-the-forest', 'theme=light'),
+    size: FULL,
+    steps: async (page) => {
+      await page.getByRole('button', { name: 'Weapons & Gear', exact: true }).click()
+      await page.waitForTimeout(500)
+    },
+    part: (page) => page.getByRole('complementary').first(),
+    width: 560,
+  },
+  {
+    name: 'progress',
+    url: map('sons-of-the-forest', 'theme=light'),
+    size: FULL,
+    steps: (page) => page.getByRole('radio', { name: 'Progress' }).click(),
+    part: (page) => page.getByRole('complementary').first(),
+    width: 560,
+  },
+
+  // People
+  {
+    name: 'people-pick',
+    url: map('grounded-2', 'theme=light'),
+    size: FULL,
+    steps: async (page) => {
+      await page.keyboard.press('g')
+      await page.waitForTimeout(800)
+      for (const name of ['Juniper', 'Søren']) await page.getByRole('checkbox', { name: `Pick ${name}` }).click()
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    name: 'trip-answers',
+    url: map('grounded-2', 'theme=light&app=all'),
+    size: FULL,
+    steps: async (page) => {
+      await openPlace(page, 'ranger outpost')
+      await page.getByRole('button', { name: /^Everyone/ }).click()
+      await page.waitForTimeout(6000)
+      const seeWho = page.getByRole('button', { name: 'See who' })
+      if (await seeWho.isVisible()) await seeWho.click()
+      await page.waitForTimeout(800)
+    },
+  },
+  { name: 'requests', url: map('grounded-2', 'requests=2&theme=light'), size: FULL },
+
+  // Settings
+  ...['Map', 'Playing', 'Friends', 'Keys', 'App'].map((tab): Shot => ({
+    name: `settings-${tab.toLowerCase()}`,
+    url: map('grounded-2', 'theme=light'),
+    size: FULL,
+    steps: (page) => settings(page, tab),
+    part: settingsPanel,
+    width: 720,
+  })),
+
+  // 3D
+  { name: 'surface-3d', url: map('sunkenland', 'theme=light'), size: FULL, flown: true, steps: (page) => threeD(page, 3) },
+  {
+    name: 'underground-3d',
+    url: map('grounded-2', 'theme=dark&clock=22:30'),
+    size: FULL,
+    dark: true,
+    flown: true,
+    steps: async (page) => {
+      await page.getByRole('button', { name: 'The Abyss' }).click()
+      await threeD(page)
+      await page.getByRole('button', { name: 'Underground', exact: true }).click()
+      await page.waitForTimeout(12000)
+    },
+  },
+  {
+    name: 'fly-keys',
+    url: map('grounded-2', 'theme=light'),
+    size: FULL,
+    flown: true,
+    steps: async (page) => {
+      await threeD(page, 3)
+      await page.getByRole('button', { name: '3D surface controls help' }).click()
+      await page.waitForTimeout(600)
+    },
+  },
+
+  // Over the game
+  { name: 'hud', url: hud('creatures=6&pings=1&track=place&theme=light'), size: [1600, 900], retake: 'Grounded 2 with the mini-map, a tracked place, creatures and a ping' },
+  { name: 'hud-requests', url: hud('requests=2&theme=light'), size: [1600, 900], retake: 'Grounded 2 while friends ask to teleport you' },
+
+  // Controller and television: 1920 by 1080, which the app shows as 1280 by 720.
+  {
+    name: 'tv',
+    url: map('grounded-2', 'screen=tv&theme=dark&clock=22:30'),
+    size: [1280, 720],
+    scale: 1.5,
+    linux: true,
+    dark: true,
+    steps: (page) => controller(page, DPAD_RIGHT),
+  },
+
+  // Each game's page
+  ...['sons-of-the-forest', 'grounded-2', 'sunkenland', 'enshrouded', 'subnautica-2'].map((game): Shot => ({ name: `${game}/map`, url: map(game), size: FULL })),
+]
+
+// Running them ---------------------------------------------------------------------------
+
+async function settle(page: Page) {
+  // Some maps keep loading for a long while in software.
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {})
+  // Tiles fade in and pictures load, and the notes that friends use the app too go away.
+  await page.waitForTimeout(2500)
+  // A string, as this file is checked without the browser's types.
+  await page.waitForFunction("!document.body.innerText.includes('using Game Maps with you')", undefined, { timeout: 10_000 }).catch(() => {})
+}
+
+async function take(page: Page, shot: Shot) {
+  if (shot.flown) await page.addInitScript(() => localStorage.setItem('game-maps:fly-keys-seen', '1'))
+  await page.goto(shot.url)
+  await settle(page)
+  await shot.steps?.(page)
+  // Away from the map, which shows the coordinates under the mouse.
+  if (!shot.keepMouse) await page.mouse.move(1, 1)
+  await page.waitForTimeout(300)
+  const png = shot.part ? await shot.part(page).screenshot({ animations: 'disabled' }) : await page.screenshot({ animations: 'disabled' })
+  const file = join(OUT, `${shot.name}.webp`)
+  await mkdir(dirname(file), { recursive: true })
+  await sharp(png)
+    .resize({ width: shot.width ?? 1600, withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toFile(file)
+  console.log(`${shot.name}.webp${shot.retake ? `  (retake in the game: ${shot.retake})` : ''}`)
+}
+
+/** The `games` folders of this repository's checkouts that have map data. */
+function mapData(): string[] {
+  const listed = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT, encoding: 'utf8' })
+  const [main, ...others] = [...listed.matchAll(/^worktree (.+)$/gm)].map((m) => resolve(m[1], 'games'))
+  const here = resolve(ROOT, '../../games')
+  return [here, ...others.filter((f) => f !== here), main].filter((f, i, all) => all.indexOf(f) === i && existsSync(join(f, 'grounded-2/tiles')))
+}
+
+async function main() {
+  const only = process.argv.slice(2)
+  const shots = SHOTS.filter((s) => !only.length || only.some((o) => s.name.startsWith(o)))
+  if (!shots.length) throw new Error(`No picture starts with ${only.join(' or ')}`)
+  process.env.GAME_MAPS_DATA ??= mapData().join(delimiter)
+  if (!process.env.GAME_MAPS_DATA) throw new Error('No map data in any checkout: generate it (see docs/development.md) or set GAME_MAPS_DATA')
+  console.log(`Map data: ${process.env.GAME_MAPS_DATA.split(delimiter).join(', ')}`)
+  // Playwright's own Chromium; nothing happens when it's there already.
+  execFileSync(process.execPath, [join(dirname(createRequire(import.meta.url).resolve('playwright/package.json')), 'cli.js'), 'install', 'chromium'], { stdio: 'inherit' })
+
+  const failed: string[] = []
+  const server = await createServer({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), server: { port: 5197, strictPort: false }, logLevel: 'warn' })
+  await server.listen()
+  const base = server.resolvedUrls?.local[0] ?? 'http://localhost:5197/'
+  // WebGL in software, so the maps draw the same on any machine.
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  try {
+    for (const shot of shots) {
+      const [width, height] = shot.size ?? [1600, 900]
+      const context = await browser.newContext({
+        baseURL: base,
+        viewport: { width, height },
+        deviceScaleFactor: shot.scale ?? 1,
+        colorScheme: shot.dark ? 'dark' : 'light',
+        ...(shot.linux && { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)' }),
+      })
+      const page = await context.newPage()
+      page.on('pageerror', (e) => console.warn(`  ${shot.name}: ${e.message}`))
+      await take(page, shot).catch((e: Error) => {
+        failed.push(shot.name)
+        console.error(`${shot.name}: ${e.message.split('\n')[0]}`)
+      })
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+  if (failed.length) {
+    console.error(`Not taken: ${failed.join(', ')}`)
+    process.exitCode = 1
+  }
+}
+
+await main()

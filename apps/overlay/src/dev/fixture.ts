@@ -3,6 +3,7 @@
 // stands in for friends' copies of the app. Only loaded by development builds outside Tauri.
 
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import app from '../../package.json'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
@@ -38,7 +39,7 @@ const appSettings: AppSettings = {
   hook_modes: {},
   map_hotkeys: {},
   zoom_keys: ZOOM_KEYS,
-  back_key: key('teleport_back', 0x74),
+  back_key: key('teleport_back', 0x08),
   action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78), bring_everyone: key('bring_everyone', 0x79) },
   controller_opens_map: true,
   auto_update: true,
@@ -108,9 +109,9 @@ function markers(): Pick<WorldSnapshot, 'markers' | 'companions'> {
     markers: [
       { id: 'm-kelvin', kind: 'companion', label: 'Kelvin', icon: null, position: at(-14, 32) },
       { id: 'm-virginia', kind: 'companion', label: 'Virginia', icon: null, position: at(60, -40) },
-      { id: 'm-locator', kind: 'locator', label: 'Made-up locator', icon: 'builtin:flag', position: at(30, 12) },
-      { id: 'm-camp', kind: 'locator', label: 'Made-up camp', icon: 'builtin:flag', position: at(-80, -55) },
-      { id: 'm-objective', kind: 'objective', label: 'Made-up objective', icon: null, position: at(120, 90) },
+      { id: 'm-locator', kind: 'locator', label: 'Locator', icon: 'builtin:flag', position: at(30, 12) },
+      { id: 'm-camp', kind: 'locator', label: 'Camp', icon: 'builtin:flag', position: at(-80, -55) },
+      { id: 'm-objective', kind: 'objective', label: 'Objective', icon: null, position: at(120, 90) },
     ],
     companions: [
       { id: 'm-kelvin', name: 'Kelvin', position: at(-14, 32), alive: true, injured: true, activity: null, stats: stats(22, 60) },
@@ -135,7 +136,7 @@ function world(): WorldSnapshot {
     frame: ++frame,
     local: { position, forward: view.forward, camera: view, layer: 'surface' },
     others: others.map(({ home, usesApp: _usesApp, ...person }, i) => ({ ...person, ...stroll(home, seconds, i + 1) })),
-    world: { id: 'fixture', name: 'Made-up world', kind: options.world },
+    world: { id: 'fixture', name: options.name, kind: options.world },
     ...(options.clock && { environment: environment() }),
     ...(options.palette && { palette: options.palette }),
     creatures: makeCreatures(options.game, options.creatures, here, seconds),
@@ -287,7 +288,7 @@ const commands: Record<string, (args: any) => unknown> = {
   },
   'plugin:event|unlisten': ({ eventId }: { eventId: number }) => void listeners.delete(eventId),
   'plugin:event|emit': ({ event, payload }: { event: string; payload: unknown }) => tell(event, payload),
-  'plugin:app|version': () => '0.0.0',
+  'plugin:app|version': () => app.version,
   'plugin:store|load': () => 1,
   'plugin:store|get': ({ key }: { key: string }) => [saved.get(key) ?? null, saved.has(key)],
   'plugin:store|set': ({ key, value }: { key: string; value: unknown }) => void saved.set(key, value),
@@ -309,7 +310,7 @@ const commands: Record<string, (args: any) => unknown> = {
   connect_game: () => change({ link: 'connected' }),
   disconnect_game: () => change({ link: 'ready' }),
   list_games: () => games,
-  list_monitors: () => [{ name: 'Made-up monitor', width: screen.width, height: screen.height, primary: true }],
+  list_monitors: () => [{ name: 'Monitor 1', width: screen.width, height: screen.height, primary: true }],
   system_locale: () => navigator.language,
   screen_kind: () => options.screen,
   load_fog: () => new ArrayBuffer(0),

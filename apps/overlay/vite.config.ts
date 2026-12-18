@@ -1,6 +1,6 @@
 /// <reference types="vitest/config" />
 import { createReadStream, statSync } from 'node:fs'
-import { extname, join, resolve, sep } from 'node:path'
+import { delimiter, extname, join, resolve, sep } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -9,10 +9,11 @@ const TYPES: Record<string, string> = { '.json': 'application/json', '.png': 'im
 
 /**
  * Map data for the app in a browser (see `src/dev/fixture.ts`), as its `gamemaps://` protocol
- * serves it: from the repository, and what isn't there from `GAME_MAPS_DATA` (a `games` folder).
+ * serves it: from the repository, and what isn't there from `GAME_MAPS_DATA` (`games` folders,
+ * separated as in PATH, the first that has a file wins).
  */
 function mapData(): Plugin {
-  const folders = [resolve(import.meta.dirname, '../../games'), process.env.GAME_MAPS_DATA].filter((f) => f !== undefined)
+  const folders = [resolve(import.meta.dirname, '../../games'), ...(process.env.GAME_MAPS_DATA?.split(delimiter).filter(Boolean) ?? [])]
   const find = (path: string) =>
     folders.map((folder) => join(folder, path)).find((file, i) => file.startsWith(resolve(folders[i]) + sep) && statSync(file, { throwIfNoEntry: false })?.isFile())
   return {

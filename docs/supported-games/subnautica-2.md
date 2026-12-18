@@ -6,9 +6,9 @@
 blueprint fragment, black box, wreck and resource deposit on it, and you, your signals and
 the creatures around you live.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md)
 
-<img src="../images/subnautica-2/map.png" alt="The Subnautica 2 seabed in Game Maps, with pins, biome names and the player" width="900">
+<img src="../images/subnautica-2/map.webp" alt="The Subnautica 2 seabed in Game Maps, with pins, biome names and the player" width="900">
 
 <sub>The seabed, drawn from the game's own terrain, with its pins and biomes.</sub>
 
@@ -69,8 +69,8 @@ share pings, pins and what to track. Pings also show in Subnautica 2 itself, so 
 without Game Maps see them too.
 
 If you host, or the host runs Game Maps too, you can also move players who don't use Game
-Maps: **Bring to me**, next to their name, or **Teleport … here** when you right-click the
-map. They aren't asked, so tell them first. This hasn't been tried with a second player
+Maps: **Bring**, next to their face at the bottom of the map, or their face on a pin's
+card. They aren't asked, so tell them first. This hasn't been tried with a second player
 yet.
 
 ## Before you start

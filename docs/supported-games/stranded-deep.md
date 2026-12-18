@@ -5,7 +5,7 @@
 **Every island of your world on one map, drawn from the running game, with the boss arenas
 and the carrier marked. Wrecks, crates and plants are remembered as you find them.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
 <img src="../images/stranded-deep/map.png" alt="A Stranded Deep world in Game Maps, with its islands and Lusca the Great marked" width="900">
 
@@ -104,12 +104,12 @@ you back.
 
 Everyone in your online session running Game Maps finds each other automatically, with no
 account or server. The host's island pins go to players who join. See
-[Playing together](../../README.md#playing-together).
+[Playing together](../playing-together.md).
 
 ## Getting started
 
 1. Set the game's display mode to borderless (**Fullscreen Window**).
-2. [Install Game Maps](../../README.md#install) and start the game.
+2. [Install Game Maps](../install.md) and start the game.
 3. Load or start a game, and press **M**. The first load of a world takes a moment while the
    map is drawn.
 

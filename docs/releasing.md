@@ -162,9 +162,9 @@ python -I tools/release.py 1.0.0 "What changed"   # an exact version
 You can also go to **Actions → Release → Run workflow** on GitHub. The notes appear in
 the release and in the app's update prompt.
 
-The [Release workflow](../.github/workflows/release.yml) then:
+The [Release workflow](https://github.com/HYPExMon5ter/game-maps/blob/master/.github/workflows/release.yml) then:
 
-1. runs the [CI checks](../.github/workflows/ci.yml) and, at the same time, sets the
+1. runs the [CI checks](https://github.com/HYPExMon5ter/game-maps/blob/master/.github/workflows/ci.yml) and, at the same time, sets the
    version (`tools/version.py`) and builds and signs the Windows installer into a draft
    release with `latest.json`, which the app's updater reads,
 2. adds the Linux AppImage to the same draft and to its `latest.json` (see
@@ -193,7 +193,7 @@ without a password. A `.deb` or `.rpm` can't: each update would ask for one.
   at once would lose an entry.
 
 Linux is a beta and doesn't hold up Windows. If its
-[checks](../.github/workflows/ci-linux.yml) or its build fail, or it takes more than an hour,
+[checks](https://github.com/HYPExMon5ter/game-maps/blob/master/.github/workflows/ci-linux.yml) or its build fail, or it takes more than an hour,
 the release is published without it: whatever it left in the draft is taken out, and
 `latest.json` goes back to what the Windows build wrote. The run shows as failed and has a
 warning, so look at it after every release. Players on Linux keep the version they have, and
@@ -202,6 +202,29 @@ patch version.
 
 Updating replaces the file the player downloaded and keeps its name, so the version in the
 name can be older than the app.
+
+## The documentation site
+
+The guide at [hypexmon5ter.github.io/game-maps](https://hypexmon5ter.github.io/game-maps/) is
+built from `docs/` with [VitePress](https://vitepress.dev) and published by the
+[Docs workflow](https://github.com/HYPExMon5ter/game-maps/blob/master/.github/workflows/docs.yml)
+whenever a change to `docs/` reaches `master`, or by hand from **Actions → Docs → Run
+workflow**. The Markdown stays readable on GitHub: links go to `.md` files and pictures sit in
+`docs/images/`, which the site also serves at a fixed address (`/game-maps/images/…`) for
+release notes. Drafts of the release notes are kept in `docs/releases/`, which the site leaves
+out.
+
+To see it while writing:
+
+```sh
+cd docs
+bun install
+bun run dev       # http://localhost:5173/game-maps/
+bun run build     # what the workflow builds, into docs/.vitepress/dist
+```
+
+**Once, before the first publish:** in the repository's **Settings → Pages**, set **Source**
+under **Build and deployment** to **GitHub Actions**. Until then the workflow's deploy step fails.
 
 ## Signing key
 

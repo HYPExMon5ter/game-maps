@@ -28,3 +28,6 @@ tools/mapgen/*/obj/
 
 # Build output of the Rust map tools.
 tools/mapgen/*/target/
+
+# The documentation site's build cache.
+docs/.vitepress/cache/

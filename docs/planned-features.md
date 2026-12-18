@@ -53,7 +53,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Linux, Steam Deck and Steam Machine | Built (beta) | An AppImage for games that run through Proton, also in Steam's Game mode. Tested with a stand-in for a game, not on a real Steam Deck or with the games yet: see [the guide](linux.md). The Linux versions of Valheim and Stranded Deep aren't supported. |
 | Pinned games | Built | Keep the games you play most at the top of the Game Maps window, in your own order. |
 | Pin pictures | Built | Use a game photo, an overhead location view or matching inventory art when available. Players can disable previews and adjust pin emphasis. |
-| Usage analytics | Built | Anonymous `app_started`, `game_connected`, `game_session_ended`, `hook_failed` and `app_problem` events to PostHog's free tier, sent from the backend (`src-tauri/src/analytics.rs`) with a random install ID. The launcher asks once, and nothing is sent until the player chooses Share; the README lists everything and Settings → General changes the answer. Downloads come from GitHub's release counts. |
+| Usage analytics | Built | Anonymous `app_started`, `game_connected`, `game_session_ended`, `hook_failed` and `app_problem` events to PostHog's free tier, sent from the backend (`src-tauri/src/analytics.rs`) with a random install ID. The launcher asks once, and nothing is sent until the player chooses Share; the [Privacy](privacy.md) page lists everything and Settings → App changes the answer. Downloads come from GitHub's release counts. |
 
 ### While playing
 

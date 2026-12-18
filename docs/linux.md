@@ -83,7 +83,7 @@ the controller while the map is open.
 | Open the pin in the middle | **A** | **A** |
 | Track, teleport, mark found, add a pin | **X** | **X** |
 | Search | **Y** | **Y** |
-| Go to the sidebar, the top bar or another panel | **L1** and **R1** | **LB** and **RB** |
+| Go to the list, the top, the people or another panel | **L1** and **R1** | **LB** and **RB** |
 | Go to where you are | **View** | **View** |
 | Settings | **Menu** | **Menu** |
 
@@ -114,7 +114,7 @@ If the game keeps its resolution, that happens the next time you open the map.
 ### On the desktop
 
 In Desktop mode you don't need the line in the launch options. Open Game Maps, start the game
-and use the map as [on Windows](../README.md#using-the-map), with **M** or the controller.
+and use the map as [on Windows](map.md), with **M** or the controller.
 
 ## Updates, moving and removing
 
@@ -157,7 +157,7 @@ What depends on your desktop:
 - With Proton's Wayland driver turned on (`PROTON_ENABLE_WAYLAND=1`), it also works on KDE
   Plasma 6. Other desktops don't tell programs where such a game is. There's no mini-map
   there, and the map opens as a fullscreen window of its own. Turn that option off, or use
-  the [map window](../README.md#second-monitor).
+  the [map window](map.md#second-monitor).
 - In a gamescope you start yourself, Game Maps has to run inside it. Use
   `gamescope -f -- ~/.local/share/com.gamemaps.overlay/with-game %command%` as the game's
   launch option, with your own options for gamescope.

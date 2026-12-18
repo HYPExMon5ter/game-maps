@@ -5,7 +5,7 @@
 **A map of your own world, drawn from the running game, with every boss, trader and
 dungeon on it. No download needed.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
 <img src="../images/valheim/map.png" alt="A whole Valheim world in Game Maps, with biomes and pins" width="900">
 
@@ -119,15 +119,8 @@ The **mini-map** replaces the game's own while Game Maps is connected:
 
 ### Danger alert
 
-Enemies close by are marked over the game, at the screen edge and pointing their way for
-those out of view.
-
-<table>
-<tr>
-<td width="50%"><img src="../images/valheim/black-forest.jpg" alt="The Black Forest with the hostile count at the top and an arrow at the screen edge"><br><sub>Something's near: a count at the top, an arrow at the edge</sub></td>
-<td width="50%"><img src="../images/valheim/danger-alert.jpg" alt="Two skeletons marked, with 2 hostiles nearby at the top of the screen"><br><sub>Skeletons at a Burial Chambers, marked at their feet</sub></td>
-</tr>
-</table>
+Enemies close by are marked over the game with their picture, and arrows at the screen edge
+point toward those out of view. See [Over the game](../hud.md#creatures-and-danger).
 
 ## Teleport
 
@@ -165,23 +158,23 @@ pick up what you've already explored in the game, so an old character keeps its 
 <img src="../images/valheim/settings.png" alt="The Valheim settings" width="520">
 
 Search **valheim** in the settings to find these. Everything else is in the
-[main guide](../../README.md#using-the-map).
+[main guide](../map.md).
 
 ## Playing together
 
 Everyone in your world running Game Maps finds each other automatically, with no account
-or server. See [Playing together](../../README.md#playing-together).
+or server. See [Playing together](../playing-together.md).
 
-You can also move players who don't use Game Maps, whether you host or joined. **Bring to
-me**, next to their name, brings them to you, and right-clicking the map has **Teleport …
-here**. They aren't asked, so tell them first. Their game takes them there through a
+You can also move players who don't use Game Maps, whether you host or joined. **Bring**, next
+to their face at the bottom of the map, brings them to you, and their face on a pin's card
+sends them there. They aren't asked, so tell them first. Their game takes them there through a
 loading screen, like a portal. The map only knows players who share their position or are
 near you. This hasn't been tried with a second player yet.
 
 ## Getting started
 
 1. Set the game to **Fullscreen Window** (borderless).
-2. [Install Game Maps](../../README.md#install) and start the game.
+2. [Install Game Maps](../install.md) and start the game.
 3. Load a world, and press **M**. The first load of a world takes a moment while the map
    is drawn.
 

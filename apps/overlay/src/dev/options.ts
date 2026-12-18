@@ -17,6 +17,8 @@ export interface Options {
   requests: number
   /** Whose world it is: what the game lets the player do depends on it. */
   world: WorldKind
+  /** The world's name, as the game calls it. */
+  name: string
   /** The time in the game, "21:40"; null in a game that doesn't say. */
   clock: string | null
   palette: Palette | null
@@ -69,6 +71,7 @@ export function readOptions(search: string): Options {
     answers: one(q.get('answers'), ['yes', 'no', 'none', 'mixed'], 'mixed'),
     requests: Number(q.get('requests') ?? 0),
     world: one(q.get('world'), ['hosted', 'joined', 'single_player'], 'hosted'),
+    name: q.get('name') ?? 'Made-up world',
     clock: q.get('clock') ?? '12:00',
     palette: palette(q.get('palette')),
     mode,

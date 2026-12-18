@@ -5,9 +5,9 @@
 **The whole island and everything on it, caves and bunkers included, with walking routes
 and orders for Kelvin.**
 
-[All games](../../README.md#supported-games) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/sons-of-the-forest/map.png" alt="The whole Sons of the Forest island with its pins" width="900">
+<img src="../images/sons-of-the-forest/map.webp" alt="The Sons of the Forest island with its pins, open over the game" width="900">
 
 <sub>The whole island, every location pinned.</sub>
 
@@ -31,12 +31,9 @@ Every cave, bunker, weapon, tool, outfit, key item and collectible is on the map
 with food, medicine, ammo, crafting materials, golf carts and gliders. Search any of them,
 or filter down to one thing.
 
-**Surface / Underground** in the top bar switches to the caves, and follows you
-automatically when you go in.
-
-<img src="../images/sons-of-the-forest/pin-details.png" alt="The Rebreather's details with Tracking, Teleport and Mark found" width="900">
-
-<sub>Every pin says what's there. Track it, teleport to it, or mark it found.</sub>
+**Surface** and **Underground** at the top of the map (or **L**) switch to the caves, and
+follow you by themselves when you go in. Every pin's card says what's there: track it,
+teleport to it, or mark it found.
 
 Caves and bunkers are marked found when you go in, and collectibles when you walk up to
 them.
@@ -47,7 +44,7 @@ Zoom in for finer paths, shorelines and surface contours. In a cave or bunker,
 choose a pin to see its picture when the game has one. Tracked and selected
 pins stand out, and a height cut hides pins above it along with the geometry.
 
-The **2D / 3D** switch in the top bar turns the map 3D. The first time, Game Maps asks
+**3D** on the right edge of the map (or **3**) turns the map 3D. The first time, Game Maps asks
 before downloading the 3D map (about 92 MB, on top of the regular map), shows its
 progress, and opens it as soon as it's there; it stays up to date from then on. Without
 it, nothing extra is downloaded. On the surface the island tilts so you
@@ -62,8 +59,7 @@ walking route are shown at their real heights.
 
 <img src="../images/sons-of-the-forest/cave-3d.png" alt="Cave D in 3D, with a route that climbs two ropes to the tunnel above" width="900">
 
-- **Drag** to turn around the middle of the view, **right-drag** (or Shift-drag) to
-  move, **scroll** to zoom, **double-click** to look at a spot. **Top** looks straight
+- Move, look around and fly as in every [3D view](../3d.md). **Top** looks straight
   down, north up; **Angled** tilts the view to show the levels.
 - **Cut away: Above me** hides what's above your level while you're underground, so the
   level you're on is never covered. **Height** lets you pick the cut, to look at one level
@@ -103,14 +99,10 @@ Click Kelvin on the map or under **Players** to see his health, energy and mood,
 him orders: follow you, take a break, fetch things, clear an area or build. If he's hurt,
 **Help him up** walks you over to him. You get a notice when he's hurt or going hungry.
 
-<img src="../images/sons-of-the-forest/kelvin.png" alt="Kelvin's panel with his stats and orders" width="700">
-
 ## Your bag
 
 When you die, a pin marks the spot. It moves to your bag once the game drops it, so
 tracking it leads you to your gear, and it goes away when you pick the bag up.
-
-<img src="../images/sons-of-the-forest/bag.png" alt="The right-click menu on the Your bag pin" width="700">
 
 ## Live markers
 
@@ -122,8 +114,6 @@ with their pictures, as do Kelvin and Virginia, and the danger alert points towa
 
 Clouds cover the map and clear where you've been, so nothing gets spoiled.
 
-<img src="../images/sons-of-the-forest/fog-of-war.png" alt="Clouds over the island, cleared where the player has been" width="900">
-
 ## Each save has its own map
 
 Game Maps sees which save you're in, hosted or joined, and keeps found items, pins and
@@ -134,12 +124,12 @@ Sons of the Forest has no map marks a player can place, so your pins stay in Gam
 ## Playing together
 
 Everyone in your game running Game Maps finds each other automatically, with no account or
-server. See [Playing together](../../README.md#playing-together).
+server. See [Playing together](../playing-together.md).
 
 ## Getting started
 
 1. Set the game's display mode to **Fullscreen Window**.
-2. [Install Game Maps](../../README.md#install). The map downloads the first time you need
+2. [Install Game Maps](../install.md). The map downloads the first time you need
    it.
 3. Start the game, and press **M** in the world.
 
