@@ -13,7 +13,7 @@ import { pinName } from '../i18n/pins'
 import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../lib/markers'
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
-import { mapBounds, mapCenter, toLngLat, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
+import { mapBounds, mapCenter, nearestArea, toLngLat, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
@@ -208,7 +208,9 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
         const s = useStore.getState()
         if (s.followPlayer) s.setFollowPlayer(false)
         if (s.followId) s.setFollow(null)
-        fitIsland(m, gameMap, fitPaddingRef.current, area)
+        // On a map of several areas, the whole of the one in view.
+        const areas = gameMap.areas
+        fitIsland(m, gameMap, fitPaddingRef.current, area ?? (areas?.length ? areas[nearestArea(gameMap.projection, areas, m.getCenter())] : undefined))
       }
       m.on('click', (e) => {
         if (isTouch()) {

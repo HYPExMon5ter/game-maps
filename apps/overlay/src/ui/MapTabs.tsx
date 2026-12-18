@@ -11,7 +11,7 @@ import { hasClock } from '../lib/environment'
 import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { leftTab, rightTab, topTab } from '../lib/mapEdges'
-import { toLngLat, toWorld, type Projection, type WorldBounds } from '../lib/projection'
+import { nearestArea, toLngLat, type Projection, type WorldBounds } from '../lib/projection'
 import type { WorldSnapshot } from '../lib/protocol'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { steppedZoom } from '../lib/zoom'
@@ -116,16 +116,9 @@ function useShownArea(): number {
   useEffect(() => {
     const areas = gameMap?.areas
     if (!gameMap || !areas?.length) return
-    const { projection } = gameMap
-    // They lie beside each other: the one with the nearest middle is the one that's shown.
-    const centers = areas.map((a) => ({ east: (a.minEast + a.maxEast) / 2, north: (a.minNorth + a.maxNorth) / 2 }))
     let map = mapHandle.current
     const look = () => {
-      if (!map) return
-      const { lng, lat } = map.getCenter()
-      const at = toWorld(projection, { lng, lat })
-      const far = centers.map((c) => Math.hypot(c.east - at[projection.east], c.north - at[projection.north]))
-      setShown(far.indexOf(Math.min(...far)))
+      if (map) setShown(nearestArea(gameMap.projection, areas, map.getCenter()))
     }
     const bind = (next: typeof map) => {
       map?.off('moveend', look)
