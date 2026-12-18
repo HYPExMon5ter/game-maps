@@ -143,16 +143,23 @@ const vertexShader = /* glsl */ `
   }
 `
 
-/** Cave meshes: also their smooth normals, octahedral-encoded in the game's axes. */
+/** Cave meshes: also their smooth normals, octahedral-encoded in the game's axes, and their
+ * own colors when they have them (`USE_COLOR`). */
 const meshVertexShader = /* glsl */ `
   attribute vec2 octNormal;
   uniform mat3 uAxes;
   varying vec3 vWorld;
   varying vec3 vNormal;
+  #ifdef USE_COLOR
+  varying vec3 vOwn;
+  #endif
   void main() {
     vec3 n = vec3(octNormal, 1.0 - abs(octNormal.x) - abs(octNormal.y));
     if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
     vNormal = uAxes * normalize(n);
+    #ifdef USE_COLOR
+    vOwn = color;
+    #endif
     vec4 w = modelMatrix * vec4(position, 1.0);
     vWorld = w.xyz;
     gl_Position = projectionMatrix * viewMatrix * w;
@@ -170,6 +177,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uWall;
   varying vec3 vWorld;
   varying vec3 vNormal;
+  #ifdef USE_COLOR
+  varying vec3 vOwn;
+  #endif
   void main() {
     if (vWorld.y > uClip) discard;
     // The face's own normal, turned to face the camera (only front faces are drawn,
@@ -181,12 +191,17 @@ const fragmentShader = /* glsl */ `
     vec3 smoothed = normalize(vNormal);
     if (dot(smoothed, face) < 0.0) smoothed = -smoothed;
     vec3 n = normalize(mix(face, smoothed, smoothstep(0.62, 0.92, dot(smoothed, face))));
+    float floorness = smoothstep(0.45, 0.8, n.y);
+    #ifdef USE_COLOR
+    // The surfaces' own colors (sRGB), walls a shade darker.
+    vec3 base = pow(vOwn, vec3(2.2)) * mix(0.75, 1.0, floorness);
+    #else
     // Height colors everything, walls included, so levels read from any angle.
     float t = clamp((vWorld.y - uLow) / max(uHigh - uLow, 1.0), 0.0, 1.0);
     vec3 heightColor = t > 0.5 ? mix(uFloorMid, uFloorHigh, t * 2.0 - 1.0) : mix(uFloorLow, uFloorMid, t * 2.0);
-    float floorness = smoothstep(0.45, 0.8, n.y);
     // Walls a shade darker than the floors they rise from.
     vec3 base = mix(mix(uWall, heightColor, 0.42), heightColor, floorness);
+    #endif
     // Contour lines on the floors, every few meters, as on the 2D map.
     float d = abs(fract(vWorld.y / CONTOUR + 0.5) - 0.5) * CONTOUR;
     float w = max(fwidth(vWorld.y), 0.02);
@@ -405,6 +420,7 @@ export class Cave3D implements FlyCamera {
     geometry.setAttribute('position', new BufferAttribute(data.positions, 3, true))
     geometry.setAttribute('octNormal', new BufferAttribute(data.normals, 2, true))
     geometry.setIndex(new BufferAttribute(data.indices, 1))
+    if (data.colors) geometry.setAttribute('color', new BufferAttribute(data.colors, 3, true))
     // Quantized positions span the unit cube; the object matrix places them.
     const span = data.max.map((v, i) => Math.max(v - data.min[i], 1e-6))
     const place = new Matrix4().makeTranslation(data.min[0], data.min[1], data.min[2]).multiply(new Matrix4().makeScale(span[0], span[1], span[2]))
@@ -415,6 +431,7 @@ export class Cave3D implements FlyCamera {
     const material = new ShaderMaterial({
       vertexShader: meshVertexShader,
       fragmentShader,
+      vertexColors: data.colors !== undefined,
       uniforms: {
         uAxes: { value: new Matrix3().setFromMatrix4(this.#axes) },
         uClip: { value: this.#clip },

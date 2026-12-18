@@ -258,36 +258,56 @@ Cave GA reported the player indoors and marked the cave found.
 - Leaves are drawn greener than their pictures (`LEAF_TINT`): the game lights them through
   as well as from above. Its ready-made pictures of far trees (`...CustomBillboard`) have the
   same plain colours as the leaves, to compare with.
-- The cave and bunker models are drawn from the routing grids (`tools/mapgen/cave_model.py`,
-  run by `sotf_caves.py`), not from the rock: the floors you can stand on as one smooth
-  surface, a 1.4 m wall where the cave ends, the face of each step between floors, and no
-  roof. Seen from above they read as open-topped tunnels, and routes always lie on them.
-  The first models were the collision itself, simplified; they read as lumpy rock, and
-  the simplification lost narrow passages (replaced 2026-11-10).
-- What's drawn: every piece of floor joined to at least 30 m² of others by walking (a
-  step of up to 1.2 m), swimming, a rope or a zipline. Smaller pieces are the tops of
-  rocks and props. In a cell, a floor less than 3 m above another is a rock top, left
-  out; gaps of up to 8 cells are filled. Outlines and bumps are smoothed by averaging
-  with neighbors. Swum cells are drawn as water (`3d/<id>-water.bin`, at the surface, or
-  at the top of the water volume over a dive), with no wall along a shore.
-- Walls face into the cave only. The viewer draws front faces only, so the walls between
-  the camera and a passage aren't drawn and never hide it.
-- Sizes: about 22 MB for all 14 (Cave D 7.3 MB, 359k triangles). With the terrain tiles
-  and the surface models they're the map's 3D pack, about 92 MB zipped (more than half of it
-  pictures of the ground), which the app downloads only when the player first picks 3D
-  (`tools/mappack/publish.py`, `EXTRAS` in `mappacks.rs`).
-  They're not simplified: quadric simplification moved the outlines away from the walls.
-- Some caves are still several pieces routes can't join (see "Filling the cave scans
-  from collision"). The model shows them all.
-- The snow caves (`IceCaves`, level 19) have no model. Their own scene holds only a few
-  details (about 10 m across); the chambers are part of the island's merged rock
-  collision (`MergedWorldCollision*` in level 7), whose faces point out of the rock, so
-  a model cut from it shows only the outside of boulders (tried 2026-11-10).
-- There's one model per area the game loads (`CurrentAreaMask` bit), which holds all of
-  a cave you can reach from inside it: the Luxury bunker's area includes Cave E. Each is
-  named after the cave or bunker whose collision bounds hold most of its floors
-  (`build/groups.json`), and its id is that cave's (`cave-a`, `bunker-food`, …), not the
-  area id.
+- The cave, bunker, snow cave and cellar models are the game's own (`sotf_underground.py`,
+  replaced the floors drawn from the routing grids 2026-12-17). A cave's rock isn't in its
+  scene: it's modular pieces (`CaveFloor*`, `CaveWall*`, `CaveCeiling*`, `CaveFlowStone*`,
+  `IceCave*`) the game places from the island-wide `WorldObjectGroupCache`, the list
+  `sotf_scene.py` reads for plants and rocks. The `Cave*PlacedAssets` objects in the cave
+  scenes are editor leftovers (`AutoConvertSceneToHoudiniData`: a path to a Houdini json and
+  zeroed records). Bunkers are their scenes' rooms and furniture; the cellars are the
+  `Cellar*` roots in the buildings scene (level 11), the snow caves the `IceCave*` roots of
+  level 19 (their letters aren't the pins': `IceCaveA` is Snow Cave A, `C` is B, `B` is C).
+- Some of the pieces' meshes and materials are in files only the scenes or the cache refer
+  to (`sharedassets1.assets` for `CaveFloorA`, each bunker's own `sharedassets`): those are
+  loaded too, or the floors are missing. Many bunker walls and floors are Unity's own
+  cubes, in `Resources/unity default resources`: without it Bunker A was a corridor with
+  its furniture floating beside it.
+- The small bunkers' corridors are in their `Bunker<X>External` roots, so every root of a
+  bunker's scene is read; what's outside is cut away as unseen.
+- Left out: what hangs from ceilings, what's see-through or cut out, anything under 1.5 m,
+  the `CaveCozy` hulls, rough black shells around the bunkers and snow caves that hide
+  the empty space behind the walls, and the black boxes (`PureBlackUnlit`,
+  `LightBlockers/Blocker*`) that keep daylight out of the bunkers. Seen from above they'd
+  cover what's inside.
+- Placed pieces over 40 m are left out too: they're the island's mountain and coastal
+  cliffs (`MountainCliff*`, `CoastalCliff*`, up to 360 m), half buried with their middle
+  under the ground, that Caves D and F run through. Seen through the gaps between the cave's
+  pieces, they lay over Cave D as pale sheets 200 m across. The longest cave piece is 28 m.
+- The rock is buried, and its outsides would cover the caves from above. Only what a player
+  can see is kept: eyes 1.6 m over the floors under the caves' pins and the routing grids'
+  floors look all around (six 256-pixel views of the full-detail rock), then from every
+  other spot over a floor they see, on and on. Walking from floor to floor instead leaked
+  through thin walls into the pockets between rooms and hull.
+- Triangles face the side Unity's normal is on, (b - a) x (c - a): with Unity's axes as they
+  are, that's OpenGL's counterclockwise. Turning z around for OpenGL's handedness also
+  turns every triangle inside out; it looked right only with culling off.
+- Each area is simplified as a whole by 0.5 m with the surface colours as attributes
+  (meshoptimizer, `apps/overlay/scripts/simplify-mesh.ts`), then cut to what's seen.
+  Cutting first left edges the simplifier had to keep (Cave A: 478k triangles).
+- Each vertex has the colour of its material's picture there (sampled from a 16x16 copy).
+  Meshes carry the colours after their indices (see `mesh3d.py`); apps up to 0.13.0 don't
+  read them and tint by height as before.
+- The water is still drawn from the routing grids (`3d/<id>-water.bin`, `cave_water.py`,
+  written by `sotf_caves.py`): where routes swim, at the surface. The game's own lake
+  surfaces reach far into the rock.
+- Sizes (2026-12-17): 31 areas, 1.10M triangles, 20.3 MB with colours (11.4 MB zipped),
+  where the 14 grid models were 1.08M triangles, 21.8 MB (13.0 MB zipped). Cave D is the
+  largest, 412k triangles and 7.9 MB; the snow caves and cellars are 7 to 52 KB each.
+  Drawing costs the same: 0.3 to 1.0 ms CPU a frame before and after, the GPU 0.06 to
+  0.14 ms where it was 0.06 to 0.24 (1600x1000). A full run takes about 40 minutes.
+- The models stay one per cave or bunker as before (`cave-a`, `bunker-food`, …), with the
+  bounds from `build/groups.json`; the Luxury bunker's includes Cave E. The snow caves and
+  cellars are new ones, bounded by their scenes' renderers.
 - Terrain elevation tiles are the island heightmap at 4 m per pixel (zoom 3 to 5), about
   0.8 MB. MapLibre scales heights by the latitude in the middle of the view, and the map's
   tile spans about 0° to 41°, so the app recomputes the true-scale exaggeration whenever

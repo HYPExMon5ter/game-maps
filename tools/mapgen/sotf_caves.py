@@ -9,9 +9,9 @@ contour lines every few meters, dark walls around them, transparent everywhere e
 It also writes each cave's walkable floors as a navigation grid (`nav/caves.json` plus
 `nav/cave-<area>.bin`, `nav/cave-<area>-water.bin` marking the water and
 `nav/cave-<area>-dive.bin` the water under rock), which the app routes on inside caves:
-the game's own pathfinding doesn't cover them. And from the same grids, the caves' 3D
-models (`3d/<id>.bin` and `3d/<id>-water.bin`, listed in `3d/index.json`; see
-`cave_model.py`), so the 3D view shows exactly where routes go.
+the game's own pathfinding doesn't cover them. And from the same grids, the water in each
+cave for the 3D view (`3d/<id>-water.bin`, see `cave_water.py`), where routes swim; run
+`sotf_underground.py` after it for the caves' models, which lists the water with them.
 
 Cells the scan found nothing in are filled from the floor scan `sotf_3d.py` makes of each
 cave's collision (`build/floors-*.npz`; the game caps a scan's size and can miss parts
@@ -43,7 +43,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sotf import MAP_TILE_X, MAP_TILE_Y, MAP_TILE_ZOOM, TERRAIN_ORIGIN  # noqa: E402
 from tiles import write_tiles  # noqa: E402
-import cave_model  # noqa: E402
+import cave_water  # noqa: E402
 import mesh3d  # noqa: E402
 
 # World square covered by the map (must match `projection` in game.json).
@@ -556,54 +556,28 @@ def group_of(cave: dict, groups: dict) -> str | None:
     return best
 
 
-def listed_meshes(out_dir: str) -> set[str]:
-    """The cave and water files `3d/index.json` lists (names in `3d/`)."""
-    path = os.path.join(out_dir, "3d", "index.json")
-    if not os.path.exists(path):
-        return set()
-    with open(path) as f:
-        meshes = json.load(f).get("maps", {}).get("surface", {}).get("meshes", [])
-    return {os.path.basename(m[key]) for m in meshes for key in ("file", "water") if key in m}
-
-
-def write_models(caves: list[dict], out_dir: str, groups: dict) -> None:
-    """Each cave's 3D model and water (see `cave_model.py`), and their list in
-    `3d/index.json`. A model is named after the cave or bunker it's in; there's one per
-    area the game loads, which holds all of a cave a player can get to from inside it."""
+def write_water(caves: list[dict], out_dir: str, groups: dict) -> None:
+    """The water in each cave or bunker for the 3D view (`3d/<id>-water.bin`, see
+    `cave_water.py`), for `sotf_underground.py` to list with its model."""
     mesh_dir = os.path.join(out_dir, "3d")
     os.makedirs(mesh_dir, exist_ok=True)
-    entries, written = [], set()
+    written = set()
     for cave in caves:
         scan = cave["scan"]
         gid = group_of(cave, groups)
-        mid = gid or f"area-{scan['area']}"
-        name = groups[gid]["name"] if gid else f"Underground area {scan['area']}"
-        floors, swim, dive = cave["floors"], cave["swim"], cave["dive"]
-        ox, oz, cell = scan["origin_x"], scan["origin_z"], scan["cell"]
-        node_links = [(link["from"], link["to"]) for link in cave["links"]]
-        keep = cave_model.pieces(floors, swim | dive, node_links)
-        positions, faces = cave_model.build(floors, keep, swim, cave["water_level"], ox, oz, cell)
-        if not len(faces):
+        if gid is None:
             continue
-        file = f"{mid}.bin"
-        entry = {"id": mid, "name": name, "file": f"3d/{file}", **mesh3d.write_mesh(os.path.join(mesh_dir, file), positions, faces)}
-        written.add(file)
+        floors, swim, dive = cave["floors"], cave["swim"], cave["dive"]
+        node_links = [(link["from"], link["to"]) for link in cave["links"]]
+        keep = cave_water.pieces(floors, swim | dive, node_links)
         wet = ((swim | dive) & keep).any(axis=0)
-        wp, wf = cave_model.water(cave["water_level"], wet, ox, oz, cell)
-        if len(wf):
-            water_file = f"{mid}-water.bin"
-            mesh3d.write_mesh(os.path.join(mesh_dir, water_file), wp, wf)
-            entry["water"] = f"3d/{water_file}"
-            written.add(water_file)
-        entries.append(entry)
-        print(f"  {name}: {entry['triangles']} triangles, {os.path.getsize(os.path.join(mesh_dir, file)) // 1024} KB")
-    # Only the caves' own files: the folder holds the surface's models too.
-    for stale in listed_meshes(out_dir) - written:
-        if os.path.exists(path := os.path.join(mesh_dir, stale)):
-            os.remove(path)
-    order = list(groups)
-    entries.sort(key=lambda e: (order.index(e["id"]) if e["id"] in order else len(order), e["id"]))
-    mesh3d.update_index(out_dir, "surface", meshes=entries)
+        positions, faces = cave_water.water(cave["water_level"], wet, scan["origin_x"], scan["origin_z"], scan["cell"])
+        if len(faces):
+            mesh3d.write_mesh(os.path.join(mesh_dir, file := f"{gid}-water.bin"), positions, faces)
+            written.add(file)
+    for stale in {os.path.basename(p) for p in glob.glob(os.path.join(mesh_dir, "*-water.bin"))} - written:
+        os.remove(os.path.join(mesh_dir, stale))
+    print(f"  water in {len(written)} caves and bunkers")
 
 
 def main() -> int:
@@ -643,7 +617,7 @@ def main() -> int:
     groups = load_groups(args.out)
     if not groups:
         print("no cave names (build/groups.json): run sotf_3d.py first", file=sys.stderr)
-    write_models(caves, args.out, groups)
+    write_water(caves, args.out, groups)
     img.resize((1024, 1024), Image.BILINEAR).save(os.path.join(args.out, "preview-caves.png"))
     min_zoom, max_zoom = write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, "caves")
     print(f"rendered {len(scans)} caves ({int((~np.isnan(world)).sum())} m2 of floor), tiles z{min_zoom}..{max_zoom}")
