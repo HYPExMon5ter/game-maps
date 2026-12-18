@@ -7,7 +7,7 @@ import app from '../../package.json'
 import { controllerUsed } from '../lib/controller'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
-import type { CameraView, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
+import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
 import { SYNC_VERSION } from '../lib/sync/messages'
 import { attachRoom, handlers } from '../lib/sync/sync'
@@ -404,6 +404,23 @@ async function change(to: Partial<Options>) {
 let ticking = 0
 let friends = false
 
+/** How often Grounded 2 sends its whole list of creatures: once they've moved about a meter. */
+const CREATURE_LIST_MS = 3000
+let creaturesSent = 0
+
+/**
+ * The creatures as Grounded 2 sends them: the whole list now and then, and in between only
+ * where they moved to. The other games send the list with every update.
+ */
+function creatureUpdate(creatures: Creature[] | undefined): Pick<SnapshotUpdate, 'creatures' | 'moves'> {
+  const now = performance.now()
+  if (options.game !== 'grounded-2' || now - creaturesSent >= CREATURE_LIST_MS) {
+    creaturesSent = now
+    return { creatures }
+  }
+  return { moves: creatures?.map(({ id, position }) => ({ id, position })) }
+}
+
 /** The world, as often as `hz` says; friends connect once the map shows it. */
 function send() {
   clearInterval(ticking)
@@ -414,8 +431,8 @@ function send() {
       connectFriends()
       track()
     }
-    const { world: _world, ...update } = world()
-    tell('world-update', update)
+    const { world: _world, creatures, ...update } = world()
+    tell('world-update', { ...update, ...creatureUpdate(creatures) })
   }, 1000 / options.hz)
 }
 
