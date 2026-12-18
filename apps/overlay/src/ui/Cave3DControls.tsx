@@ -67,7 +67,11 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const cutAway = CUT_AWAY.find((o) => o.id === clip.mode)!
 
   return (
-    <div className="relative flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-small">
+    // A pixel more than the row needs: with the interface scaled by a fraction (1440p fits it
+    // 1.155 times) the row came out a fraction of a pixel short of itself, and its last button
+    // wrapped alone. Narrower than that, it still wraps where it must. WebKit (Linux) doesn't
+    // know calc-size() and lays it out as before.
+    <div className="relative flex w-[calc-size(max-content,size_+_1px)] max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-small">
       <FlyHint />
       {/* Elsewhere the map's own layers are what's switched (see the view tab). */}
       {data.underground && (

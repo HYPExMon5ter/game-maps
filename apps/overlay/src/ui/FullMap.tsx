@@ -291,7 +291,7 @@ function BottomBar({ room, children }: { room: number; children: ReactNode }) {
   const list = useMapUi((s) => s.list === 'tray')
   const tab = Children.toArray(children).length > 0
   return (
-    <div className={`grid max-w-[calc(100%-90px)] grid-cols-[minmax(0,auto)] justify-items-center ${list ? 'w-[min(calc(100%-144px),840px)]' : ''}`}>
+    <div className={`grid grid-cols-[minmax(0,auto)] justify-items-center ${list ? 'max-w-[calc(100%-144px)] min-w-[min(calc(100%-144px),840px)]' : 'max-w-[calc(100%-90px)]'}`}>
       {tab && (
         <div ref={bottomTab} data-area="tools" data-side="bottom" className="map-tab pointer-events-auto relative! z-20 mx-8 max-w-[calc(100%-64px)] px-2 pt-1.5 pb-1">
           {children}

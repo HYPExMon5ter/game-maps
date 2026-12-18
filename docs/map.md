@@ -10,8 +10,10 @@ The game's own map works as usual when Game Maps isn't running.
 - **At the top**, your world (click it for your other worlds), the parts of the map such as
   Brookhollow Park and the Abyss, and the time in the game. On the right, the mini-map,
   the settings and closing the map.
-- **At the bottom**, you and the people in your world. See [Playing together](playing-together.md).
-- **On the right edge**, going to where you are, 3D, zoom and the whole map.
+- **At the bottom**, in the middle, you and the people in your world. See [Playing together](playing-together.md).
+  In 3D its controls sit on a tab above them.
+- **On the right edge**, under the corner, going to where you are, 3D, zoom and the whole map.
+- **At the top left**, the scale, and where the mouse points.
 
 ## Finding things
 

@@ -17,7 +17,7 @@ Park and the Abyss.**
 
 | | |
 |---|---|
-| **Map** | Both regions in their in-game orientation, with an optional 3D view of the park (about 55 MB) |
+| **Map** | Both regions in their in-game orientation, with an optional 3D view of the park and its underground (about 75 MB) |
 | **Pins** | 10,809 locations, including 185 bismuth deposits and 103 pinecone nodes |
 | **Pictures** | 149 landmark photos covering 159 places, plus item and resource images |
 | **Live markers** | Your party, buggy, nearby bugs, trail flags, waypoints, objectives and collectibles |
@@ -57,10 +57,17 @@ pin on the overlay. To keep pings and use only the overlay for resources, turn o
 
 ## 3D view
 
-Pick **3D** at the top of the map to see the park built from the game's own models: the
-picnic table, the ice cream cart, lamp posts, roots and the rest, at their real size.
+Pick **3D** on the right edge of the map to see the park built from the game's own models: the
+picnic table, the ice cream cart, lamp posts, roots and the rest, at their real size. Ponds
+and puddles are drawn at their real height, and you can see through them.
 
 <img src="../images/grounded-2/surface-3d.webp" alt="The park in 3D, with the ice cream cart on its side" width="900">
+
+Walk into an anthill, burrow, lab or the Abyss and the 3D view goes underground with you,
+built from the game's own rooms and tunnels. **Underground** on the 3D tab switches by hand,
+and its list picks the place. See [3D and flying](../3d.md#underground).
+
+<img src="../images/grounded-2/underground-3d.webp" alt="The Hatchery anthill underground in 3D, over the game" width="900">
 
 ## While you play
 
@@ -112,7 +119,7 @@ landed before trying again.
 **Check your gear before entering the Abyss.** Depth pressure can kill an
 unprepared character in seconds. When entering from outside, the map asks
 before sending the move. Cancel or press **Esc** to stay put. The 3D view
-shows the surface, not tunnels or safe landings.
+shows the tunnels underground, but not which landings are safe.
 
 ## Before you start
 

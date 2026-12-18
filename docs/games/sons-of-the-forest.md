@@ -295,7 +295,7 @@ Cave GA reported the player indoors and marked the cave found.
   (meshoptimizer, `apps/overlay/scripts/simplify-mesh.ts`), then cut to what's seen.
   Cutting first left edges the simplifier had to keep (Cave A: 478k triangles).
 - Each vertex has the colour of its material's picture there (sampled from a 16x16 copy).
-  Meshes carry the colours after their indices (see `mesh3d.py`); apps up to 0.13.0 don't
+  Meshes carry the colours after their indices (see `mesh3d.py`); apps before 0.13.0 don't
   read them and tint by height as before.
 - The water is still drawn from the routing grids (`3d/<id>-water.bin`, `cave_water.py`,
   written by `sotf_caves.py`): where routes swim, at the surface. The game's own lake
