@@ -531,7 +531,7 @@ export class Cave3D implements FlyCamera {
    * `aboveTarget` over what the camera looks at, wherever it goes. */
   setClip(height: number | null, aboveTarget: number | null = null) {
     this.#aboveTarget = height === null ? aboveTarget : null
-    this.#cutAt(height ?? this.#overTarget())
+    if (this.#cutAt(height ?? this.#overTarget())) this.requestRender()
   }
 
   /** Whole units, so that moving about doesn't lay out the pins again all the time. */
@@ -539,14 +539,15 @@ export class Cave3D implements FlyCamera {
     return this.#aboveTarget === null ? Infinity : Math.round(this.#controls.target.y) + this.#aboveTarget
   }
 
-  #cutAt(clip: number) {
-    if (clip === this.#clip) return
+  /** Says whether that's another height: it's drawn so with the next frame. */
+  #cutAt(clip: number): boolean {
+    if (clip === this.#clip) return false
     this.#clip = clip
     for (const m of this.#meshes.values()) m.mesh.material.uniforms.uClip.value = clip
     for (const w of this.#water.values()) w.material.uniforms.uClip.value = clip
     this.#models?.setCeiling(clip)
     this.#layoutDirty = true
-    this.requestRender()
+    return true
   }
 
   /** Moves the camera to look at an area from above at an angle. */
@@ -1008,6 +1009,7 @@ export class Cave3D implements FlyCamera {
   }
 
   #draw() {
+    // Where the camera looks now, for this frame: not one more after it.
     if (this.#aboveTarget !== null) this.#cutAt(this.#overTarget())
     if (this.#layoutDirty) this.#layoutPins()
     if (this.#local) {
