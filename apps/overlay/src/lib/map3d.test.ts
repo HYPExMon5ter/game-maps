@@ -5,11 +5,14 @@ import type { Projection } from './projection'
 const SOTF: Projection = { east: 'x', north: 'z', up: 'y', minEast: -2000, maxEast: 2000, minNorth: -2000, maxNorth: 2000, tileZoom: 3, tileX: 3, tileY: 3 }
 
 /** A mesh file as tools/mapgen/mesh3d.py writes it. */
-function meshFile(vertices: number[][], triangles: number[][], min: number[], max: number[]): ArrayBuffer {
+function meshFile(vertices: number[][], triangles: number[][], min: number[], max: number[], colors?: number[][]): ArrayBuffer {
   const big = vertices.length > 65536
-  const posBytes = Math.ceil((vertices.length * 6) / 4) * 4
-  const normalBytes = Math.ceil((vertices.length * 2) / 4) * 4
-  const buf = new ArrayBuffer(40 + posBytes + normalBytes + triangles.length * 3 * (big ? 4 : 2))
+  const pad = (n: number) => Math.ceil(n / 4) * 4
+  const posBytes = pad(vertices.length * 6)
+  const normalBytes = pad(vertices.length * 2)
+  const indexEnd = 40 + posBytes + normalBytes + triangles.length * 3 * (big ? 4 : 2)
+  const buf = new ArrayBuffer(colors ? pad(pad(indexEnd) + colors.length * 3) : indexEnd)
+  if (colors) new Uint8Array(buf, pad(indexEnd), colors.length * 3).set(colors.flat())
   const v = new DataView(buf)
   ;[0x47, 0x4d, 0x33, 0x44].forEach((b, i) => v.setUint8(i, b))
   v.setUint32(4, 2, true)
@@ -67,6 +70,17 @@ describe('decodeMesh', () => {
     expect(m.normals.length).toBe(6)
     expect(m.min).toEqual([-10, 0, 5])
     expect(m.max).toEqual([10, 4, 6])
+    expect(m.colors).toBeUndefined()
+  })
+
+  it('reads the colors after the indices when there are', () => {
+    const colors = [
+      [200, 180, 150],
+      [10, 20, 30],
+      [255, 0, 128],
+    ]
+    const buf = meshFile([[0, 0, 0], [65535, 0, 0], [0, 65535, 65535]], [[0, 1, 2]], [0, 0, 0], [1, 1, 1], colors)
+    expect([...(decodeMesh(buf).colors ?? [])]).toEqual(colors.flat())
   })
 
   it('rejects other files', () => {

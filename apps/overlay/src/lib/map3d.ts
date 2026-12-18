@@ -114,6 +114,8 @@ export interface MeshData {
   /** Smooth unit normals, 2 per vertex (octahedral, -127..127), in the game's axes. */
   normals: Int8Array
   indices: Uint16Array | Uint32Array
+  /** The surfaces' own colors, 3 per vertex (sRGB), when the mesh has them. */
+  colors?: Uint8Array
   min: [number, number, number]
   max: [number, number, number]
 }
@@ -137,11 +139,16 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   const normalOffset = HEADER_BYTES + pad(vertices * 6)
   const indexOffset = normalOffset + pad(vertices * 2)
   const Indices = vertices <= 65536 ? Uint16Array : Uint32Array
-  if (indexOffset + triangles * 3 * Indices.BYTES_PER_ELEMENT > buffer.byteLength) throw new Error('truncated mesh')
+  const indexEnd = indexOffset + triangles * 3 * Indices.BYTES_PER_ELEMENT
+  if (indexEnd > buffer.byteLength) throw new Error('truncated mesh')
+  // Colors are optional, after the indices: files without them end there.
+  const colorOffset = pad(indexEnd)
+  const hasColors = vertices > 0 && colorOffset + vertices * 3 <= buffer.byteLength
   return {
     positions: new Uint16Array(buffer, HEADER_BYTES, vertices * 3),
     normals: new Int8Array(buffer, normalOffset, vertices * 2),
     indices: new Indices(buffer, indexOffset, triangles * 3),
+    ...(hasColors && { colors: new Uint8Array(buffer, colorOffset, vertices * 3) }),
     min,
     max,
   }

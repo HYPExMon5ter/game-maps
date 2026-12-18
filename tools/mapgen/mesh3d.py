@@ -43,6 +43,10 @@ Mesh files (`.bin`, little-endian):
         the faces around each vertex, weighted by area)
     ..  padding to 4 bytes
     ..  triangle indices: u16 when there are at most 65536 vertices, else u32
+    ..  optional, padded to 4 bytes: u8 r, g, b of each vertex (sRGB), padded to 4 bytes
+
+A mesh with colours is drawn in them; without, the viewer colours it by height. Readers that
+predate colours ignore what follows the indices, so the version stays the same.
 
 Triangles keep the source's winding: front faces are clockwise seen from the front, as
 in Unity (the cross product of their edges points to the front). The smooth normals
@@ -179,8 +183,12 @@ def _pad(buf: bytearray) -> None:
     buf += b"\0" * (-len(buf) % 4)
 
 
-def encode_mesh(positions: np.ndarray, faces: np.ndarray) -> bytes:
-    """The `.bin` mesh format (see the module docstring)."""
+def encode_mesh(positions: np.ndarray, faces: np.ndarray, colors: np.ndarray | None = None) -> bytes:
+    """The `.bin` mesh format (see the module docstring), with `colors` (r, g, b of each
+    vertex, uint8) if given."""
+    used = np.unique(faces)
+    if colors is not None:
+        colors = colors[used]
     positions, faces = drop_unused(positions, faces)
     lo = positions.min(axis=0)
     hi = positions.max(axis=0)
@@ -193,11 +201,16 @@ def encode_mesh(positions: np.ndarray, faces: np.ndarray) -> bytes:
     _pad(out)
     index_type = "<u2" if len(positions) <= 65536 else "<u4"
     out += faces.astype(index_type).tobytes()
+    if colors is not None:
+        _pad(out)
+        out += colors.astype(np.uint8).tobytes()
+        _pad(out)
     return bytes(out)
 
 
 def decode_mesh(data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Reads a `.bin` mesh back: positions (dequantized), unit normals, faces."""
+    """Reads a `.bin` mesh back: positions (dequantized), unit normals, faces (colours,
+    if it has them, are left out)."""
     magic, version, n, t, *bounds = HEADER.unpack_from(data, 0)
     if magic != MAGIC or version != VERSION:
         raise ValueError(f"not a GM3D v{VERSION} mesh")
@@ -214,9 +227,9 @@ def decode_mesh(data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return lo + q / QUANT * (hi - lo), normals, faces
 
 
-def write_mesh(path: str, positions: np.ndarray, faces: np.ndarray) -> dict:
+def write_mesh(path: str, positions: np.ndarray, faces: np.ndarray, colors: np.ndarray | None = None) -> dict:
     """Writes a mesh file; returns its index entry fields (bounds and triangle count)."""
-    data = encode_mesh(positions, faces)
+    data = encode_mesh(positions, faces, colors)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(data)
