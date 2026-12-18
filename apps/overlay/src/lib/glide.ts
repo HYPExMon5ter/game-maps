@@ -28,11 +28,17 @@ function trackAt({ from, to, start, end }: Track, now: number): Vec3 {
 export class Glide {
   private snapshot: WorldSnapshot | null = null
   private tracks = new Map<string, Track>()
+  /** Until when someone is on their way somewhere. */
+  private until = 0
+  /** The last snapshot with everyone where they stopped, once nobody is on the way: the same
+   * object every frame then, so what's worked out from it once holds until the next snapshot. */
+  private settled: WorldSnapshot | null = null
 
   /** Takes the snapshot that arrived at `now` (milliseconds, as `performance.now()`). */
   take(snapshot: WorldSnapshot | null, now: number) {
     const last = this.snapshot
     this.snapshot = snapshot
+    this.settled = null
     if (!snapshot) return this.tracks.clear()
     if (snapshot.others !== last?.others) for (const o of snapshot.others) this.move(o.id, o.position, now)
     if (snapshot.creatures !== last?.creatures) for (const c of snapshot.creatures ?? []) this.move(c.id, c.position, now)
@@ -47,6 +53,16 @@ export class Glide {
   at(now: number): WorldSnapshot | null {
     const { snapshot } = this
     if (!snapshot) return null
+    if (this.moving(now)) return this.placed(snapshot, now)
+    return (this.settled ??= this.placed(snapshot, now))
+  }
+
+  /** Whether anyone is still on their way somewhere at `now`. */
+  moving(now: number): boolean {
+    return now < this.until
+  }
+
+  private placed(snapshot: WorldSnapshot, now: number): WorldSnapshot {
     const others = this.placeAll(snapshot.others, now)
     const creatures = snapshot.creatures && this.placeAll(snapshot.creatures, now)
     return others === snapshot.others && creatures === snapshot.creatures ? snapshot : { ...snapshot, others, creatures }
@@ -72,7 +88,9 @@ export class Glide {
     if (!track) {
       this.tracks.set(id, { from: to, to, start: now, end: now })
     } else if (to.x !== track.to.x || to.y !== track.to.y || to.z !== track.to.z) {
-      this.tracks.set(id, { from: trackAt(track, now), to, start: now, end: now + Math.min(now - track.start, MAX_GLIDE_MS) })
+      const end = now + Math.min(now - track.start, MAX_GLIDE_MS)
+      this.tracks.set(id, { from: trackAt(track, now), to, start: now, end })
+      this.until = Math.max(this.until, end)
     }
   }
 

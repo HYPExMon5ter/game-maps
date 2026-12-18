@@ -91,8 +91,9 @@ function glidedAt(now: number): State {
 
 /**
  * `useDrawn` for what's drawn over the game, where a snapshot now and then isn't enough: while
- * `draw` says it has something on screen, it's called for every frame of the screen, with
- * everyone where they are by then (see `lib/glide`).
+ * `draw` says it has something on screen and someone is on their way somewhere, it's called for
+ * every frame of the screen, with everyone where they are by then (see `lib/glide`). While
+ * nobody moves, only snapshots have it drawn again.
  */
 export function useGliding(draw: (s: State) => boolean) {
   const latest = useRef(draw)
@@ -100,7 +101,7 @@ export function useGliding(draw: (s: State) => boolean) {
   drawer.current ??= {
     due: false,
     draw: (now) => {
-      if (latest.current(glidedAt(now))) soon(drawer.current!)
+      if (latest.current(glidedAt(now)) && glide.moving(now)) soon(drawer.current!)
     },
   }
   useLayoutEffect(() => {
