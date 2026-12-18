@@ -16,7 +16,8 @@ Everything solid is drawn from straight above on the GPU (`topdown.py`), which g
 height of the topmost surface per pixel. The chart is coloured by depth, shaded as relief
 and lined with depth contours; coral, what people built (wrecks, bases, ruins) and the
 tar that runs through the Tar Delta keep a tint of their own. Plants are left out: a kelp
-forest isn't terrain.
+forest isn't terrain. The 3D view's models have the game's own colours (`Paints`), from
+what the extract says of their materials (`materials.json`, `textures/`, `curves/`).
 
 Positions in the data are Unreal's (centimetres, Z up). The map's are metres with east
 +X and north -Y, as the game's compass has them, which is also how the agent reports
@@ -130,8 +131,24 @@ NOT_SCENERY = re.compile(r"HLODLayer|Decal|Collision|^(SM_)?(Cube|Cylinder|Spher
 # renderer's light scales every channel alike, so the channels' ratios survive it.
 CLASS_TINT = {"rock": (0.8, 0.8, 0.8, 1.0), "sand": (0.4, 0.8, 0.8, 1.0), "coral": (0.8, 0.4, 0.4, 1.0), "structure": (0.4, 0.4, 0.8, 1.0), "tar": (0.8, 0.8, 0.4, 1.0)}
 # The colour each kind takes and how much of it: rock and the open seabed stay close to the
-# colour of their depth, the rest stands out from it.
+# colour of their depth, the rest stands out from it. The 3D view's models have the game's
+# own colours (`Paints`), and these only where a material says nothing.
 CLASS_COLOR = {"rock": ((50, 96, 122), 0.22), "sand": ((150, 218, 214), 0.18), "coral": (CORAL_COLOR, 0.7), "structure": (STRUCTURE_COLOR, 0.75), "tar": (TAR_COLOR, 0.75)}
+# How much of the game's colour a model in the 3D view shows over the colour of its depth.
+PAINT_SHARE = 0.7
+# A mesh painted one way here and another there is a model of its own for each, and one with
+# only a few copies is put in place copy by copy (pack-models.ts merges it): one painted with
+# fewer copies than this is drawn like the closest in colour with more.
+VARIANT_COPIES = 30
+# Shaders of what isn't seen from outside, or only through: what casts a base's shadow, the
+# water in it, its glass, decals.
+UNSEEN_SHADER = re.compile(r"ShadowCatcher|OceanVolume|Glass|Decal|Volume", re.I)
+# Where a material has the texture its colour comes from, by the parameter's name, and the
+# textures that aren't one: blank stand-ins, masks, normals and the like, which some put there.
+COLOR_TEXTURE = re.compile(r"BaseColor|Diffuse|BCM|Albedo", re.I)
+NOT_COLOR = re.compile(r"^(T_)?(Flat|Default|Generic|Noise)|Blank|Mask|Grunge|_(OAE|OAES|NRH|NR|NMM)$", re.I)
+# Where a material without a colour texture has its colour, best first.
+PLAIN_COLORS = ("Base_Color", "BaseColor", "Base Color", "Color")
 
 # The zones the game fills with life name a region each; these are the names players
 # know them by. The game shows none, and its own names for them are its developers'
@@ -260,10 +277,145 @@ def stands_in(matrices: np.ndarray, area: np.ndarray) -> np.ndarray:
     return inside & area[np.clip(row, 0, side - 1), np.clip(column, 0, side - 1)]
 
 
+# --- the models' colours -------------------------------------------------------------------
+
+
+def to_linear(srgb: np.ndarray) -> np.ndarray:
+    srgb = np.asarray(srgb, np.float32)
+    return np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+
+
+def to_srgb(linear: np.ndarray) -> np.ndarray:
+    linear = np.clip(np.asarray(linear, np.float32), 0.0, 1.0)
+    return np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+
+
+def luminance(rgb: np.ndarray) -> np.ndarray:
+    return np.asarray(rgb, np.float32) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+
+def hue_shifted(rgb: np.ndarray, turns: float) -> np.ndarray:
+    """Colours turned about the grey axis by this share of the colour wheel, as Unreal's
+    HueShift does."""
+    angle = 2 * math.pi * turns
+    axis = np.full(3, 1 / math.sqrt(3), np.float32)
+    rgb = np.asarray(rgb, np.float32)
+    along = (rgb @ axis)[..., None] * axis
+    return along + (rgb - along) * math.cos(angle) + np.cross(axis, rgb) * math.sin(angle)
+
+
+class Paints:
+    """What the game paints its meshes with, as one colour a material (the extract's
+    `materials.json`, `textures/` and `curves/`). The shaders aren't in the game's files:
+    their colour is worked out from what they call their parameters.
+
+    Most of the world is painted by two shaders. `M_LayerStandard` (rock, coral, sand, most
+    props) has a colour texture, or a grey one that a row of a colour curve atlas turns into
+    colours; then a tint, less saturation and a turn of the hue. `M_Trimsheet_LayerStandard`
+    (what people built) takes its colours from a row of its curve atlas by the grey of a
+    shared trim sheet's first channel."""
+
+    def __init__(self, data: str):
+        self.data = data
+        with open(os.path.join(data, "materials.json")) as f:
+            found = json.load(f)
+        self.materials = found["materials"]
+        self.linear = set(found["linear"])
+        self.curves = {name: np.fromfile(os.path.join(data, "curves", name + ".bin"), "<f2").reshape(h, w, 4)[..., :3].astype(np.float32)
+                       for name, (w, h) in found["curves"].items()}
+        self._colors: dict[int, np.ndarray | None] = {}
+
+    def pixels(self, name: str) -> np.ndarray:
+        """A texture's pixels, [n, 3] from 0 to 1, linear where they're colours."""
+        rgb = np.asarray(Image.open(os.path.join(self.data, "textures", name + ".png")).convert("RGB"), np.float32).reshape(-1, 3) / 255
+        return rgb if name in self.linear else to_linear(rgb)
+
+    def seen(self, index: int) -> bool:
+        """Whether what a material paints is seen from outside (-1: there's no material)."""
+        if index < 0:
+            return True
+        m = self.materials[index]
+        return m["blend"] in ("BLEND_Opaque", "BLEND_Masked") and not UNSEEN_SHADER.search(m["shader"])
+
+    def color(self, index: int) -> np.ndarray | None:
+        """A material's colour, sRGB from 0 to 1, or `None` where it says nothing of one."""
+        if index not in self._colors:
+            self._colors[index] = self._work_out(self.materials[index]) if self.seen(index) and index >= 0 else None
+        return self._colors[index]
+
+    @staticmethod
+    def curve(atlas: np.ndarray, row: float, at: np.ndarray) -> np.ndarray:
+        """The colours a row of a curve atlas has at `at` (0 to 1)."""
+        line = atlas[int(np.clip(round(row), 0, atlas.shape[0] - 1))]
+        x = np.clip(at, 0, 1) * (len(line) - 1)
+        return np.stack([np.interp(x, np.arange(len(line)), line[:, i]) for i in range(3)], axis=-1)
+
+    def _work_out(self, m: dict) -> np.ndarray | None:
+        textures, scalars, switches = m["textures"], m["scalars"], m["switches"]
+        atlas = next((self.curves[name] for name in textures.values() if name in self.curves), None)
+        if m["shader"].startswith("M_Trimsheet") and atlas is not None and "AMOH" in textures:
+            rgb = self.curve(atlas, scalars.get("ColorCurve_BCM", 0), self.pixels(textures["AMOH"])[:, 0])
+            rgb += (luminance(rgb)[:, None] - rgb) * scalars.get("Desaturate_BCM", 0)
+            rgb *= 1 - scalars.get("Darken_BCM", 0)
+        else:
+            slot = next((s for s in sorted(textures) if COLOR_TEXTURE.search(s) and "Mask" not in s and not NOT_COLOR.search(textures[s]) and textures[s] not in self.curves), None)
+            if slot is not None:
+                rgb = self.pixels(textures[slot])
+            elif "BCM BaseColor|Metallic Map" in textures:
+                # A blank one: the colour is all the tint's.
+                rgb = np.ones((1, 3), np.float32)
+            else:
+                plain = next((m["colors"][name] for name in PLAIN_COLORS if name in m["colors"]), None)
+                return None if plain is None else to_srgb(np.asarray(plain[:3], np.float32) * scalars.get("ColorMultiply", 1))
+            if switches.get("Use BaseColor Curve Atlas?") and atlas is not None and "CurveAtlas Gradient" in scalars:
+                rgb = self.curve(atlas, scalars["CurveAtlas Gradient"], luminance(rgb)) * scalars.get("CurveAtlas Gradient Intensity", 1)
+            # A tint above 1 is for a blend this doesn't know (Overlay Base Color?), and
+            # multiplied it turns a grey rock white.
+            rgb = rgb * np.minimum(m["colors"].get("BaseColor Tint", [1, 1, 1])[:3], 1).astype(np.float32)
+            rgb += (luminance(rgb)[:, None] - rgb) * scalars.get("BaseColor Desaturation", 0)
+            rgb = hue_shifted(rgb, scalars.get("BaseColor HueShift", 0))
+        return to_srgb(rgb.mean(axis=0))
+
+
+def painted(models: Models, paints: Paints, mesh: dict, faces: np.ndarray, kind: str) -> list[tuple[np.ndarray, int]]:
+    """A mesh's triangles by the 3D view's material for each of its parts: the game's colour,
+    or its kind's where the game's isn't known. What isn't seen from outside is left out."""
+    triangles = faces.reshape(-1, 3)[:, ::-1]
+    parts, at = [], 0
+    for part in mesh["parts"]:
+        count = part["indices"] // 3
+        if paints.seen(part["material"]):
+            color = paints.color(part["material"])
+            share = PAINT_SHARE
+            if color is None:
+                color, share = np.asarray(CLASS_COLOR[kind][0]) / 255.0, CLASS_COLOR[kind][1]
+            parts.append((triangles[at:at + count], models.material(-1, color, None, share=share, solid=kind == "rock")))
+        at += count
+    return parts
+
+
+def colors_of(paints: Paints, mesh: dict, kind: str) -> np.ndarray:
+    """The colours of a mesh's parts, as `painted` gives them (black where unseen)."""
+    def one(material: int) -> np.ndarray:
+        if not paints.seen(material):
+            return np.zeros(3, np.float32)
+        color = paints.color(material)
+        return np.asarray(CLASS_COLOR[kind][0], np.float32) / 255 if color is None else color
+    return np.concatenate([one(part["material"]) for part in mesh["parts"]])
+
+
+def drawn_as(copies: list[int], colors: list[np.ndarray]) -> list[int]:
+    """Which of a mesh's ways of being painted (their copies and colours) each is drawn as:
+    itself if it has `VARIANT_COPIES` copies or the most, else the closest in colour that does."""
+    kept = [i for i, n in enumerate(copies) if n >= VARIANT_COPIES or i == int(np.argmax(copies))]
+    return [i if i in kept else min(kept, key=lambda k: float(np.abs(colors[k] - colors[i]).sum())) for i in range(len(copies))]
+
+
 def load_scene(data: str, models: Models | None = None, playable: np.ndarray | None = None) -> TopDownRenderer:
     """A renderer with the seabed and every mesh that counts as terrain. The meshes inside
     the `playable` part also go to `models`, for the 3D view, and so do the cliffs around it."""
     if models is not None:
+        paints = Paints(data)
         in_view = ndimage.distance_transform_edt(~playable) * WORLD / playable.shape[0] <= EDGE_CLIFFS
     renderer = TopDownRenderer(HEIGHT_RANGE)
     for positions, faces in landscape_pieces(data):
@@ -283,6 +435,8 @@ def load_scene(data: str, models: Models | None = None, playable: np.ndarray | N
     groups = {int(mid): (int(s), int(s + c)) for mid, s, c in zip(uniq_ids, starts, counts)}
     blob = np.memmap(os.path.join(data, "meshes.bin"), dtype=np.uint8, mode="r")
     drawn = dict.fromkeys(CLASS_TINT, 0)
+    # Each mesh's ways of being painted: the mesh, its copies in view, its geometry and kind.
+    variants: dict[tuple, list[tuple]] = collections.defaultdict(list)
     for index, mesh in enumerate(meshes):
         if mesh["indices"] == 0:
             continue
@@ -299,11 +453,14 @@ def load_scene(data: str, models: Models | None = None, playable: np.ndarray | N
         count = b - a
         renderer.add_instanced(positions, faces, matrices[a:b], np.tile(np.asarray(CLASS_TINT[kind], dtype=np.float32), (count, 1)), stands=True)
         if models is not None:
-            color, share = CLASS_COLOR[kind]
-            material = models.material(-1, np.asarray(color) / 255.0, None, share=share, solid=kind == "rock")
-            models.add(index, matrices[a:b][stands_in(matrices[a:b], in_view)], lambda p=positions, f=faces, m=material: (p, None, [(f.reshape(-1, 3)[:, ::-1], m)]))
+            variants[mesh["name"], mesh["vertices"], mesh["indices"]].append((index, matrices[a:b][stands_in(matrices[a:b], in_view)], positions, faces, mesh, kind))
         drawn[kind] += count
     print("drawn:", ", ".join(f"{n} {k} meshes" for k, n in drawn.items()))
+    for group in variants.values():
+        targets = drawn_as([len(v[1]) for v in group], [colors_of(paints, v[4], v[5]) for v in group])
+        for (_, placed, *_), target in zip(group, targets):
+            index, _, positions, faces, mesh, kind = group[target]
+            models.add(index, placed, lambda p=positions, f=faces, m=mesh, k=kind: (p, None, painted(models, paints, m, f, k)))
     renderer.build()
     return renderer
 
@@ -710,7 +867,7 @@ def write_terrain(height: np.ndarray, playable: np.ndarray, out: str) -> dict:
 
 def look() -> dict:
     """How the 3D view colours the rocks, so they match the chart (see `compose`)."""
-    return {"gain": 1.28, "gamma": 1.0, "contrast": 1.8, "ramp": [[SEA_LEVEL - depth, *color] for depth, color in reversed(TINT)] + [[SEA_LEVEL + 0.5, *LAND_COLOR]]}
+    return {"gain": 1.2, "gamma": 1.0, "contrast": 1.8, "ramp": [[SEA_LEVEL - depth, *color] for depth, color in reversed(TINT)] + [[SEA_LEVEL + 0.5, *LAND_COLOR]]}
 
 
 def main() -> None:

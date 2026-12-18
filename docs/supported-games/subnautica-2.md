@@ -57,7 +57,7 @@ Open **Progress** to see what's left in each category, nearest first.
 - Creatures around you by name, with the game's own pictures. One that's coming for you counts as hostile, for the
   danger alert at the edge of the screen.
 - Where your black box is after you die.
-- The seabed in 3D, wrecks and colony buildings included: pick **3D** on the map (about
+- The seabed in 3D in the game's colours, wrecks and colony buildings included: pick **3D** on the map (about
   23 MB).
 
 <img src="../images/subnautica-2/surface-3d.jpg" alt="The seabed in 3D, from the plateaus to the power plant" width="900">
