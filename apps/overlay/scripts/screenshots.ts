@@ -189,6 +189,7 @@ const SHOTS: Shot[] = [
 
   // 3D
   { name: 'surface-3d', url: map('sunkenland', 'theme=light'), size: FULL, flown: true, steps: (page) => threeD(page, 3) },
+  { name: 'subnautica-2/surface-3d', url: map('subnautica-2', 'theme=light'), size: FULL, flown: true, steps: (page) => threeD(page, 5) },
   {
     name: 'underground-3d',
     url: map('grounded-2', 'theme=dark&clock=22:30'),
