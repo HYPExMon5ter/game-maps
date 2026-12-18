@@ -219,10 +219,14 @@ export function FullMap() {
           )}
         </Activity>
 
-        <div ref={mapArea} className="absolute overflow-hidden bg-well" style={{ left, right, top: INSET * uiScale, bottom: INSET * uiScale, borderRadius: 13 * uiScale }}>
-          <MapView variant="full" fitPadding={fitPadding} />
-          {caves && <Cave3DView data={data3d} fitPadding={fitPadding} />}
-          <MapScale uiScale={uiScale} />
+        <div ref={mapArea} className="absolute bg-well" style={{ left, right, top: INSET * uiScale, bottom: INSET * uiScale, borderRadius: 13 * uiScale }}>
+          {/* Only the map is cut to the frame's curve. What reaches in from its edges reaches a
+              little past it, onto the paper, so no map shows at the seam at any scale. */}
+          <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
+            <MapView variant="full" fitPadding={fitPadding} />
+            {caves && <Cave3DView data={data3d} fitPadding={fitPadding} />}
+            <MapScale uiScale={uiScale} />
+          </div>
           {/* The interface, scaled for the screen; the map under it is not. Paused while the
               map is closed: it would keep up with every snapshot for nobody. */}
           <Activity mode={shown ? 'visible' : 'hidden'}>

@@ -344,7 +344,7 @@ export function LegendHandle({ open, onToggle }: { open: boolean; onToggle: () =
       title={label}
       aria-label={label}
       aria-expanded={open}
-      className="pointer-events-auto absolute top-1/2 left-0 z-20 grid h-13 w-5.5 -translate-y-1/2 cursor-pointer place-items-center rounded-r-field bg-panel text-ink-dim hover:text-ink touch:h-16 touch:w-8"
+      className="pointer-events-auto absolute top-1/2 -left-px z-20 grid h-13 w-5.5 -translate-y-1/2 cursor-pointer place-items-center rounded-r-field bg-panel text-ink-dim hover:text-ink touch:h-16 touch:w-8"
       onClick={onToggle}
     >
       <Icon className="size-4.5" aria-hidden="true" />
