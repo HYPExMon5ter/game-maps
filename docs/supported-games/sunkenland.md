@@ -42,7 +42,7 @@ matching item image.
 Choose **3D** to see the islands, their buildings and what's sunk between them, from the
 game's own models (about 38 MB).
 
-<img src="../images/sunkenland/surface-3d.jpg" alt="The islands in 3D, with the drowned city under water" width="900">
+<img src="../images/sunkenland/surface-3d.webp" alt="The islands in 3D, with the drowned city under water" width="900">
 
 Click a location's pin while connected for its level, how much of it you've scavenged, and
 the loot, plants and minerals the game lists there. Key finds are crossed off as they're
@@ -66,7 +66,7 @@ mini-map shows enemy ships, and nearby enemies, sharks and animals with their pi
 It has the day and time, and a **wind arrow** in its corner for sailing. The danger alert points toward hostiles
 close by.
 
-<img src="../images/sunkenland/creatures.jpg" alt="Pirates on their hideout's tower, in 3D" width="700">
+<img src="../images/sunkenland/creatures.webp" alt="Pirates on their hideout's tower, in 3D" width="700">
 
 ## Your pins as map marks
 

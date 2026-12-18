@@ -60,7 +60,7 @@ Open **Progress** to see what's left in each category, nearest first.
 - The seabed in 3D in the game's colours, wrecks and colony buildings included: pick **3D** on the map (about
   23 MB).
 
-<img src="../images/subnautica-2/surface-3d.jpg" alt="The seabed in 3D, from the plateaus to the power plant" width="900">
+<img src="../images/subnautica-2/surface-3d.webp" alt="The seabed in 3D, from the plateaus to the power plant" width="900">
 
 ## Playing together
 

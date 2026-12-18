@@ -55,9 +55,9 @@ where they climb or drop. Everything you can reach from inside a cave is part of
 ropes, ziplines and underwater passages included. You, other players, pins and your
 walking route are shown at their real heights.
 
-<img src="../images/sons-of-the-forest/surface-3d.jpg" alt="The island in 3D, the snowy mountain in the middle" width="900">
+<img src="../images/sons-of-the-forest/surface-3d.webp" alt="The island in 3D, the snowy mountain in the middle" width="900">
 
-<img src="../images/sons-of-the-forest/cave-3d.png" alt="Cave D in 3D, with a route that climbs two ropes to the tunnel above" width="900">
+<img src="../images/sons-of-the-forest/cave-3d.webp" alt="Cave D in 3D, with a route that climbs two ropes to the tunnel above" width="900">
 
 - Move, look around and fly as in every [3D view](../3d.md). **Top** looks straight
   down, north up; **Angled** tilts the view to show the levels.
@@ -87,11 +87,11 @@ Hold E to grab a rope; tap E at the top of a zipline.
   route to something underground leads to the cave's entrance.
 - Water shows on the underground map, in 2D and 3D.
 
-<img src="../images/sons-of-the-forest/hud.png" alt="An in-world marker, mini-map and walking route over the game" width="900">
+<img src="../images/sons-of-the-forest/hud.webp" alt="An in-world marker, mini-map and walking route over the game" width="900">
 
-<img src="../images/sons-of-the-forest/cave-route-2d.png" alt="A route through Cave F on the underground map, blue where it dives" width="900">
+<img src="../images/sons-of-the-forest/cave-route-2d.webp" alt="A route through Cave F on the underground map, blue where it dives" width="900">
 
-<img src="../images/sons-of-the-forest/rope-hint.png" alt="In a cave, the compass saying to climb up the rope in 11 ft" width="900">
+<img src="../images/sons-of-the-forest/rope-hint.webp" alt="In a cave, the compass saying to climb up the rope in 11 ft" width="900">
 
 ## Kelvin
 

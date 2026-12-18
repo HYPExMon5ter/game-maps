@@ -60,7 +60,7 @@ pin on the overlay. To keep pings and use only the overlay for resources, turn o
 Pick **3D** at the top of the map to see the park built from the game's own models: the
 picnic table, the ice cream cart, lamp posts, roots and the rest, at their real size.
 
-<img src="../images/grounded-2/surface-3d.jpg" alt="The park in 3D, with the ice cream cart on its side" width="900">
+<img src="../images/grounded-2/surface-3d.webp" alt="The park in 3D, with the ice cream cart on its side" width="900">
 
 ## While you play
 
