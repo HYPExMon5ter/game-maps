@@ -2,6 +2,9 @@ name: Feature or game request
 description: Suggest a feature or a game to support
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: "Check what [each game supports](https://hypexmon5ter.github.io/game-maps/supported-games/) and what's [planned](https://hypexmon5ter.github.io/game-maps/planned-features) first."
   - type: textarea
     id: idea
     attributes:

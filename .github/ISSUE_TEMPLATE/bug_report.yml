@@ -2,6 +2,9 @@ name: Bug report
 description: Something doesn't work as expected
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: "Many problems have a fix in [Troubleshooting](https://hypexmon5ter.github.io/game-maps/troubleshooting). If yours isn't there, tell us below."
   - type: input
     id: game
     attributes:
