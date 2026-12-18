@@ -36,6 +36,8 @@ interface Shot {
   steps?: (page: Page) => Promise<unknown>
   /** Only this part of the page. */
   part?: (page: Page) => Locator
+  /** Only this rectangle of the window, in CSS pixels. */
+  clip?: { x: number; y: number; width: number; height: number }
   /** How wide the picture is saved. */
   width?: number
   /** Pixels for each CSS pixel. */
@@ -77,8 +79,8 @@ async function openPlace(page: Page, search: string, nth = 0) {
 }
 
 async function zoom(page: Page, steps: number) {
-  await page.getByRole('region', { name: 'Map' }).hover()
-  for (let i = 0; i < steps; i++) await page.keyboard.press(steps > 0 ? '=' : '-')
+  const button = page.getByRole('button', { name: steps > 0 ? /^Zoom in/ : /^Zoom out/ })
+  for (let i = 0; i < Math.abs(steps); i++) await button.click()
   await page.waitForTimeout(1500)
 }
 
@@ -90,7 +92,7 @@ async function settings(page: Page, tab: string) {
 
 /** Into 3D, closer by `steps` first. Models and textures take a while in software. */
 async function threeD(page: Page, steps = 0) {
-  await page.getByRole('button', { name: /Tilt and rotate/ }).click()
+  await page.getByRole('button', { name: /^Tilt / }).click()
   await page.waitForTimeout(4000)
   // Closer with the wheel, toward the middle of the map.
   const { width, height } = page.viewportSize()!
@@ -102,10 +104,43 @@ async function threeD(page: Page, steps = 0) {
   await page.waitForTimeout(10000)
 }
 
+/** What the app tells the page, as the app would. */
+function invoke(page: Page, cmd: string, args: unknown) {
+  return page.evaluate(([cmd, args]) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke(cmd, args), [cmd, args] as const)
+}
+
+/** The player is moved there, as a teleport from the map would. */
+async function standAt(page: Page, position: { x: number; y: number; z: number }, layer: 'surface' | 'caves' = 'surface') {
+  await invoke(page, 'teleport', { target: { kind: 'position', position, snap_to_ground: false, layer } })
+  await page.waitForTimeout(1500)
+}
+
+/** Tracks the first place the search finds, and closes its card. */
+async function trackPlace(page: Page, search: string) {
+  await openPlace(page, search)
+  const card = page.getByRole('region', { name: new RegExp(search, 'i') })
+  await card.getByRole('button', { name: 'Track', exact: true }).click()
+  await card.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await page.waitForTimeout(1500)
+}
+
+/** In Cave F, on the way to the artifact piece across the flooded passage. */
+async function caveF(page: Page) {
+  await standAt(page, { x: 1482.3, y: 76.8, z: 745.6 }, 'caves')
+  await trackPlace(page, 'Artifact Piece B')
+}
+
+/** Sunkenland's drowned city, from the pirates' tower. */
+async function pirateHideout(page: Page) {
+  await standAt(page, { x: -1756.4, y: 40, z: 182.6 })
+  await page.getByRole('button', { name: /^Center on me/ }).click()
+  await page.waitForTimeout(1000)
+}
+
 /** A button on the controller, pressed and let go, as the app tells the page. */
 async function controller(page: Page, buttons: number) {
-  for (const state of [buttons, 0])
-    await page.evaluate((buttons) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'controller', payload: { buttons, left: [0, 0], right: [0, 0], triggers: [0, 0] } }), state)
+  for (const state of [buttons, 0]) await invoke(page, 'plugin:event|emit', { event: 'controller', payload: { buttons: state, left: [0, 0], right: [0, 0], triggers: [0, 0] } })
   await page.waitForTimeout(800)
 }
 /** XInput's bits. */
@@ -218,6 +253,13 @@ const SHOTS: Shot[] = [
   // Over the game
   { name: 'hud', url: hud('creatures=6&pings=1&track=place&theme=light'), size: [1600, 900], retake: 'Grounded 2 with the mini-map, a tracked place, creatures and a ping' },
   { name: 'hud-requests', url: hud('requests=2&theme=light'), size: [1600, 900], retake: 'Grounded 2 while friends ask to teleport you' },
+  {
+    name: 'minimap-square',
+    url: hud(`creatures=4&track=place&theme=light&settings=${JSON.stringify({ hud: { minimap: true, shape: 'square' } })}`),
+    size: [1600, 900],
+    clip: { x: 1260, y: 0, width: 340, height: 440 },
+    width: 340,
+  },
 
   // Controller and television: 1920 by 1080, which the app shows as 1280 by 720.
   {
@@ -232,6 +274,91 @@ const SHOTS: Shot[] = [
 
   // Each game's page
   ...['sons-of-the-forest', 'grounded-2', 'sunkenland', 'enshrouded', 'subnautica-2'].map((game): Shot => ({ name: `${game}/map`, url: map(game), size: FULL })),
+  { name: 'sons-of-the-forest/surface-3d', url: map('sons-of-the-forest', 'theme=light'), size: FULL, flown: true, steps: (page) => threeD(page, 4) },
+  {
+    name: 'sons-of-the-forest/cave-route-2d',
+    url: map('sons-of-the-forest', 'theme=dark&clock=22:30'),
+    size: FULL,
+    dark: true,
+    steps: async (page) => {
+      await caveF(page)
+      await page.getByRole('button', { name: /^Center on me/ }).click()
+      await zoom(page, 2)
+    },
+  },
+  {
+    name: 'sons-of-the-forest/cave-3d',
+    url: map('sons-of-the-forest', 'theme=dark&clock=22:30'),
+    size: FULL,
+    dark: true,
+    flown: true,
+    steps: async (page) => {
+      await caveF(page)
+      await threeD(page)
+    },
+  },
+  {
+    name: 'sunkenland/surface-3d',
+    url: map('sunkenland', 'theme=light'),
+    size: FULL,
+    flown: true,
+    steps: async (page) => {
+      await pirateHideout(page)
+      await zoom(page, 3)
+      await threeD(page)
+    },
+  },
+  {
+    name: 'sunkenland/creatures',
+    url: map('sunkenland', 'theme=light&creatures=6'),
+    size: FULL,
+    flown: true,
+    steps: async (page) => {
+      await pirateHideout(page)
+      await zoom(page, 10)
+      await threeD(page, 2)
+    },
+    clip: { x: 690, y: 270, width: 800, height: 480 },
+    width: 800,
+  },
+  {
+    name: 'stranded-deep/progress',
+    url: map('stranded-deep', 'theme=light'),
+    size: FULL,
+    steps: async (page) => {
+      await page.getByRole('radio', { name: 'Progress' }).click()
+      await page.getByRole('button', { name: /^Story/ }).click()
+    },
+    part: (page) => page.getByRole('button', { name: /^Story/ }).locator('..'),
+    scale: 2,
+    width: 520,
+  },
+  // Valheim's worlds are made by the game, so the fixture has no map of one.
+  {
+    name: 'valheim/boss-progress',
+    url: map('valheim', 'theme=light&progress=defeated_eikthyr,defeated_gdking'),
+    size: FULL,
+    steps: async (page) => {
+      await page.getByRole('radio', { name: 'Progress' }).click()
+      await page.getByRole('button', { name: /^Bosses/ }).click()
+    },
+    part: (page) => page.getByRole('button', { name: /^Bosses/ }).locator('..'),
+    scale: 2,
+    width: 520,
+  },
+  {
+    name: 'valheim/settings',
+    url: map('valheim', 'theme=light'),
+    size: [1600, 470],
+    scale: 2,
+    steps: async (page) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('searchbox', { name: 'Find a setting' }).fill('valheim')
+      await page.waitForTimeout(800)
+    },
+    part: settingsPanel,
+    width: 720,
+  },
 ]
 
 // Running them ---------------------------------------------------------------------------
@@ -253,7 +380,7 @@ async function take(page: Page, shot: Shot) {
   // Away from the map, which shows the coordinates under the mouse.
   if (!shot.keepMouse) await page.mouse.move(1, 1)
   await page.waitForTimeout(300)
-  const png = shot.part ? await shot.part(page).screenshot({ animations: 'disabled' }) : await page.screenshot({ animations: 'disabled' })
+  const png = shot.part ? await shot.part(page).screenshot({ animations: 'disabled' }) : await page.screenshot({ animations: 'disabled', clip: shot.clip })
   const file = join(OUT, `${shot.name}.webp`)
   await mkdir(dirname(file), { recursive: true })
   await sharp(png)
