@@ -75,7 +75,7 @@ const status = (): LinkStatus => {
   return {
     state: 'connected',
     game_id: options.game,
-    pid: 1,
+    pid: 21460,
     capabilities: { live_location: true, teleport: true, other_players: true, hotkeys: true, move_players: 'nobody', ...CAPABILITIES[options.game] },
     message: null,
   }
@@ -241,16 +241,18 @@ const MIXED: Record<string, Partial<PackStatus>> = {
   sunkenland: { installed: null, available: newest(12), error: 'The download stopped. Check your connection.' },
   'stranded-deep': { installed: null },
 }
+/** What every map has installed, as a published pack's version reads. The data itself is this checkout's. */
+const INSTALLED = '2026.12.17.041336'
 /** Downloaded while the page is open. */
 const downloads: Record<string, Partial<PackStatus>> = {}
 const packs = (): PackStatus[] =>
   GAME_IDS.map((game_id) => ({
     game_id,
-    installed: 'development',
+    installed: INSTALLED,
     available: null,
     downloading: null,
     error: null,
-    extras: { '3d': { installed: 'development', downloading: null, error: null } },
+    extras: { '3d': { installed: INSTALLED, downloading: null, error: null } },
     ...(options.packs === 'mixed' && MIXED[game_id]),
     ...downloads[game_id],
   }))
