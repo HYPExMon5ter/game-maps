@@ -29,10 +29,10 @@ export function Drop({ tone }: { tone: Tone }) {
 
 /** The game's marker frame once it's measured; null while there's none or it can't be used. */
 function useFrame(): FrameShape | null {
-  const url = useStore((s) => {
-    const name = s.game?.markerArt?.frame
-    return name && /^[A-Za-z0-9_-]+$/.test(name) ? iconUrl(s.game!.id, `game:${name}`) : null
-  })
+  // Selectors run with every snapshot for every marker: they only read, the address is made in render.
+  const gameId = useStore((s) => s.game?.id)
+  const name = useStore((s) => s.game?.markerArt?.frame)
+  const url = gameId && name && /^[A-Za-z0-9_-]+$/.test(name) ? iconUrl(gameId, `game:${name}`) : null
   const [, measured] = useState(0)
   useEffect(() => {
     if (!url || knownFrame(url) !== undefined) return
