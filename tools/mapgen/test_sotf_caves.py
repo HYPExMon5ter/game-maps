@@ -1,7 +1,9 @@
 """Tests for the cave grids: python -I -m unittest discover -s tools/mapgen"""
 import base64
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -157,3 +159,18 @@ class Names(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaleModels(unittest.TestCase):
+    def test_only_the_caves_listed_before_are_stale(self):
+        with tempfile.TemporaryDirectory() as out:
+            os.makedirs(os.path.join(out, "3d"))
+            with open(os.path.join(out, "3d", "index.json"), "w") as f:
+                json.dump({"version": 1, "maps": {"surface": {
+                    "objects": {"file": "3d/objects.bin"},
+                    "meshes": [{"id": "cave-a", "file": "3d/cave-a.bin", "water": "3d/cave-a-water.bin"}, {"id": "bunker-a", "file": "3d/bunker-a.bin"}]}}}, f)
+            self.assertEqual(sotf_caves.listed_meshes(out), {"cave-a.bin", "cave-a-water.bin", "bunker-a.bin"})
+
+    def test_nothing_listed_without_an_index(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(sotf_caves.listed_meshes(out), set())
