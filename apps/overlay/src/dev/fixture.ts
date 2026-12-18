@@ -40,7 +40,7 @@ const appSettings: AppSettings = {
   hook_modes: {},
   map_hotkeys: {},
   zoom_keys: ZOOM_KEYS,
-  back_key: key('teleport_back', 0x74),
+  back_key: key('teleport_back', 0x08),
   action_keys: { quick_mark: key('quick_mark', 0x75), nearest_unfound: key('nearest_unfound', 0x76), accept_request: key('accept_request', 0x77), dismiss_request: key('dismiss_request', 0x78), bring_everyone: key('bring_everyone', 0x79) },
   controller_opens_map: true,
   auto_update: true,
