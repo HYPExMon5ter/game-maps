@@ -1,5 +1,5 @@
 // Controls of the tilted 3D surface: how to move it, a way back to the starting view, and
-// what's under it.
+// what's under it. In the tab on the bar of people (see `FullMap`).
 
 import { t } from '../i18n'
 import { Info, Pickaxe, RotateCcw } from 'lucide-react'
@@ -36,7 +36,7 @@ export function Surface3DControls({ data }: { data: Map3D }) {
   useDismiss(helpOpen, helpRef, closeHelp)
 
   return (
-    <div className="glass surface-in relative mb-1 flex items-center gap-2 rounded-card px-2.5 py-1.5 text-small">
+    <div className="relative flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-small">
       <FlyHint />
       <button
         type="button"
@@ -52,7 +52,7 @@ export function Surface3DControls({ data }: { data: Map3D }) {
         </button>
       )}
       {/* With a controller, the bar at the bottom says this. */}
-      <div ref={helpRef} className="relative controller:hidden">
+      <div ref={helpRef} className="controller:hidden">
         <button
           type="button"
           className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:bg-well hover:text-ink'}`}
@@ -63,7 +63,7 @@ export function Surface3DControls({ data }: { data: Map3D }) {
           <Info className="size-3.5" />
         </button>
         {helpOpen && (
-          <div className="glass surface-in absolute bottom-9 touch:bottom-11 left-0 z-20 w-max max-w-[300px] rounded-card p-2.5 text-small">
+          <div className="glass surface-in absolute bottom-full left-1/2 z-20 mb-3 w-max max-w-[300px] -translate-x-1/2 rounded-card p-2.5 text-small">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
               {help.map(([keys, does]) => (
                 <div key={keys} className="contents">

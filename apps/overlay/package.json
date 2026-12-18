@@ -9,6 +9,7 @@
     "test": "vitest run",
     "lint": "oxlint",
     "check": "bun run lint && bun run build && bun run test",
+    "check:bar": "bun scripts/check-bar.ts",
     "messages": "bun scripts/messages.ts",
     "screenshots": "node scripts/screenshots.ts",
     "tauri": "tauri",

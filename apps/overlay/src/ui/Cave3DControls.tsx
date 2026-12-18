@@ -1,5 +1,6 @@
 // Controls of the underground 3D view: which place to look at, how much to cut away from
-// above (to see the levels under the one you're on), and the ground surface.
+// above (to see the levels under the one you're on), and the ground surface. In the tab on the
+// bar of people (see `FullMap`), which grows a row where they don't fit in one.
 
 import { t, useNameOrder } from '../i18n'
 import { Box, Info, Mountain, RotateCcw, Square } from 'lucide-react'
@@ -8,12 +9,22 @@ import { undergroundAreas, type Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
 import { useStore } from '../state/store'
 import { clipHeight, isUnderground, useUnderground, useView3D, type Clip } from '../state/view3d'
-import { Segmented, Switch } from './controls'
+import { Switch } from './controls'
 import { FlyHint, FlyKeys } from './FlyKeys'
 import { useDismiss } from './useDismiss'
 
 const HELP = 'Drag to move · Shift-drag to turn · Right-drag to look around · Scroll to zoom · Double-click to look at a spot · Right-click for the menu'
 const TOUCH_HELP = 'Drag to turn · Two fingers to move and zoom · Double-tap to look at a spot · Press and hold for the menu'
+
+/** Cut short where the tab is narrow, with the whole name on hover. */
+const SELECT = 'min-w-0 truncate cursor-pointer rounded-md bg-well px-1.5 py-1 touch:py-2 text-small text-ink outline-none'
+
+/** How much is cut away from above, to see the levels below. */
+const CUT_AWAY: { id: Clip['mode']; label: string; title: string }[] = [
+  { id: 'auto', label: 'Above me', title: 'Hide what is above your level while you are underground' },
+  { id: 'height', label: 'Height', title: 'Hide everything above a height you pick' },
+  { id: 'off', label: 'Nothing', title: 'Show every level' },
+]
 
 const VIEW_BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-well hover:text-ink'
 
@@ -53,9 +64,10 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   }
 
   const activeTilt = tilt?.view ?? 'angled'
+  const cutAway = CUT_AWAY.find((o) => o.id === clip.mode)!
 
   return (
-    <div className="glass surface-in relative mb-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card px-3 py-2 text-small">
+    <div className="relative flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-small">
       <FlyHint />
       {/* Elsewhere the map's own layers are what's switched (see the view tab). */}
       {data.underground && (
@@ -68,7 +80,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         value={current ?? ''}
         onChange={(e) => e.target.value && look(e.target.value)}
         aria-label={t('Place to look at')}
-        className="max-w-[180px] cursor-pointer rounded-md bg-well px-1.5 py-1 touch:py-2 text-small text-ink outline-none"
+        title={area ? t(area.name) : undefined}
+        className={`${SELECT} max-w-[260px]`}
       >
         {!current && <option value="">{t('Pick a place…')}</option>}
         {sorted.map((a) => (
@@ -78,18 +91,22 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         ))}
       </select>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
         <span className="text-ink-dim">{t('Cut away')}</span>
-        <Segmented
-          label={t('Cut away from above')}
+        {/* A list rather than a row of buttons: it fits the tab however narrow the map is. */}
+        <select
           value={clip.mode}
-          onChange={setMode}
-          options={[
-            { id: 'auto', label: 'Above me', title: 'Hide what is above your level while you are underground' },
-            { id: 'height', label: 'Height', title: 'Hide everything above a height you pick' },
-            { id: 'off', label: 'Nothing', title: 'Show every level' },
-          ]}
-        />
+          onChange={(e) => setMode(e.target.value as Clip['mode'])}
+          aria-label={t('Cut away from above')}
+          title={`${t(cutAway.label)}: ${t(cutAway.title)}`}
+          className={`${SELECT} max-w-[180px]`}
+        >
+          {CUT_AWAY.map((o) => (
+            <option key={o.id} value={o.id} title={t(o.title)} className="bg-panel">
+              {t(o.label)}
+            </option>
+          ))}
+        </select>
         {clip.mode === 'height' && area && (
           <div className="flex items-center gap-1.5">
             <input
@@ -144,10 +161,9 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         <RotateCcw className="size-3.5" /> {t('Reset')}
       </button>
 
-      {/* On a small screen the controls wrap and the button can be at their left end: there the
-          text goes by the whole panel, or the sidebar would cover it. With a controller, the bar
-          at the bottom says this. */}
-      <div ref={helpRef} className="relative touch:static controller:hidden">
+      {/* Over the whole tab, wherever the controls wrap. With a controller, the bar at the
+          bottom says this. */}
+      <div ref={helpRef} className="controller:hidden">
         <button
           type="button"
           className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:bg-well hover:text-ink'}`}
@@ -159,7 +175,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
           <Info className="size-3.5" />
         </button>
         {helpOpen && (
-          <div className="glass surface-in absolute bottom-9 touch:bottom-full right-0 z-20 touch:mb-2 w-[260px] rounded-field p-2.5 text-small leading-relaxed text-ink-dim">
+          <div className="glass surface-in absolute bottom-full left-1/2 z-20 mb-3 w-[260px] -translate-x-1/2 rounded-field p-2.5 text-small leading-relaxed text-ink-dim">
             {help}
             {!touch && (
               <div className="mt-2">

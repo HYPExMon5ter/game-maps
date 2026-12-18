@@ -56,7 +56,8 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `requests` | How many of them ask you something |
 | `pings` | How many of them have pinged a place |
 | `creatures`, `markers` | How many creatures are around you; a companion who needs help and a locator |
-| `track` | What's tracked: a `place`, a `player` or a `companion` |
+| `track` | What's tracked: a `place`, the place with the `long`est name, a `player` or a `companion` |
+| `back` | There's a place to teleport back to |
 | `look` | Which way you face, in degrees |
 | `behind` | A picture's address, to see what's over the game on top of it |
 | `screen` | `desktop`, `handheld` or `tv` |
@@ -67,10 +68,17 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `checks` | What's in the way of the game, such as `needs_admin,map_outdated` |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
 | `still` | Nobody moves, for screenshots |
+| `controller` | A controller was used last: its hints and focus show until the mouse moves |
 | `hz` | How many snapshots a second: 30 (the default) as on the map, 120 as while markers are over the game |
 
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload. Worlds the game generates (Valheim, Stranded Deep) have no map there.
+
+`bun run check:bar` loads the full map there at every supported size, in each language and
+input mode, with 1 to 40 people, and fails where the bar of people at the bottom is off centre
+or text in it runs out of its box or over something else (`scripts/check-bar.ts`). It takes
+about a quarter of an hour; `--only "1280x720 ru"` picks loads by the words in their names,
+and `--shots <folder>` keeps a picture of each and of each failure.
 
 ### Pictures for the documentation
 

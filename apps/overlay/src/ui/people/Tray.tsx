@@ -34,6 +34,9 @@ import { useDistanceTo, usePersonStatus } from './usePerson'
 import { showPerson } from './showPerson'
 import { useSeats } from './useSeats'
 
+/** In the middle of the map's bottom edge, in the bar `FullMap` puts it in, and as wide as that. */
+const BAR = 'map-tab pointer-events-auto relative! w-full min-w-0'
+
 /** `room`: how wide the map is, in interface pixels. */
 export function Tray({ room }: { room: number }) {
   const status = useStore((s) => s.status?.state)
@@ -42,7 +45,7 @@ export function Tray({ room }: { room: number }) {
   const here = useStore(selectInShownWorld)
   if (running && hasWorld && here) return <Party room={room} />
   return (
-    <div ref={bottomTab} data-area="people" data-side="bottom" className="map-tab pointer-events-auto left-1/2 z-10 flex w-max max-w-[calc(100%-120px)] -translate-x-1/2 items-center gap-5 px-5 pt-3 pb-1.5 leading-snug">
+    <div ref={bottomTab} data-area="people" data-side="bottom" className={`${BAR} z-10 flex items-center justify-center gap-5 px-5 pt-3 pb-1.5 leading-snug`}>
       {hasWorld && !here ? <OtherWorld /> : <NotPlaying />}
     </div>
   )
@@ -89,28 +92,30 @@ function Party({ room }: { room: number }) {
   const seated = seats.slice(0, fit.players)
   const more = seats.slice(fit.players)
   const chips = fit.foldCompanions ? seated : [...seated, ...companions]
-  const extra = shareRoom(chips.map((p) => wantsMore(p, fit.size)), fit.spare)
+  const extra = shareRoom([...chips.map((p) => wantsMore(p, fit.size)), everyone ? bringAllWantsMore(fit) : 0], fit.spare)
   // The card's own list has the ticked people, with its place to send them to.
   const cardList = useMapUi((s) => s.list === 'card')
   return (
-    <div ref={bottomTab} data-area="people" data-side="bottom" role="region" aria-label={t('Players')} className={`map-tab pointer-events-auto left-1/2 z-20 w-max max-w-[calc(100%-90px)] -translate-x-1/2 px-1 ${list ? 'min-w-[min(calc(100%-90px),840px)]' : ''}`}>
+    <div ref={bottomTab} data-area="people" data-side="bottom" role="region" aria-label={t('Players')} className={`${BAR} z-20 px-1`}>
       {list && <PeopleList to={null} view={view} onView={(next) => openList('tray', next)} onShow={showPerson} onClose={closeList} className="w-0 min-w-full border-b border-line [&>div]:max-h-[min(480px,45vh)]" />}
       {!cardList && <PicksBar to={null} onSendTo={() => startPlacing(useParty.getState().picked)} className="w-0 min-w-full border-b border-line" />}
       <TripBar onSeeWho={fit.list ? () => openList('tray', 'answers') : undefined} className="w-0 min-w-full border-b border-line" />
-      <div className="flex items-stretch pt-2">
+      <div className="flex items-stretch justify-center pt-2">
         <YouChip fit={fit} />
         {chips.map((p, i) => (
           <Chip key={p.id} person={p} size={fit.size} extra={extra[i]} />
         ))}
         {fit.foldCompanions && !fit.bare && <CompanionsFold companions={companions} open={list} />}
         {fit.list && <PeopleFold people={fit.bare ? [...more, ...companions] : more} open={list} />}
-        {everyone && <BringAll players={players} list={fit.list} short={fit.short} />}
+        {everyone && <BringAll players={players} list={fit.list} short={fit.short} extra={extra[chips.length]} />}
       </div>
     </div>
   )
 }
 
-const CHIP = 'flex shrink-0 items-center border-line py-0.5 pb-1.5 not-first:border-l'
+// Each is as wide as `fitTray` counts. Where their texts need more after all (a larger font, a
+// longer language), they're cut short rather than push the bar out of the middle.
+const CHIP = 'flex min-w-0 items-center border-line py-0.5 pb-1.5 not-first:border-l'
 
 /** How wide a chip's text is at each size (interface pixels), and in the small one. */
 const BODY = { wide: 146, tight: 89, companion: 104 }
@@ -165,12 +170,22 @@ function YouChip({ fit: { size, bare } }: { fit: TrayFit }) {
     <div className={`${CHIP} ${wide ? 'gap-3 px-3.5' : 'gap-2.5 pr-2 pl-2.5'}`} style={bare ? undefined : { width: wide ? YOU_WIDE : YOU_TIGHT }}>
       <FaceButton person={you} label={t('Show yourself on the map')} />
       {!bare && (
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
           <span className="flex min-h-5 items-baseline gap-2 pl-0.5 whitespace-nowrap">
-            <b className="text-name font-semibold">{t('You')}</b>
+            <b className="truncate text-name font-semibold" title={t('You')}>
+              {t('You')}
+            </b>
           </span>
-          <span className="flex min-h-7 items-center gap-1 touch:min-h-10">
-            {hasTrack ? <Target alone={!back} /> : !back && <span className="truncate pl-0.5 text-ink-dim">{t('Nothing tracked')}</span>}
+          <span className="flex min-h-7 min-w-0 items-center gap-1 touch:min-h-10">
+            {hasTrack ? (
+              <Target alone={!back} />
+            ) : (
+              !back && (
+                <span className="truncate pl-0.5 text-ink-dim" title={t('Nothing tracked')}>
+                  {t('Nothing tracked')}
+                </span>
+              )
+            )}
             {back && <BackButton short={hasTrack} disabled={!canTeleport} />}
           </span>
         </div>
@@ -279,13 +294,13 @@ function Chip({ person, size, extra }: { person: Person; size: TrayFit['size']; 
   return (
     <div data-person={person.id} className={`${CHIP} ${wide ? 'gap-3 px-3.5' : small ? 'gap-1.5 pr-1 pl-2' : 'gap-2.5 pr-2 pl-2.5'}`} style={small ? { width: CHIP_SMALL + extra } : undefined}>
       <FaceButton person={person} label={t('Show {{name}} on the map', { name: label })} />
-      <div className={`grid gap-0.5 ${small ? 'min-w-0 flex-1' : ''}`} style={small ? undefined : { width: body }}>
+      <div className={`grid min-w-0 grid-cols-1 gap-0.5 ${small ? 'flex-1' : ''}`} style={small ? undefined : { width: body }}>
         <span className="flex min-h-5 min-w-0 items-baseline gap-2 pl-0.5 whitespace-nowrap" title={label}>
           <b className="max-w-full min-w-0 shrink-0 truncate text-name font-semibold">
             <bdi>{person.name}</bdi>
             {person.nth !== null && ` ${person.nth}`}
           </b>
-          {wide && <span className={`min-w-0 truncate ${status.tone === 'bad' && !said ? 'font-semibold text-danger' : 'text-ink-dim'}`}>{said ? distance : (status.text ?? distance)}</span>}
+          {wide && <Said text={said ? distance : (status.text ?? distance)} className={`min-w-0 ${status.tone === 'bad' && !said ? 'font-semibold text-danger' : 'text-ink-dim'}`} />}
           {!wide && status.text && <span className="sr-only">{status.text}</span>}
         </span>
         <span className="flex min-h-7 min-w-0 items-center gap-1 touch:min-h-10">
@@ -299,7 +314,7 @@ function Chip({ person, size, extra }: { person: Person; size: TrayFit['size']; 
               <PersonButton person={person} to={null} />
             </fieldset>
           ) : (
-            <span className={`truncate pl-0.5 ${status.tone === 'bad' && wide ? 'font-semibold text-danger' : 'text-ink-dim'}`}>{wide ? said : (status.text ?? distance)}</span>
+            <Said text={wide ? said : (status.text ?? distance)} className={`pl-0.5 ${status.tone === 'bad' && wide ? 'font-semibold text-danger' : 'text-ink-dim'}`} />
           )}
           {wide && offered && status.action === 'bring' && !isPeerOnly(person.id) && (
             <Button small tone="plain" disabled={!canTeleport || there || !!move?.error} aria-label={t('Teleport to {{name}}', { name: label })} onClick={() => void teleportToLive(person.id, person.name)}>
@@ -309,6 +324,15 @@ function Chip({ person, size, extra }: { person: Person; size: TrayFit['size']; 
         </span>
       </div>
     </div>
+  )
+}
+
+/** A line of a chip, cut short where it has to be, and whole on hover. */
+function Said({ text, className }: { text: string | null; className: string }) {
+  return (
+    <span className={`truncate ${className}`} title={text ?? undefined}>
+      {text}
+    </span>
   )
 }
 
@@ -341,14 +365,25 @@ function CompanionsFold({ companions, open }: { companions: Person[]; open: bool
   )
 }
 
-/** Brings everyone; while it can still be stopped, it's the button for that. */
-function BringAll({ players, list, short }: { players: Person[]; list: boolean; short: boolean }) {
+/** How wide "Bring all" is, and how much of it is left for its name beside the faces. */
+const bringAllWidth = ({ short, list }: Pick<TrayFit, 'short' | 'list'>) => (short ? FOLD : list ? 156 : 135)
+const bringAllRoom = (fit: Pick<TrayFit, 'short' | 'list'>) => bringAllWidth(fit) - (fit.short ? 8 : 74)
+const bringAllLabel = (list: boolean) => (list ? t('Bring all') : t('Bring everyone'))
+
+/** How much wider "Bring all" would like to be: its name wraps between words, but not in one. */
+function bringAllWantsMore(fit: TrayFit): number {
+  const longest = Math.max(...bringAllLabel(fit.list).split(' ').map((word) => textWidth(word, true)))
+  return longest - bringAllRoom(fit)
+}
+
+/** Brings everyone; while it can still be stopped, it's the button for that. `extra`: room the row had left for its name. */
+function BringAll({ players, list, short, extra }: { players: Person[]; list: boolean; short: boolean; extra: number }) {
   const goesAt = useParty((s) => (s.trip && s.trip.to === null && !s.trip.back ? s.trip.goesAt : null))
   const seconds = useSecondsTo(goesAt)
   const canTeleport = useCanTeleport()
   const asked = players.filter((p) => p.way === 'ask').length
   const movable = players.filter((p) => p.way)
-  const width = short ? FOLD : list ? 156 : 135
+  const width = bringAllWidth({ short, list }) + extra
   return (
     <button
       type="button"
@@ -359,9 +394,9 @@ function BringAll({ players, list, short }: { players: Person[]; list: boolean; 
       onClick={() => (goesAt ? stopTrip() : movePeople(players.map((p) => p.id), null))}
     >
       {goesAt ? <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-title font-bold tabular-nums text-accent-ink">{seconds}</span> : <ManyFaces people={movable} size={short ? 28 : 40} />}
-      <span className="text-left">
-        {goesAt ? t('Stop') : list ? t('Bring all') : t('Bring everyone')}
-        {!goesAt && list && !short && asked > 0 && <small className="block text-small font-normal whitespace-nowrap text-ink-dim">{t('{{count}} asked first', { count: asked })}</small>}
+      <span className="min-w-0 text-left text-name">
+        {goesAt ? t('Stop') : bringAllLabel(list)}
+        {!goesAt && list && !short && asked > 0 && <Said text={t('{{count}} asked first', { count: asked })} className="block text-small font-normal text-ink-dim" />}
       </span>
     </button>
   )

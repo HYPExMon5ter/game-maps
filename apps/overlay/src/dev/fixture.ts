@@ -4,6 +4,7 @@
 
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import app from '../../package.json'
+import { controllerUsed } from '../lib/controller'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LinkStatus, OverlayMode, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
@@ -148,10 +149,13 @@ function world(): WorldSnapshot {
 function track() {
   const { gamePins, snapshot, setTracked } = useStore.getState()
   const away = (p: { position: Vec3 }) => Math.hypot(p.position.x - here.x, p.position.z - here.z)
-  const id = { place: gamePins.filter((p) => away(p) > 20).toSorted((a, b) => away(a) - away(b))[0]?.id, player: others[0]?.id, companion: snapshot?.creatures?.find((c) => c.kind === 'friendly')?.id }
+  const id = {
+    place: gamePins.filter((p) => away(p) > 20).toSorted((a, b) => away(a) - away(b))[0]?.id,
+    long: gamePins.toSorted((a, b) => b.name.length - a.name.length)[0]?.id,
+    player: others[0]?.id, companion: snapshot?.creatures?.find((c) => c.kind === 'friendly')?.id }
   if (!options.track) return setTracked(null)
   const target = id[options.track]
-  if (target) setTracked({ kind: options.track === 'place' ? 'pin' : 'live', id: target })
+  if (target) setTracked({ kind: options.track === 'place' || options.track === 'long' ? 'pin' : 'live', id: target })
 }
 
 /** Somewhere worth looking at: the pin nearest the middle of them all. */
@@ -422,7 +426,9 @@ export async function startFixture() {
   mockIPC((name, args) => answerCommand(name, args))
   ;[games, here] = await Promise.all([listGames(), start(options.game)])
   gather()
+  if (options.back) before.push(here)
   showBehind()
+  if (options.controller) controllerUsed({ buttons: 1, left: [0, 0], right: [0, 0], triggers: [0, 0] })
   Object.assign(window, { fixture: change })
   send()
 }
