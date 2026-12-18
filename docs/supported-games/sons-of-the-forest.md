@@ -67,7 +67,9 @@ walking route are shown at their real heights.
 - Right-click a spot in a cave to add a pin there or teleport to it, at that exact height.
 - Where your route can't be walked all the way (the target is under water, say), the
   part you can walk is bright and the rest is a faint line.
-- The snow caves are small enough to need no model, and the mini-map stays 2D.
+- The mini-map stays 2D.
+- The snow caves and cellars aren't in 3D yet. They come in a later map update, with the
+  caves built from the game's own models.
 
 ## Walking routes
 
