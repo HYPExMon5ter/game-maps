@@ -30,7 +30,7 @@ export function Popover({
   const root = useRef<HTMLDivElement>(null)
   useDismiss(open, root, onClose)
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative min-w-0">
       {trigger}
       {open && (
         <div data-menu role="dialog" aria-label={label} className={`glass surface-in scroll-thin absolute z-30 max-h-[min(70vh,560px)] overflow-y-auto rounded-popover p-3 ${className}`}>
