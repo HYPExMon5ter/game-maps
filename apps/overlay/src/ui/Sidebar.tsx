@@ -2,7 +2,7 @@ import { activeLocale, t, useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { BiomeTools } from './BiomeTools'
 import { MapPinPlus, Navigation } from 'lucide-react'
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
 import { customPinAtPlayer, flyToPin, openGameMarker, teleportToLive } from '../lib/actions'
 import { formatDistance } from '../lib/compass'
 import { useController } from '../lib/controller'
@@ -10,7 +10,8 @@ import { LAYER_LABELS, type Category, type Pin } from '../lib/game'
 import { foundSet, pinById } from '../lib/lookup'
 import { isPeerOnly, personLabel, searchPeople, usePeople } from '../lib/party/people'
 import { useCanTeleport, useTeleportOffered } from '../lib/teleport'
-import { groundDistance } from '../lib/projection'
+import { groundDistance, type Projection } from '../lib/projection'
+import type { Vec3 } from '../lib/protocol'
 import { logUiError } from '../lib/errors'
 import { useTouch } from '../lib/touch'
 import type { searchPins } from '../lib/search'
@@ -54,6 +55,42 @@ function useSearchPins(wanted: boolean): SearchPins | null {
   return search
 }
 
+/** How often the results may take a new order as the player moves (ms). */
+const REORDER_MS = 1000
+
+/**
+ * `found` with the nearest of each name first, from where the player is: as they search, and
+ * again as they move, at most once a second and only when that changes the order. Not while
+ * `held`, and the player's position is read, not followed: the list isn't drawn again for it.
+ */
+function useNearestFirst(found: Pin[] | null, projection: Projection | undefined, held: RefObject<boolean>): Pin[] | null {
+  const order = useCallback((here: Vec3) => (found && projection ? nearestOfEachName(found, pinName, (p) => groundDistance(projection, here, p.position)) : found), [found, projection])
+  const first = useMemo(() => {
+    const here = useStore.getState().snapshot?.local?.position
+    return here ? order(here) : found
+  }, [order, found])
+  const [later, setLater] = useState<{ from: Pin[] | null; to: Pin[] } | null>(null)
+  const shown = later?.from === first ? later.to : first
+  const showing = useRef(shown)
+  useEffect(() => {
+    showing.current = shown
+  }, [shown])
+  useEffect(() => {
+    if (!found || !projection) return
+    let from = useStore.getState().snapshot?.local?.position
+    const timer = setInterval(() => {
+      const here = useStore.getState().snapshot?.local?.position
+      if (!here || held.current || (from && here.x === from.x && here.y === from.y && here.z === from.z)) return
+      from = here
+      const next = order(here)
+      const now = showing.current
+      if (next && now && next.some((pin, i) => pin !== now[i])) setLater({ from: first, to: next })
+    }, REORDER_MS)
+    return () => clearInterval(timer)
+  }, [found, projection, order, first, held])
+  return shown
+}
+
 /** Highlights the first matching query term inside `text` without regex escaping overhead. */
 function Highlight({ text, query }: { text: string; query: string }) {
   const q = query.trim()
@@ -74,7 +111,6 @@ function Highlight({ text, query }: { text: string; query: string }) {
 const ResultRow = memo(function ResultRow({
   ref,
   pin,
-  index,
   active,
   query,
   gameId,
@@ -86,14 +122,13 @@ const ResultRow = memo(function ResultRow({
 }: {
   ref?: Ref<HTMLButtonElement>
   pin: Pin
-  index: number
   active: boolean
   query: string
   gameId: string
   category: Category | undefined
   found: boolean
   distance: string | null
-  onHover: (index: number) => void
+  onHover: (id: string) => void
   onOpen: (pin: Pin) => void
 }) {
   return (
@@ -104,7 +139,7 @@ const ResultRow = memo(function ResultRow({
         className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors ${
           active ? 'bg-well-strong ring-1 ring-line-strong' : 'hover:bg-well'
         }`}
-        onMouseEnter={() => onHover(index)}
+        onMouseEnter={() => onHover(pin.id)}
         onClick={() => onOpen(pin)}
       >
         <CategoryIcon gameId={gameId} category={category} icon={pin.icon} color={pin.color} />
@@ -174,7 +209,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
   const pinSize = useSettings((s) => s.ui.pinSize)
   const setUi = useSettings((s) => s.setUi)
   const [view, setView] = useState<'categories' | 'progress'>('categories')
-  const [activeState, setActiveState] = useState<{ query: string; index: number }>({ query: '', index: 0 })
+  const [activeState, setActiveState] = useState<{ query: string; id: string | null }>({ query: '', id: null })
   const activeItemRef = useRef<HTMLButtonElement>(null)
   const touch = useTouch()
   const controller = useController((s) => s.inUse)
@@ -203,23 +238,25 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
       const p = pinById(pins, id)
       if (p) out.push(p)
     }
-    // From where the player is as they search: the list doesn't reorder as they walk.
-    const here = useStore.getState().snapshot?.local?.position
-    return here && map ? nearestOfEachName(out, pinName, (p) => groundDistance(map.projection, here, p.position)) : out
-  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins, map])
+    return out
+  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins])
+  // Not under the pointer: what's there would change as it clicks.
+  const overResults = useRef(false)
+  const ordered = useNearestFirst(matches, map?.projection, overResults)
   const search = useMemo(() => {
-    if (!matches) return null
-    const shown = hiddenByFog ? matches.filter((p) => !hiddenByFog(p)) : matches
+    if (!ordered) return null
+    const shown = hiddenByFog ? ordered.filter((p) => !hiddenByFog(p)) : ordered
     return {
       all: shown,
       results: shown.slice(0, MAX_SEARCH_RESULTS),
       total: shown.length,
-      unexplored: matches.length - shown.length,
+      unexplored: ordered.length - shown.length,
     }
-  }, [matches, hiddenByFog])
+  }, [ordered, hiddenByFog])
   const results = search?.results ?? null
-  const rawActive = activeState.query === query ? activeState.index : 0
-  const clampedActive = results && results.length > 0 ? Math.min(rawActive, results.length - 1) : 0
+  // The result picked with the arrows stays picked as the results take a new order.
+  const picked = activeState.query === query
+  const clampedActive = results && picked ? Math.max(0, results.findIndex((p) => p.id === activeState.id)) : 0
 
   useEffect(() => {
     activeItemRef.current?.scrollIntoView({ block: 'nearest' })
@@ -233,7 +270,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
     },
     [selectPin],
   )
-  const hover = useCallback((index: number) => setActiveState({ query, index }), [query])
+  const hover = useCallback((id: string) => setActiveState({ query, id }), [query])
 
   if (!game) return null
   const found = foundSet(userFound)
@@ -266,11 +303,11 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
             e.stopPropagation()
             if (e.key === 'ArrowDown' && results && results.length > 0) {
               e.preventDefault()
-              setActiveState({ query, index: activeState.query === query ? Math.min(clampedActive + 1, results.length - 1) : 0 })
+              setActiveState({ query, id: results[picked ? Math.min(clampedActive + 1, results.length - 1) : 0].id })
             } else if (e.key === 'ArrowUp' && results && results.length > 0) {
               e.preventDefault()
-              setActiveState({ query, index: Math.max(clampedActive - 1, 0) })
-            } else if (e.key === 'Enter' && results?.length && hasLocation && activeState.query !== query) {
+              setActiveState({ query, id: results[Math.max(clampedActive - 1, 0)].id })
+            } else if (e.key === 'Enter' && results?.length && hasLocation && !picked) {
               // Before a result is picked with the arrows, Enter goes for the nearest.
               e.preventDefault()
               trackNearest()
@@ -316,7 +353,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
                 )}
               </div>
             )}
-            <ul>
+            <ul onPointerEnter={() => (overResults.current = true)} onPointerLeave={() => (overResults.current = false)}>
               <GameMarkerRows query={searched} empty={results.length === 0 && !search?.unexplored} />
               {results.map((pin, idx) => {
                 const dist = local && map ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
@@ -326,7 +363,6 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
                     key={pin.id}
                     ref={isActive ? activeItemRef : undefined}
                     pin={pin}
-                    index={idx}
                     active={isActive}
                     query={query}
                     gameId={game.id}
