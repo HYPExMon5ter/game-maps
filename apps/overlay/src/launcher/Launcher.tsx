@@ -135,7 +135,8 @@ export function Launcher() {
           </div>
         </main>
       )}
-      <StarPrompt gameRunning={runningId !== null} className="fixed right-3 bottom-3 z-40" />
+      {/* Below the games, not over them: it would cover the buttons of the last ones. */}
+      <StarPrompt gameRunning={runningId !== null} className="mr-3 mb-3 shrink-0 self-end" />
       <Welcome />
       <AnalyticsChoice />
     </div>

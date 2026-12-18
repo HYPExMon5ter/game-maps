@@ -49,6 +49,20 @@ describe('Glide', () => {
     expect(drawn(glide, 40)).toBe(0.1)
   })
 
+  it('says how long someone is on the way, and gives the same snapshot every frame after', () => {
+    const glide = new Glide()
+    const creatures = [ant('a', 0)]
+    glide.take(world({ creatures }), 0)
+    expect(glide.moving(0)).toBe(false)
+    glide.take(world({ creatures, moves: [{ id: 'a', position: at(1) }] }), 100)
+    expect(glide.moving(150)).toBe(true)
+    expect(glide.at(150)).not.toBe(glide.at(160))
+    // Where they stopped isn't in the list itself, which only comes again later.
+    expect(glide.moving(200)).toBe(false)
+    expect(drawn(glide, 200)).toBe(1)
+    expect(glide.at(200)).toBe(glide.at(300))
+  })
+
   it('gives the snapshot itself while nobody is on the way', () => {
     const glide = new Glide()
     const first = world({ creatures: [ant('a', 0), ant('b', 5)] })

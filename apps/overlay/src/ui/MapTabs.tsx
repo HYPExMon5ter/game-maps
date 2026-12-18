@@ -11,7 +11,7 @@ import { hasClock } from '../lib/environment'
 import { LAYER_LABELS } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { leftTab, rightTab, topTab } from '../lib/mapEdges'
-import { toLngLat, toWorld, type Projection, type WorldBounds } from '../lib/projection'
+import { nearestArea, toLngLat, type Projection, type WorldBounds } from '../lib/projection'
 import type { WorldSnapshot } from '../lib/protocol'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { steppedZoom } from '../lib/zoom'
@@ -43,8 +43,9 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
     >
       <WorldMenu />
       <Layers />
+      {/* The day and time stay whole: the names before them show all of themselves on hover. */}
       {status && (
-        <span className="flex min-w-0 items-center gap-2 pr-1.5 font-medium tabular-nums">
+        <span className="flex shrink-0 items-center gap-2 pr-1.5 font-medium tabular-nums">
           {night !== null && (night ? <Moon className="size-4 shrink-0 text-ink-dim" aria-hidden="true" /> : <Sun className="size-4 shrink-0 text-ink-dim" aria-hidden="true" />)}
           <span className="truncate">{status}</span>
         </span>
@@ -53,7 +54,7 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
   )
 }
 
-const SEGMENT = 'flex h-7.5 touch:h-10 min-w-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 font-medium transition-colors'
+const SEGMENT = 'flex h-7.5 touch:h-10 min-w-12 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 font-medium transition-colors'
 const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
 
 const inArea = ({ minEast, maxEast, minNorth, maxNorth }: WorldBounds, east: number, north: number) => east >= minEast && east <= maxEast && north >= minNorth && north <= maxNorth
@@ -92,7 +93,8 @@ function Layers() {
         </div>
       )}
       {!!areas?.length && (
-        <div className="flex min-w-0 rounded-field bg-well p-0.5" role="group" aria-label={t('Map areas')}>
+        // Each name keeps a few letters (`min-w-12`), the whole on hover.
+        <div className="flex rounded-field bg-well p-0.5" style={{ minWidth: `calc(${areas.length} * 3rem + 4px)` }} role="group" aria-label={t('Map areas')}>
           {areas.map((area, i) => (
             <button key={area.name} type="button" aria-pressed={shownArea === i} title={t(area.name)} className={segment(shownArea === i)} onClick={() => fitMapHandle.current?.(area)}>
               <span className="truncate">{t(area.name)}</span>
@@ -116,16 +118,9 @@ function useShownArea(): number {
   useEffect(() => {
     const areas = gameMap?.areas
     if (!gameMap || !areas?.length) return
-    const { projection } = gameMap
-    // They lie beside each other: the one with the nearest middle is the one that's shown.
-    const centers = areas.map((a) => ({ east: (a.minEast + a.maxEast) / 2, north: (a.minNorth + a.maxNorth) / 2 }))
     let map = mapHandle.current
     const look = () => {
-      if (!map) return
-      const { lng, lat } = map.getCenter()
-      const at = toWorld(projection, { lng, lat })
-      const far = centers.map((c) => Math.hypot(c.east - at[projection.east], c.north - at[projection.north]))
-      setShown(far.indexOf(Math.min(...far)))
+      if (map) setShown(nearestArea(gameMap.projection, areas, map.getCenter()))
     }
     const bind = (next: typeof map) => {
       map?.off('moveend', look)

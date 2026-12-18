@@ -1,4 +1,4 @@
-import { cpSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 
@@ -29,14 +29,29 @@ export default defineConfig({
     ['meta', { property: 'og:image', content: `https://hypexmon5ter.github.io${BASE}images/map.webp` }],
   ],
   sitemap: { hostname: `https://hypexmon5ter.github.io${BASE}` },
-  markdown: { image: { lazyLoading: true } },
+  markdown: {
+    image: { lazyLoading: true },
+    // Pictures written in HTML, to size and float them, load once they're near the view too.
+    config(md) {
+      const lazy = (html: string) => html.replace(/<img\b(?![^>]*\bloading=)/g, '<img loading="lazy" decoding="async"')
+      md.core.ruler.push('lazy_html_images', (state) => {
+        for (const token of state.tokens) {
+          if (token.type === 'html_block') token.content = lazy(token.content)
+          for (const child of token.children ?? []) if (child.type === 'html_inline') child.content = lazy(child.content)
+        }
+      })
+    },
+  },
   vite: {
     // The game covers and the app's font come from the app itself.
     server: { fs: { allow: [resolve(import.meta.dirname, '../..')] } },
   },
-  // Pictures also under a fixed address, for release notes and links from elsewhere.
+  // The pictures at the top of `images/` also under a fixed address, for release notes and links
+  // from elsewhere. The pages have their own copies, hashed, in `assets/`.
   buildEnd(site) {
-    cpSync(join(site.srcDir, 'images'), join(site.outDir, 'images'), { recursive: true })
+    const [from, to] = [join(site.srcDir, 'images'), join(site.outDir, 'images')]
+    mkdirSync(to, { recursive: true })
+    for (const f of readdirSync(from, { withFileTypes: true })) if (f.isFile()) copyFileSync(join(from, f.name), join(to, f.name))
   },
   themeConfig: {
     logo: '/icon.svg',

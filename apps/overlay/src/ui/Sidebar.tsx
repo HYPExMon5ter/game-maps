@@ -14,6 +14,7 @@ import { groundDistance } from '../lib/projection'
 import { logUiError } from '../lib/errors'
 import { useTouch } from '../lib/touch'
 import type { searchPins } from '../lib/search'
+import { nearestOfEachName } from '../lib/searchOrder'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { CategoryMatches, CategoryTree, GameMarkerRows, OnlyBanner } from './CategoryTree'
 import { matchingMarkers } from '../lib/markers'
@@ -202,8 +203,10 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
       const p = pinById(pins, id)
       if (p) out.push(p)
     }
-    return out
-  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins])
+    // From where the player is as they search: the list doesn't reorder as they walk.
+    const here = useStore.getState().snapshot?.local?.position
+    return here && map ? nearestOfEachName(out, pinName, (p) => groundDistance(map.projection, here, p.position)) : out
+  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins, map])
   const search = useMemo(() => {
     if (!matches) return null
     const shown = hiddenByFog ? matches.filter((p) => !hiddenByFog(p)) : matches

@@ -69,9 +69,9 @@ export function WorldMenu() {
       trigger={
         <button
           type="button"
-          title={`${game?.name ?? 'Game Maps'}. ${t(text)}`}
+          title={`${named ? `${name}, ${game?.name ?? 'Game Maps'}` : name}. ${t(text)}`}
           aria-expanded={open}
-          className="flex h-8.5 touch:h-10 max-w-60 min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 hover:bg-well"
+          className="flex h-8.5 touch:h-10 max-w-[min(100%,15rem)] min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 hover:bg-well"
           onClick={() => setOpen(!open)}
         >
           <span className={`size-2.5 shrink-0 rounded-full ${DOTS[tone]}`} />

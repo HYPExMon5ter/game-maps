@@ -152,6 +152,7 @@ export class WaterSurfaces {
     gl.depthMask(false)
     gl.disable(gl.CULL_FACE)
     for (const { array, data, water } of this.#surfaces) {
+      if (data.min[1] > ceiling) continue
       const [r, g, b] = water.color
       gl.uniform4f(u.u_color, r / 255, g / 255, b / 255, water.cover)
       gl.uniform3fv(u.u_low, data.min)

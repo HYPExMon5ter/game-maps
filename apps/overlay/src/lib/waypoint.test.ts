@@ -28,6 +28,17 @@ describe('projectToScreen', () => {
     expect(p.x).toBeCloseTo(W - 48)
     expect(p.angle).toBeGreaterThan(0)
   })
+
+  it("keeps clear of the game's own HUD at the bottom", () => {
+    // Just below the middle is on screen, and far below it is above the band at the edge.
+    expect(projectToScreen(camera, { x: 0, y: -2, z: 10 }, W, H).onScreen).toBe(true)
+    const low = projectToScreen(camera, { x: 0, y: -8, z: 10 }, W, H)
+    expect(low.onScreen).toBe(false)
+    expect(low.y).toBeCloseTo(H * 0.85)
+    expect(projectToScreen(camera, { x: 0, y: -1, z: -10 }, W, H).y).toBeCloseTo(H * 0.85)
+    // The top keeps its own margin.
+    expect(projectToScreen(camera, { x: 0, y: 30, z: 10 }, W, H).y).toBeCloseTo(48)
+  })
 })
 
 describe('projectPoint', () => {

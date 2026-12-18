@@ -7,7 +7,7 @@ dungeon on it. No download needed.**
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/valheim/map.png" alt="A whole Valheim world in Game Maps, with biomes and pins" width="900">
+<img src="../images/valheim/map.webp" alt="A whole Valheim world in Game Maps, with biomes and pins" width="900">
 
 <sub>A whole world, biomes and all, on the first load.</sub>
 
@@ -36,7 +36,7 @@ Pins cover bosses, Haldor and the other traders, dungeons, runestones, enemy cam
 pits, dragon eggs, giant remains, excavation sites, Ashlands sites, and landmarks and
 ruins.
 
-<img src="../images/valheim/pins.png" alt="A Burial Chambers pin selected with Track, Teleport and Mark found" width="900">
+<img src="../images/valheim/pins.webp" alt="A Burial Chambers pin selected with Track, Teleport and Mark found" width="900">
 
 <sub>Click any pin to track it, teleport to it, mark it found, or leave a note and a timer.</sub>
 
@@ -52,8 +52,8 @@ Filter down to bosses, raspberries or anything else. Open a group, click **Only*
 
 <table>
 <tr>
-<td width="50%"><img src="../images/valheim/bosses.png" alt="Only the bosses showing across the world"><br><sub>Every boss altar in the world</sub></td>
-<td width="50%"><img src="../images/valheim/raspberries.png" alt="Only raspberries showing"><br><sub>Only raspberries</sub></td>
+<td width="50%"><img src="../images/valheim/bosses.webp" alt="Only the bosses showing across the world"><br><sub>Every boss altar in the world</sub></td>
+<td width="50%"><img src="../images/valheim/raspberries.webp" alt="Only raspberries showing"><br><sub>Only raspberries</sub></td>
 </tr>
 </table>
 
@@ -78,7 +78,7 @@ from the map.
 
 ## Boss progress
 
-<img src="../images/valheim/boss-progress.png" alt="The boss checklist with Eikthyr and The Elder done" width="280" align="right">
+<img src="../images/valheim/boss-progress.webp" alt="The boss checklist with Eikthyr and The Elder done" width="280" align="right">
 
 The **Progress** tab follows the seven bosses and ticks each one off when your world
 counts it as beaten, with a reminder of what each one unlocks. Below it, each category
@@ -94,7 +94,7 @@ Looking for your first swamp? Click a biome under **Nearest biome** to track the
 one, with the compass showing how far it is and which way to go. Hover the map to see
 which biome is under the cursor.
 
-<img src="../images/valheim/nearest-biome.png" alt="The nearest Swamp being tracked from the Nearest biome list" width="900">
+<img src="../images/valheim/nearest-biome.webp" alt="The nearest Swamp being tracked from the Nearest biome list" width="900">
 
 ## While you play
 
@@ -102,11 +102,11 @@ Track any pin, player, ship or cart and a waypoint shows in the world, with a co
 under the mini-map. Valheim's worlds are too big for walking routes, so tracking gives you
 the straight line.
 
-<img src="../images/valheim/waypoint.jpg" alt="A waypoint to Eikthyr over the game, with the mini-map in the corner" width="900">
+<img src="../images/valheim/waypoint.webp" alt="A waypoint to Eikthyr over the game, with the mini-map in the corner" width="900">
 
 <sub>Heading for Eikthyr's altar.</sub>
 
-<img src="../images/valheim/mini-map.png" alt="The mini-map with creatures, pins, the time and the weather" width="240" align="right">
+<img src="../images/valheim/mini-map.webp" alt="The mini-map with creatures, pins, the time and the weather" width="240" align="right">
 
 The **mini-map** replaces the game's own while Game Maps is connected:
 
@@ -142,7 +142,7 @@ game's ping, which everyone in the world sees.
 Going the other way, the game's pins, beds, boss locations and pings show in Game Maps, and
 graves are marked so you can get your things back.
 
-<img src="../images/valheim/game-map.jpg" alt="A pin from Game Maps on Valheim's own map" width="700">
+<img src="../images/valheim/game-map.webp" alt="A pin from Game Maps on Valheim's own map" width="700">
 
 <sub>A pin dropped with <b>F6</b> in Game Maps, on the game's map.</sub>
 
@@ -151,11 +151,11 @@ graves are marked so you can get your things back.
 Rather discover the world yourself? Clouds cover the map and clear where you go, and they
 pick up what you've already explored in the game, so an old character keeps its map.
 
-<img src="../images/valheim/fog-of-war.png" alt="Clouds over a Valheim world, cleared around explored land" width="900">
+<img src="../images/valheim/fog-of-war.webp" alt="Clouds over a Valheim world, cleared around explored land" width="900">
 
 ## Valheim's settings
 
-<img src="../images/valheim/settings.png" alt="The Valheim settings" width="520">
+<img src="../images/valheim/settings.webp" alt="The Valheim settings" width="520">
 
 Search **valheim** in the settings to find these. Everything else is in the
 [main guide](../map.md).
