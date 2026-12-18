@@ -62,6 +62,21 @@ class Pieces(unittest.TestCase):
         self.assertEqual(int(w.colors[w.faces[0, 1], 0]), 150)
 
 
+class Surface(unittest.TestCase):
+    # Flat ground at 10 m.
+    terrain = {"heights": np.full((8, 8), 10.0, np.float32), "origin": (0.0, 0.0, 0.0), "cell": 4.0}
+
+    def test_a_rock_partly_out_of_the_ground_is_the_surfaces(self):
+        rock = np.array([[5, y, 5] for y in np.linspace(4, 11, 8)], np.float32)
+        self.assertTrue(sotf_underground.of_the_surface("RockKNoCollideLocatorData", rock, self.terrain))
+        # One of a cave's own pieces opening to the surface at its mouth isn't.
+        self.assertFalse(sotf_underground.of_the_surface("CaveWallsALocatorData", rock, self.terrain))
+
+    def test_a_buried_rock_is_the_caves(self):
+        rock = np.array([[5, y, 5] for y in np.linspace(2, 9, 8)], np.float32)
+        self.assertFalse(sotf_underground.of_the_surface("RockPileBLocatorData", rock, self.terrain))
+
+
 class Listed(unittest.TestCase):
     def test_the_models_the_index_lists(self):
         with tempfile.TemporaryDirectory() as out:
