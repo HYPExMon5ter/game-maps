@@ -17,7 +17,7 @@ import { trackPath } from '../lib/route'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
 import type { GameDefinition, Pin } from '../lib/game'
-import { clipHeight, isUnderground, useView3D } from '../state/view3d'
+import { AUTO_CLIP_ABOVE, clipHeight, isUnderground, useView3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
@@ -251,7 +251,8 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   })
   const unitsPerMeter = game?.unitsPerMeter ?? 1
   useEffect(() => {
-    cave?.setClip(clipHeight(clip, playerUp, unitsPerMeter))
+    // Out of the player's way, or above where the camera looks while they aren't underground.
+    cave?.setClip(clipHeight(clip, playerUp, unitsPerMeter), clip.mode === 'auto' ? AUTO_CLIP_ABOVE * unitsPerMeter : null)
   }, [cave, clip, playerUp, unitsPerMeter])
 
   const ground = useView3D((s) => s.ground)

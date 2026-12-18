@@ -85,7 +85,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
           value={clip.mode}
           onChange={setMode}
           options={[
-            { id: 'auto', label: 'Above me', title: 'Hide what is above your level while you are underground' },
+            { id: 'auto', label: 'Above me', title: 'Hide what is above your level while you are underground, else above where you look' },
             { id: 'height', label: 'Height', title: 'Hide everything above a height you pick' },
             { id: 'off', label: 'Nothing', title: 'Show every level' },
           ]}

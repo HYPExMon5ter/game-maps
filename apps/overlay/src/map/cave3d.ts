@@ -271,6 +271,8 @@ export class Cave3D implements FlyCamera {
   #axes: Matrix4
   #meshes = new Map<string, LoadedMesh>()
   #clip = Infinity
+  /** With no height to cut at, how far above what the camera looks at to cut (null: nowhere). */
+  #aboveTarget: number | null = null
   #frame = 0
   #raycaster = new Raycaster()
   #textures = new Map<string, Texture>()
@@ -525,9 +527,19 @@ export class Cave3D implements FlyCamera {
     }
   }
 
-  /** Hides everything above this world height (null: nothing hidden). */
-  setClip(height: number | null) {
-    const clip = height ?? Infinity
+  /** Hides everything above this world height (null: nothing hidden). Without a height, what's
+   * `aboveTarget` over what the camera looks at, wherever it goes. */
+  setClip(height: number | null, aboveTarget: number | null = null) {
+    this.#aboveTarget = height === null ? aboveTarget : null
+    this.#cutAt(height ?? this.#overTarget())
+  }
+
+  /** Whole units, so that moving about doesn't lay out the pins again all the time. */
+  #overTarget(): number {
+    return this.#aboveTarget === null ? Infinity : Math.round(this.#controls.target.y) + this.#aboveTarget
+  }
+
+  #cutAt(clip: number) {
     if (clip === this.#clip) return
     this.#clip = clip
     for (const m of this.#meshes.values()) m.mesh.material.uniforms.uClip.value = clip
@@ -996,6 +1008,7 @@ export class Cave3D implements FlyCamera {
   }
 
   #draw() {
+    if (this.#aboveTarget !== null) this.#cutAt(this.#overTarget())
     if (this.#layoutDirty) this.#layoutPins()
     if (this.#local) {
       // The arrow points the player's way on screen: their heading less the camera's.

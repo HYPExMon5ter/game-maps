@@ -1266,7 +1266,7 @@
   "Hide found": "Скрыть найденное",
   "Hide messages": "Скрыть сообщения",
   "Hide the list ([)": "Скрыть список ([)",
-  "Hide what is above your level while you are underground": "Скрывает всё выше вашего уровня под землёй",
+  "Hide what is above your level while you are underground, else above where you look": "Скрывает всё выше вашего уровня под землёй, иначе всё выше места, куда вы смотрите",
   "Hide {{name}}": "Скрыть «{{name}}»",
   "High Capacity Air Tank": "Кислородный баллон высокой ёмкости",
   "High Ground Antenna": "Антенна на возвышенности",
