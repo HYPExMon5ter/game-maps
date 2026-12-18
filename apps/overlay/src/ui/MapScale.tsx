@@ -1,5 +1,5 @@
 // The frame around the flat map is its scale: each light or dark piece is as long as it says
-// at the bottom left. Where the mouse is in the world is next to that. All of it is written
+// at the top left, clear of the bar at the bottom. Where the mouse is in the world is above that. All of it is written
 // to the page as the map moves, without a React render.
 
 import { useEffect, useRef } from 'react'
@@ -52,8 +52,7 @@ export function MapScale({ uiScale }: { uiScale: number }) {
     const meters = (p.maxEast - p.minEast) / unitsPerMeter
     const origin = toLngLat(p, { x: 0, y: 0, z: 0 })
     let map = mapHandle.current
-    // Panning changes neither: read and worked out again only on a zoom or a resize.
-    let height = 0
+    // Panning doesn't change it: worked out again only on a zoom.
     let zoom = NaN
     let scale: ReturnType<typeof pickScale> = null
 
@@ -71,17 +70,11 @@ export function MapScale({ uiScale }: { uiScale: number }) {
       set('--piece', piece)
       set('--x', x % (2 * piece))
       set('--y', y % (2 * piece))
-      // The label is beside the lowest dark piece that's whole, above the corner.
-      const bottom = height - 30 * uiScale
-      const top = y + Math.floor((bottom - y) / (2 * piece)) * 2 * piece
-      const at = top + piece > bottom ? top - 2 * piece : top
+      // The label is beside the highest dark piece that's whole, below where the mouse is.
+      const at = y + Math.ceil((30 * uiScale - y) / (2 * piece)) * 2 * piece
       bar.current.style.transform = `translateY(${at.toFixed(1)}px)`
       bar.current.style.height = `${piece}px`
       if (label.current.textContent !== scale.label) label.current.textContent = scale.label
-    }
-    const resize = () => {
-      height = frame.current?.clientHeight ?? 0
-      update()
     }
     const onMouseMove = (e: { lngLat: { lng: number; lat: number } }) => {
       const at = toWorld(p, e.lngLat)
@@ -92,14 +85,13 @@ export function MapScale({ uiScale }: { uiScale: number }) {
     }
     const bind = (next: typeof map) => {
       map?.off('move', update)
-      map?.off('resize', resize)
+      map?.off('resize', update)
       map?.off('mousemove', onMouseMove)
       map?.off('mouseout', onMouseOut)
       map = next
       if (!next) return
-      height = frame.current?.clientHeight ?? 0
       next.on('move', update)
-      next.on('resize', resize)
+      next.on('resize', update)
       next.on('mousemove', onMouseMove)
       next.on('mouseout', onMouseOut)
       update()
@@ -122,7 +114,7 @@ export function MapScale({ uiScale }: { uiScale: number }) {
       <div ref={bar} className="absolute top-0" style={{ left: 5.6 * uiScale, width: 10 * uiScale }}>
         <span className="map-scale-label" style={{ fontSize: 13 * uiScale, left: 13 * uiScale }} ref={label} />
       </div>
-      <span ref={coords} className="map-scale-label tabular-nums" style={{ fontSize: 13 * uiScale, left: 16 * uiScale, bottom: 10 * uiScale }} />
+      <span ref={coords} className="map-scale-label tabular-nums" style={{ fontSize: 13 * uiScale, left: 16 * uiScale, top: 10 * uiScale }} />
     </div>
   )
 }

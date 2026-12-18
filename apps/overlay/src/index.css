@@ -350,21 +350,20 @@ html[data-touch] input[type='range']::-webkit-slider-thumb {
     }
   }
 
-  &[data-side='bottom-right'] {
+  &[data-side='right'] {
     right: -1px;
-    bottom: -1px;
-    border-radius: 16px 0 0;
+    border-radius: 16px 0 0 16px;
 
     &::before {
-      bottom: 0;
-      right: calc(100% - 1px);
+      right: 0;
+      bottom: calc(100% - 1px);
       background: radial-gradient(circle at 0 0, transparent calc(var(--r) - 0.5px), var(--color-panel) var(--r));
     }
 
     &::after {
       right: 0;
-      bottom: calc(100% - 1px);
-      background: radial-gradient(circle at 0 0, transparent calc(var(--r) - 0.5px), var(--color-panel) var(--r));
+      top: calc(100% - 1px);
+      background: radial-gradient(circle at 0 100%, transparent calc(var(--r) - 0.5px), var(--color-panel) var(--r));
     }
   }
 }

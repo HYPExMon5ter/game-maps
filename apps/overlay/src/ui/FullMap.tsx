@@ -3,12 +3,12 @@
 // settings say), or filling the map window.
 
 import { AlertCircle, Check, X } from 'lucide-react'
-import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { Activity, Children, lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import type { Pin } from '../lib/game'
 import { fitRect, HANDLES, minMapPanel, moveRect, resizeRect, toFractions, toPixels, type Handle, type Rect, type Size } from '../lib/layout'
-import { mapArea } from '../lib/mapEdges'
+import { bottomTab, mapArea } from '../lib/mapEdges'
 import { personLabel, selectPeople, YOU } from '../lib/party/people'
 import { toastMs } from '../lib/toast'
 import { useUiScale, useWindowSize } from '../lib/uiScale'
@@ -45,8 +45,8 @@ const PinEditor = lazy(() => import('./PinEditor').then((m) => ({ default: m.Pin
 const LEGEND = 290
 const INSET = 10
 const SETTINGS = 620
-/** Narrower than this (interface pixels), the settings open over the map instead of beside it. */
-const SETTINGS_BESIDE = 1040
+/** The map keeps at least this much room (interface pixels) beside the settings: the legend makes way. */
+const MAP_BESIDE_SETTINGS = 640
 /** What the tabs at the map's edges cover, for fitting things into view (interface pixels). */
 const TABS = { top: 48, bottom: 90, left: 20, right: 60 }
 
@@ -183,7 +183,7 @@ export function FullMap() {
 
   // The settings are always beside the map: what they change is on it. Without room for both,
   // they take the legend's room.
-  const legendShown = legendOpen && !(settingsOpen && rect.width / uiScale < SETTINGS_BESIDE)
+  const legendShown = legendOpen && !(settingsOpen && rect.width / uiScale - LEGEND - SETTINGS - 3 * INSET < MAP_BESIDE_SETTINGS)
   const left = (legendShown ? LEGEND : INSET) * uiScale
   const right = (settingsOpen ? SETTINGS + 2 * INSET : INSET) * uiScale
   const room = (rect.width - left - right) / uiScale
@@ -234,26 +234,22 @@ export function FullMap() {
               <LegendHandle open={legendOpen} onToggle={() => setLegendOpen(!legendOpen)} />
               <ViewTab />
               <MapCard onEdit={setEditing} />
-              {caves && (
-                <div data-area="tools" className="pointer-events-auto absolute bottom-24 left-3">
-                  <Cave3DControls data={data3d} />
-                </div>
-              )}
-              {mode3d === 'surface' && data3d && (
-                <div data-area="tools" className="pointer-events-auto absolute bottom-24 left-3">
-                  <Surface3DControls data={data3d} />
-                </div>
-              )}
-              {/* Over the people: requests and notices, then what the controller does. */}
-              <div className="absolute inset-x-0 bottom-[112px] flex flex-col items-center gap-2 px-4">
-                <div className="flex w-full flex-col items-center gap-2 empty:hidden [&>*]:max-w-[min(100%,480px)]">
+              <PlacingPill />
+              {/* Along the bottom: requests and notices, what the controller does, and the bar of
+                  people with the 3D view's controls on it. */}
+              <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
+                <div className="flex w-full flex-col items-center gap-2 px-4 pb-2 empty:hidden [&>*]:max-w-[min(100%,480px)]">
                   <SyncRequests />
                   <Toast />
                 </div>
-                <ControllerHints turns={mode3d !== null} />
+                <div className="max-w-full px-4 pb-2 empty:hidden">
+                  <ControllerHints turns={mode3d !== null} />
+                </div>
+                <BottomBar room={room}>
+                  {caves && <Cave3DControls data={data3d} />}
+                  {mode3d === 'surface' && data3d && <Surface3DControls data={data3d} />}
+                </BottomBar>
               </div>
-              <PlacingPill />
-              <Tray room={room} />
               <MissingMap />
               <Download3D />
               <FogTip />
@@ -277,6 +273,26 @@ export function FullMap() {
           <LayoutEditor panelRef={panelRef} panel={rect} screen={screen} minPanel={minPanel} />
         </Suspense>
       )}
+    </div>
+  )
+}
+
+/**
+ * The bar of people, always in the middle of the map, and the 3D view's controls in a tab that
+ * rises from it. The bar is at least as wide as the tab with its curves on either side. Beside
+ * it the map's edge stays clear for its own curves, as `fitTray` counts.
+ */
+function BottomBar({ room, children }: { room: number; children: ReactNode }) {
+  const list = useMapUi((s) => s.list === 'tray')
+  const tab = Children.toArray(children).length > 0
+  return (
+    <div className={`grid max-w-[calc(100%-90px)] grid-cols-[minmax(0,auto)] justify-items-center ${list ? 'min-w-[min(calc(100%-90px),840px)]' : ''}`}>
+      {tab && (
+        <div ref={bottomTab} data-area="tools" data-side="bottom" className="map-tab pointer-events-auto relative! z-20 mx-8 max-w-[calc(100%-64px)] px-2 pt-1.5 pb-1">
+          {children}
+        </div>
+      )}
+      <Tray room={room} />
     </div>
   )
 }
