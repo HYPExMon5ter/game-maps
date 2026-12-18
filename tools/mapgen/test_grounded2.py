@@ -93,7 +93,7 @@ class Underground(unittest.TestCase):
         return dict(zone=zone, name=name, middle=[north, east, up], sides=[[half, 0, 0], [0, half * 2, 0], [0, 0, half / 2]])
 
     def test_rooms_are_the_named_zones_below_the_ground(self):
-        rooms, names = grounded2.underground_rooms([
+        rooms, names, indoors = grounded2.underground_rooms([
             self.zone("Den_1", "Den", 40000, 40000, -2000),
             self.zone("Den_Area", "Den", 40000, 40000, -2000),
             self.zone("Hill", "Hill", 40000, 40000, 1000),
@@ -102,8 +102,59 @@ class Underground(unittest.TestCase):
             self.zone("Pond", "Pond", 79000, 1000, -2100),
         ], self.place)
         self.assertEqual(names, ["Den", "Lab"])
+        self.assertEqual(indoors.tolist(), [False, True])
         self.assertEqual(rooms.middles[0].tolist(), [400, -20, 400])
         self.assertEqual(rooms.half[0].tolist(), [10, 20, 5])
+
+    def test_a_sheet_of_a_zone_keeps_some_thickness(self):
+        rooms, _, _ = grounded2.underground_rooms([dict(self.zone("Den_1", "Den", 40000, 40000, -2000), sides=[[1000, 0, 0], [0, 0.3, 0], [0, 0, 0.2]])], self.place)
+        self.assertEqual(rooms.half[0].round(6).tolist(), [10, 0.1, 0.1])
+        area = grounded2.areas(rooms, ["Den"])[0]
+        self.assertTrue(all(any(abs(v) >= 0.1 for v in area["rooms"][0][k:k + 3]) for k in (3, 6, 9)))
+
+    def test_bounds_and_the_room_a_point_is_in(self):
+        rooms = grounded2.Rooms(np.array([[0.0, 0, 0], [30, 0, 0]]), np.tile(np.eye(3) * 10, (2, 1, 1)))
+        low, high = rooms.bounds()
+        self.assertEqual((low.tolist(), high.tolist()), ([-10, -10, -10], [40, 10, 10]))
+        self.assertEqual(rooms.holding(np.array([[0.0, 0, 0], [35, 0, 0], [21, 0, 0], [0, 50, 0]]), 2.0).tolist(), [0, 1, 1, -1])
+
+    def test_a_kit_is_kept_where_it_runs_on_buried_past_the_rooms(self):
+        # A tunnel of floor tiles (kind 0) runs east out of a den and on under the ground; a
+        # stone (kind 1) lies beside it. Grass (kind 2) grows over the den's way in.
+        rooms = grounded2.Rooms(np.array([[400.0, -20, 400], [600, -20, 600], [200, -20, 200]]), np.tile(np.eye(3) * 10, (3, 1, 1)))
+        tiles = [(400.0 + 4 * i, -25, 400) for i in range(12)]
+        lows = np.array([*tiles, (300, -25, 300), (400, -5, 400), (600, -25, 600), (200, -25, 200), (402, 0, 400)])
+        kinds = np.array([0] * 12 + [1, 1, 0, 0, 2])
+        low, high = lows, lows + [4, 1, 4]
+        kept, kit = grounded2.room_copies(kinds, low, high, rooms, ["Den", "Burrow", "Pit"], np.zeros(3, dtype=bool), self.place)
+        self.assertTrue(kept[:12].all())
+        self.assertEqual(kept[12:].tolist(), [False, True, True, True, False])
+        self.assertEqual(kit.tolist(), [True] * 12 + [False, False, True, True, False])
+
+    def test_touching_spreads_only_through_what_may_be_added(self):
+        low = np.array([[0.0, 0, 0], [4.2, 0, 0], [8.4, 0, 0], [30, 0, 0]])
+        high = low + 4
+        out = grounded2.touching(low, high, np.array([True, False, False, False]), np.array([False, True, True, True]))
+        self.assertEqual(out.tolist(), [True, True, True, False])
+        out = grounded2.touching(low, high, np.array([True, False, False, False]), np.array([False, False, True, True]))
+        self.assertEqual(out.tolist(), [True, False, False, False])
+
+    def test_what_is_seen_from_outside_is_the_shell_not_its_inside(self):
+        # A hollow cube 20 m wide with a small cube in its middle.
+        side = np.arange(-10.0, 10.5, 1.0)
+        a, b = (v.ravel() for v in np.meshgrid(side, side))
+        shell = np.concatenate([np.stack(p, axis=1) for s in (-10.0, 10.0) for p in ((np.full_like(a, s), a, b), (a, np.full_like(a, s), b), (a, b, np.full_like(a, s)))])
+        inner = np.stack([v.ravel() for v in np.meshgrid(*[np.arange(-1.0, 1.5, 1.0)] * 3)], axis=1)
+        points = np.concatenate([shell, inner])
+        owners = np.r_[np.zeros(len(shell), dtype=int), np.ones(len(inner), dtype=int)]
+        shell_seen, inner_seen = grounded2.seen_from_outside(points, owners, 2)
+        self.assertGreater(shell_seen, 0.6)
+        self.assertEqual(inner_seen, 0)
+
+    def test_copies_come_by_model(self):
+        meshes, copies = np.array([5, 2, 5, 2, 7]), np.array([0, 3, 1, 4, 9])
+        out = grounded2.by_model(meshes, copies, np.array([True, True, True, False, False]))
+        self.assertEqual({m: (c.tolist(), at.tolist()) for m, (c, at) in out.items()}, {2: ([3], [1]), 5: ([0, 1], [0, 2])})
 
     def test_a_turned_room_holds_what_is_in_its_box(self):
         d = 0.5 ** 0.5

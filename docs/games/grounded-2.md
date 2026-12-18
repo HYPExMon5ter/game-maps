@@ -95,9 +95,26 @@ Places under the park (anthills, burrows, labs) share the park's painting on the
 - The game names its places with convex boxes (`GameZoneVolume`, named by `Table_Zones`).
   Those whose middle is more than 3 m under the ground are the rooms, and so are a few labs
   inside of things above it (`INDOORS`). The large zones named `_Area` are parts of the park.
-- A model belongs to a room with its middle in it, or within 8 m of it. What's shorter than
-  3 m is left out, which keeps the download small.
+  Some zones are sheets a few millimetres thick. They're made 0.2 m thick, so that they don't
+  come out flat at the 0.1 m the app gets rooms in (a flat room made the app's area picker
+  name the wrong place).
+- A model belongs to a room with its middle in it, or within 8 m of it. Of the rooms under
+  the ground, only what's under the ground there is kept, and the kits of floors and walls
+  the rooms are built from. That leaves out the grass and stones around a way in.
+- A kit is a model (by name, since one mesh comes under several entries) with at least half
+  of its copies in rooms, of at least three places. Tunnels run on past the zones: a kit's
+  copies buried at least 2 m under the ground are kept as far as they touch what's kept.
+- The labs inside things above the ground (BURG.L's statue, the ice cream cart, the cooler)
+  are in their walls. What's seen of a lab from outside, from above and around, is that
+  thing, and the underground leaves it out: a model in one of its rooms, not of a kit, with
+  at least a quarter of its surface in sight from outside. Otherwise a broken-off piece of
+  the statue stood over the lab.
+- What's shorter than 3 m is left out, which keeps the download small. The app draws the
+  underground's models down to 3 px on screen, rather than the surface's 9 px: there's no
+  painting under them to stand in, and floors and walls would come apart.
 - The game doesn't say that a player is underground. The app goes by the same rooms.
+- "Above me" cuts away what's 3.5 m above the player while they're underground, and else
+  what's 3.5 m above where the camera looks, so that ceilings don't hide the rooms.
 
 ## Pins
 

@@ -186,7 +186,8 @@ void main() {
 const CUT = [0.3, 0.38]
 
 /** Copies smaller than this on screen (pixels) are left to the picture of the ground, and the
- * same for the models that are only drawn close to the camera. */
+ * same for the models that are only drawn close to the camera. Where there's no ground under
+ * them, the smallest may be set lower (see `ModelsRenderer`). */
 const SMALLEST = 9
 const SMALLEST_NEAR = 24
 
@@ -288,11 +289,14 @@ export class ModelsRenderer {
   #frame = 0
   /** What each draw has of its own (`u_draw`). */
   #own = new Float32Array(8)
+  #smallest: number
   /** What the copies were last chosen for. */
   #chosenFor = new Float64Array(16)
 
-  constructor(gameId: string, info: ObjectsInfo | undefined, water: Water[], projection: Projection) {
+  /** `smallest`: copies smaller than this on screen (pixels) are left out. */
+  constructor(gameId: string, info: ObjectsInfo | undefined, water: Water[], projection: Projection, smallest = SMALLEST) {
     this.#projection = projection
+    this.#smallest = smallest
     this.#look = info?.look ?? { gain: 1, gamma: 1 }
     this.#water = new WaterSurfaces(water)
     this.hasModels = info !== undefined
@@ -495,7 +499,7 @@ export class ModelsRenderer {
       const view: View = {
         clip,
         width: gl.drawingBufferWidth,
-        smallest: SMALLEST * ratio * Math.sqrt(coarseness),
+        smallest: this.#smallest * ratio * Math.sqrt(coarseness),
         near: SMALLEST_NEAR * ratio * coarseness,
         error: ERROR * ratio * coarseness,
       }

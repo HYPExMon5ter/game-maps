@@ -1266,7 +1266,7 @@
   "Hide found": "Ocultar encontrados",
   "Hide messages": "Ocultar mensajes",
   "Hide the list ([)": "Ocultar la lista ([)",
-  "Hide what is above your level while you are underground": "Bajo tierra oculta lo que quede por encima de tu nivel",
+  "Hide what is above your level while you are underground, else above where you look": "Bajo tierra oculta lo que quede por encima de tu nivel; si no, lo que quede por encima de donde miras",
   "Hide {{name}}": "Ocultar {{name}}",
   "High Capacity Air Tank": "Tanque de aire de gran capacidad",
   "High Ground Antenna": "Antena del terreno elevado",

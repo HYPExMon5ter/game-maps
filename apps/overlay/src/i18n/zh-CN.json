@@ -1266,7 +1266,7 @@
   "Hide found": "隐藏已找到",
   "Hide messages": "隐藏消息",
   "Hide the list ([)": "隐藏列表 ([)",
-  "Hide what is above your level while you are underground": "在地下时隐藏高于你所在层的部分",
+  "Hide what is above your level while you are underground, else above where you look": "在地下时隐藏高于你所在层的部分，否则隐藏高于你所看位置的部分",
   "Hide {{name}}": "隐藏{{name}}",
   "High Capacity Air Tank": "大容量氧气瓶",
   "High Ground Antenna": "高地天线",
