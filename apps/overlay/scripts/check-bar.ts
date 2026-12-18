@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 // Loads the full map in the browser fixture (see docs/development.md, "In a browser") at every
 // size, language and way of using it the app supports, with 1 to 40 people, and fails where the
-// bar of people at the bottom is off centre, or text in it or in the 3D tab on it runs out of its
-// box or over something else. Text cut short is fine where its whole is shown on hover.
+// bar of people at the bottom is off centre, or text or a button in it or in the 3D tab on it runs
+// out of its box or over something else. Text cut short is fine where its whole is shown on hover.
 //
 //   bun run check:bar                   everything
 //   bun run check:bar --only ru         the loads whose name has all of these words
@@ -47,8 +47,9 @@ function loads(): Load[] {
   const out: Load[] = []
   const add = (size: readonly [number, number], lang: string, mode: Mode, view: View) => {
     const i = out.length
-    // Sons of the Forest has both 3D views; the others take turns on the flat map.
-    const game = view === 'flat' ? GAMES[i % GAMES.length] : 'sons-of-the-forest'
+    // Sons of the Forest has both 3D views here, Grounded 2 the surface (its underground isn't in
+    // the map data the fixture is given); all take turns on the flat map.
+    const game = view === 'flat' ? GAMES[i % GAMES.length] : view === 'surface' && i % 2 ? 'grounded-2' : 'sons-of-the-forest'
     const load = { size, lang, mode, view, game, world: i % 2 ? 'joined' : 'hosted', track: i % 3 === 0 } as const
     out.push({ ...load, name: `${size.join('x')} ${lang} ${mode} ${view} ${game} ${load.world}${load.track ? ' tracking' : ''}` })
   }
@@ -139,6 +140,35 @@ function measure(): string[] {
     }
   }
 
+  // Nor may a button or a field stick out of what it's in.
+  for (const root of [bar, tab]) {
+    for (const control of root?.querySelectorAll<HTMLElement>('button, select, input, a') ?? []) {
+      if (!control.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const r = control.getBoundingClientRect()
+      for (let el = control.parentElement; el && el !== piece; el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.display === 'contents' || style.display === 'inline') continue
+        const b = inner(el)
+        const out = Math.max(b.left - r.left, r.right - b.right)
+        if (out > 1) {
+          problems.push(`${name(control)} ${control.title || control.textContent?.trim() || ''} sticks ${out.toFixed(0)} px out of ${name(el)}`)
+          break
+        }
+      }
+    }
+  }
+
+  // A list shows only what's chosen in it, cut off where it's too narrow: then whole on hover.
+  const pen = document.createElement('canvas').getContext('2d')!
+  for (const select of tab?.querySelectorAll('select') ?? []) {
+    const text = select.selectedOptions[0]?.textContent?.trim() ?? ''
+    const style = getComputedStyle(select)
+    pen.font = style.font
+    // Its arrow takes about 20 px.
+    const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 20
+    if (pen.measureText(text).width > room && !select.title.includes(text)) problems.push(`"${text}" is cut off in a list with nothing that shows it whole on hover`)
+  }
+
   // Nothing else at the map's edges, nor what's said over it, may lie on the bar or its tab.
   // The bar's rounded corners reach a little beyond it.
   const corner = 13
@@ -180,15 +210,24 @@ async function run(browser: Browser, base: string, load: Load, shots: string | n
   page.on('pageerror', (e) => failures.push(`${load.name}: the page failed: ${e.message}`))
   try {
     const query = new URLSearchParams({ game: load.game, lang: load.lang, world: load.world, people: '4' })
-    await page.goto(`${base}?still&${query}${load.track ? '&track=place' : ''}${load.mode === 'controller' ? '&controller' : ''}`)
+    // Tracking the place with the longest name, with a teleport to undo beside it.
+    await page.goto(`${base}?still&${query}${load.track ? '&track=long&back' : ''}${load.mode === 'controller' ? '&controller' : ''}`)
     await page.waitForSelector('[data-area="people"]')
     await page.evaluate(() => document.fonts.ready)
     if (load.view !== 'flat') {
       await page.evaluate(() => window.dispatchEvent(new Event('gm:toggle-3d', { cancelable: true })))
-      // The map's layers are in the title: surface, then caves.
-      if (load.view === 'caves') await page.locator('[data-area="bar"] [role="group"] button').nth(1).click()
       // The tab comes once the 3D map is there.
-      await page.waitForFunction(() => document.querySelector('[data-area="people"]')?.parentElement?.querySelector(':scope > [data-area="tools"]'), null, { timeout: 30_000 })
+      const tab = page.locator('[data-area="tools"]:has(+ [data-area="people"])')
+      await tab.waitFor({ timeout: 30_000 })
+      if (load.view === 'caves') {
+        // The caves are a layer of the map, in the title: surface, then caves. Clicked from the
+        // page, as a click of the mouse would end the controller's turn.
+        await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-area="bar"] [role="group"] button')[1].click())
+        // The place with the longest name.
+        const places = tab.locator('select').first()
+        await places.waitFor({ timeout: 30_000 })
+        await places.selectOption(await places.evaluate((s: HTMLSelectElement) => [...s.options].reduce((a, b) => (b.text.length > a.text.length ? b : a)).value))
+      }
     }
     await settle(page, 800)
     const toggle = (what: 'sidebar' | 'settings') => page.evaluate((what) => window.dispatchEvent(new Event(`gm:toggle-${what}`)), what)
