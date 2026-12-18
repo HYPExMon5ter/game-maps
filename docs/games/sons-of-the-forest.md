@@ -313,11 +313,12 @@ Cave GA reported the player indoors and marked the cave found.
 - The water is still drawn from the routing grids (`3d/<id>-water.bin`, `cave_water.py`,
   written by `sotf_caves.py`): where routes swim, at the surface. The game's own lake
   surfaces reach far into the rock.
-- Sizes (2026-12-17): 31 areas, 1.10M triangles, 20.3 MB with colours (11.4 MB zipped),
+- Sizes (2026-12-17): 31 areas, 1.18M triangles, 21.4 MB with colours (11.9 MB zipped),
   where the 14 grid models were 1.08M triangles, 21.8 MB (13.0 MB zipped). Cave D is the
-  largest, 412k triangles and 7.9 MB; the snow caves and cellars are 7 to 52 KB each.
-  Drawing costs the same: 0.3 to 1.0 ms CPU a frame before and after, the GPU 0.06 to
-  0.14 ms where it was 0.06 to 0.24 (1600x1000). A full run takes about 40 minutes.
+  largest, 7.9 MB; the snow caves are 23 to 34 KB zipped each and the cellars 27 to
+  193 KB (1.4 MB together, from 0.3 MB before their finer detail). Drawing costs the
+  same as with the grid models: 0.4 to 1.0 ms CPU a frame, the GPU 0.07 to 0.14 ms
+  (1600x1000). A full run takes about 33 minutes.
 - The models stay one per cave or bunker as before (`cave-a`, `bunker-food`, …), with the
   bounds from `build/groups.json`; the Luxury bunker's includes Cave E. The snow caves and
   cellars are new ones, bounded by their scenes' renderers.
