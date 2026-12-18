@@ -7,7 +7,7 @@ import app from '../../package.json'
 import { controllerUsed } from '../lib/controller'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { loadGame, type GameDefinition, type Pin } from '../lib/game'
-import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldSnapshot } from '../lib/protocol'
+import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
 import { SYNC_VERSION } from '../lib/sync/messages'
 import { attachRoom, handlers } from '../lib/sync/sync'
@@ -51,9 +51,11 @@ const appSettings: AppSettings = {
 let options: Options
 let games: GameEntry[] = []
 let here: Vec3 = { x: 0, y: 0, z: 0 }
+/** Above ground, or in a cave after teleporting into one. */
+let layer: WorldLayer = 'surface'
 let others: MadeUp[] = []
 let frame = 0
-const before: Vec3[] = []
+const before: { at: Vec3; layer: WorldLayer }[] = []
 const peerOf = (person: MadeUp) => `fixture-${person.id}`
 
 // Events, as Tauri has them ---------------------------------------------------------------
@@ -137,11 +139,12 @@ function world(): WorldSnapshot {
   const view = camera(position, forward)
   return {
     frame: ++frame,
-    local: { position, forward: view.forward, camera: view, layer: 'surface' },
+    local: { position, forward: view.forward, camera: view, layer },
     others: others.map(({ home, usesApp: _usesApp, ...person }, i) => ({ ...person, ...stroll(home, seconds, i + 1) })),
     world: { id: 'fixture', name: options.name, kind: options.world },
     ...(options.clock && { environment: environment() }),
     ...(options.palette && { palette: options.palette }),
+    ...(options.progress.length && { progress: options.progress }),
     creatures: makeCreatures(options.game, options.creatures, here, seconds),
     ...(options.markers && markers()),
   }
@@ -174,9 +177,10 @@ function placeOf(target: TeleportTarget): Vec3 {
   return target.kind === 'position' ? target.position : (others.find((p) => p.id === target.id)?.home ?? here)
 }
 
-function goTo(position: Vec3) {
-  before.push(here)
+function goTo(position: Vec3, to: WorldLayer = 'surface') {
+  before.push({ at: here, layer })
   here = { ...position }
+  layer = to
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -325,12 +329,12 @@ const commands: Record<string, (args: any) => unknown> = {
   close_overlay: () => setMode('pinned'),
   open_map: () => setMode('open'),
   teleport: ({ target }: { target: TeleportTarget }) => {
-    goTo(placeOf(target))
+    goTo(placeOf(target), (target.kind === 'position' && target.layer) || 'surface')
     return null
   },
   teleport_back_steps: () => before.length,
   teleport_back: () => {
-    here = before.pop() ?? here
+    ;({ at: here, layer } = before.pop() ?? { at: here, layer })
     return null
   },
   move_player: async ({ player, to }: { player: string; to: TeleportTarget | null }) => {
@@ -394,7 +398,7 @@ function gather() {
 async function change(to: Partial<Options>) {
   const gone = to.game && to.game !== options.game
   Object.assign(options, to)
-  if (gone) here = await start(options.game)
+  if (gone) [here, layer] = [await start(options.game), 'surface']
   if (gone || to.people || to.app || to.world) gather()
   if (gone || to.people || to.app || to.world || to.requests || to.pings) connectFriends()
   if ('track' in to) track()
@@ -447,7 +451,7 @@ export async function startFixture() {
   mockIPC((name, args) => answerCommand(name, args))
   ;[games, here] = await Promise.all([listGames(), start(options.game)])
   gather()
-  if (options.back) before.push(here)
+  if (options.back) before.push({ at: here, layer })
   showBehind()
   if (options.controller) controllerUsed({ buttons: 1, left: [0, 0], right: [0, 0], triggers: [0, 0] })
   Object.assign(window, { fixture: change })

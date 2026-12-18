@@ -62,6 +62,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `behind` | A picture's address, to see what's over the game on top of it |
 | `screen` | `desktop`, `handheld` or `tv` |
 | `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |
+| `progress` | Milestones reached, by the keys of the game's checklist: `defeated_eikthyr,defeated_gdking` |
 | `mode` | `open`, `pinned` (what's drawn over the game) or `hidden` |
 | `link` | `connected`, `connecting`, `ready`, `error` or `waiting` (no game is running) |
 | `packs`, `update` | `mixed` for maps in every state of download; `available`, `downloading` or `error` for an update of the app |

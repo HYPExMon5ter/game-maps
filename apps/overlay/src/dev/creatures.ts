@@ -10,6 +10,7 @@ const KINDS: Record<string, Kind[]> = {
   'sons-of-the-forest': [['hostile', 'Carl'], ['animal', 'Deer'], ['friendly', 'Virginia'], ['hostile', 'Fingers'], ['hostile', 'MuddyFemale'], ['animal', 'Squirrel']],
   'grounded-2': [['hostile', 'Wolf Spider', '18'], ['animal', 'Aphid', '7'], ['friendly', 'Red Soldier Ant', '9'], ['hostile', 'Orb Weaver', '17'], ['hostile', 'Ladybird Larva', '26'], ['animal', 'Weevil', '15']],
   valheim: [['hostile', 'Greydwarf', 'enemy_greydwarf'], ['animal', 'Deer', 'enemy_deer'], ['friendly', 'Boar', 'enemy_boar'], ['hostile', 'Troll', 'enemy_troll']],
+  sunkenland: [['hostile', 'Pirate'], ['hostile', 'Oceanic'], ['hostile', 'Marauder'], ['hostile', 'Pirate'], ['animal', 'Boar'], ['hostile', 'Oceanic']],
 }
 /** Any other game: a name no pack has a picture of, too. */
 const OTHERS: Kind[] = [['hostile', 'Shroud Wolf'], ['animal', 'Boar'], ['friendly', 'Freya'], ['hostile', 'Hammerhead shark']]
