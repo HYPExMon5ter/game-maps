@@ -72,6 +72,12 @@ another checkout's `games` folder if this one has none. What the address can say
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload. Worlds the game generates (Valheim, Stranded Deep) have no map there.
 
+`bun run check:bar` loads the full map there at every supported size, in each language and
+input mode, with 1 to 40 people, and fails where the bar of people at the bottom is off centre
+or text in it runs out of its box or over something else (`scripts/check-bar.ts`). It takes
+about a quarter of an hour; `--only "1280x720 ru"` picks loads by the words in their names,
+and `--shots <folder>` keeps a picture of each and of each failure.
+
 Messages are translated in `src/i18n/<language>.json`. `bun run messages new.json` adds new ones
 to every language and keeps the files sorted; `bun run messages` lists what's missing. Run it
 after a merge too.
