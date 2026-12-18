@@ -7,6 +7,10 @@ and the carrier marked. Wrecks, crates and plants are remembered as you find the
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
+<img src="../images/stranded-deep/map.webp" alt="A Stranded Deep world in Game Maps, every island pinned, with the boss arenas and the aircraft carrier" width="900">
+
+<sub>A whole world on the first load. The red markers are the three boss arenas, the yellow flag the aircraft carrier.</sub>
+
 </div>
 
 ## At a glance
@@ -31,6 +35,10 @@ floor, so the open ocean darkens the further it is from land.
 Every island is pinned with its name as the game gives it, along with the three boss
 arenas (Megalodon, Lusca the Great and the Great Abaia) and the aircraft carrier. Islands
 you've landed on are marked found, including ones you visited before you had Game Maps.
+
+<img src="../images/stranded-deep/island.webp" alt="The starting island with its shipwrecks, the life raft, plants and a shipping container pinned" width="900">
+
+<sub>The starting island: shipwrecks around the reef, a shipping container, the plants on it and your life raft.</sub>
 
 ### What's on an island is remembered
 

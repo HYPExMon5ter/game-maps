@@ -141,7 +141,7 @@ function world(): WorldSnapshot {
     frame: ++frame,
     local: { position, forward: view.forward, camera: view, layer },
     others: others.map(({ home, usesApp: _usesApp, ...person }, i) => ({ ...person, ...stroll(home, seconds, i + 1) })),
-    world: { id: 'fixture', name: options.name, kind: options.world },
+    world: { id: options.id, name: options.name, kind: options.world },
     ...(options.clock && { environment: environment() }),
     ...(options.palette && { palette: options.palette }),
     ...(options.progress.length && { progress: options.progress }),
@@ -438,6 +438,8 @@ function send() {
       friends = true
       connectFriends()
       track()
+      // A generated world's map, as the app says once it has made it.
+      if (games.find((g) => g.id === options.game)?.worldMaps) tell('world-map-ready', { game_id: options.game, world_id: options.id, tiles: false, explored: true })
     }
     const { world: _world, creatures, ...update } = world()
     tell('world-update', { ...update, ...creatureUpdate(creatures) })

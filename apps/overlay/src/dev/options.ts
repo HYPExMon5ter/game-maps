@@ -19,6 +19,8 @@ export interface Options {
   world: WorldKind
   /** The world's name, as the game calls it. */
   name: string
+  /** The world's id. A generated world's map is the one under it in `GAME_MAPS_WORLDS`. */
+  id: string
   /** The time in the game, "21:40"; null in a game that doesn't say. */
   clock: string | null
   palette: Palette | null
@@ -80,6 +82,7 @@ export function readOptions(search: string): Options {
     requests: Number(q.get('requests') ?? 0),
     world: one(q.get('world'), ['hosted', 'joined', 'single_player'], 'hosted'),
     name: q.get('name') ?? 'Made-up world',
+    id: q.get('id') ?? 'fixture',
     clock: q.get('clock') ?? '12:00',
     palette: palette(q.get('palette')),
     progress: q.get('progress')?.split(',') ?? [],

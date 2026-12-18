@@ -52,6 +52,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 |---|---|
 | `game`, `people` | Which game, and how many are in it, you included (1 to 40) |
 | `world`, `name` | `hosted`, `joined` or `single_player`; the world's name |
+| `id` | The world's id: for Valheim and Stranded Deep, which world's map to show (see below) |
 | `app`, `answers` | Who uses Game Maps (`some`, `all`, `none`), and what they say when asked (`mixed`, `yes`, `no`, `none`) |
 | `requests` | How many of them ask you something |
 | `pings` | How many of them have pinged a place |
@@ -73,7 +74,14 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `hz` | How many snapshots a second: 30 (the default) as on the map, 120 as while markers are over the game |
 
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
-kept after a reload. Worlds the game generates (Valheim, Stranded Deep) have no map there.
+kept after a reload.
+
+Valheim and Stranded Deep have no map of their own there: the app makes one for each world.
+To see one, copy a world the app has made from its `worlds` folder
+(`%LOCALAPPDATA%\com.gamemaps.overlay\worlds\<game>\<world>` on Windows) to a folder outside the
+repository, keeping the `<game>\<world>` folders, set `GAME_MAPS_WORLDS` to that folder and give
+the world's folder name as `id`. Copy it rather than point at the app's own folder, which the
+app rewrites while a game runs.
 
 `bun run check:bar` loads the full map there at every supported size, in each language and
 input mode, with 1 to 40 people, and fails where the bar of people at the bottom is off centre
@@ -96,7 +104,9 @@ time) and saves it as WebP. Map data comes from this repository's checkouts that
 this one first and the main checkout last, unless `GAME_MAPS_DATA` says otherwise. The list of
 pictures and what's done before each is `SHOTS` in `scripts/screenshots.ts`. Those marked
 `retake` stand in for pictures to take in the game itself; a real one goes under the same
-name. Pictures that only the game can show, like Valheim's worlds, are taken by hand.
+name. The pictures of Valheim's and Stranded Deep's maps need `GAME_MAPS_WORLDS`, as above,
+and show each game's most recently changed world in it; without it they're left out. Pictures
+that only the game can show, like a waypoint over Valheim, are taken by hand.
 
 Messages are translated in `src/i18n/<language>.json`. `bun run messages new.json` adds new ones
 to every language and keeps the files sorted; `bun run messages` lists what's missing. Run it
