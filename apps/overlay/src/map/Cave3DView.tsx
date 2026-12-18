@@ -39,6 +39,9 @@ const PLAYER_VIEW_TILT = 0.8
 const SHOW_DISTANCE = 120
 /** Models loaded at once, after the first. */
 const PARALLEL_LOADS = 4
+/** Copies of models smaller than this on screen (pixels) are left out. There's no picture of
+ * the ground here to stand in for them: the floors and walls of a tunnel would come apart. */
+const SMALLEST_MODEL = 3
 /** How far outside of an area its pins may be (world units). */
 const PIN_MARGIN = 10
 /** Pointer travel that turns a click into a drag (CSS pixels). */
@@ -123,7 +126,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     }
     if (data.underground) {
       const { objects, water } = data.underground
-      cave.setModels(new ModelsRenderer(game.id, objects, waterOf(game.id, water, undefined, gameMap.projection), gameMap.projection))
+      cave.setModels(new ModelsRenderer(game.id, objects, waterOf(game.id, water, undefined, gameMap.projection), gameMap.projection, SMALLEST_MODEL))
     }
     const order = [...data.meshes].sort((a, b) => Number(b.id === first?.id) - Number(a.id === first?.id))
     const load = async (queue: Iterator<MeshInfo>) => {
