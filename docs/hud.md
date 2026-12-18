@@ -11,6 +11,8 @@ A small map in a corner, with you, your friends, the route to what you track and
 around you. Under it, the time and weather in games that report them, the scale, and the
 distance to what you track, also by route and how far up or down it is.
 
+<img src="./images/minimap-square.webp" alt="The square mini-map, with the distance to a tracked shard under it" width="220" align="right">
+
 Under Settings, Playing you choose whether it shows, where it sits (click a corner, or drag
 it), its size, round or square, how see-through it is, and whether it turns with your view.
 **Fade when danger is behind it** fades it while a danger marker or a ping is on or next to it,
@@ -19,6 +21,8 @@ mini-map while you play.
 
 **Size and position** under Settings, Map, **Edit on screen** lets you drag the map and the
 mini-map where you want them.
+
+<br clear="right">
 
 ## What you track
 

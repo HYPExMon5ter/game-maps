@@ -7,10 +7,6 @@ dungeon on it. No download needed.**
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/valheim/map.webp" alt="A whole Valheim world in Game Maps, with biomes and pins" width="900">
-
-<sub>A whole world, biomes and all, on the first load.</sub>
-
 </div>
 
 ## At a glance
@@ -36,9 +32,7 @@ Pins cover bosses, Haldor and the other traders, dungeons, runestones, enemy cam
 pits, dragon eggs, giant remains, excavation sites, Ashlands sites, and landmarks and
 ruins.
 
-<img src="../images/valheim/pins.webp" alt="A Burial Chambers pin selected with Track, Teleport and Mark found" width="900">
-
-<sub>Click any pin to track it, teleport to it, mark it found, or leave a note and a timer.</sub>
+Click any pin to track it, teleport to it, mark it found, or leave a note and a timer.
 
 ### If you join someone else's world
 
@@ -49,13 +43,6 @@ Game Maps too, you get all the same pins they have.
 
 Filter down to bosses, raspberries or anything else. Open a group, click **Only**, and
 **Show all** puts your filters back.
-
-<table>
-<tr>
-<td width="50%"><img src="../images/valheim/bosses.webp" alt="Only the bosses showing across the world"><br><sub>Every boss altar in the world</sub></td>
-<td width="50%"><img src="../images/valheim/raspberries.webp" alt="Only raspberries showing"><br><sub>Only raspberries</sub></td>
-</tr>
-</table>
 
 ### Resources you pass are remembered
 
@@ -94,19 +81,11 @@ Looking for your first swamp? Click a biome under **Nearest biome** to track the
 one, with the compass showing how far it is and which way to go. Hover the map to see
 which biome is under the cursor.
 
-<img src="../images/valheim/nearest-biome.webp" alt="The nearest Swamp being tracked from the Nearest biome list" width="900">
-
 ## While you play
 
 Track any pin, player, ship or cart and a waypoint shows in the world, with a compass
 under the mini-map. Valheim's worlds are too big for walking routes, so tracking gives you
 the straight line.
-
-<img src="../images/valheim/waypoint.webp" alt="A waypoint to Eikthyr over the game, with the mini-map in the corner" width="900">
-
-<sub>Heading for Eikthyr's altar.</sub>
-
-<img src="../images/valheim/mini-map.webp" alt="The mini-map with creatures, pins, the time and the weather" width="240" align="right">
 
 The **mini-map** replaces the game's own while Game Maps is connected:
 
@@ -114,8 +93,6 @@ The **mini-map** replaces the game's own while Game Maps is connected:
 - A **wind arrow** in its corner, for sailing
 - The day, time and weather
 - What you're tracking, below it
-
-<br clear="right">
 
 ### Danger alert
 
@@ -150,8 +127,6 @@ graves are marked so you can get your things back.
 
 Rather discover the world yourself? Clouds cover the map and clear where you go, and they
 pick up what you've already explored in the game, so an old character keeps its map.
-
-<img src="../images/valheim/fog-of-war.webp" alt="Clouds over a Valheim world, cleared around explored land" width="900">
 
 ## Valheim's settings
 

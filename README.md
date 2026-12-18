@@ -7,6 +7,8 @@
 **An in-game map overlay for PC games: searchable locations, your live position,
 your friends, and teleport. Press a key and it's there.**
 
+### [Read the guide](https://hypexmon5ter.github.io/game-maps/)
+
 [![Latest release](https://img.shields.io/github/v/release/HYPExMon5ter/game-maps?label=download&color=1c733e)](https://github.com/HYPExMon5ter/game-maps/releases/latest)
 [![CI](https://github.com/HYPExMon5ter/game-maps/actions/workflows/ci.yml/badge.svg)](https://github.com/HYPExMon5ter/game-maps/actions/workflows/ci.yml)
 ![Windows 10/11, and Linux as a beta](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Linux%20(beta)-0078d4)
@@ -14,11 +16,10 @@ your friends, and teleport. Press a key and it's there.**
 
 <img src="docs/images/map.webp" alt="The Grounded 2 map open over the game, with three friends in the row at the bottom" width="900">
 
-**[Read the guide](https://hypexmon5ter.github.io/game-maps/)** ·
 [Download](https://github.com/HYPExMon5ter/game-maps/releases/latest) ·
 [Watch the showcase](https://youtu.be/pidK20TMtgQ)
 
-[Sons of the Forest](docs/supported-games/sons-of-the-forest.md) · [Grounded 2](docs/supported-games/grounded-2.md) · [Sunkenland](docs/supported-games/sunkenland.md) · [Valheim](docs/supported-games/valheim.md) · [Stranded Deep](docs/supported-games/stranded-deep.md) · [Enshrouded](docs/supported-games/enshrouded.md) · [Subnautica 2](docs/supported-games/subnautica-2.md)
+[Sons of the Forest](https://hypexmon5ter.github.io/game-maps/supported-games/sons-of-the-forest) · [Grounded 2](https://hypexmon5ter.github.io/game-maps/supported-games/grounded-2) · [Sunkenland](https://hypexmon5ter.github.io/game-maps/supported-games/sunkenland) · [Valheim](https://hypexmon5ter.github.io/game-maps/supported-games/valheim) · [Stranded Deep](https://hypexmon5ter.github.io/game-maps/supported-games/stranded-deep) · [Enshrouded](https://hypexmon5ter.github.io/game-maps/supported-games/enshrouded) · [Subnautica 2](https://hypexmon5ter.github.io/game-maps/supported-games/subnautica-2)
 
 </div>
 
@@ -37,7 +38,7 @@ your friends, and teleport. Press a key and it's there.**
 - **Controller, touch and TV**, and the Steam Deck as a beta.
 - **No mod loader and no game files changed.** The app and its maps update themselves.
 
-Each [game's page](docs/supported-games/index.md) says what Game Maps can do there.
+Each [game's page](https://hypexmon5ter.github.io/game-maps/supported-games/) says what Game Maps can do there.
 
 ## Install
 
@@ -48,20 +49,23 @@ Each [game's page](docs/supported-games/index.md) says what Game Maps can do the
 3. Set the game to **Fullscreen Window** (borderless) or a window, start it, and press **M**.
 
 On a Steam Deck, Steam Machine or another Linux PC, follow the
-[Steam Deck and Linux guide](docs/linux.md) (beta).
+[Steam Deck and Linux guide](https://hypexmon5ter.github.io/game-maps/linux) (beta).
+
+The guide's [Install](https://hypexmon5ter.github.io/game-maps/install) and
+[First run](https://hypexmon5ter.github.io/game-maps/first-run) pages go through it step by step.
 
 ## Documentation
 
-The guide is at **[hypexmon5ter.github.io/game-maps](https://hypexmon5ter.github.io/game-maps/)**,
-and in [`docs/`](docs/) here.
+Everything is in the guide at **[hypexmon5ter.github.io/game-maps](https://hypexmon5ter.github.io/game-maps/)**.
+Its pages are written in [`docs/`](docs/), if you'd like to change one.
 
-- **Playing**: [first run](docs/first-run.md), [the map](docs/map.md),
-  [playing together](docs/playing-together.md), [over the game](docs/hud.md),
-  [3D and flying](docs/3d.md), [settings](docs/settings.md),
-  [controller, touch and TV](docs/controller.md), [troubleshooting](docs/troubleshooting.md),
-  [languages](docs/languages.md), [privacy](docs/privacy.md)
-- **Developing**: [architecture](docs/architecture.md), [development](docs/development.md),
-  [releasing](docs/releasing.md), [planned features](docs/planned-features.md)
+- **Playing**: [first run](https://hypexmon5ter.github.io/game-maps/first-run), [the map](https://hypexmon5ter.github.io/game-maps/map),
+  [playing together](https://hypexmon5ter.github.io/game-maps/playing-together), [over the game](https://hypexmon5ter.github.io/game-maps/hud),
+  [3D and flying](https://hypexmon5ter.github.io/game-maps/3d), [settings](https://hypexmon5ter.github.io/game-maps/settings),
+  [controller, touch and TV](https://hypexmon5ter.github.io/game-maps/controller), [troubleshooting](https://hypexmon5ter.github.io/game-maps/troubleshooting),
+  [languages](https://hypexmon5ter.github.io/game-maps/languages), [privacy](https://hypexmon5ter.github.io/game-maps/privacy)
+- **Developing**: [architecture](https://hypexmon5ter.github.io/game-maps/architecture), [development](https://hypexmon5ter.github.io/game-maps/development),
+  [releasing](https://hypexmon5ter.github.io/game-maps/releasing), [planned features](https://hypexmon5ter.github.io/game-maps/planned-features)
 
 ## How it works
 
@@ -74,13 +78,14 @@ nothing to draw. Maps are generated from the games' files and published apart fr
 map fixes reach everyone without an app update.
 
 Games with anti-cheat aren't supported: Game Maps won't connect to a game with Easy Anti-Cheat
-or BattlEye.
+or BattlEye. The [architecture](https://hypexmon5ter.github.io/game-maps/architecture) page
+has the details.
 
 ## Privacy
 
 Game Maps asks the first time you open it whether to send anonymous usage counts. Nothing is
 sent unless you choose **Share**, and never your name, location, pins or worlds.
-[What it sends](docs/privacy.md).
+[What it sends](https://hypexmon5ter.github.io/game-maps/privacy).
 
 ## License
 

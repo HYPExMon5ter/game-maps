@@ -212,7 +212,8 @@ whenever a change to `docs/` reaches `master`, or by hand from **Actions → Doc
 workflow**. The Markdown stays readable on GitHub: links go to `.md` files and pictures sit in
 `docs/images/`, the site also serving those at its top at a fixed address
 (`/game-maps/images/…`) for release notes. Drafts of the release notes are kept in `docs/releases/`, which the site leaves
-out.
+out. Release notes link to the guide's pages (`https://hypexmon5ter.github.io/game-maps/map`,
+without `.md`) rather than to the Markdown here, and load their pictures from the site.
 
 To see it while writing:
 

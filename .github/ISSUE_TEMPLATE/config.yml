@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Troubleshooting
+    url: https://hypexmon5ter.github.io/game-maps/troubleshooting
+    about: Fixes for the most common problems, before you file one.
+  - name: Read the guide
+    url: https://hypexmon5ter.github.io/game-maps/
+    about: How every part of Game Maps works, and what each game supports.
   - name: Download Game Maps
     url: https://github.com/HYPExMon5ter/game-maps/releases/latest
     about: Get the latest installer.

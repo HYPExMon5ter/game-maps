@@ -22,6 +22,8 @@ export interface Options {
   /** The time in the game, "21:40"; null in a game that doesn't say. */
   clock: string | null
   palette: Palette | null
+  /** Milestones the world has reached, by the keys of the game's checklist (`defeated_eikthyr`). */
+  progress: string[]
   mode: OverlayMode
   /** How far the app is with the game. `waiting`: it isn't running. */
   link: 'connected' | 'connecting' | 'ready' | 'error' | 'waiting'
@@ -80,6 +82,7 @@ export function readOptions(search: string): Options {
     name: q.get('name') ?? 'Made-up world',
     clock: q.get('clock') ?? '12:00',
     palette: palette(q.get('palette')),
+    progress: q.get('progress')?.split(',') ?? [],
     mode,
     link: one(q.get('link'), ['connected', 'connecting', 'ready', 'error', 'waiting'], 'connected'),
     packs: one(q.get('packs'), ['here', 'mixed'], 'here'),
