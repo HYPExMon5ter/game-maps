@@ -5,9 +5,9 @@
 **Find a resource, check the picture of a landmark or track a friend across Brookhollow
 Park and the Abyss.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/grounded-2/map.png" alt="Brookhollow Park in Game Maps, with pins over the game's own map art" width="900">
+<img src="../images/grounded-2/map.webp" alt="Brookhollow Park in Game Maps, with pins over the game's own map art" width="900">
 
 <sub>The park, from the game's own map art, with its pins.</sub>
 
@@ -26,9 +26,9 @@ Park and the Abyss.**
 
 ## Find a place or item
 
-Use **Brookhollow Park** or **The Abyss** at the bottom of the map to fit just that
-region. **Fit whole map** shows both. For north up, turn off **Match in-game
-orientation** in **Settings → Full map**. The mini-map can still turn with your view.
+Use **Brookhollow Park** or **The Abyss** at the top of the map to fit just that
+region. **Fit whole map** (**0**) shows both. For north up, turn off **Turn the map like
+the one in the game** in **Settings → Map**. The mini-map can still turn with your view.
 
 Try searching for **Pinecone Piece**, **Bismuth** or **Stranger**. Click a result
 to center it, then click its picture for a larger view. Things inside something, like the
@@ -53,7 +53,7 @@ Game Maps uses a free survey slot and leaves the resources you selected yourself
 in place. Choosing a different resource or stopping tracking releases the app's
 selection. If surveying is locked, full or unavailable, you can still follow the
 pin on the overlay. To keep pings and use only the overlay for resources, turn off
-**Track resources in PEEP.R** on a resource card or in **Settings → Multiplayer**.
+**Track resources in PEEP.R** on a resource card or in **Settings → Playing**.
 
 ## 3D view
 
@@ -77,7 +77,7 @@ picnic table, the ice cream cart, lamp posts, roots and the rest, at their real 
   and the target you're tracking stay prominent as you zoom out.
 - Hotkeys stay quiet while you're typing in chat.
 
-<img src="../images/grounded-2/pin-details.jpg" alt="A landmark's photo and its actions" width="900">
+<img src="../images/pin-card.webp" alt="The card of Ranger Outpost: Bridge with its photo, actions and who can teleport there" width="360">
 
 ## Playing together
 
@@ -86,20 +86,22 @@ target. **Ping in game** moves your single shared Grounded 2 waypoint. Friends
 can see it without the app. A private custom pin stays on your map until you
 share or ping it.
 
-**Teleport everyone** on a pin asks your friends to come along. Those who always accept
-your requests see a short countdown instead, and can go right away or cancel.
+**Everyone**, in the row of faces on a pin's card, takes you there and asks your friends to
+come along. Those who always accept your requests see a short countdown instead, and can go
+right away or cancel.
 
-<img src="../images/grounded-2/teleport-together.jpg" alt="A friend's teleport counting down at the top of the screen" width="900">
+<img src="../images/trip-answers.webp" alt="Everyone went to Ranger Outpost: Bridge, three arrived" width="900">
 
 You can also move players who don't use Game Maps. They aren't asked and it happens right
 away, so tell them first. This hasn't been tried with a second player yet.
 
-- **If you host**, or the host runs Game Maps too: **Bring to me**, next to their name,
-  brings them to you. Right-click the map for **Teleport … here**. The spot has to be
-  loaded in the host's game: for somewhere far off, go there yourself and then bring them.
-- **If you joined** and the host doesn't run Game Maps: **Bring everyone to me**, in the
-  players menu, brings the whole party at once, friends with Game Maps too. The game has no
-  way for a guest to pick one player. With only one other player, **Bring to me** does it.
+- **If you host**, or the host runs Game Maps too: **Bring**, next to their face at the
+  bottom of the map, brings them to you, and their face on a card sends them there. The spot
+  has to be loaded in the host's game: for somewhere far off, go there yourself and then
+  bring them. The card says so.
+- **If you joined** and the host doesn't run Game Maps: **Bring everyone** at the bottom of
+  the map (or **F10**) brings the whole party at once, friends with Game Maps too. The game
+  has no way for a guest to pick one player. With only one other player, **Bring** does it.
 
 Hosts and guests can select a destination for themselves. A guest sends the move
 through the game. It needs no Game Maps install or confirmation on the host's PC.

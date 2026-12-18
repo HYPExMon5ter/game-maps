@@ -5,9 +5,9 @@
 **The whole drowned world from above, with what's on each island, your crew's orders, and
 marks everyone in the world can see.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/sunkenland/map.png" alt="The Sunkenland map showing only iron ore" width="900">
+<img src="../images/sunkenland/map.webp" alt="The Sunkenland islands in Game Maps, with their pins" width="900">
 
 <sub>The islands, filtered down to iron ore.</sub>
 
@@ -32,8 +32,6 @@ airdrop platforms, supply crates, safes and military crates, ores, fish, plants 
 containers. Search any of them, or filter down to one thing, such as iron ore.
 
 Places you discover in the game are marked found by themselves.
-
-<img src="../images/sunkenland/island.png" alt="A Sunkenland location's details" width="220" align="right">
 
 ## What's on an island
 
@@ -61,8 +59,6 @@ them to a spot.
 
 You get a notice when one is hurt or going hungry.
 
-<img src="../images/sunkenland/companion.png" alt="Freya's card with her health and orders" width="700">
-
 ## While you play
 
 Track a pin, player or companion and a waypoint shows in the world, with a compass. The
@@ -86,12 +82,12 @@ Game Maps keeps found items, pins and explored areas separate for each world, an
 ## Playing together
 
 Everyone in your world running Game Maps finds each other automatically, with no account
-or server. See [Playing together](../../README.md#playing-together).
+or server. See [Playing together](../playing-together.md).
 
 ## Getting started
 
 1. Set the game to **Fullscreen Window** (borderless).
-2. [Install Game Maps](../../README.md#install). The map downloads the first time you need
+2. [Install Game Maps](../install.md). The map downloads the first time you need
    it.
 3. Start the game, and press **M** in the world.
 

@@ -5,9 +5,9 @@
 **All of Embervale on one map, shaded so every ridge, cliff and valley stands out, with its
 biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.**
 
-[All games](../../README.md#supported-games) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/enshrouded/map.png" alt="Embervale in Game Maps, with its biomes and pins" width="900">
+<img src="../images/enshrouded/map.webp" alt="Embervale in Game Maps, with its biomes and pins" width="900">
 
 <sub>Embervale with its eight biomes and their borders.</sub>
 
@@ -18,7 +18,7 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | | |
 |---|---|
 | **Map** | Embervale from the game's own height and relief data: coloured by height, shaded, with contour lines, water and the Shroud |
-| **Biomes** | Springlands, Revelwood, Nomad Highlands, Kindlewastes, Albaneve Summits, Veilwater Basin, Blackmire and Cinder's Cradle, tinted and outlined (turn off under Settings → Full map → Biomes) |
+| **Biomes** | Springlands, Revelwood, Nomad Highlands, Kindlewastes, Albaneve Summits, Veilwater Basin, Blackmire and Cinder's Cradle, tinted and outlined (turn off under Settings → Map → Biomes and their names) |
 | **Pins** | About 2,200: Ancient Spires, fast travel points, Flame shrines, obelisks, gem forges, locations, camps, farms, mines, caves, enemy camps, Balefire garrisons, Shroud roots, Shroud lairs, dungeons, vaults, night sanctums, hidden tombs, the Hollow Halls, collectibles and chests |
 | **Underground** | Chests and collectibles in caves, dungeons and vaults on their own layer; the map switches to it when you go underground |
 | **Found by itself** | Places the game charts as you reach them (locations, caves, mines, dungeons, vaults, spires...) and collectibles you pick up are marked found |
@@ -41,14 +41,12 @@ Cinder's Cradle. The map is drawn from the game's own data: the colour tells the
 the game's own relief shading shows every slope, and contour lines every 20 m (stronger
 every 100 m) show how steep it is.
 
-<img src="../images/enshrouded/relief.png" alt="The Springlands up close, with contours and pins" width="900">
-
 ## Live, in single player, hosting or joined
 
 Quest markers the game reports as visible get priority. Completed quests keep
 their regular markers. Select a collectible with a matching game image to see
-the item in detail. You can change marker sizes and previews in **Settings →
-Full map**.
+the item in detail. You can change pin sizes and pictures in **Settings →
+Map**.
 
 Your position, facing and camera come from the game's own client, so they work the same
 whether you play alone, host, or join a friend's world. The map opens on **M** over the
@@ -76,11 +74,7 @@ Spots over water, and any spot in a friend's world, take you to the Ancient Spir
 travel point or flame altar nearest instead, and Game Maps says which and how far. The
 game doesn't fast travel twice within half a minute; Game Maps tells you how long to wait.
 
-<img src="../images/enshrouded/teleport.png" alt="Fast travelling from the map to the nearest Ancient Spire" width="900">
-
 ## In 3D
-
-<img src="../images/enshrouded/3d.png" alt="Embervale's terrain in the 3D view" width="900">
 
 ## Found by itself
 
@@ -115,12 +109,12 @@ where you go.
 ## Playing together
 
 Everyone in your world running Game Maps finds each other automatically, with no account
-or server. See [Playing together](../../README.md#playing-together).
+or server. See [Playing together](../playing-together.md).
 
 ## Getting started
 
 1. Run the game in a window or a borderless window.
-2. [Install Game Maps](../../README.md#install) and start the game.
+2. [Install Game Maps](../install.md) and start the game.
 3. Load a world, and press **M**.
 
 While Game Maps is connected, **M** opens this map and not the game's. The game's own map

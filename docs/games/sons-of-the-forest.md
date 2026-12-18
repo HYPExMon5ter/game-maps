@@ -62,7 +62,7 @@ Unity 2022.2, IL2CPP (metadata v29), no anti-cheat. Steam app 1326470.
 | Frame hooks | `RenderPipelineManager.DoRenderLoop_Internal`, `EventSystem.Update` (menus only in this game), `Sons.Input.InputSystem.LateUpdate`, `FirstPersonCharacter.Update` |
 
 If a game update renames something, the agent logs which members failed to resolve
-(Settings → Advanced → Connection) and turns off only the affected feature.
+(Settings → App → Connection to the game) and turns off only the affected feature.
 
 ## Verified in game (2026-11-02, main menu + new Peaceful game, single player)
 
@@ -92,7 +92,7 @@ Cave GA reported the player indoors and marked the cave found.
   records (item names and icons, GPS locators, cave triggers, the cave scans). Not done:
   the export is still how the pins are made. Only the Addressables have a few more (7,
   in prefabs).
-- Export: Settings → Advanced → Export world data (`AppMessage::ExportWorld`).
+- Export: Settings → App → For developers → Export world data (`AppMessage::ExportWorld`).
   It records pickups (item id, name, type flags, title, icon), GPS locators, cave
   triggers, terrain height, and the cave system containing each object.
 - `tools/pins/sotf.py` turns exports into `pins.json`: categories from item type flags

@@ -66,7 +66,7 @@ work. `biomes.json` holds each biome's outline, traced with contourpy over the g
 by 1.5 cells, pieces under 400 cells dropped, and a label spot at the widest point of any
 of its kept pieces (the distance transform's peak). The app draws them as their own layer (a
 light tint, a dashed border and the name) under the fog and the pins, on by default with
-**Settings → Full map → Biomes** to turn them off.
+**Settings → Map → Biomes and their names** to turn them off.
 
 The names are the game's own text. The enum's names are internal (`Grassland`,
 `Deepforest`...), so each biome takes the region name (from a short list of the game's region

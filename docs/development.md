@@ -23,7 +23,7 @@ tiles you haven't generated), the app never updates itself, and no usage counts 
 Two things to know before the first run:
 
 - **The dev build uses the installed app's data.** Both keep pins, found items, explored
-  areas and settings in the same folders (see the README, "Updates"), and a newer build
+  areas and settings in the same folders (see [Install](install.md#where-your-things-are-kept)), and a newer build
   may save them in a form the installed version can't read. Copy
   `%APPDATA%\com.gamemaps.overlay` and `%LOCALAPPDATA%\com.gamemaps.overlay\fog`
   somewhere first if you play on the installed app too.
@@ -44,13 +44,14 @@ done.
 The interface also runs in a normal browser, with a made-up game instead of the app around
 it: `bun run dev`, then `http://localhost:5173/?game=grounded-2&people=12` for the map and
 `/launcher.html` for the launcher. Tiles and icons come from `games/`; set `GAME_MAPS_DATA` to
-another checkout's `games` folder if this one has none. What the address can say (see
+another checkout's `games` folder if this one has none (several folders go in a list separated
+as in `PATH`; the first that has a file wins). What the address can say (see
 `src/dev/options.ts`):
 
 | | |
 |---|---|
 | `game`, `people` | Which game, and how many are in it, you included (1 to 40) |
-| `world` | `hosted`, `joined` or `single_player` |
+| `world`, `name` | `hosted`, `joined` or `single_player`; the world's name |
 | `app`, `answers` | Who uses Game Maps (`some`, `all`, `none`), and what they say when asked (`mixed`, `yes`, `no`, `none`) |
 | `requests` | How many of them ask you something |
 | `pings` | How many of them have pinged a place |
@@ -69,6 +70,23 @@ another checkout's `games` folder if this one has none. What the address can say
 
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload. Worlds the game generates (Valheim, Stranded Deep) have no map there.
+
+### Pictures for the documentation
+
+The pictures of the interface in `docs/images/` are taken this way, by a script:
+
+```sh
+cd apps/overlay
+bun run screenshots                # all of them, about 5 minutes
+bun run screenshots map settings   # those whose name starts with one of these
+```
+
+It starts the page itself, takes each picture in Playwright's Chromium (downloaded the first
+time) and saves it as WebP. Map data comes from this repository's checkouts that have some,
+this one first and the main checkout last, unless `GAME_MAPS_DATA` says otherwise. The list of
+pictures and what's done before each is `SHOTS` in `scripts/screenshots.ts`. Those marked
+`retake` stand in for pictures to take in the game itself; a real one goes under the same
+name. Pictures that only the game can show, like Valheim's worlds, are taken by hand.
 
 Messages are translated in `src/i18n/<language>.json`. `bun run messages new.json` adds new ones
 to every language and keeps the files sorted; `bun run messages` lists what's missing. Run it
@@ -108,7 +126,7 @@ of what's in `target/release/` (see [Releasing](releasing.md#the-linux-build)).
 
 ## Checks
 
-These are the same checks [CI](../.github/workflows/ci.yml) runs once on every pull request (and again before every release):
+These are the same checks [CI](https://github.com/HYPExMon5ter/game-maps/blob/master/.github/workflows/ci.yml) runs once on every pull request (and again before every release):
 
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings
@@ -349,5 +367,5 @@ out of both games' icon packs.
    Without a provider, the game works as a static map.
 5. Publish its map pack and release the app. The launcher lists the game automatically.
 6. Add its page to `docs/supported-games/`, with screenshots in `docs/images/<id>/`, and
-   add it to [Supported games](../README.md#supported-games) and the GitHub topics. Don't
+   add it to [Supported games](supported-games/index.md) and the GitHub topics. Don't
    put the page under `games/<id>/`: map packs include what's in there.
