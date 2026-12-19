@@ -211,6 +211,11 @@ fn is_hidden_key(keycode: usize) -> bool {
     packed as u32 as usize == keycode && active_hidden_key().is_some()
 }
 
+/// Whether the hidden hotkey is held right now.
+fn hidden_key_held() -> bool {
+    active_hidden_key().is_some_and(|packed| (unsafe { GetAsyncKeyState((packed >> VK_SHIFT_BITS) as i32) } as u16 & 0x8000) != 0)
+}
+
 /// Whether virtual key `vk` is the hidden hotkey right now.
 fn is_hidden_vk(vk: u32) -> bool {
     let packed = HIDDEN_KEY.load(Ordering::Relaxed);
@@ -509,6 +514,29 @@ input_detours! {
     13 => key_13, b1_13, f1_13, b0_13;
     14 => key_14, b1_14, f1_14, b0_14;
     15 => key_15, b1_15, f1_15, b0_15;
+}
+
+static MAP_KEY_CHECK: AtomicUsize = AtomicUsize::new(0);
+
+/// Passes every argument register a check of at most three arguments uses (IL2CPP adds
+/// the method's info after the parameters), so it fits static and instance methods alike.
+unsafe extern "C" fn map_key_check(a: usize, b: usize, c: usize) -> bool {
+    let _inside = INSIDE.enter();
+    if app_in_front() || hidden_key_held() {
+        return false;
+    }
+    let original: unsafe extern "C" fn(usize, usize, usize) -> bool = std::mem::transmute(MAP_KEY_CHECK.load(Ordering::Relaxed));
+    original(a, b, c)
+}
+
+/// Hooks a game's own check for its map key (`code`: a function returning bool with at most
+/// three arguments, see `Provider::map_key_check`): it says no while the map hotkey is held,
+/// so only the app's map opens. For games whose input doesn't go through `UnityEngine.Input`.
+///
+/// # Safety
+/// `code` must be such a function.
+pub unsafe fn install_map_key_guard(code: usize) -> Result<(), String> {
+    enable(&[create(code as *mut c_void, map_key_check as *mut c_void, &MAP_KEY_CHECK)?]).map(|_| ())
 }
 
 /// Hooks the native functions behind `UnityEngine.Input`. Returns how many were

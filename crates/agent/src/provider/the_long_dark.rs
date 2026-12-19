@@ -4,7 +4,8 @@
 //! map the app shows, and every position is reported there.
 //!
 //! Members used (all looked up by name):
-//! - `GameManager`: `m_ActiveScene` (static), `GetPlayerTransform()`,
+//! - `GameManager`: `m_ActiveScene` (static), `GetPlayerTransform()`, `GetMainCamera()`
+//!   (`Camera.main` is none: the game's camera isn't tagged as it),
 //!   `GetPlayerManagerComponent()`, `GetTimeOfDayComponent()`, `GetWeatherComponent()`,
 //!   `GetWindComponent()`, `LoadSceneWithLoadingScreen(scene)` (only with
 //!   `travel::DIRECT_SCENE_LOADS`), `Update` (hooked for every frame).
@@ -12,7 +13,10 @@
 //! - `BaseAiManager.m_BaseAis` and `BaseAi`: see [`wildlife`].
 //! - `SaveGameSystem` and `SaveGameSlots`: see [`saves`].
 //! - `MapDetailManager.s_MapDetails`: see [`discovery`].
-//! - `InterfaceManager` and `Panel_Map`: see [`pins`].
+//! - `InterfaceManager` and `Panel_Map`: see [`pins`]; `InterfaceManager.s_IsOverlayActive`
+//!   (static) while a panel covers the world.
+//! - `InputManager.GetOpenMapPressed(context)`: hooked to say no while the app's map hotkey
+//!   is held (see `focus::install_map_key_guard`).
 //! - `TimeOfDay`, `Weather`, `Wind`: see [`environment`].
 
 mod atlas;
@@ -27,7 +31,7 @@ mod wildlife;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Creature, Environment, GamePin, GameWorld, LocalPlayer, MovePlayers, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{CameraView, Capabilities, Creature, Environment, GamePin, GameWorld, LocalPlayer, MovePlayers, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unity_runtime::{read_string, Field, ManagedObject, Method, Runtime};
 
 use super::{to_proto, to_unity, Cx, MapFrame, Provider};
@@ -60,6 +64,11 @@ pub struct TheLongDark {
     atlas: Option<&'static Atlas>,
     active_scene: Field,
     player_transform: Method,
+    main_camera: Option<Method>,
+    /// `InterfaceManager.s_IsOverlayActive`: a panel (map, inventory, journal...) covers the
+    /// world, so nothing is drawn over it.
+    overlay_active: Option<Field>,
+    map_key_check: Option<usize>,
     environment_members: EnvironmentMembers,
     wildlife: Option<Wildlife>,
     saves: Option<Saves>,
@@ -103,6 +112,12 @@ impl TheLongDark {
         rt.class("TLD.Scenes", "RegionSpecification").ok()?;
         let active_scene = rt.field_of(game_manager, "m_ActiveScene", "String").ok().filter(|f| f.is_static)?;
         let player_transform = rt.method(game_manager, "GetPlayerTransform", 0).ok().filter(|m| m.is_static)?;
+        let main_camera = rt.method(game_manager, "GetMainCamera", 0).ok().filter(|m| m.is_static);
+        let interface_manager = rt.class("", "InterfaceManager").ok();
+        let overlay_active = interface_manager.and_then(|c| rt.field_of(c, "s_IsOverlayActive", "Boolean").ok()).filter(|f| f.is_static);
+        // Rewired reads the keys, not `UnityEngine.Input`: the agent's input guard can't keep
+        // the map hotkey from the game, so the game's own check for its map key is guarded.
+        let map_key_check = rt.class("", "InputManager").and_then(|c| rt.method(c, "GetOpenMapPressed", 1)).ok().map(|m| rt.method_pointer(&m) as usize).filter(|&p| p != 0);
 
         let mut notes = Vec::new();
         let mut optional = |what: &str, found: Result<String, String>| {
@@ -138,6 +153,9 @@ impl TheLongDark {
             atlas,
             active_scene,
             player_transform,
+            main_camera,
+            overlay_active,
+            map_key_check,
             environment_members,
             wildlife: wildlife.ok(),
             saves: saves.ok(),
@@ -266,6 +284,19 @@ impl Provider for TheLongDark {
 
     fn take_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notes)
+    }
+
+    fn map_key_check(&self) -> Option<usize> {
+        self.map_key_check
+    }
+
+    unsafe fn camera(&mut self, cx: &Cx) -> Option<CameraView> {
+        // Without a camera, the app draws nothing over the game: a panel covers the world.
+        if self.overlay_active.is_some_and(|f| cx.rt.static_value::<bool>(f)) {
+            return None;
+        }
+        let camera = cx.rt.invoke(self.main_camera.as_ref()?, std::ptr::null_mut(), &mut []).ok()?;
+        cx.unity.camera_pose(cx.rt, camera).map(crate::engine::camera_view)
     }
 
     fn reconnected(&mut self) {

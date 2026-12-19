@@ -7,7 +7,7 @@
 //! need to know which engine a game runs on.
 
 use game_maps_protocol::{CameraView, PathInfo, Vec3};
-use unity_runtime::{Runtime, Unity};
+use unity_runtime::{CameraPose, Runtime, Unity};
 
 use crate::provider::{default_solid_mask, to_proto, to_unity, NAVMESH_SNAP};
 use crate::walk::{PhysicsWorld, World};
@@ -99,13 +99,7 @@ impl Engine for UnityEngine {
     }
 
     unsafe fn camera(&self) -> Option<CameraView> {
-        self.unity.main_camera(&self.rt).map(|c| CameraView {
-            position: to_proto(c.position),
-            forward: to_proto(c.rotation.forward()),
-            up: to_proto(c.rotation.up()),
-            fov_y: c.fov_y,
-            aspect: c.aspect,
-        })
+        self.unity.main_camera(&self.rt).map(camera_view)
     }
 
     unsafe fn find_path(cx: &Cx, from: Vec3, to: Vec3) -> Result<PathInfo, String> {
@@ -130,4 +124,9 @@ impl Engine for UnityEngine {
         let layers = self.unity.physics().map(|p| p.layer_names(&self.rt)).unwrap_or_default();
         format!("solid masks {:#010x}/{:#010x}, layers {layers:?}", masks[0] as u32, masks[1] as u32)
     }
+}
+
+/// A Unity camera as the protocol has it.
+pub fn camera_view(c: CameraPose) -> CameraView {
+    CameraView { position: to_proto(c.position), forward: to_proto(c.rotation.forward()), up: to_proto(c.rotation.up()), fov_y: c.fov_y, aspect: c.aspect }
 }

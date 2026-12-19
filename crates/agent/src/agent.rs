@@ -495,7 +495,7 @@ impl<E: Engine> Ticker for Main<E> {
                     answer(reply, AgentMessage::RouteCheckResult { request_id, check, error });
                 }
                 Command::ProbeGround { request_id, points } => {
-                    let camera = unsafe { self.engine.camera() }.map(|c| to_unity(c.position));
+                    let camera = unsafe { st.provider.as_mut().and_then(|p| p.camera(&cx)).or_else(|| self.engine.camera()) }.map(|c| to_unity(c.position));
                     let to_world = world_of(st.provider.as_deref());
                     let result = self.with_world(s, st, &cx, |world| {
                         let points: Vec<_> = points.iter().take(MAX_PROBE_POINTS).map(|&p| to_unity(to_world(p))).collect();
@@ -689,7 +689,7 @@ impl<E: Engine> Ticker for Main<E> {
         let session = s.session();
         let mut snap = unsafe { provider.snapshot(&cx, st.frame) };
         if let Some(local) = snap.local.as_mut() {
-            local.camera = unsafe { self.engine.camera() };
+            local.camera = unsafe { provider.camera(&cx).or_else(|| self.engine.camera()) };
             if let Some(frame) = provider.map_frame() {
                 local.camera = local.camera.map(|c| frame.camera_to_map(c));
             }

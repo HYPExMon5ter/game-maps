@@ -229,7 +229,7 @@ impl Travel {
                 let load = self.direct.as_ref().expect("checked above");
                 load.call(rt, std::ptr::null_mut(), &[Arg::Text(rt.new_string(key))]).map_err(|e| format!("{name} didn't load: {e}"))?;
             }
-            _ => return Err(format!("there's no way to {name} from here: walk to where it's reached from first")),
+            _ => return Err(format!("{name} isn't next to where you are: get to a place that leads there first")),
         }
         self.arrival = Some(Arrival { scene, key: key.to_owned(), name: name.to_owned(), destination, snap, origin, started: Instant::now(), left: false, loaded: None });
         Ok(())
@@ -247,6 +247,9 @@ impl Travel {
             .filter(|&d| unity.is_alive(d))
             .filter(|&d| doors.active.is_none_or(|f| f.get::<bool>(d)))
             .filter(|&d| read_string(doors.scene.get(d)).is_some_and(|s| same_scene(&s, key)))
+            // Prefabs keep switched-off ones the game never uses (one goes to Mystery Lake
+            // from the Pleasant Valley farmhouse's basement hatch).
+            .filter(|&d| unity.enabled(rt, d) != Some(false))
             .filter_map(|d| Some((d, distance(unity.position(rt, unity.component_transform(rt, d).ok()?).ok()?))))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(d, _)| d)

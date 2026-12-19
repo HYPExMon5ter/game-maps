@@ -33,6 +33,13 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
         &[]
     }
 
+    /// The code of the game's own check for its map key (a function returning bool, of at
+    /// most three arguments with IL2CPP's method info), for a game whose input doesn't go
+    /// through `UnityEngine.Input`: it then says no while the app's map hotkey is held.
+    fn map_key_check(&self) -> Option<usize> {
+        None
+    }
+
     /// Drains pending human-readable diagnostics (which members resolved, first-scan
     /// results, …). Forwarded to the app's log.
     fn take_notes(&mut self) -> Vec<String>;
@@ -49,6 +56,15 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// # Safety
     /// Must run on the game's main thread.
     unsafe fn snapshot(&mut self, cx: &E::Cx<'_>, frame: u64) -> WorldSnapshot;
+
+    /// The camera the player sees through, for a game that keeps it where the engine
+    /// doesn't look (see `Engine::camera`); `None` leaves it to the engine.
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn camera(&mut self, _cx: &E::Cx<'_>) -> Option<CameraView> {
+        None
+    }
 
     /// Teleports the player. A game without an exact teleport may do the nearest thing it
     /// has instead, and says what it did in the note it returns.

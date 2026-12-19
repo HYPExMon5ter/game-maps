@@ -102,7 +102,8 @@ impl EnvironmentMembers {
             }
             let hour = number(&c.hour, clock)?;
             let minute = number(&c.minutes, clock)?;
-            let day = c.day.as_ref().and_then(|m| number(m, clock)).and_then(|d| u32::try_from(d).ok());
+            // The game counts the first day as 1; the protocol counts days survived.
+            let day = c.day.as_ref().and_then(|m| number(m, clock)).and_then(|d| u32::try_from(d - 1).ok());
             // Indoors there's no weather to speak of, whatever it's doing outside.
             let stage = if indoors { None } else { weather.and_then(|(w, o)| rt.enum_name(rt.invoke(&w.stage, o, &mut []).ok()?)) };
             let wind = if indoors { None } else { self.wind(rt, unity, frame) };

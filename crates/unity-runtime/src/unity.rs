@@ -170,6 +170,7 @@ pub struct Unity {
     object_get_name: Option<Method>,
     find_objects_of_type: Option<Method>,
     game_object_active_in_hierarchy: Option<Getter<GetBool>>,
+    behaviour_enabled: Option<Getter<GetBool>>,
     transform_parent: Option<Getter<GetObject>>,
     camera: Option<CameraMembers>,
     nav: Option<NavMembers>,
@@ -247,6 +248,7 @@ impl Unity {
                 object_get_name: rt.method(object, "get_name", 0).ok(),
                 find_objects_of_type: rt.method_with_params(object, "FindObjectsOfType", &["System.Type", "System.Boolean"]).ok(),
                 game_object_active_in_hierarchy: Getter::new(rt, "GameObject", "get_activeInHierarchy", "get_activeInHierarchy").ok(),
+                behaviour_enabled: Getter::new(rt, "Behaviour", "get_enabled", "get_enabled").ok(),
                 transform_parent: Getter::new(rt, "Transform", "get_parent", "GetParent").ok(),
                 nav: (|| {
                     let nav = rt.class("UnityEngine.AI", "NavMesh").ok()?;
@@ -391,6 +393,15 @@ impl Unity {
             Some(main) => main(),
             None => rt.invoke(&c.main, std::ptr::null_mut(), &mut []).ok()?,
         };
+        self.camera_pose(rt, camera)
+    }
+
+    /// A camera's pose and lens, for games that keep theirs other than as `Camera.main`.
+    ///
+    /// # Safety
+    /// `camera` must be null or a `UnityEngine.Camera`. Main thread only.
+    pub unsafe fn camera_pose(&self, rt: &Runtime, camera: *mut ManagedObject) -> Option<CameraPose> {
+        let c = self.camera.as_ref()?;
         if !self.is_alive(camera) {
             return None;
         }
@@ -491,6 +502,17 @@ impl Unity {
             return None;
         }
         self.game_object_active_in_hierarchy.as_ref()?.get(rt, game_object).ok()
+    }
+
+    /// `behaviour.enabled`. [`Unity::find_objects`] returns switched-off components too.
+    ///
+    /// # Safety
+    /// `behaviour` must be a `UnityEngine.Behaviour`. Main thread only.
+    pub unsafe fn enabled(&self, rt: &Runtime, behaviour: *mut ManagedObject) -> Option<bool> {
+        if !self.is_alive(behaviour) {
+            return None;
+        }
+        self.behaviour_enabled.as_ref()?.get(rt, behaviour).ok()
     }
 }
 

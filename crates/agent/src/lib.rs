@@ -289,6 +289,8 @@ fn start_unity(rt: Runtime, tx: Sender<Outgoing>) -> Option<&'static Shared> {
     }
     let (installed, errors) = hook::install(&rt, &targets);
     let input_guarded = focus::install_input_guard(&rt);
+    // SAFETY: providers name a check of the shape `install_map_key_guard` takes.
+    let map_key_guard = provider.as_ref().and_then(|p| p.map_key_check()).map(|code| unsafe { focus::install_map_key_guard(code) });
     let quit_hook = hook::install_quit_hook(&rt);
     let navigation = unity.has_navigation();
     drop(thread);
@@ -301,6 +303,11 @@ fn start_unity(rt: Runtime, tx: Sender<Outgoing>) -> Option<&'static Shared> {
         shared.log(LogLevel::Warn, format!("quit hook unavailable: {e}"));
     }
     shared.log(LogLevel::Info, format!("input guard: {input_guarded} Input functions"));
+    match map_key_guard {
+        Some(Ok(())) => shared.log(LogLevel::Info, "map key guard: on the game's own check"),
+        Some(Err(e)) => shared.log(LogLevel::Warn, format!("map key guard unavailable: {e}")),
+        None => {}
+    }
     shared.log(LogLevel::Info, format!("navigation (routes): {navigation}"));
     if installed.is_empty() {
         hook::enable_pump_ticks("UnityWndClass");
