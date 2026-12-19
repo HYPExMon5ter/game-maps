@@ -49,7 +49,7 @@ import { applyPinDisplay, AREA_FOG, AREA_NAMES, BIOME_TINT, buildStyle, CAVES_LA
 import { cutHoles } from './terrainHoles'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
-import { gameAssetUrl, trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
+import { trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
 import { heightMap } from '../lib/terrain'
 import { START_PITCH, use3DMode, useMap3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
@@ -1281,11 +1281,11 @@ interface Relief {
 const terrainDatum = (terrain: TerrainInfo) => Math.floor(terrain.minHeight)
 
 /** Puts the terrain, its pictures and the models on it on the map. */
-function addRelief(map: MlMap, gameId: string, p: Projection, terrain: TerrainInfo, ground: GroundInfo | undefined, models: ModelsLayer) {
+function addRelief(map: MlMap, p: Projection, terrain: TerrainInfo, ground: GroundInfo | undefined, models: ModelsLayer) {
   const bounds = insetBounds(mapBounds(p))
   map.addSource(DEM_SOURCE, {
     type: 'raster-dem',
-    tiles: [gameAssetUrl(gameId, terrain.url)],
+    tiles: [terrain.url],
     tileSize: terrain.tileSize,
     minzoom: terrain.minNativeZoom,
     maxzoom: terrain.maxNativeZoom,
@@ -1302,7 +1302,7 @@ function addRelief(map: MlMap, gameId: string, p: Projection, terrain: TerrainIn
     const { url, tileSize, minNativeZoom, maxNativeZoom } = ground.pictures
     // At their own size, unlike the flat map's (`rasterTileSize`): they're drawn into MapLibre's
     // textures of the ground first, which more tiles wouldn't make any sharper.
-    map.addSource(GROUND, { type: 'raster', tiles: [gameAssetUrl(gameId, url)], tileSize, minzoom: minNativeZoom, maxzoom: maxNativeZoom, bounds })
+    map.addSource(GROUND, { type: 'raster', tiles: [url], tileSize, minzoom: minNativeZoom, maxzoom: maxNativeZoom, bounds })
     const order = map.getLayersOrder()
     map.addLayer({ id: GROUND, type: 'raster', source: GROUND, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, order[order.indexOf('base') + 1])
     map.setLayoutProperty('base', 'visibility', 'none')
@@ -1352,7 +1352,7 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null 
     const trueScale = () => trueScaleExaggeration(p, map.getCenter().lat)
     const water = waterOf(game.id, surface.water, surface.objects?.look.water, p)
     const models = new ModelsLayer(game.id, surface.ground && surface.objects, water, p, () => ({ heightScale: exaggeration / trueScale(), datum: terrainDatum(terrain) }))
-    addRelief(map, game.id, p, terrain, surface.ground, models)
+    addRelief(map, p, terrain, surface.ground, models)
     // Until it's known how high the marks are, they're on the ground.
     let heightsKnown = false
     const applyScale = () => {
@@ -1365,7 +1365,7 @@ function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null 
     applyScale()
     map.on('moveend', applyScale)
     let current = true
-    if (heights.current?.terrain !== terrain) heights.current = { terrain, map: heightMap(game.id, terrain, p) }
+    if (heights.current?.terrain !== terrain) heights.current = { terrain, map: heightMap(terrain, p) }
     void heights.current.map.then((groundAt) => {
       if (!current) return
       heightsKnown = true

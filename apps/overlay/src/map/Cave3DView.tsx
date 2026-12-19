@@ -162,7 +162,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     })()
     const terrain = data.ground?.terrain ?? data.terrain
     if (terrain) {
-      void wholeMapTile(game.id, terrain, gameMap.projection).then((g) => {
+      void wholeMapTile(terrain, gameMap.projection).then((g) => {
         const p = gameMap.projection
         if (g && !abort.signal.aborted) cave.setGround(g.heights, g.size, p.minEast, p.maxEast, p.minNorth, p.maxNorth)
       }, () => {})

@@ -7,6 +7,7 @@ import { resourceSurvey } from '../lib/resourceSurvey'
 import { pinById } from '../lib/lookup'
 import { DEATH_PIN } from '../lib/actions'
 import { backend, events, type WorldMapReady } from '../lib/backend'
+import { forgetWorld3d } from '../lib/map3d'
 import { logUiError } from '../lib/errors'
 import { gamePinsOf } from '../lib/gamePins'
 import { resolveTracked } from '../lib/tracking'
@@ -68,6 +69,7 @@ function showPins(read: number, pins: Pin[]) {
 }
 
 async function showWorldMap({ game_id: gameId, world_id: worldId, tiles, explored }: WorldMapReady, record: boolean) {
+  if (tiles) forgetWorld3d(gameId, worldId)
   const shown = () => {
     const s = useStore.getState()
     return s.game?.id === gameId && s.world.id === worldId

@@ -1,14 +1,15 @@
 // A game's 3D map data (`games/<id>/3d/index.json`, written by tools/mapgen/mesh3d.py):
 // terrain elevation tiles for tilting the surface map, and meshes (caves, bunkers) or models
-// for the underground 3D view. Every part is optional; a map pack without it has no 3D.
+// for the underground 3D view. Every part is optional; a map pack without it has no 3D. A
+// generated world has its terrain only, made when it loaded (`3d/terrain.json` in its folder).
 
-import { ASSET_BASE } from './game'
+import { ASSET_BASE, worldMapBase } from './game'
 import type { ObjectsInfo } from './objects3d'
 import type { Projection } from './projection'
 import type { Vec3 } from './protocol'
 
 export interface TerrainInfo {
-  /** Tile URL template, relative to the game folder. */
+  /** Tile URL template: relative to the game folder in the file, whole once loaded. */
   url: string
   tileSize: number
   minNativeZoom: number
@@ -40,7 +41,7 @@ export interface MeshInfo extends AreaInfo {
 /** The bare ground that the map's models stand on (see `objects3d.ts`). */
 export interface GroundInfo {
   terrain: TerrainInfo
-  /** What's laid over it, in place of the map's own imagery. */
+  /** What's laid over it, in place of the map's own imagery (URL as `TerrainInfo`'s). */
   pictures: { url: string; tileSize: number; minNativeZoom: number; maxNativeZoom: number }
 }
 
@@ -78,21 +79,39 @@ export function undergroundAreas(map: Map3D): AreaInfo[] {
 }
 
 const indexes = new Map<string, Promise<Record<string, Map3D>>>()
+/** Generated worlds' 3D data, by folder. */
+const worlds = new Map<string, Promise<Map3D | null>>()
 
 export function gameAssetUrl(gameId: string, path: string): string {
   return `${ASSET_BASE}/games/${encodeURIComponent(gameId)}/${path}`
 }
 
-/** The 3D data of a game's map, or null when its map pack has none. */
-export async function load3d(gameId: string, mapId: string): Promise<Map3D | null> {
+/** The 3D data of a game's map, or null when its map pack has none. `worldId`: the
+ * generated world shown, whose 3D data is its own. */
+export async function load3d(gameId: string, mapId: string, worldId: string | null): Promise<Map3D | null> {
+  if (worldId !== null) {
+    const base = worldMapBase(gameId, worldId)
+    let world = worlds.get(base)
+    if (!world) {
+      world = loadWorld3d(base)
+      worlds.set(base, world)
+      // Asked again next time, unless there's none.
+      world.catch(() => worlds.get(base) === world && worlds.delete(base))
+    }
+    return world.catch(() => null)
+  }
   let index = indexes.get(gameId)
   if (!index) {
-    index = fetch(gameAssetUrl(gameId, '3d/index.json'))
+    const base = gameAssetUrl(gameId, '')
+    index = fetch(`${base}3d/index.json`)
       .then((r) => (r.ok ? (r.json() as Promise<{ version: number; maps?: Record<string, Partial<Map3D>> }>) : null))
       .then((d) => {
         const out: Record<string, Map3D> = {}
         if (d?.version !== 1) return out
-        for (const [id, m] of Object.entries(d.maps ?? {})) out[id] = { terrain: m.terrain, ground: m.ground, objects: m.objects, water: m.water, meshes: m.meshes ?? [], underground: m.underground }
+        for (const [id, m] of Object.entries(d.maps ?? {})) {
+          const ground = m.ground && { terrain: withBase(base, m.ground.terrain), pictures: withBase(base, m.ground.pictures) }
+          out[id] = { terrain: m.terrain && withBase(base, m.terrain), ground, objects: m.objects, water: m.water, meshes: m.meshes ?? [], underground: m.underground }
+        }
         return out
       })
       .catch(() => ({}))
@@ -102,9 +121,28 @@ export async function load3d(gameId: string, mapId: string): Promise<Map3D | nul
   return map && (map.terrain || map.meshes.length) ? map : null
 }
 
+/** A generated world's terrain; null when it has none. Throws when that's not known. */
+async function loadWorld3d(base: string): Promise<Map3D | null> {
+  const r = await fetch(`${base}/3d/terrain.json`)
+  if (r.status === 404) return null
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return { terrain: withBase(`${base}/`, (await r.json()) as TerrainInfo), meshes: [] }
+}
+
+/** Tiles whose URL is relative to `base` (ending in `/`), with a whole one. */
+function withBase<T extends { url: string }>(base: string, tiles: T): T {
+  return { ...tiles, url: base + tiles.url }
+}
+
 /** Forgets loaded indexes (a new map pack was installed). */
 export function reset3d() {
   indexes.clear()
+  worlds.clear()
+}
+
+/** Forgets a generated world's 3D data: its map was made again. */
+export function forgetWorld3d(gameId: string, worldId: string) {
+  worlds.delete(worldMapBase(gameId, worldId))
 }
 
 /** A decoded mesh file: positions quantized over `min`..`max`, as stored. */

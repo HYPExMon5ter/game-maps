@@ -236,8 +236,8 @@ export async function navigateTo(ll: LngLat, world: Vec3 | undefined, layer: Wor
   if (!position) {
     position = toWorld(p, ll, 0)
     const local = s.snapshot?.local
-    const terrain = s.game && s.map ? (await load3d(s.game.id, s.map.id))?.terrain : undefined
-    const ground = layer === 'surface' && terrain && s.game ? await terrainHeight(s.game.id, terrain, p, position) : null
+    const terrain = s.game && s.map ? (await load3d(s.game.id, s.map.id, s.game.worldMaps ? s.world.id : null))?.terrain : undefined
+    const ground = layer === 'surface' && terrain ? await terrainHeight(terrain, p, position) : null
     position[p.up] = ground ?? (local ? local.position[p.up] : 0)
   }
   // A slow height lookup must not replace a newer choice or enter a different save.

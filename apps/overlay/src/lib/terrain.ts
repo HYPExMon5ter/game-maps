@@ -1,7 +1,7 @@
 // Terrain heights from a map pack's elevation tiles (`3d/dem`, Terrain-RGB WebP), for
 // placing a point picked on the 2D map at ground level and for the 3D view's ground.
 
-import { gameAssetUrl, type TerrainInfo } from './map3d'
+import type { TerrainInfo } from './map3d'
 import type { Projection } from './projection'
 import type { Vec3 } from './protocol'
 
@@ -23,8 +23,8 @@ const TILE_LIMIT = 32
 const tiles = new Map<string, { terrain: TerrainInfo; pending: Promise<HeightTile | null> }>()
 
 /** One elevation tile, decoded once (row 0 north). Null when the pack has none. */
-export function heightTile(gameId: string, terrain: TerrainInfo, z: number, x: number, y: number): Promise<HeightTile | null> {
-  const url = gameAssetUrl(gameId, terrain.url).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
+export function heightTile(terrain: TerrainInfo, z: number, x: number, y: number): Promise<HeightTile | null> {
+  const url = terrain.url.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
   const entry = tiles.get(url)
   if (entry) {
     tiles.delete(url)
@@ -59,8 +59,8 @@ async function readTile(url: string, size: number): Promise<HeightTile | null> {
 }
 
 /** The coarsest tile, which covers the whole map. */
-export function wholeMapTile(gameId: string, terrain: TerrainInfo, p: Projection): Promise<HeightTile | null> {
-  return heightTile(gameId, terrain, terrain.minNativeZoom, p.tileX ?? 0, p.tileY ?? 0)
+export function wholeMapTile(terrain: TerrainInfo, p: Projection): Promise<HeightTile | null> {
+  return heightTile(terrain, terrain.minNativeZoom, p.tileX ?? 0, p.tileY ?? 0)
 }
 
 /** Where a world position falls in the finest tiles: tile x, y and pixel coordinates. */
@@ -94,11 +94,11 @@ export function sampleTile(t: HeightTile, px: number, py: number): number {
 const HEIGHT_MAP_LEVELS = 2
 
 /** The heights of the whole map at once, coarsely: for many spots, without waiting on each. */
-export async function heightMap(gameId: string, terrain: TerrainInfo, p: Projection): Promise<(at: Vec3) => number | null> {
+export async function heightMap(terrain: TerrainInfo, p: Projection): Promise<(at: Vec3) => number | null> {
   const zoom = Math.min((p.tileZoom ?? 0) + HEIGHT_MAP_LEVELS, terrain.maxNativeZoom)
   const level = { ...terrain, maxNativeZoom: zoom }
   const side = 2 ** (zoom - (p.tileZoom ?? 0))
-  const url = gameAssetUrl(gameId, terrain.url).replace('{z}', String(zoom))
+  const url = terrain.url.replace('{z}', String(zoom))
   const read = (i: number) => {
     const [x, y] = [(p.tileX ?? 0) * side + (i % side), (p.tileY ?? 0) * side + Math.floor(i / side)]
     return readTile(url.replace('{x}', String(x)).replace('{y}', String(y)), terrain.tileSize).catch(() => null)
@@ -112,8 +112,8 @@ export async function heightMap(gameId: string, terrain: TerrainInfo, p: Project
 }
 
 /** The terrain height under a world position, or null without elevation data. */
-export async function terrainHeight(gameId: string, terrain: TerrainInfo, p: Projection, at: Vec3): Promise<number | null> {
+export async function terrainHeight(terrain: TerrainInfo, p: Projection, at: Vec3): Promise<number | null> {
   const { x, y, px, py } = tilePixel(terrain, p, at[p.east], at[p.north])
-  const tile = await heightTile(gameId, terrain, terrain.maxNativeZoom, x, y)
+  const tile = await heightTile(terrain, terrain.maxNativeZoom, x, y)
   return tile ? sampleTile(tile, px, py) : null
 }

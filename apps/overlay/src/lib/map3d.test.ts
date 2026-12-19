@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { areaAt, areaContains, decodeMesh, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
+import { areaAt, areaContains, decodeMesh, forgetWorld3d, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
+import { ASSET_BASE } from './game'
 import type { Projection } from './projection'
 
 const SOTF: Projection = { east: 'x', north: 'z', up: 'y', minEast: -2000, maxEast: 2000, minNorth: -2000, maxNorth: 2000, tileZoom: 3, tileX: 3, tileY: 3 }
@@ -35,19 +36,46 @@ describe('load3d', () => {
 
   it('reads the ground and models of a map that has them, and the terrain alone of one that has not', async () => {
     const terrain = { url: '3d/dem/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 5, minHeight: 0, maxHeight: 9 }
-    const ground = { terrain, pictures: { url: '3d/ground/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 8 } }
+    const pictures = { url: '3d/ground/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 8 }
     const objects = { file: '3d/objects.bin', look: { gain: 1, gamma: 1 } }
     const water = [{ file: '3d/water-0.bin', color: [1, 2, 3], cover: 0.5 }]
     const underground = { areas: [], objects: { file: '3d/underground-objects.bin', look: { gain: 1, gamma: 1 } } }
-    serve({ version: 1, maps: { new: { terrain, ground, objects, water, underground }, old: { terrain } } })
-    expect(await load3d('test', 'new')).toEqual({ terrain, ground, objects, water, meshes: [], underground })
-    expect(await load3d('test', 'old')).toEqual({ terrain, meshes: [] })
-    expect(await load3d('test', 'none')).toBeNull()
+    serve({ version: 1, maps: { new: { terrain, ground: { terrain, pictures }, objects, water, underground }, old: { terrain } } })
+    const whole = { ...terrain, url: `${ASSET_BASE}/games/test/3d/dem/{z}/{x}/{y}.webp` }
+    const ground = { terrain: whole, pictures: { ...pictures, url: `${ASSET_BASE}/games/test/3d/ground/{z}/{x}/{y}.webp` } }
+    expect(await load3d('test', 'new', null)).toEqual({ terrain: whole, ground, objects, water, meshes: [], underground })
+    expect(await load3d('test', 'old', null)).toEqual({ terrain: whole, meshes: [] })
+    expect(await load3d('test', 'none', null)).toBeNull()
   })
 
   it('leaves out a format it does not know', async () => {
     serve({ version: 2, maps: { new: { meshes: [{}] } } })
-    expect(await load3d('test', 'new')).toBeNull()
+    expect(await load3d('test', 'new', null)).toBeNull()
+  })
+
+  it("reads a generated world's terrain from its own folder until its map is made again", async () => {
+    const terrain = { url: '3d/dem/{z}/{x}/{y}.png', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 6, minHeight: -150, maxHeight: 80 }
+    let down = false
+    const request = vi.fn(async (url: string) => {
+      if (down) return new Response(null, { status: 503 })
+      return url.endsWith('/worlds/valheim/w1/3d/terrain.json') ? new Response(JSON.stringify(terrain)) : new Response(null, { status: 404 })
+    })
+    vi.stubGlobal('fetch', request)
+    const world = { terrain: { ...terrain, url: `${ASSET_BASE}/worlds/valheim/w1/3d/dem/{z}/{x}/{y}.png` }, meshes: [] }
+    expect(await load3d('valheim', 'world', 'w1')).toEqual(world)
+    expect(await load3d('valheim', 'world', 'w1')).toEqual(world)
+    expect(request).toHaveBeenCalledTimes(1)
+    forgetWorld3d('valheim', 'w1')
+    expect(await load3d('valheim', 'world', 'w1')).toEqual(world)
+    expect(request).toHaveBeenCalledTimes(2)
+    // A world whose map was made before there was 3D.
+    expect(await load3d('valheim', 'world', 'w2')).toBeNull()
+    // Not knowing isn't kept.
+    down = true
+    expect(await load3d('valheim', 'world', 'w3')).toBeNull()
+    down = false
+    expect(await load3d('valheim', 'world', 'w3')).toBeNull()
+    expect(request).toHaveBeenCalledTimes(5)
   })
 })
 

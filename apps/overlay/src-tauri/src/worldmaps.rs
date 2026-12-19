@@ -1,6 +1,7 @@
 //! Maps of generated worlds, which no map pack can have. When such a world loads, the
 //! agent reads it from the game, and this turns that into what a map pack would hold:
-//! `<data>/worlds/<game>/<world>/tiles/{z}/{x}/{y}.jpg` and `pins.json`. The terrain never
+//! `<data>/worlds/<game>/<world>/tiles/{z}/{x}/{y}.jpg`, `pins.json` and the 3D map's
+//! elevation tiles (`3d/terrain.json`, as `lib/map3d.ts` reads them). The terrain never
 //! changes, so it's only read the first time. Pins and `explored.bin` are read again when
 //! the map opens: a game can drop locations as the world fills in (Valheim keeps one of
 //! the spots a trader could be at once it's placed).
@@ -13,8 +14,9 @@ use std::time::{Duration, Instant};
 
 use game_maps_protocol::{WorldPin, ZonePins, WORLD_MAP_NOT_READY};
 use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::PngEncoder;
 use image::imageops::{self, FilterType};
-use image::{ExtendedColorType, ImageBuffer, RgbImage};
+use image::{ExtendedColorType, ImageBuffer, ImageEncoder, RgbImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -39,7 +41,7 @@ const BASE_ZOOM: u32 = 3;
 const BASE_TILE: u32 = 3;
 /// Written last, so a folder without it has no finished tiles. It gets a new name when the
 /// agent draws worlds in a new way: a map from before is then made again when its world loads.
-const DONE_FILE: &str = "done-2";
+const DONE_FILE: &str = "done-3";
 
 #[derive(Clone, Serialize)]
 struct Ready {
@@ -352,7 +354,15 @@ async fn refresh(app: &AppHandle, dir: &Path, agent_world: &str) -> Result<bool,
             write_atomic(&dir.join("pins.json"), &pins).map_err(|e| e.to_string())?;
         }
         if needs_terrain {
-            build_tiles(&dir, map.size)?;
+            // The player has just spawned in this world: half the cores, and only when the
+            // game doesn't want them.
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)))
+                .start_handler(|_| platform::lower_thread_priority())
+                .build()
+                .map_err(|e| e.to_string())?;
+            // The tiles last: once they're done, so is the rest (see `DONE_FILE`).
+            pool.install(|| build_elevation(&dir).and_then(|()| build_tiles(&dir, map.size)))?;
         }
         Ok::<bool, String>(needs_terrain)
     })
@@ -360,7 +370,7 @@ async fn refresh(app: &AppHandle, dir: &Path, agent_world: &str) -> Result<bool,
     .map_err(|e| e.to_string())?
 }
 
-/// Cuts `terrain.rgb` into tiles, then removes it.
+/// Cuts `terrain.rgb` into tiles, then removes it. On the current thread pool.
 fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
     let started = std::time::Instant::now();
     let raw = dir.join("terrain.rgb");
@@ -378,26 +388,134 @@ fn build_tiles(dir: &Path, size: u32) -> Result<(), String> {
     let staging = dir.join("tiles.staging");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-
-    // The player has just spawned in this world: half the cores, and only when the game
-    // doesn't want them.
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)))
-        .start_handler(|_| platform::lower_thread_priority())
-        .build()
-        .map_err(|e| e.to_string())?;
-    pool.install(|| {
-        let mut halved = cut_level(&staging, across, terrain)?;
-        for level in (0..across.ilog2()).rev() {
-            halved = cut_level(&staging, 1 << level, halved.as_slice())?;
-        }
-        Ok::<(), String>(())
-    })?;
+    let mut halved = cut_level(&staging, across, terrain)?;
+    for level in (0..across.ilog2()).rev() {
+        halved = cut_level(&staging, 1 << level, halved.as_slice())?;
+    }
     std::fs::write(staging.join(DONE_FILE), []).map_err(|e| e.to_string())?;
     swap_into_place(&staging, &tiles).map_err(|e| format!("could not put the tiles in place: {e}"))?;
     let _ = std::fs::remove_file(raw);
     log::info!("world map: tiles built in {:.1} s", started.elapsed().as_secs_f32());
     Ok(())
+}
+
+/// What `lib/map3d.ts` reads as a map's `TerrainInfo`.
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct TerrainFile {
+    url: String,
+    tile_size: u32,
+    min_native_zoom: u32,
+    max_native_zoom: u32,
+    min_height: f32,
+    max_height: f32,
+}
+
+/// Cuts `heights.bin` (see the agent's `worldmap::Terrain::heights`) into elevation tiles for
+/// the 3D map, `3d/dem/{z}/{x}/{y}.png` with `3d/terrain.json`, then removes it. Without it
+/// (the agent couldn't read them), the world has no 3D map. On the current thread pool.
+fn build_elevation(dir: &Path) -> Result<(), String> {
+    let raw = dir.join("heights.bin");
+    let target = dir.join("3d");
+    let bytes = match std::fs::read(&raw) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return std::fs::remove_dir_all(&target).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e.to_string()) });
+        }
+        Err(e) => return Err(format!("could not read the heights: {e}")),
+    };
+    let heights: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let size = heights.len().isqrt() as u32;
+    if size == 0 || (size * size) as usize != heights.len() || bytes.len() % 4 != 0 || !heights.iter().all(|h| h.is_finite()) {
+        return Err("the heights are not a square grid".into());
+    }
+    let (min, max) = heights.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
+    let across = size.div_ceil(TILE_SIZE).next_power_of_two();
+    let side = across * TILE_SIZE;
+    let mut level = if side == size { heights } else { resample(&heights, size as usize, side as usize) };
+    let staging = dir.join("3d.staging");
+    let _ = std::fs::remove_dir_all(&staging);
+    let mut tiles_across = across;
+    loop {
+        cut_elevation(&staging.join("dem"), tiles_across, &level)?;
+        if tiles_across == 1 {
+            break;
+        }
+        level = halve_heights(&level, (tiles_across * TILE_SIZE) as usize);
+        tiles_across /= 2;
+    }
+    let info = TerrainFile {
+        url: "3d/dem/{z}/{x}/{y}.png".into(),
+        tile_size: TILE_SIZE,
+        min_native_zoom: BASE_ZOOM,
+        max_native_zoom: BASE_ZOOM + across.ilog2(),
+        min_height: min,
+        max_height: max,
+    };
+    std::fs::write(staging.join("terrain.json"), serde_json::to_vec(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    swap_into_place(&staging, &target).map_err(|e| format!("could not put the 3D map in place: {e}"))?;
+    let _ = std::fs::remove_file(raw);
+    Ok(())
+}
+
+/// Heights `size` per side at `side` per side, between the nearest four (the image crate's
+/// resizing holds floats to 0..1).
+fn resample(heights: &[f32], size: usize, side: usize) -> Vec<f32> {
+    let scale = size as f32 / side as f32;
+    let at = |i: usize| {
+        let v = ((i as f32 + 0.5) * scale - 0.5).clamp(0.0, (size - 1) as f32);
+        let first = (v as usize).min(size.saturating_sub(2));
+        (first, (first + 1).min(size - 1), v - first as f32)
+    };
+    let mut out = vec![0.0; side * side];
+    out.par_chunks_exact_mut(side).enumerate().for_each(|(row, out)| {
+        let (r0, r1, fr) = at(row);
+        for (column, h) in out.iter_mut().enumerate() {
+            let (c0, c1, fc) = at(column);
+            let along = |r: usize| heights[r * size + c0] * (1.0 - fc) + heights[r * size + c1] * fc;
+            *h = along(r0) * (1.0 - fr) + along(r1) * fr;
+        }
+    });
+    out
+}
+
+/// Writes the level of the elevation tiles that's `across` tiles per side, from its heights.
+fn cut_elevation(dem: &Path, across: u32, heights: &[f32]) -> Result<(), String> {
+    let zoom = BASE_ZOOM + across.ilog2();
+    let first = BASE_TILE * across;
+    let side = (across * TILE_SIZE) as usize;
+    let tile = TILE_SIZE as usize;
+    (0..across * across).into_par_iter().try_for_each(|i| {
+        let (column, row) = ((i % across) as usize, (i / across) as usize);
+        let mut rgb = Vec::with_capacity(tile * tile * 3);
+        for line in heights[row * tile * side..].chunks_exact(side).take(tile) {
+            rgb.extend(line[column * tile..][..tile].iter().flat_map(|&h| terrain_rgb(h)));
+        }
+        let folder = dem.join(zoom.to_string()).join((first as usize + column).to_string());
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png).write_image(&rgb, TILE_SIZE, TILE_SIZE, ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join(format!("{}.png", first as usize + row)), png).map_err(|e| e.to_string())
+    })
+}
+
+/// A height as Terrain-RGB: height = -10000 + (R * 65536 + G * 256 + B) / 10.
+fn terrain_rgb(height: f32) -> [u8; 3] {
+    let v = ((f64::from(height) + 10000.0) * 10.0).round().clamp(0.0, f64::from((1 << 24) - 1)) as u32;
+    [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+}
+
+/// Heights `side` per side at half that, each the average of the four it covers.
+fn halve_heights(heights: &[f32], side: usize) -> Vec<f32> {
+    let half = side / 2;
+    let mut out = vec![0.0; half * half];
+    out.par_chunks_exact_mut(half).zip(heights.par_chunks_exact(side * 2)).for_each(|(out, rows)| {
+        let (upper, lower) = rows.split_at(side);
+        for ((out, a), b) in out.iter_mut().zip(upper.as_chunks::<2>().0).zip(lower.as_chunks::<2>().0) {
+            *out = (a[0] + a[1] + b[0] + b[1]) / 4.0;
+        }
+    });
+    out
 }
 
 /// Bytes in a row of a tile, and in the whole of it.
@@ -566,6 +684,46 @@ mod tests {
             println!("1365 tiles in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    #[test]
+    fn heights_become_elevation_tiles_for_the_3d_map() {
+        let dir = std::env::temp_dir().join(format!("game-maps-elevation-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |size: usize, height: &dyn Fn(usize) -> f32| {
+            let bytes: Vec<u8> = (0..size * size).flat_map(|i| height(i / size).to_le_bytes()).collect();
+            std::fs::write(dir.join("heights.bin"), bytes).unwrap();
+        };
+        // A hill 120.5 m high in the north half, sea floor 40 m deep in the south half.
+        write(512, &|row| if row < 256 { 120.5 } else { -40.0 });
+        build_elevation(&dir).unwrap();
+
+        let info: TerrainFile = serde_json::from_slice(&std::fs::read(dir.join("3d/terrain.json")).unwrap()).unwrap();
+        let expected = TerrainFile { url: "3d/dem/{z}/{x}/{y}.png".into(), tile_size: 256, min_native_zoom: 3, max_native_zoom: 4, min_height: -40.0, max_height: 120.5 };
+        assert_eq!(info, expected);
+        let height = |tile: &str, x: u32, y: u32| {
+            let [r, g, b] = image::open(dir.join("3d/dem").join(tile)).unwrap().to_rgb8().get_pixel(x, y).0;
+            -10000.0 + f64::from(u32::from(r) * 65536 + u32::from(g) * 256 + u32::from(b)) / 10.0
+        };
+        assert_eq!(height("4/6/6.png", 9, 9), 120.5);
+        assert_eq!(height("4/7/7.png", 9, 9), -40.0);
+        assert_eq!(height("3/3/3.png", 9, 9), 120.5);
+        assert_eq!(height("3/3/3.png", 9, 200), -40.0);
+        assert!(!dir.join("heights.bin").exists() && !dir.join("5").exists());
+
+        // A size no level has is enlarged to the next one that does.
+        write(300, &|row| 7.0 + row as f32 / 10.0);
+        build_elevation(&dir).unwrap();
+        assert_eq!(height("4/6/6.png", 0, 0), 7.0);
+        assert!((height("4/7/7.png", 255, 255) - 36.9).abs() < 0.05, "to a tenth of a meter");
+        // A world read without heights has no 3D map, not an old one.
+        build_elevation(&dir).unwrap();
+        assert!(!dir.join("3d").exists());
+        // Nor one that isn't whole.
+        std::fs::write(dir.join("heights.bin"), [0u8; 12]).unwrap();
+        assert!(build_elevation(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

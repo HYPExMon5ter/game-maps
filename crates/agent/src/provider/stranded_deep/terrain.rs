@@ -19,6 +19,11 @@ const SLOPE_REACH: usize = 2;
 const BIOME_SIDE: usize = 1024;
 /// Cells per side of the open ocean's shading, which changes slowly.
 const SEA_SIDE: usize = 1024;
+/// Cells per side of the heights the 3D map is made from: 2.3 m each.
+const HEIGHT_SIDE: usize = 2048;
+/// Past a zone's terrain, the sea floor falls to `NO_FLOOR` over this distance in the 3D
+/// map, not in a wall at its edge.
+const FLOOR_FALL: f32 = 200.0;
 
 /// The sea's surface (Ceto's ocean sits at 0).
 pub const SEA_LEVEL: f32 = 0.0;
@@ -79,6 +84,16 @@ impl ZoneTerrain {
             let between = |row: &[f32]| row[c0] * (1.0 - fu) + row[c0 + 1] * fu;
             Some(self.base_y + (between(top) * (1.0 - fv) + between(bottom) * fv) * self.scale_y)
         })
+    }
+}
+
+impl ZoneTerrain {
+    /// How far (x, z) is from the terrain, and its height at the nearest point of it.
+    fn nearest(&self, x: f32, z: f32) -> Option<(f32, f32)> {
+        let near_x = x.clamp(self.origin_x, self.origin_x + self.size_x);
+        let near_z = z.clamp(self.origin_z, self.origin_z + self.size_z);
+        let height = self.heights_along(near_z)?(near_x)?;
+        Some(((x - near_x).hypot(z - near_z), height))
     }
 }
 
@@ -241,6 +256,31 @@ fn sea_cell(pixel: usize) -> (usize, f32) {
     (cell, at - cell as f32)
 }
 
+/// The ground's height over the whole map for the 3D map, `HEIGHT_SIDE` cells per side
+/// with row 0 in the north (see `Terrain::heights`).
+pub fn heights(zones: &[ZoneTerrain]) -> Vec<f32> {
+    let cell = MAP_SIDE / HEIGHT_SIDE as f32;
+    let mut heights = vec![f32::NAN; HEIGHT_SIDE * HEIGHT_SIDE];
+    fill_rows(&mut heights, HEIGHT_SIDE, |row_from_north, cells| {
+        let row = HEIGHT_SIDE - 1 - row_from_north;
+        rasterize_row(cells, row, zones, |cell, _, height| *cell = height);
+        let z = MAP_MIN + (row as f32 + 0.5) * cell;
+        let near: Vec<&ZoneTerrain> = zones.iter().filter(|t| z > t.origin_z - FLOOR_FALL && z < t.origin_z + t.size_z + FLOOR_FALL).collect();
+        for (c, height) in cells.iter_mut().enumerate().filter(|(_, h)| h.is_nan()) {
+            let x = MAP_MIN + (c as f32 + 0.5) * cell;
+            let edge = near.iter().filter_map(|t| t.nearest(x, z)).min_by(|a, b| a.0.total_cmp(&b.0));
+            *height = match edge {
+                Some((distance, edge)) if distance < FLOOR_FALL => {
+                    let t = 1.0 - distance / FLOOR_FALL;
+                    NO_FLOOR + (edge - NO_FLOOR) * t * t * (3.0 - 2.0 * t)
+                }
+                _ => NO_FLOOR,
+            };
+        }
+    });
+    heights
+}
+
 fn land(height: f32, slope: f32, rocky: bool) -> Rgb {
     let green = if rocky { ROCK } else { mix(GRASS, FOREST, (height - BEACH_HEIGHT) / FOREST_HEIGHT) };
     let inland = mix(SAND, green, (height - BEACH_HEIGHT) / 1.5);
@@ -302,7 +342,7 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
             }
         }
     });
-    Terrain { image, biomes }
+    Terrain { image, biomes, heights: heights(zones) }
 }
 
 #[cfg(test)]
@@ -412,8 +452,23 @@ mod tests {
         // The sea darkens away from the island.
         let near = pixel(IMAGE_SIDE - 300, 300);
         assert!(near[2] > sw[2] + 30, "near the island the sea is lighter: {near:?} against {sw:?}");
-        // Biomes run from the south.
+        // Biomes run from the south, heights from the north.
         assert_eq!(terrain.biomes[0], DEEP_SEA);
         assert_eq!(terrain.biomes[terrain.biomes.len() - 1], LAND);
+        assert!((terrain.heights[HEIGHT_SIDE - 1] - 10.0).abs() < 1e-3);
+        assert_eq!(terrain.heights[HEIGHT_SIDE * (HEIGHT_SIDE - 1)], NO_FLOOR);
+    }
+
+    #[test]
+    fn past_a_zone_the_floor_falls_away_to_the_open_ocean() {
+        // A zone around the middle of the map, its floor 20 m under the sea.
+        let heights = heights(&[flat(-50.0, -50.0, -20.0)]);
+        let cell = MAP_SIDE / HEIGHT_SIDE as f32;
+        let north_of_middle = |meters: f32| heights[(HEIGHT_SIDE / 2 - 1 - (meters / cell) as usize) * HEIGHT_SIDE + HEIGHT_SIDE / 2];
+        assert!([0.0, 49.0].iter().all(|&m| (north_of_middle(m) + 20.0).abs() < 1e-3), "the zone's own floor");
+        let falling = [60.0, 100.0, 150.0, 200.0].map(north_of_middle);
+        assert!(falling.windows(2).all(|w| w[0] > w[1]) && falling[0] > NO_FLOOR + 100.0, "{falling:?}");
+        assert_eq!(north_of_middle(260.0), NO_FLOOR);
+        assert_eq!(heights[0], NO_FLOOR);
     }
 }

@@ -80,24 +80,29 @@ export function clipHeight(clip: Clip, playerUp: number | null, unitsPerMeter: n
   return null
 }
 
-/** The current map's 3D data, once loaded (null: none, or not loaded yet). */
+/** The current map's 3D data, once loaded (null: none, or not loaded yet). A generated
+ * world's is there once its map is; a map pack's once its 3D part is installed. */
 export function useMap3D(): Map3D | null {
   const gameId = useStore((s) => s.game?.id)
   const mapId = useStore((s) => s.map?.id)
+  // Its map is made when it loads, and made again in a new way after an update.
+  const world = useStore((s) => (s.game?.worldMaps ? (s.worldMapReady ? `${s.world.id}@${s.worldMapVersion}` : '') : null))
+  const worldId = useStore((s) => s.world.id)
   const version = useView3D((s) => s.dataVersion)
   const installed = useInstalledExtra(gameId, EXTRA_3D)
+  const ready = world === null ? !!installed : !!world
   const [data, setData] = useState<{ key: string; map: Map3D | null } | null>(null)
-  const key = `${gameId}/${mapId}/${version}/${installed}`
+  const key = `${gameId}/${mapId}/${version}/${world ?? installed}`
   useEffect(() => {
-    if (!gameId || !mapId || !installed) return
+    if (!gameId || !mapId || !ready) return
     let cancelled = false
-    void load3d(gameId, mapId).then((map) => {
+    void load3d(gameId, mapId, world === null ? null : worldId).then((map) => {
       if (!cancelled) setData({ key, map })
     })
     return () => {
       cancelled = true
     }
-  }, [gameId, mapId, key, installed])
+  }, [gameId, mapId, key, ready, world, worldId])
   return data?.key === key ? data.map : null
 }
 

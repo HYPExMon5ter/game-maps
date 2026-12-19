@@ -21,6 +21,9 @@ running game the first time it's loaded (`crates/agent/src/provider/valheim.rs`,
   light change smoothly between the textures' pixels; biomes and forest keep clean borders.
 - Sea level is 30 m. Swamps sit around it, so swamp a little under it is still drawn as
   swamp, or it comes out as speckles.
+- The heights also go to the app as `heights.bin` (floats, north first), which
+  `worldmaps.rs` cuts into Terrain-RGB PNG tiles with `3d/terrain.json`: the 3D map at
+  12 m a sample. A new `DONE_FILE` name maps worlds again when the way they're made changes.
 - `m_explored` and `m_exploredOthers` are `BitArray`s of a bit per texture pixel, the same
   layout as the app's fog at 12 m cells, so what the player explored before Game Maps
   merges straight in.

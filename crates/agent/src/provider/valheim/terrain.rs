@@ -288,16 +288,17 @@ fn off_middle(i: usize) -> f32 {
 /// between their pixels, so coasts come out smooth when the map is zoomed in.
 pub fn draw(size: usize, pixel_meters: f32, biome: Vec<Color32>, mask: Vec<Color32>, height: Vec<u16>) -> Terrain {
     if size == 0 || [biome.len(), mask.len(), height.len()] != [size * size; 3] {
-        return Terrain { image: Vec::new(), biomes: Vec::new() };
+        return Terrain { image: Vec::new(), biomes: Vec::new(), heights: Vec::new() };
     }
-    let (ground, biomes) = {
+    let (ground, biomes, heights) = {
         let mut meters = vec![0.0; size * size];
         fill_rows(&mut meters, size, |y, row| {
             for (m, &h) in row.iter_mut().zip(&height[y * size..]) {
                 *m = half_to_f32(h);
             }
         });
-        (ground(size, pixel_meters, &biome, &mask, &meters), biomes(size, pixel_meters, &biome, &meters))
+        let heights = meters.chunks_exact(size).rev().flatten().copied().collect();
+        (ground(size, pixel_meters, &biome, &mask, &meters), biomes(size, pixel_meters, &biome, &meters), heights)
     };
     // 40 MB in the game's process that the picture, at 200 MB, has no more use for.
     drop((biome, mask, height));
@@ -331,7 +332,7 @@ pub fn draw(size: usize, pixel_meters: f32, biome: Vec<Color32>, mask: Vec<Color
             pixel.copy_from_slice(&to_bytes(color));
         }
     });
-    Terrain { image, biomes }
+    Terrain { image, biomes, heights }
 }
 
 #[cfg(test)]
@@ -415,11 +416,13 @@ mod tests {
         let (biome, mask, mut height) = world(size, 0x5640);
         // The south row is under water.
         height[..size].fill(0);
-        let image = draw(size, 12.0, biome, mask, height).image;
+        let terrain = draw(size, 12.0, biome, mask, height);
         let side = size * UPSCALE;
-        let pixel = |x: usize, y: usize| &image[(y * side + x) * 3..][..3];
+        let pixel = |x: usize, y: usize| &terrain.image[(y * side + x) * 3..][..3];
         assert!(pixel(0, side - 1)[2] > pixel(0, side - 1)[0], "the south is blue");
         assert!(pixel(0, 0)[1] > pixel(0, 0)[2], "the north is green");
+        assert_eq!(terrain.heights.len(), size * size);
+        assert_eq!((terrain.heights[size * (size - 1)], terrain.heights[0]), (0.0, 100.0), "the heights too");
     }
 
     #[test]

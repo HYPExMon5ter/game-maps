@@ -22,7 +22,7 @@ describe('heightTile', () => {
   it('coalesces pending requests, retries missing tiles and invalidates replaced packs', async () => {
     const request = vi.fn(async () => new Response(null, { status: 404 }))
     vi.stubGlobal('fetch', request)
-    const get = (info = TERRAIN) => heightTile('test', info, 5, 12, 12)
+    const get = (info = TERRAIN) => heightTile(info, 5, 12, 12)
     const first = get()
     expect(get()).toBe(first)
     const refreshed = get({ ...TERRAIN })
@@ -35,7 +35,8 @@ describe('heightTile', () => {
 
   it('retains frequently used tiles and evicts the oldest ones', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
-    const get = (x: number) => heightTile('evict', TERRAIN, 7, x, 14)
+    const EVICT = { ...TERRAIN, url: 'evict/{z}/{x}/{y}.webp' }
+    const get = (x: number) => heightTile(EVICT, 7, x, 14)
     const oldest = get(0)
     const hot = get(1)
     for (let i = 2; i < 50; i++) {

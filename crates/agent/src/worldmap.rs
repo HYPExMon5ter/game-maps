@@ -30,6 +30,9 @@ pub struct Terrain {
     pub image: Vec<u8>,
     /// A biome id per pixel of the game's own map, row 0 in the south (see `lib/biomes.ts`).
     pub biomes: Vec<u8>,
+    /// The ground's height in world units over the map's square, a square grid with row 0
+    /// in the north, for the 3D map. Empty without.
+    pub heights: Vec<f32>,
 }
 
 /// Running saves: their code goes away with the agent, so it waits for them (see `hook::remove`).
@@ -71,6 +74,11 @@ fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {
     if let Some(draw) = capture.terrain {
         let terrain = draw();
         write_atomic(&dir.join("biomes.bin"), &terrain.biomes).map_err(failed)?;
+        // Written before the picture, which the app takes to mean the rest is there too.
+        if !terrain.heights.is_empty() {
+            let bytes: Vec<u8> = terrain.heights.iter().flat_map(|h| h.to_le_bytes()).collect();
+            write_atomic(&dir.join("heights.bin"), &bytes).map_err(failed)?;
+        }
         write_atomic(&dir.join("terrain.rgb"), &terrain.image).map_err(failed)?;
     }
     Ok(WorldMap { size: capture.size, pins: capture.pins })

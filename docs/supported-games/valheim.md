@@ -22,6 +22,7 @@ dungeon on it. No download needed.**
 | **Live location** | You, other players, and nearby creatures |
 | **Teleport** | Anywhere on the map, to any pin, or out of a dungeon |
 | **Progress** | Boss checklist, runestones, and how much you've found |
+| **3D** | Your world's hills and valleys, made with its map |
 | **Pins in the game** | Your pins and pings also appear on Valheim's own map |
 | **Graphics** | Works on Direct3D 11 and Vulkan |
 
