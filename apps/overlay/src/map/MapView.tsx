@@ -1153,9 +1153,10 @@ function useFollowing(map: MlMap | null, active: boolean, covered: boolean, vari
   const seen = useRef<{ map: MlMap; area: MapArea } | null>(null)
   // The full map's zoom in the region the player last left for a building.
   const outside = useRef<number | null>(null)
-  // Whether the 3D view of a cave or building lay over the map since it last looked. That view
-  // went along with the player: what it showed counts as seen, or looking outside from it
-  // ("Outside") would come back to a map that goes along into the building at once.
+  // Whether the 3D view of a cave or building lay over the map since it last looked. Where it
+  // stopped following the player there ("Outside" looks at the land from inside), where they
+  // are counts as seen, or the map would go along into the building at once. While it follows,
+  // it catches up as usual: into the building, or out of it to the land's zoom.
   const coveredSince = useRef(false)
   useEffect(() => {
     if (covered) coveredSince.current = true
@@ -1166,9 +1167,9 @@ function useFollowing(map: MlMap | null, active: boolean, covered: boolean, vari
     const areas = gameMap.areas
     if (coveredSince.current) {
       coveredSince.current = false
-      const local = useStore.getState().snapshot?.local
-      const here = local ? areaAt(areas, p, local.position) : undefined
-      if (here) seen.current = { map, area: here }
+      const { snapshot, followPlayer } = useStore.getState()
+      const here = snapshot?.local ? areaAt(areas, p, snapshot.local.position) : undefined
+      if (here && !followPlayer) seen.current = { map, area: here }
     }
     // Where the mini-map last moved to: a camera move on the same spot, with the map not
     // turning with the player, isn't worth a repaint.
