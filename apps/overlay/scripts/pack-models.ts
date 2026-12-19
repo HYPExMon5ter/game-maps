@@ -89,10 +89,13 @@ if (!folder || !output) throw new Error('usage: bun scripts/pack-models.ts <fold
 
 await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready])
 
-const { near, materials, models } = JSON.parse(readFileSync(join(folder, 'models.json'), 'utf8')) as {
+const { near, leaves, materials, models } = JSON.parse(readFileSync(join(folder, 'models.json'), 'utf8')) as {
   /** Given if these are the small models, which are only drawn close to the camera: the most
    * one measures (metres). */
   near?: number
+  /** Given for a game whose trees are few cards: what's left of them at each level, in place
+   * of `LEAF_TRIANGLES`. */
+  leaves?: number[]
   materials: Material[]
   models: Model[]
 }
@@ -419,7 +422,7 @@ for (const model of models) {
   const parts = model.parts.map((p) => {
     const { clip } = materials[p.material]
     const soup = part(model, p)
-    return { soup, leaves: isFoliage(soup, clip, scale) ? (clip > 0 ? LEAF_TRIANGLES : SHAPED_LEAF_TRIANGLES) : null }
+    return { soup, leaves: isFoliage(soup, clip, scale) ? (clip > 0 ? (leaves ?? LEAF_TRIANGLES) : SHAPED_LEAF_TRIANGLES) : null }
   })
   const whole = bounds(joined(parts.map((p) => p.soup)))
   const size = Math.max(...whole.max.map((v, k) => v - whole.min[k])) * scale
