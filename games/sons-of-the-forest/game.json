@@ -51,6 +51,12 @@
       }
     }
   ],
+  "biomes": [
+    { "id": 1, "name": "Land" },
+    { "id": 2, "name": "Fresh water" },
+    { "id": 3, "name": "Snow" },
+    { "id": 4, "name": "Sea" }
+  ],
   "checklist": [
     { "name": "Guest keycard", "pins": ["Guest Keycard"] },
     { "name": "Maintenance keycard", "pins": ["Maintenance Keycard"] },

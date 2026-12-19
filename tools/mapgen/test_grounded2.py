@@ -106,6 +106,23 @@ class Underground(unittest.TestCase):
         self.assertEqual(rooms.middles[0].tolist(), [400, -20, 400])
         self.assertEqual(rooms.half[0].tolist(), [10, 20, 5])
 
+    def test_the_park_areas_are_biomes_the_smaller_one_where_they_overlap(self):
+        zones = [
+            self.zone("Yard_Area", "Yard", 40000, 40000, 1000, half=20000),
+            self.zone("Den_Area", "Den", 40000, 40000, 1000, half=6000),
+            # High above the ground, as an area's box can be over a dip in it.
+            self.zone("Hill_Area", "Hill", 70000, 40000, 30000, half=6000),
+            self.zone("Den_1", "Den", 10000, 10000, 1000),
+        ]
+        grid = grounded2.area_biomes(zones, self.place, {"Yard": 1, "Den": 2, "Hill": 3}, side=8)
+        expected = np.zeros((8, 8), dtype=int)
+        expected[2:6] = 1
+        expected[3:5, 3:5] = 2
+        expected[6:8, 3:5] = 3
+        self.assertEqual(grid.tolist(), expected.tolist())
+        with self.assertRaises(SystemExit):
+            grounded2.area_biomes(zones, self.place, {"Yard": 1}, side=8)
+
     def test_a_sheet_of_a_zone_keeps_some_thickness(self):
         rooms, _, _ = grounded2.underground_rooms([dict(self.zone("Den_1", "Den", 40000, 40000, -2000), sides=[[1000, 0, 0], [0, 0.3, 0], [0, 0, 0.2]])], self.place)
         self.assertEqual(rooms.half[0].round(6).tolist(), [10, 0.1, 0.1])

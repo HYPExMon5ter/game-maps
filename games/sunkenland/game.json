@@ -188,6 +188,12 @@
       "visible": true
     }
   ],
+  "biomes": [
+    { "id": 1, "name": "Land" },
+    { "id": 2, "name": "Shallows" },
+    { "id": 3, "name": "Open sea" },
+    { "id": 4, "name": "Deep sea" }
+  ],
   "checklistName": "Map Fragments",
   "checklist": [
     { "name": "Zion Atoll", "ids": ["map_fragment:map-fragment@-1088,68,477"] },

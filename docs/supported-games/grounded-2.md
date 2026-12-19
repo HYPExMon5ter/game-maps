@@ -70,6 +70,12 @@ and its list picks the place. See [3D and flying](../3d.md#underground).
 
 <img src="../images/grounded-2/underground-3d.webp" alt="The Hatchery anthill underground in 3D, over the game" width="900">
 
+## Areas of the park
+
+Hover the map to see which area of the park is under the cursor, or click one under
+**Nearest biome**, such as **Pine Hill Area** or **The Abyss**, to track the closest part of
+it, with the compass showing the way.
+
 ## While you play
 
 - The mini-map, your trail, the in-game time, and a marker over the game for whatever you

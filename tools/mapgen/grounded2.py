@@ -30,6 +30,7 @@ from PIL import Image, ImageFilter
 from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import biomes  # noqa: E402
 import mesh3d  # noqa: E402
 import upscale  # noqa: E402
 from models3d import Models, sizes, write_ground  # noqa: E402
@@ -87,6 +88,8 @@ WATER_COVER = 0.55
 # labs inside of something. Zones larger than REGION are parts of the park.
 DEEP = 3.0
 REGION = 400.0
+# How far up and down (metres, half) a park area reaches, as a biome: past anything there.
+AREA_REACH = 1000.0
 # Some zones are sheets a few millimetres thick. They are made at least this thick (half,
 # metres), so that they keep a shape at the 0.1 m the app gets them in.
 THINNEST = 0.1
@@ -489,18 +492,52 @@ class Rooms:
         return out
 
 
+def zone_boxes(zones: list[dict]) -> Rooms:
+    """The level's named zones, on the map's axes in metres."""
+    middles, sides = np.array([z["middle"] for z in zones]), np.array([z["sides"] for z in zones])[..., [1, 2, 0]] / CM
+    sides *= np.maximum(1, THINNEST / np.linalg.norm(sides, axis=2, keepdims=True))
+    return Rooms(middles[:, [1, 2, 0]] / CM, sides)
+
+
 def underground_rooms(zones: list[dict], place: Place) -> tuple[Rooms, list[str], np.ndarray]:
     """The level's named zones that the map's ground or a wall hides, what the game calls
     each (burrows, the levels of anthills, labs), and which are inside of something above the
     ground. Not the regions, which are zones too."""
-    middles, sides = np.array([z["middle"] for z in zones]), np.array([z["sides"] for z in zones])[..., [1, 2, 0]] / CM
-    sides *= np.maximum(1, THINNEST / np.linalg.norm(sides, axis=2, keepdims=True))
-    rooms = Rooms(middles[:, [1, 2, 0]] / CM, sides)
+    rooms = zone_boxes(zones)
     ground = place.ground[place.cells(rooms.middles[:, 0], rooms.middles[:, 2])]
     region = np.array([z["zone"].endswith("_Area") for z in zones]) | (rooms.half.max(axis=1) > REGION / 2)
     indoors = np.array([z["zone"] in INDOORS for z in zones])
     kept = np.flatnonzero(~region & (indoors | (rooms.middles[:, 1] < ground - DEEP)))
     return rooms[kept], [zones[i]["name"] for i in kept], indoors[kept]
+
+
+def area_biomes(zones: list[dict], place: Place, ids: dict[str, int], side: int = biomes.SIDE) -> np.ndarray:
+    """The park's areas (the zones named `_Area`: "Pine Hill Area", "The Abyss") as the app's
+    biomes, by their ids in game.json, row 0 south: what's under the ground at each cell.
+    Where areas overlap, the smaller one is it. No area is over another, but the ground can be
+    above or below one's box (a raised bed in the garden), so the boxes reach up and down."""
+    picked = [z for z in zones if z["zone"].endswith("_Area")]
+    unknown = sorted({z["name"] for z in picked} - set(ids))
+    if unknown:
+        sys.exit(f"areas game.json's biomes don't have, add them with new ids: {unknown}")
+    boxes = zone_boxes(picked)
+    order = np.argsort(np.prod(boxes.half, axis=1))
+    sides = boxes.sides.copy()
+    upright = np.argmax(np.abs(sides[..., 1]) / boxes.half, axis=1)
+    sides[np.arange(len(sides)), upright] *= np.maximum(1, AREA_REACH / boxes.half[np.arange(len(sides)), upright])[:, None]
+    rooms, owner = Rooms(boxes.middles, sides)[order], np.array([ids[picked[i]["name"]] for i in order], dtype=np.uint8)
+    span = (place.world["maxX"] - place.world["minX"]) / CM
+    east, north = np.meshgrid(biomes.cell_middles(place.world["minY"] / CM, span, side), biomes.cell_middles(place.world["maxX"] / CM - span, span, side))
+    up = place.ground[place.cells(east.ravel(), north.ravel())]
+    held = rooms.holding(np.stack([east.ravel(), up, north.ravel()], axis=1))
+    return np.where(held >= 0, owner[held], 0).astype(np.uint8).reshape(side, side)
+
+
+def write_area_biomes(zones: list[dict], place: Place, out: str) -> None:
+    """`biomes.bin` of the park's areas, by the ids `game.json` gives them."""
+    with open(os.path.join(out, "game.json"), encoding="utf-8") as f:
+        ids = {b["name"]: b["id"] for b in json.load(f).get("biomes", [])}
+    biomes.write(out, area_biomes(zones, place, ids))
 
 
 def areas(rooms: Rooms, names: list[str]) -> list[dict]:
@@ -743,6 +780,7 @@ def write_3d(folder: str, data: dict, image: Image.Image, out: str, map_id: str)
     square = world(data)
     span = (square["maxX"] - square["minX"]) / CM
     place = Place(heights, outside_paintings(image, heights.shape[0], span / heights.shape[0]), square, data["mapBounds"], data["abyssBounds"])
+    write_area_biomes(data["zones"], place, out)
     level = Level(os.path.join(folder, "models"))
     shown, water, covered, hidden = stand_models(level, place)
     shown.models.write(shown.layers, out, map_id, LOOK)

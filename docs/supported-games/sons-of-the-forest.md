@@ -71,6 +71,12 @@ walking route are shown at their real heights.
 - The snow caves and cellars aren't in 3D yet. They come in a later map update, with the
   caves built from the game's own models.
 
+## Nearest water
+
+Thirsty? Click **Fresh water** under **Nearest biome** to track the closest lake or river,
+with the compass showing the way. **Snow**, **Land** and **Sea** work the same way, and
+hovering the map tells you what's under the cursor.
+
 ## Walking routes
 
 Track something and a waypoint shows in the world, with a walking route on the map and

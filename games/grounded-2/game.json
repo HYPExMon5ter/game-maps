@@ -88,6 +88,25 @@
     { "id": "egg", "name": "Buggy Eggs", "color": "#fff176", "icon": "builtin:egg", "size": "small", "visible": false, "split": true },
     { "id": "boss", "name": "Bosses & Named Creatures", "color": "#c62828", "icon": "builtin:bug", "shape": "shield", "size": "large", "visible": true }
   ],
+  "biomes": [
+    { "id": 1, "name": "Bridge Area" },
+    { "id": 2, "name": "Ceremony Area" },
+    { "id": 3, "name": "Croquet Court Area" },
+    { "id": 4, "name": "Entrance Area" },
+    { "id": 5, "name": "Fire Pit Area" },
+    { "id": 6, "name": "Gnarly Bark Area" },
+    { "id": 7, "name": "Greenhouse Area" },
+    { "id": 8, "name": "Ice Cream Cart Area" },
+    { "id": 9, "name": "Pergola Area" },
+    { "id": 10, "name": "Picnic Table Area" },
+    { "id": 11, "name": "Pine Hill Area" },
+    { "id": 12, "name": "Pumpkin Patch Area" },
+    { "id": 13, "name": "Skunk Pond Area" },
+    { "id": 14, "name": "Snackbar Front Area" },
+    { "id": 15, "name": "Statue Area" },
+    { "id": 16, "name": "The Abyss" },
+    { "id": 17, "name": "Veggie Garden Area" }
+  ],
   "checklist": [
     { "name": "Junk Room Access Pass", "pins": ["Junk Room Access Pass"] },
     { "name": "Network Center Access Pass", "pins": ["Network Center Access Pass"] },

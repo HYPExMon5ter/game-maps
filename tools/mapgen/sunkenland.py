@@ -37,6 +37,7 @@ from PIL import Image
 
 # Shared helpers (`python -I` leaves the script's directory off the import path).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import biomes  # noqa: E402
 import mesh3d  # noqa: E402
 import tiles  # noqa: E402
 from icons import trim_icon, write_creature_icons, write_icon_index  # noqa: E402
@@ -801,6 +802,8 @@ def main():
     max_zoom = MAP_TILE_ZOOM + (dem_size // mesh3d.DEM_TILE).bit_length() - 1
     write_ground(bare.image, img, bare.heights, floor, SPAN, args.out, MAP_ID, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, max_zoom)
     mesh3d.fill_margins(elevation, SPAN / dem_size, floor)
+    # Land, the shallows and the open and deep sea, so the way to the nearest island is a click.
+    biomes.write(args.out, biomes.sea_bands(biomes.resample(elevation[::-1]), sea))
     terrain = mesh3d.write_terrain(elevation, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y, max_zoom)
     mesh3d.update_index(args.out, MAP_ID, terrain=terrain)
     lo, hi = tiles.write_tiles(img, args.out, MAP_TILE_ZOOM, MAP_TILE_X, MAP_TILE_Y)

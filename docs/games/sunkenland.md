@@ -34,6 +34,8 @@ Fusion multiplayer, no anti-cheat. Steam app 2080690.
   and fades to deep blue with depth.
 - The map square is x -4200..1800, z -4300..1700 (6 km), on tile (3, 3) at z3; the base
   image is 32768 px (0.18 m per pixel, native zoom z3–z10).
+- `biomes.bin` (`tools/mapgen/biomes.py`) bands the 3D view's ground by depth under the
+  sea, as Stranded Deep's are: land, shallows to 6 m, open sea to 60 m, and deep sea.
 - Location markers use `Location.locationIcon`. The location export supplies the
   centers for 800 × 500 overhead views. Item pictures come from the inventory.
 - The optional 3D view's ground is the terrains alone, sampled roughly every 1.46 m at zoom

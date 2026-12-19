@@ -26,6 +26,7 @@ from scipy import ndimage
 
 # Shared tile writer (`python -I` leaves the script's directory off the import path).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import biomes  # noqa: E402
 import mesh3d  # noqa: E402
 import tiles  # noqa: E402
 from icons import trim_icon, write_creature_icons, write_icon_index  # noqa: E402
@@ -316,6 +317,24 @@ def water_table(t: dict, water: TopDownRenderer, side: int) -> np.ndarray:
     return np.fmax(np.where(sea > 0.5, np.maximum(ground, SEA_LEVEL), ground), surface).astype(np.float32)
 
 
+# The island's biomes (`biomes.py`), as `game.json` names them: the way to fresh water to
+# drink, the snow the cold comes with, and the sea.
+LAND, FRESH_WATER, SNOW, SEA = 1, 2, 3, 4
+# Where the ground is mostly white (`paint` fades snow in from SNOW_LINE).
+SNOWY = SNOW_LINE + SNOW_FADE / 2
+
+
+def island_biomes(t: dict, water: TopDownRenderer, side: int = biomes.SIDE) -> np.ndarray:
+    """Land, fresh water, snow and sea, row 0 south."""
+    ground = Grid(t["heights"], samples_at_corners=True).block(0.0, 0.0, SPAN, side)
+    sea = Grid(ocean_mask(t["heights"]).astype(np.float32), samples_at_corners=True).block(0.0, 0.0, SPAN, side, Image.BILINEAR) > 0.5
+    x0, _, z0 = t["origin"]
+    _, surface = water.render(x0, z0, SPAN, SPAN, side, side)
+    fresh = np.isfinite(surface) & (surface > ground)
+    grid = np.select([sea & (ground < SEA_LEVEL), fresh, ground >= SNOWY], [SEA, FRESH_WATER, SNOW], LAND)
+    return grid[::-1].astype(np.uint8)
+
+
 def render(scene: Scene, water: TopDownRenderer, t: dict, size: int, bare: Image.Image | None = None) -> Image.Image:
     """The finished map, drawn block by block so any size fits in memory. `bare` is filled in
     with the ground of the 3D view, where the models aren't in the picture."""
@@ -483,10 +502,11 @@ def main():
     ap.add_argument("--size", type=int, default=16384)
     ap.add_argument("--preview-only", action="store_true", help="only write preview.png, from a smaller picture")
     ap.add_argument("--icons-only", action="store_true")
+    ap.add_argument("--biomes-only", action="store_true", help="only write biomes.bin")
     args = ap.parse_args()
 
     data_dir = os.path.join(args.game, "SonsOfTheForest_Data")
-    if not args.preview_only:
+    if not args.preview_only and not args.biomes_only:
         print(f"exported {export_icons(args.game, args.out)} game icons")
     if args.icons_only:
         return
@@ -494,6 +514,12 @@ def main():
     started = time.time()
     t = load_terrain(data_dir)
     water = load_inland_water(data_dir)
+    if not args.preview_only:
+        biomes.write(args.out, island_biomes(t, water))
+        print("wrote biomes.bin")
+    if args.biomes_only:
+        water.release()
+        return
     if args.preview_only:
         scene, bare = Scene(data_dir, t), None
     else:

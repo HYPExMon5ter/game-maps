@@ -113,6 +113,12 @@ Places under the park (anthills, burrows, labs) share the park's painting on the
   underground's models down to 3 px on screen, rather than the surface's 9 px: there's no
   painting under them to stand in, and floors and walls would come apart.
 - The game doesn't say that a player is underground. The app goes by the same rooms.
+
+The park's areas (the zones named `_Area`, such as "Pine Hill Area" and "The Abyss") are
+the biomes, in `biomes.bin` with the 3D view: each cell is the area whose box the ground
+there is in, the smallest where they overlap. A box reaches 1 km up and down, since the
+ground can be above or below one (a raised bed in the garden). The ids are `game.json`'s
+`biomes`, by name; an area the game adds stops the build until it's there with a new id.
 - "Above me" cuts away what's 3.5 m above the player while they're underground, and else
   what's 3.5 m above where the camera looks, so that ceilings don't hide the rooms.
 

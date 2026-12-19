@@ -60,6 +60,12 @@ them to a spot.
 
 You get a notice when one is hurt or going hungry.
 
+## Nearest land
+
+Lost at sea? Click **Land** under **Nearest biome** to track the closest island, with the
+compass showing the way. **Shallows**, **Open sea** and **Deep sea** work the same way,
+and hovering the map tells you what's under the cursor.
+
 ## While you play
 
 Track a pin, player or companion and a waypoint shows in the world, with a compass. The

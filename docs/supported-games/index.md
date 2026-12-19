@@ -27,7 +27,7 @@ separate data for each world, except where the table says otherwise. What's diff
 | Progress checklist | Key items | Map fragments | Bosses | Bosses and the carrier | Key items | Spires and vaults | Story sites | Vistas |
 | Details for each location | | ✓ | | | | | | |
 | Biomes on the map | | | | | | ✓ | ✓ | |
-| Nearest biome | | | ✓ | Land, shallows, open and deep sea | | ✓ | ✓ | |
+| Nearest biome | Land, fresh water, snow and sea | Land, shallows, open and deep sea | ✓ | Land, shallows, open and deep sea | The park's areas | ✓ | ✓ | |
 | Resource nodes | | Ores and plants | Remembered as you pass | Remembered as you pass | By resource, with PEEP.R support | | Deposits and nodes by resource | Plants, gear and containers |
 | Depth on the mini-map and pins | | | | | | | ✓ | |
 | Your pins on the game's own map | | ✓ | ✓ | | | | | ✓ |

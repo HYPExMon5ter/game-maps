@@ -34,6 +34,9 @@ Unity 2022.2, IL2CPP (metadata v29), no anti-cheat. Steam app 1326470.
   look). The picture is 16384 px (0.24 m per pixel), in XYZ tiles
   z3–9, with the island on tile (3,3) at z3 (see `projection` in `game.json`). An
   eighth of the world wide, so 32:9 screens can still center the island.
+- `biomes.bin` (`tools/mapgen/biomes.py`, `--biomes-only` for it alone): land, fresh water
+  (where the rivers and lakes are over the ground), snow (where the map is mostly white,
+  15 m over `SNOW_LINE`) and the sea the ocean reaches, 1024 cells a side.
 
 ## Agent members (looked up by name at runtime)
 
