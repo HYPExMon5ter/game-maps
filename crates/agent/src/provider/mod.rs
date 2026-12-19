@@ -7,9 +7,10 @@ mod sotf;
 mod stranded_deep;
 mod subnautica2;
 mod sunkenland;
+mod the_long_dark;
 mod valheim;
 
-use game_maps_protocol::{Capabilities, CompanionOrderOption, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
+use game_maps_protocol::{CameraView, Capabilities, CompanionOrderOption, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
 use unity_runtime::{Physics, Runtime, Vector3};
 
 pub use crate::engine::Cx;
@@ -215,6 +216,52 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     unsafe fn input_blocked(&mut self, _cx: &E::Cx<'_>) -> bool {
         false
     }
+
+    /// Where the engine's world is on the app's map, as of the last snapshot, for a game
+    /// whose map isn't its world as it is (see [`MapFrame`]). `None`: they're the same.
+    fn map_frame(&self) -> Option<MapFrame> {
+        None
+    }
+}
+
+/// Where the engine's world sits on the app's map: turned about the vertical, then moved.
+/// The Long Dark loads one scene at a time, each with coordinates of its own, and its map
+/// lays them side by side. Providers report positions on the map already; the agent uses
+/// this for what it reads from the engine itself (the camera) and for positions the app
+/// asks about (routes, ground probes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MapFrame {
+    cos: f32,
+    sin: f32,
+    /// Map east and north of the world's origin.
+    offset: [f32; 2],
+}
+
+impl MapFrame {
+    /// Turned `degrees` counter-clockwise seen from above (east is +x, north +z), then
+    /// moved by `offset`.
+    pub fn new(degrees: f32, offset: [f32; 2]) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        Self { cos, sin, offset }
+    }
+
+    pub fn to_map(self, p: Vec3) -> Vec3 {
+        let d = self.direction_to_map(p);
+        Vec3::new(d.x + self.offset[0], d.y, d.z + self.offset[1])
+    }
+
+    pub fn direction_to_map(self, d: Vec3) -> Vec3 {
+        Vec3::new(d.x * self.cos - d.z * self.sin, d.y, d.x * self.sin + d.z * self.cos)
+    }
+
+    pub fn to_world(self, p: Vec3) -> Vec3 {
+        let (x, z) = (p.x - self.offset[0], p.z - self.offset[1]);
+        Vec3::new(x * self.cos + z * self.sin, p.y, z * self.cos - x * self.sin)
+    }
+
+    pub fn camera_to_map(self, c: CameraView) -> CameraView {
+        CameraView { position: self.to_map(c.position), forward: self.direction_to_map(c.forward), up: self.direction_to_map(c.up), ..c }
+    }
 }
 
 /// Picks the provider for the running game, if one exists. Metadata lookups only;
@@ -225,6 +272,7 @@ pub fn detect(rt: &Runtime) -> Option<Box<dyn Provider<UnityEngine>>> {
         .or_else(|| sunkenland::Sunkenland::detect(rt).map(|p| Box::new(p) as Box<dyn Provider>))
         .or_else(|| valheim::Valheim::detect(rt).map(|p| Box::new(p) as Box<dyn Provider>))
         .or_else(|| stranded_deep::StrandedDeep::detect(rt).map(|p| Box::new(p) as Box<dyn Provider>))
+        .or_else(|| the_long_dark::TheLongDark::detect(rt).map(|p| Box::new(p) as Box<dyn Provider>))
 }
 
 /// Picks the provider for the running Unreal game, if one exists.
@@ -258,4 +306,36 @@ pub(crate) fn to_proto(v: Vector3) -> Vec3 {
 
 pub(crate) fn to_unity(v: Vec3) -> Vector3 {
     Vector3 { x: v.x, y: v.y, z: v.z }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(a: Vec3, b: Vec3) -> bool {
+        a.distance_sq(b) < 1e-6
+    }
+
+    #[test]
+    fn map_frames_turn_counter_clockwise_then_move() {
+        let frame = MapFrame::new(90.0, [100.0, -50.0]);
+        // East turns to north, a quarter turn counter-clockwise seen from above.
+        assert!(near(frame.direction_to_map(Vec3::new(1.0, 0.0, 0.0)), Vec3::new(0.0, 0.0, 1.0)));
+        assert!(near(frame.to_map(Vec3::new(10.0, 7.0, 0.0)), Vec3::new(100.0, 7.0, -40.0)));
+        let p = Vec3::new(-12.5, 3.0, 40.25);
+        assert!(near(frame.to_world(frame.to_map(p)), p));
+        let still = MapFrame::new(0.0, [0.0, 0.0]);
+        assert!(near(still.to_map(p), p));
+    }
+
+    #[test]
+    fn cameras_turn_with_the_map_and_keep_their_lens() {
+        let frame = MapFrame::new(-90.0, [5.0, 5.0]);
+        let camera = CameraView { position: Vec3::new(1.0, 2.0, 0.0), forward: Vec3::new(0.0, 0.0, 1.0), up: Vec3::new(0.0, 1.0, 0.0), fov_y: 60.0, aspect: 2.0 };
+        let on_map = frame.camera_to_map(camera);
+        assert!(near(on_map.position, Vec3::new(5.0, 2.0, 4.0)));
+        assert!(near(on_map.forward, Vec3::new(1.0, 0.0, 0.0)));
+        assert!(near(on_map.up, camera.up));
+        assert_eq!((on_map.fov_y, on_map.aspect), (60.0, 2.0));
+    }
 }

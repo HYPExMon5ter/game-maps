@@ -1562,6 +1562,8 @@ dependencies = [
  "game-maps-protocol",
  "keen-runtime",
  "minhook",
+ "serde",
+ "serde_json",
  "tokio",
  "unity-runtime",
  "unreal-runtime",

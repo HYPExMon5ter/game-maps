@@ -459,7 +459,15 @@ impl<E: Engine> Ticker for Main<E> {
                 }
                 Command::FindPath { request_id, to } => {
                     let result = match (st.last_local, st.provider.as_mut()) {
-                        (Some((from, _)), Some(p)) => unsafe { p.find_path(&cx, from, to) }.map_err(|e| format!("no route: {e}")),
+                        (Some((from, _)), Some(p)) => match p.map_frame() {
+                            // Asked and answered on the map; the game routes in its world.
+                            Some(frame) => unsafe { p.find_path(&cx, frame.to_world(from), frame.to_world(to)) }.map(|mut path| {
+                                path.corners.iter_mut().for_each(|c| *c = frame.to_map(*c));
+                                path
+                            }),
+                            None => unsafe { p.find_path(&cx, from, to) },
+                        }
+                        .map_err(|e| format!("no route: {e}")),
                         (None, _) => Err("not in a world".into()),
                         (_, None) => Err("routes are not supported for this game".into()),
                     };
@@ -471,8 +479,9 @@ impl<E: Engine> Ticker for Main<E> {
                 }
                 Command::CheckRoute { request_id, points } => {
                     let started = Instant::now();
+                    let to_world = world_of(st.provider.as_deref());
                     let result = self.with_world(s, st, &cx, |world| {
-                        let points: Vec<_> = points.iter().take(MAX_CHECK_POINTS).map(|&p| to_unity(p)).collect();
+                        let points: Vec<_> = points.iter().take(MAX_CHECK_POINTS).map(|&p| to_unity(to_world(p))).collect();
                         crate::walk::check_route(world, &points, ROUTE_CHECK_BUDGET)
                     });
                     if let Ok((check, blocks)) = &result {
@@ -487,8 +496,9 @@ impl<E: Engine> Ticker for Main<E> {
                 }
                 Command::ProbeGround { request_id, points } => {
                     let camera = unsafe { self.engine.camera() }.map(|c| to_unity(c.position));
+                    let to_world = world_of(st.provider.as_deref());
                     let result = self.with_world(s, st, &cx, |world| {
-                        let points: Vec<_> = points.iter().take(MAX_PROBE_POINTS).map(|&p| to_unity(p)).collect();
+                        let points: Vec<_> = points.iter().take(MAX_PROBE_POINTS).map(|&p| to_unity(to_world(p))).collect();
                         crate::walk::probe_ground(world, &points, camera)
                     });
                     let (points, error) = split(result);
@@ -680,6 +690,9 @@ impl<E: Engine> Ticker for Main<E> {
         let mut snap = unsafe { provider.snapshot(&cx, st.frame) };
         if let Some(local) = snap.local.as_mut() {
             local.camera = unsafe { self.engine.camera() };
+            if let Some(frame) = provider.map_frame() {
+                local.camera = local.camera.map(|c| frame.camera_to_map(c));
+            }
         }
         st.last_local = snap.local.as_ref().filter(|l| l.position.is_finite()).map(|l| (l.position, l.layer));
         let in_world = snap.world.is_some();
@@ -694,6 +707,12 @@ impl<E: Engine> Ticker for Main<E> {
             }
         }
     }
+}
+
+/// Where a position on the app's map is in the game's world (see `Provider::map_frame`).
+fn world_of<E: Engine>(provider: Option<&dyn Provider<E>>) -> impl Fn(Vec3) -> Vec3 {
+    let frame = provider.and_then(|p| p.map_frame());
+    move |p| frame.map_or(p, |f| f.to_world(p))
 }
 
 /// Whether a sample of the world would be taken now.

@@ -16,6 +16,8 @@ unity-runtime.workspace = true
 unreal-runtime.workspace = true
 keen-runtime.workspace = true
 minhook = "0.9"
+serde.workspace = true
+serde_json.workspace = true
 tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "macros", "time"] }
 windows = { workspace = true, features = [
     "Gaming_Input",
