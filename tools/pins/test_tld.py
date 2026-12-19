@@ -70,6 +70,8 @@ ATLAS = {"scenes": {
     "TrailerA": {"name": "Trailer A", "kind": "interior", "region": "LakeRegion", "offset": [600, -300], "rotation": 0},
     "PrepperCacheA": {"name": "Prepper Cache A", "kind": "interior", "region": "LakeRegion", "offset": [700, -300], "rotation": 0},
 }}
+for _scene in ATLAS["scenes"].values():
+    _scene["bounds"] = [_scene["offset"][0] - 3000, _scene["offset"][1] - 3000, _scene["offset"][0] + 3000, _scene["offset"][1] + 3000]
 
 
 def build(world=WORLD, atlas=ATLAS):
@@ -89,6 +91,12 @@ class Placement(unittest.TestCase):
         self.assertAlmostEqual(back["position"]["x"], 10.0)
         self.assertAlmostEqual(back["position"]["z"], -2000.0)
         self.assertTrue(all(p["layer"] == "surface" for p in pins.values()))
+
+    def test_what_is_past_the_edge_of_its_map_goes_on_the_edge(self):
+        tight = copy.deepcopy(ATLAS)
+        tight["scenes"]["LakeRegion"]["bounds"] = [1000, 1000, 1005, 3000]
+        [hatchet] = find(build(atlas=tight), "gear", "Hatchet")
+        self.assertEqual((hatchet["position"]["x"], hatchet["position"]["z"]), (1005.0, 2010.0))
 
     def test_the_transform_is_the_atlas_tools(self):
         east, north = tld.to_atlas({"offset": [5, 7], "rotation": 90}, 1.0, 0.0)

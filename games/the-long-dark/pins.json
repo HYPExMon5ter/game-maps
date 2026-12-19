@@ -347,7 +347,7 @@
    "category": "bed",
    "name": "Bed",
    "position": {
-    "x": -653.12,
+    "x": -634.0,
     "y": 110.65,
     "z": 4267.73
    },
@@ -10350,7 +10350,7 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": -654.8,
+    "x": -634.0,
     "y": 106.65,
     "z": 4267.6
    },
@@ -10416,7 +10416,7 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": 1535.5,
+    "x": 1516.0,
     "y": 297.95,
     "z": 5166.8
    },
@@ -51176,7 +51176,7 @@
    "position": {
     "x": 6041.39,
     "y": 275.83,
-    "z": 6738.18
+    "z": 6727.0
    },
    "layer": "surface",
    "icon": "game:item-Softwood",
@@ -51189,7 +51189,7 @@
    "position": {
     "x": 6041.69,
     "y": 275.62,
-    "z": 6739.12
+    "z": 6727.0
    },
    "layer": "surface",
    "icon": "game:item-Softwood",
@@ -63045,7 +63045,7 @@
    "position": {
     "x": 6033.67,
     "y": 278.75,
-    "z": 6738.55
+    "z": 6727.0
    },
    "layer": "surface",
    "icon": "game:item-Hardwood",
@@ -63058,7 +63058,7 @@
    "position": {
     "x": 6037.61,
     "y": 276.8,
-    "z": 6741.94
+    "z": 6727.0
    },
    "layer": "surface",
    "icon": "game:item-Hardwood",
@@ -65669,7 +65669,7 @@
    "category": "gear",
    "name": "Firearm Cleaning Kit",
    "position": {
-    "x": -652.62,
+    "x": -634.0,
     "y": 110.87,
     "z": 4265.69
    },
@@ -89978,7 +89978,7 @@
    "category": "gear",
    "name": "Recycled Can",
    "position": {
-    "x": -652.99,
+    "x": -634.0,
     "y": 110.95,
     "z": 4265.56
    },
@@ -105619,7 +105619,7 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -653.36,
+    "x": -634.0,
     "y": 110.52,
     "z": 4269.33
    },
@@ -105632,7 +105632,7 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -653.51,
+    "x": -634.0,
     "y": 110.5,
     "z": 4269.09
    },
@@ -204268,7 +204268,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:AshCanyonRegion:bears@205,865",
@@ -204294,7 +204294,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:BlackrockRegion:bears@1029,527",
@@ -204307,7 +204307,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:BlackrockRegion:bears@518,255",
@@ -204320,7 +204320,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:CanneryRegion:bears@-1131,64",
@@ -204372,7 +204372,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 75% chance it's in use"
+   "description": "Spawn area, 75% chance it's in use"
   },
   {
    "id": "wildlife:CoastalRegion:bears@461,179",
@@ -204385,7 +204385,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 60% chance it's in use"
+   "description": "Spawn area, 60% chance it's in use"
   },
   {
    "id": "wildlife:CoastalRegion:bears@757,1019",
@@ -204398,7 +204398,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 60% chance it's in use"
+   "description": "Spawn area, 60% chance it's in use"
   },
   {
    "id": "wildlife:CrashMountainRegion:bears@1158,1783",
@@ -204450,7 +204450,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 70% chance it's in use"
+   "description": "Spawn area, 70% chance it's in use"
   },
   {
    "id": "wildlife:LakeRegion:bears@270,81",
@@ -204463,7 +204463,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 70% chance it's in use"
+   "description": "Spawn area, 70% chance it's in use"
   },
   {
    "id": "wildlife:LakeRegion:bears@461,1267",
@@ -204476,7 +204476,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 70% chance it's in use"
+   "description": "Spawn area, 70% chance it's in use"
   },
   {
    "id": "wildlife:LakeRegion:bears@57,748",
@@ -204489,7 +204489,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 70% chance it's in use"
+   "description": "Spawn area, 70% chance it's in use"
   },
   {
    "id": "wildlife:MarshRegion:bears@1152,1276",
@@ -204502,7 +204502,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:MarshRegion:bears@192,555",
@@ -204515,7 +204515,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:MountainTownRegion:bears@1919,2069",
@@ -204528,7 +204528,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 75% chance it's in use"
+   "description": "Spawn area, 75% chance it's in use"
   },
   {
    "id": "wildlife:RiverValleyRegion:bears@327,1277",
@@ -204541,7 +204541,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 60% chance it's in use"
+   "description": "Spawn area, 60% chance it's in use"
   },
   {
    "id": "wildlife:RiverValleyRegion:bears@760,583",
@@ -204554,7 +204554,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 60% chance it's in use"
+   "description": "Spawn area, 60% chance it's in use"
   },
   {
    "id": "wildlife:RuralRegion:bears@1247,2111",
@@ -204567,7 +204567,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:RuralRegion:bears@2014,822",
@@ -204593,7 +204593,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:RuralRegion:bears@2718,2648",
@@ -204606,7 +204606,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:RuralRegion:bears@2727,868",
@@ -204619,7 +204619,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:RuralRegion:bears@631,286",
@@ -204632,7 +204632,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:RuralRegion:bears@941,2755",
@@ -204645,7 +204645,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:TracksRegion:bears@167,313",
@@ -204658,7 +204658,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across, 75% chance it's in use"
+   "description": "Spawn area, 75% chance it's in use"
   },
   {
    "id": "wildlife:WhalingStationRegion:bears@926,1583",
@@ -204671,7 +204671,7 @@
    },
    "layer": "surface",
    "icon": "game:creature-bear",
-   "description": "Spawn area, about 0 m across"
+   "description": "Spawn area"
   },
   {
    "id": "wildlife:AshCanyonRegion:deer@-405,-373",

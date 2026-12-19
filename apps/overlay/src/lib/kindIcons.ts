@@ -146,6 +146,27 @@ export const KIND_ICONS: Record<string, Record<string, string>> = {
     'Buckshot Ammo': 'builtin:grip',
     'Stun Gun Ammo': 'builtin:zap',
   },
+  'the-long-dark': {
+    // Sleeping in a car, and the crafting stations.
+    'Vehicle': 'builtin:car',
+    'Forge': 'builtin:anvil',
+    'Ammunition Workbench': 'builtin:ammo',
+    'Milling Machine': 'builtin:cog',
+    // Gear the game has no picture of in its item art.
+    'Book': 'builtin:book',
+    'Spray Paint': 'builtin:palette',
+    'Gold Nugget': 'builtin:gem',
+    'Elevator Crank': 'builtin:rotate-cw',
+    'Woodworking Tools': 'builtin:tool-case',
+    'Wool Ear Wrap': 'builtin:shirt',
+    'Wolf Quarter': 'builtin:ham',
+    'Cured Gut': 'builtin:circle-dashed',
+    'Cured Leather': 'builtin:layers',
+    'Cured Deer Hide': 'builtin:footprints',
+    'Cured Rabbit Pelt': 'builtin:fold-horizontal',
+    'Cured Wolf Pelt': 'builtin:paw-print',
+    'Cured Black Bear Hide': 'builtin:shield',
+  },
   'sunkenland': {
     'Iron ore': 'builtin:anvil',
     'Iron ore vein': 'builtin:anvil',

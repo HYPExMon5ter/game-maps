@@ -134,7 +134,6 @@
   },
   {
    "id": "poi",
-   "split": true,
    "name": "Points of Interest",
    "color": "#d7ccc8",
    "icon": "builtin:signpost",
@@ -152,7 +151,6 @@
   },
   {
    "id": "fire",
-   "split": true,
    "name": "Stoves & Fire Barrels",
    "color": "#ff7043",
    "icon": "builtin:flame",
@@ -205,7 +203,6 @@
   },
   {
    "id": "container",
-   "split": true,
    "name": "Containers",
    "color": "#9e9d24",
    "icon": "builtin:chest",
@@ -214,7 +211,6 @@
   },
   {
    "id": "corpse",
-   "split": true,
    "name": "Bodies",
    "color": "#b0bec5",
    "icon": "game:icoMap_corpse",
@@ -248,7 +244,6 @@
   },
   {
    "id": "carcass",
-   "split": true,
    "name": "Carcasses",
    "color": "#ad1457",
    "icon": "game:icoMap_deerCarcass",

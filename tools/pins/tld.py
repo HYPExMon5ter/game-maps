@@ -108,6 +108,10 @@ class Pins:
         if pin_id in self.pins:
             return pin_id
         east, north = to_atlas(self.scenes[scene], x, z)
+        # A few things are just past the edge of the region's map (a cave mouth, firewood by
+        # it): they go on the edge, where the app shows them when only that region is.
+        low_east, low_north, high_east, high_north = self.scenes[scene]["bounds"]
+        east, north = min(max(east, low_east), high_east), min(max(north, low_north), high_north)
         pin = {"id": pin_id, "category": category, "name": name, "position": {"x": round(east, 2), "y": round(y, 2), "z": round(north, 2)},
                "layer": "surface"}
         pin.update({k: v for k, v in extra.items() if v})
@@ -214,7 +218,8 @@ class Pins:
         if found is None:
             return
         name, picture = found
-        details = [f"Spawn area, about {round(props['radius'])} m across" if props["radius"] else "Spawn area"]
+        across = round(props["radius"])
+        details = [f"Spawn area, about {across} m across" if across else "Spawn area"]
         if props["chance"] < 100:
             details.append(f"{round(props['chance'])}% chance it's in use")
         self.add(scene, "wildlife", name, e["position"], icon=self.icon(f"creature-{picture}"), description=", ".join(details))
