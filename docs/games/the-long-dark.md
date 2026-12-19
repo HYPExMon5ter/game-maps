@@ -52,6 +52,32 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
 
 The regions of Tales from the Far Territory aren't in the pack.
 
+## Interiors in 3D
+
+`tools/mapgen/tld_interiors.py` puts every interior Survival reaches in the 3D pack, drawn
+with the game's own models and textures: the `underground` of `3d/index.json`, one area per
+scene, each with its own `3d/interiors/<scene>/` model files. The app loads an interior's
+models only when it shows it. It writes nothing else of the index, so the surface's
+generator can run before or after it.
+
+- Each interior goes where `atlas.json` puts its scene, read when the script runs, so the
+  player and pins land inside it. After `--new-layout`, run it again.
+- Every floor is in it. The view cuts away what's more than 2.4 m above the player's feet
+  (`headroom`): the farmhouse's downstairs ceiling is at 3.2 m, its upstairs floor at 3.5 m.
+- Left out: what's more than 6 m past anywhere a player stands (the scenery outside the
+  windows, the outside of a cave's hill), the `_Shadow` copies of furniture that only cast
+  shadows, glass, decals, light shafts, and loose gear (`GEAR_...`), which the game places
+  at random and the pins show.
+- `underground.apart` tells the app these are places beside the land, not under it: no
+  ground around them, one at a time, and **Interiors** and **Outside** instead of
+  **Underground** and **Surface**.
+
+102 interiors, 41 MB, in about 4 minutes with 4 workers. Most houses are 0.1–0.5 MB and caves
+0.3–0.7 MB; the largest are the prison yard (Blackrock Prison Buildings, 5.2 MB, 1.5 million
+triangles before simplifying), the Blackrock mine (2.1 MB) and the dam (1.8 MB). A frame
+of one takes 0.1–0.3 ms of the processor and at most 0.7 ms of the graphics card at
+1600×1000.
+
 ## Agent
 
 Members are all looked up by name; the list is at the top of the provider. Notes:

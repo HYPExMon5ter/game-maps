@@ -257,7 +257,8 @@ region and may move to another engine version: the map data is regenerated after
 | Teleport | Built | Anywhere in the scene you're in, and through a door or exit of it into the next. Tested between five regions and into three buildings. |
 | Teleport further than the next scene | Skipped | Loading a scene with no door skips where the game puts you and what it saves of the scene you left (`travel::DIRECT_SCENE_LOADS`). Going door by door would chain loading screens and saves without the player seeing why. |
 | Routes through doors | Idea | Routes stop at a scene's edge; a route could lead to the door that goes towards the target. |
-| Upper floors | Idea | Floor plans show the floor the doors are on; pins upstairs show on it. A floor picker would need each floor's height. |
+| Interiors in 3D | Built | Every building, cave and mine Survival reaches, with every floor, from the game's models (`tld_interiors.py`). Each is its own file, loaded when shown. Needs an app release that knows `underground.apart` before the 3D pack is published. Not checked in the game yet. |
+| Upper floors | Idea | Floor plans show the floor the doors are on; pins upstairs show on it. A floor picker would need each floor's height. The 3D view shows every floor. |
 | Cougar and ptarmigan pictures | Idea | The other animals' pictures are drawn from their models; these two have none yet. |
 | Tales from the Far Territory | Deferred | The expansion's regions weren't in the install the pack was made from. |
 | Wintermute | Idea | Each episode is a separate game in `tld_dlc`, with scenes of its own. |
