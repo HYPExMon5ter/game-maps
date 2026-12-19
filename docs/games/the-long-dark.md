@@ -431,6 +431,11 @@ not used, nothing of it runs.
   (1587, 853). **I** opens the inventory, whose **Map** tab is at (1940, 86).
 - The game minimizes when the dev app starts, or when the launcher window takes the focus,
   and a minimized game doesn't tick: bring it back before reading anything.
+- The game's `Application.runInBackground` is off, so it stops its whole frame loop when
+  another window takes the focus. The agent turns it on while a Game Maps window is in front
+  (the open map takes the focus) and gives it back otherwise (`crates/agent/src/background.rs`):
+  behind the map the player keeps moving and teleports and console commands run; behind any
+  other app the game pauses as usual.
 - In Survival's menu, **New** is selected first and **Resume** loads the last save: press
   **Enter** on New rather than clicking near it. The experience, survivor and name screens
   take Enter too.

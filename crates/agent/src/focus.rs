@@ -75,7 +75,7 @@ static APP_IN_FRONT: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the connected app's window (the open map) is in front. Asked by every guarded
 /// input call, many times a frame, so it's only looked up once per system tick (about 16 ms).
-fn app_in_front() -> bool {
+pub(crate) fn app_in_front() -> bool {
     let app = APP_PID.load(Ordering::Relaxed);
     if app == 0 {
         return false;
@@ -249,6 +249,7 @@ unsafe fn filter_message(msg: *mut MSG) {
 
 unsafe extern "system" fn peek_message_w(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
     let _inside = INSIDE.enter();
+    crate::background::on_pump();
     crate::hook::pump_tick();
     let original: PeekMessageFn = std::mem::transmute(PEEK_W.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max, remove);
@@ -260,6 +261,7 @@ unsafe extern "system" fn peek_message_w(msg: *mut MSG, hwnd: HWND, min: u32, ma
 
 unsafe extern "system" fn peek_message_a(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> BOOL {
     let _inside = INSIDE.enter();
+    crate::background::on_pump();
     crate::hook::pump_tick();
     let original: PeekMessageFn = std::mem::transmute(PEEK_A.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max, remove);
@@ -271,6 +273,7 @@ unsafe extern "system" fn peek_message_a(msg: *mut MSG, hwnd: HWND, min: u32, ma
 
 unsafe extern "system" fn get_message_w(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
     let _inside = INSIDE.enter();
+    crate::background::on_pump();
     let original: GetMessageFn = std::mem::transmute(GET_W.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max);
     if r.0 > 0 {
@@ -281,6 +284,7 @@ unsafe extern "system" fn get_message_w(msg: *mut MSG, hwnd: HWND, min: u32, max
 
 unsafe extern "system" fn get_message_a(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> BOOL {
     let _inside = INSIDE.enter();
+    crate::background::on_pump();
     let original: GetMessageFn = std::mem::transmute(GET_A.load(Ordering::Relaxed));
     let r = original(msg, hwnd, min, max);
     if r.0 > 0 {
