@@ -5,6 +5,7 @@
 
 import { Download, Eye, EyeOff, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
+import { AddonsMenu } from '../addons/AddonsMenu'
 import { t } from '../i18n'
 import { backend, type GameEntry, type PackStatus } from '../lib/backend'
 import { formatEnvironment } from '../lib/environment'
@@ -117,6 +118,7 @@ function Hero({ game, status, pack, onAction }: { game: GameEntry; status: LinkS
         </div>
         {connected && <Faces />}
         <div className="flex flex-wrap items-center gap-2">
+          <AddonsMenu gameId={game.id} gameName={game.name} />
           {view.canDisconnect && (
             <IconButton label={t('Disconnect')} onClick={() => onAction(backend.disconnectGame)}>
               <Unplug className="size-4" />
@@ -209,9 +211,13 @@ function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view
           <b className="p-1 text-center font-display text-small leading-tight break-words @xl:text-title">{game.name}</b>
         )}
       </button>
-      <div className="min-w-0 flex-1 @xl:pt-2.5">
-        <h3 className="text-name leading-tight font-semibold break-words">{game.name}</h3>
-        <DataLine view={view} onInstall={() => onAction(install(game))} />
+      {/* The add-ons' button goes by the name: the actions below fill a cover's width. */}
+      <div className="flex min-w-0 flex-1 items-start gap-1.5 @xl:pt-2.5">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-name leading-tight font-semibold break-words">{game.name}</h3>
+          <DataLine view={view} onInstall={() => onAction(install(game))} />
+        </div>
+        <AddonsMenu gameId={game.id} gameName={game.name} className="text-ink-dim" />
       </div>
       <div className="flex shrink-0 gap-1.5 whitespace-nowrap @xl:flex-wrap @xl:pt-2.5 @xl:[&>*]:flex-1">
         {view.missing && view.action ? (

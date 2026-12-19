@@ -1,3 +1,4 @@
+import { GuideMatches } from '../addons/GuideMatches'
 import { activeLocale, t, useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { BiomeTools } from './BiomeTools'
@@ -335,6 +336,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {results && <PeopleMatches query={searched} />}
+        {results && <GuideMatches query={searched} />}
         <OnlyBanner />
         {results ? null : (
           <div className="mb-1.5 grid">

@@ -101,6 +101,11 @@ or publishers of the supported games, and all game names and assets belong to th
 owners. Use it in single player or with friends who are fine with it. Teleporting in
 someone else's multiplayer session changes their game too.
 
+The Long Dark's guide add-ons follow the look of
+[TLD Companion](https://github.com/XAHTEP-BNA/TLD-Companion) by XAHTEP and use its fonts (Golos
+Text, NeverSmile, Nozhik, DejaVu Sans Mono) and textures; the fonts' licences ship with the
+app and show under About in the guide.
+
 Music in the showcase: "Epic Trailer" by Soundrider/Dope,
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), from
 [Jamendo](https://www.jamendo.com/track/1670474).

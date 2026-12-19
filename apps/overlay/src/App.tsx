@@ -43,6 +43,7 @@ import { startSettings } from './settings/sync'
 import { IS_MAP_WINDOW } from './lib/view'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { mapKey } from './ui/mapKeys'
+import { anyAddonOn, toggleGuide, useGuide } from './addons/state'
 import { useControllerInput } from './ui/useControllerInput'
 
 /** A new map pack arrived while the full map was open. */
@@ -497,7 +498,8 @@ function zoomKeySteps(e: KeyboardEvent): number {
  * While the full map has focus: `/` and Ctrl+F go to the search, Esc dismisses open cards
  * and panels before closing the overlay, the zoom keys zoom it, and single-key shortcuts
  * (`C` center, `F` follow, `[` sidebar, `0` fit, `L` layer, `3` 2D/3D) control the map. The
- * keys about what's on it are in `ui/mapKeys`.
+ * keys about what's on it are in `ui/mapKeys`. With an add-on on, `J` opens the guide, and while
+ * it's open only Esc and `J` do anything (its pages are read with the other keys).
  */
 function useOverlayKeys(closes: boolean) {
   const mode = useStore((s) => s.mode)
@@ -555,6 +557,13 @@ function useOverlayKeys(closes: boolean) {
         if (!bringEveryone()) useStore.getState().notify(t('Nobody to bring'))
         return
       }
+      // `J` opens and closes the guide. While it's open, it has the other keys.
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j' && anyAddonOn(useStore.getState().game?.id)) {
+        e.preventDefault()
+        toggleGuide()
+        return
+      }
+      if (useGuide.getState().open) return
       const steps = zoomKeySteps(e)
       if (steps && zoomBy(steps, e.repeat)) {
         e.preventDefault()

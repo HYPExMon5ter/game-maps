@@ -12,7 +12,7 @@ import { toWorld } from '../lib/projection'
 import type { LocalPlayer, Vec3 } from '../lib/protocol'
 import { mapHandle } from '../map/handle'
 import { useGameSetting, useSettings } from '../settings/store'
-import { useInstalledExtra, useMapPacks } from './backendState'
+import { partState, useInstalledExtra, useMapPacks, type PartState } from './backendState'
 import { selectViewLayer, useStore } from './store'
 
 /** How much of the underground is cut away from above. */
@@ -205,22 +205,9 @@ export function use3DUpdateToast(shown: boolean) {
 export const EXTRA_3D = '3d'
 
 /** Where the current game's 3D data is: here, ready to download, on its way, or none published. */
-export type Download3D =
-  | { state: 'none' }
-  | { state: 'installed' }
-  | { state: 'available'; size: number; error: string | null }
-  | { state: 'downloading'; progress: number; total: number }
+export type Download3D = PartState
 
-export function download3d(pack: PackStatus | undefined): Download3D {
-  const local = pack?.extras?.[EXTRA_3D]
-  if (local?.downloading) {
-    const { received, total } = local.downloading
-    return { state: 'downloading', progress: total > 0 ? Math.min(1, received / total) : 0, total }
-  }
-  if (local?.installed) return { state: 'installed' }
-  const remote = pack?.available?.extras?.[EXTRA_3D]
-  return remote ? { state: 'available', size: remote.size, error: local?.error ?? null } : { state: 'none' }
-}
+export const download3d = (pack: PackStatus | undefined): Download3D => partState(pack, EXTRA_3D)
 
 /** The current game's 3D data download (see `download3d`), kept up to date. */
 export function use3DDownload(): Download3D {

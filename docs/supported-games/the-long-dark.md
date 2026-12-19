@@ -23,6 +23,7 @@ pinned.**
 | **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
 | **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
 | **Progress** | What you've found, as the game's own map counts it, and a checklist of each region's vistas |
+| **Add-ons** | Field guide, Crafting & cooking, Survival reference and Notes reader |
 | **Graphics** | Direct3D 11 |
 
 ## One map of the island
@@ -61,6 +62,25 @@ Only the ground floor is drawn. Pins upstairs still show, on top of it.
 
 Places on the game's own map that you've found are marked found, including ones from before
 you had Game Maps.
+
+A building's card lists what's inside it, and **Show floor plan** takes the map in.
+
+## The guide
+
+Four [add-ons](../map.md#add-ons), off until you turn them on, put a guide over the map,
+opened with **J** or the book button at the top:
+
+- **Field guide**: every item, with its picture, what it does, its weight and where to find
+  it. **Show on the map** shows only where it is.
+- **Crafting & cooking**: what you can craft, cook and build for your shelter, what each
+  needs and how long it takes. Click a material to see the item.
+- **Survival reference**: afflictions and how to treat them, what each skill level gives, and
+  how to earn each feat.
+- **Notes reader**: the notes and journals you can find, in full. A note's pin shows its text
+  too.
+
+Star the entries you need often: they're under **Favorites**, with what you've opened lately.
+A loot pin's card shows its item, and the map's search finds guide entries.
 
 ## While you play
 

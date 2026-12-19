@@ -1,0 +1,364 @@
+/* The Long Dark's guide, after TLD-Companion's look (by XAHTEP): the
+   catalog as an open journal, favorites on an old terminal. Fonts and textures are theirs,
+   their notices in `assets/licenses/`. In the add-ons' own chunk: nothing of it loads while
+   they're off. Chinese has none of these fonts' letters and falls back to the app's. */
+
+@font-face {
+  font-family: 'TLD Nozhik';
+  font-display: swap;
+  src: url('./assets/Nozhik.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'TLD NeverSmile';
+  font-display: swap;
+  src: url('./assets/NeverSmile.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'TLD Golos';
+  font-display: swap;
+  font-weight: 400;
+  src: url('./assets/GolosText-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'TLD Golos';
+  font-display: swap;
+  font-weight: 600;
+  src: url('./assets/GolosText-DemiBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'TLD Mono';
+  font-display: swap;
+  src: url('./assets/DejaVuSansMono.woff2') format('woff2');
+}
+
+/* Light: aged paper and brown ink. Dark: the same journal by lamplight. */
+.tld-journal {
+  --j-paper: #efe8da;
+  --j-paper-deep: #e2d8c4;
+  --j-ink: #2b241b;
+  --j-ink-dim: #675b49;
+  --j-rule: rgb(70 52 30 / 0.2);
+  --j-accent: #86441b;
+  --j-wash: rgb(134 68 27 / 0.09);
+  --j-spine: #4a3e2e;
+  --j-cover: #3a3023;
+  --j-grain: 0.16;
+  --j-grain-blend: multiply;
+  --j-screen: #e9e6cf;
+  --j-screen-ink: #3d3a26;
+  container-type: size;
+  font-family: 'TLD Golos', var(--font-sans);
+  color: var(--j-ink);
+}
+:root[data-theme='dark'] .tld-journal {
+  --j-paper: #2a251d;
+  --j-paper-deep: #221e17;
+  --j-ink: #ece3cf;
+  --j-ink-dim: #b7aa90;
+  --j-rule: rgb(236 227 207 / 0.15);
+  --j-accent: #e7a468;
+  --j-wash: rgb(231 164 104 / 0.11);
+  --j-spine: #15110c;
+  --j-cover: #0f0c08;
+  --j-grain: 0.12;
+  --j-grain-blend: overlay;
+  --j-screen: #1f241a;
+  --j-screen-ink: #cfe3b0;
+}
+
+.tld-title {
+  font-family: 'TLD Nozhik', var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 0.95;
+}
+.tld-heading {
+  font-family: 'TLD NeverSmile', var(--font-display);
+  color: var(--j-accent);
+  letter-spacing: 0.01em;
+}
+.tld-mono {
+  font-family: 'TLD Mono', ui-monospace, monospace;
+}
+
+/* The open book: two pages and the spine, on its cover. One page where there's no room for two. */
+.tld-book {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr);
+  height: 100%;
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(var(--j-cover), color-mix(in srgb, var(--j-cover) 80%, black));
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.tld-page {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 40%, var(--j-paper) 55%, var(--j-paper-deep));
+}
+.tld-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url('./assets/paper.webp');
+  background-size: 320px;
+  mix-blend-mode: var(--j-grain-blend);
+  opacity: var(--j-grain);
+}
+.tld-page > * {
+  position: relative;
+}
+.tld-page-left {
+  border-radius: 8px 2px 2px 8px;
+  box-shadow: inset -18px 0 24px -16px rgb(0 0 0 / 0.35);
+}
+.tld-page-right {
+  border-radius: 2px 8px 8px 2px;
+  box-shadow: inset 18px 0 24px -16px rgb(0 0 0 / 0.35);
+}
+.tld-spine {
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.5), var(--j-spine) 30%, color-mix(in srgb, var(--j-spine) 70%, white) 50%, var(--j-spine) 70%, rgb(0 0 0 / 0.5));
+}
+@container (max-width: 860px) {
+  .tld-book {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tld-spine,
+  .tld-book[data-show='right'] .tld-page-left,
+  .tld-book[data-show='left'] .tld-page-right {
+    display: none;
+  }
+  .tld-page {
+    border-radius: 8px;
+    box-shadow: none;
+  }
+}
+/* Only shown where one page stands for both. */
+.tld-journal .tld-one-page {
+  display: none;
+}
+@container (max-width: 860px) {
+  .tld-journal .tld-one-page {
+    display: inline-flex;
+  }
+}
+
+.tld-page-head {
+  padding: clamp(14px, 3cqh, 34px) clamp(18px, 3cqw, 44px) 0;
+}
+.tld-page-head h2 {
+  font-size: clamp(30px, 5.2cqh, 60px);
+  overflow-wrap: anywhere;
+}
+.tld-page-head::after {
+  content: '';
+  display: block;
+  margin-top: clamp(8px, 1.6cqh, 16px);
+  border-bottom: 1.5px solid var(--j-rule);
+}
+.tld-page-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px clamp(18px, 3cqw, 44px) 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--j-rule) transparent;
+}
+.tld-page-foot {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 12px;
+  margin: 0 clamp(18px, 3cqw, 44px);
+  border-top: 1.5px solid var(--j-rule);
+  padding: 6px 0 clamp(8px, 1.6cqh, 16px);
+}
+
+/* Rows of the index and of lists: ruled, the open one marked as with a pencil. */
+.tld-row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--j-rule);
+  padding: 10px 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.tld-row:hover,
+.tld-row:focus-visible {
+  background: var(--j-wash);
+}
+.tld-row[aria-current='true'] {
+  background: var(--j-wash);
+  color: var(--j-accent);
+}
+.tld-row[aria-current='true']::before {
+  content: '';
+  position: absolute;
+  inset: 8px auto 8px -6px;
+  width: 2px;
+  background: var(--j-accent);
+}
+.tld-numeral {
+  width: 2.2em;
+  flex: none;
+  font-family: 'TLD NeverSmile', var(--font-display);
+  font-size: 13px;
+  color: var(--j-ink-dim);
+}
+.tld-thumb {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  place-items: center;
+}
+.tld-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.3));
+}
+.tld-link {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--j-rule);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+.tld-link:hover {
+  color: var(--j-accent);
+  text-decoration-color: currentColor;
+}
+.tld-box {
+  border: 1.5px solid var(--j-rule);
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--j-paper) 60%, transparent), inset 0 0 0 5px var(--j-rule);
+}
+.tld-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px var(--j-rule);
+  transition: background-color 0.12s;
+}
+.tld-button:hover:not(:disabled) {
+  background: var(--j-wash);
+  color: var(--j-accent);
+}
+.tld-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.tld-button[aria-pressed='true'] {
+  color: var(--j-accent);
+  background: var(--j-wash);
+}
+.tld-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.tld-tabs button {
+  cursor: pointer;
+  font-family: 'TLD NeverSmile', var(--font-display);
+  font-size: 18px;
+  color: var(--j-ink-dim);
+  border-bottom: 2px solid transparent;
+  padding: 2px 0;
+}
+.tld-tabs button[aria-selected='true'] {
+  color: var(--j-accent);
+  border-bottom-color: currentColor;
+}
+.tld-letter {
+  font-size: 17px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+/* The terminal. The screen's place in the picture is the picture's. */
+.tld-terminal {
+  position: relative;
+  aspect-ratio: 1000 / 875;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  background: url('./assets/terminal.webp') center / contain no-repeat;
+  filter: drop-shadow(0 20px 30px rgb(0 0 0 / 0.5));
+}
+.tld-screen {
+  position: absolute;
+  left: 20.7%;
+  top: 13.2%;
+  width: 58.6%;
+  height: 50.6%;
+  overflow: hidden;
+  border-radius: 3% / 4%;
+  background: radial-gradient(130% 120% at 50% 45%, var(--j-screen) 50%, color-mix(in srgb, var(--j-screen) 75%, black));
+  color: var(--j-screen-ink);
+  container-type: size;
+}
+.tld-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / 0.05) 2px 3px);
+}
+.tld-screen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background: url('./assets/screen-glass.webp') center / 100% 100% no-repeat;
+  opacity: 0.55;
+  mix-blend-mode: multiply;
+}
+:root[data-theme='dark'] .tld-screen::after {
+  mix-blend-mode: screen;
+  opacity: 0.12;
+}
+.tld-screen-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  padding: 4cqh 4.5cqw;
+  font-family: 'TLD NeverSmile', var(--font-display);
+}
+.tld-screen-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 2.5cqw;
+  border-bottom: 1px dashed color-mix(in srgb, var(--j-screen-ink) 30%, transparent);
+  padding: 1.1cqh 1cqw;
+  text-align: left;
+  cursor: pointer;
+  font-size: max(13px, 4.6cqh);
+}
+.tld-screen-row:hover,
+.tld-screen-row:focus-visible {
+  background: color-mix(in srgb, var(--j-screen-ink) 12%, transparent);
+}
+.tld-screen-row img {
+  width: max(22px, 8cqh);
+  height: max(22px, 8cqh);
+  object-fit: contain;
+}

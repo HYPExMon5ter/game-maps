@@ -5,6 +5,8 @@
 import { AlertCircle, Check, X } from 'lucide-react'
 import { Activity, Children, lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { GuideHost } from '../addons/GuideHost'
+import { closeGuide, useGuide } from '../addons/state'
 import { t } from '../i18n'
 import type { Pin } from '../lib/game'
 import { fitRect, HANDLES, minMapPanel, moveRect, resizeRect, toFractions, toPixels, type Handle, type Rect, type Size } from '../lib/layout'
@@ -121,6 +123,7 @@ function useDismissals(editing: Pin | null, closeEditor: () => void, settingsOpe
         [ui.placing !== null, stopPlacing],
         [ui.list !== null, closeList],
         [editing !== null, closeEditor],
+        [useGuide.getState().open, closeGuide],
         [view.offer !== null, () => view.setOffer(null)],
         [settingsOpen, closeSettings],
         [s.editingLayout, () => s.setEditingLayout(false)],
@@ -242,6 +245,7 @@ export function FullMap() {
               <EdgeDrawer edge="top" className="tv:m-2">
                 <TitleTab onMove={floating ? drag.move : undefined} onToggleFill={IS_MAP_WINDOW ? undefined : toggleFill} />
               </EdgeDrawer>
+              <GuideHost />
               <CornerTab settingsOpen={settingsOpen} onSettings={() => setSettingsOpen(!settingsOpen)} />
               <LinkProblem />
               <LegendHandle open={legendOpen} onToggle={() => setLegendOpen(!legendOpen)} />
