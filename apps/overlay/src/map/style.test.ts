@@ -1,15 +1,18 @@
 import { createExpression, createVisibilityExpression, featureFilter, validateStyleMin, type FilterSpecification, type VisibilitySpecification } from '@maplibre/maplibre-gl-style-spec'
 import { describe, expect, it } from 'vitest'
 import type { GameDefinition, Pin } from '../lib/game'
+import { mapBounds } from '../lib/projection'
 import {
   applyPinDisplay,
   AREA_FOG,
   AREA_NAMES,
   areaNamesBelow,
+  baseLayers,
   buildStyle,
   DEFAULT_PIN_DISPLAY,
   DISC,
   FOG_LAYER,
+  insetBounds,
   LABEL_ZOOM,
   nameBiomes,
   pinLabelZoom,
@@ -94,6 +97,23 @@ describe('buildStyle', () => {
   it('produces a style MapLibre accepts', () => {
     const errors = validateStyleMin(buildStyle(game, game.maps[0]))
     expect(errors.map((e) => e.message)).toEqual([])
+  })
+
+  it('stops the base at its own depth and draws a deeper part over it, from the next level down', () => {
+    const plans = { minEast: -2000, maxEast: 0, minNorth: -2000, maxNorth: -1500, maxNativeZoom: 10 }
+    const map = { ...game.maps[0], tiles: { ...game.maps[0].tiles, parts: [plans] } }
+    const style = buildStyle(game, map)
+    expect(validateStyleMin(style).map((e) => e.message)).toEqual([])
+    type Raster = { tiles: string[]; minzoom: number; maxzoom: number; bounds: number[] }
+    const base = style.sources.base as Raster
+    const part = style.sources['base-part-0'] as Raster
+    expect([base.minzoom, base.maxzoom]).toEqual([2, 7])
+    expect([part.minzoom, part.maxzoom]).toEqual([8, 10])
+    expect(part.tiles).toEqual(base.tiles)
+    expect(part.bounds).toEqual(insetBounds(mapBounds(map.projection, plans)))
+    const order = style.layers.map((l) => l.id)
+    expect(order.indexOf('base-part-0')).toBe(order.indexOf('base') + 1)
+    expect(baseLayers({ getLayersOrder: () => order })).toEqual(['base', 'base-part-0'])
   })
 
   it('keeps what is draped over the 3D terrain in one run, and biome names under the fog of the flat map', () => {

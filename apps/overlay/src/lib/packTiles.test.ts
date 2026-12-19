@@ -12,6 +12,11 @@ describe('installed pack resolution', () => {
     expect(packTiles(source, projection, { surface: detail })).toEqual({ ...source, maxNativeZoom: 9 })
   })
 
+  it('keeps the depths of a map in parts, whose index has only its deepest', () => {
+    const parted = { ...source, parts: [{ minEast: 0, maxEast: 10, minNorth: 0, maxNorth: 10, maxNativeZoom: 9 }] }
+    expect(packTiles(parted, projection, { surface: detail })).toBe(parted)
+  })
+
   it('keeps the bundled zoom for old, incompatible or unrelated data', () => {
     expect(packTiles(source, projection, {})).toBe(source)
     expect(packTiles(source, projection, { caves: detail })).toBe(source)
