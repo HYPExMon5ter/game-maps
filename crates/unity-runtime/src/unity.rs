@@ -66,8 +66,45 @@ impl Color {
 /// Upper bound on route corners read back (long routes have a few hundred).
 const MAX_PATH_CORNERS: usize = 4096;
 
-type GetVec3Injected = unsafe extern "C" fn(*mut ManagedObject, *mut Vector3);
-type GetQuatInjected = unsafe extern "C" fn(*mut ManagedObject, *mut Quaternion);
+/// The internal call behind a struct-valued Transform getter, called straight so nothing
+/// is allocated. Before Unity 6 it takes the managed object; from Unity 6 on it's a static
+/// call taking the native object (`m_CachedPtr`). Both are found by their declared
+/// parameters: IL2CPP resolves an internal call by its bare name when the signature
+/// doesn't match, so asking for the old one by name gets the new one, which then reads a
+/// managed object as a native one and crashes the game.
+#[derive(Clone, Copy)]
+enum Injected<T> {
+    Managed(unsafe extern "C" fn(*mut ManagedObject, *mut T)),
+    Native(unsafe extern "C" fn(*mut c_void, *mut T)),
+}
+
+impl<T> Injected<T> {
+    /// # Safety
+    /// `T` must be the getter's value type, named `value` as the engine declares it.
+    unsafe fn find(rt: &Runtime, method: &str, value: &str) -> Option<Self> {
+        let by_ref = format!("{value}&");
+        rt.exact_icall("Transform", method, &[by_ref.as_str()])
+            .map(Self::Managed)
+            .or_else(|_| rt.exact_icall("Transform", method, &["System.IntPtr", by_ref.as_str()]).map(Self::Native))
+            .ok()
+    }
+
+    /// # Safety
+    /// `obj` must be a live `UnityEngine.Transform`, `cached_ptr` its native object. Main
+    /// thread only.
+    unsafe fn get(self, obj: *mut ManagedObject, cached_ptr: *mut c_void) -> T
+    where
+        T: Default,
+    {
+        let mut out = T::default();
+        match self {
+            Self::Managed(f) => f(obj, &mut out),
+            Self::Native(f) => f(cached_ptr, &mut out),
+        }
+        out
+    }
+}
+
 type GetFrameCount = unsafe extern "C" fn() -> i32;
 type GetObject = unsafe extern "C" fn(*mut ManagedObject) -> *mut ManagedObject;
 type GetFloat = unsafe extern "C" fn(*mut ManagedObject) -> f32;
@@ -120,8 +157,8 @@ impl Getter<GetBool> {
 pub struct Unity {
     cached_ptr: Field,
     frame_count: Option<GetFrameCount>,
-    get_position_injected: Option<GetVec3Injected>,
-    get_rotation_injected: Option<GetQuatInjected>,
+    get_position_injected: Option<Injected<Vector3>>,
+    get_rotation_injected: Option<Injected<Quaternion>>,
     transform_get_position: Method,
     transform_get_rotation: Method,
     component_transform: Getter<GetObject>,
@@ -198,8 +235,8 @@ impl Unity {
             Ok(Self {
                 cached_ptr: rt.field(object, "m_CachedPtr")?,
                 frame_count: rt.icall("UnityEngine.Time::get_frameCount()").ok(),
-                get_position_injected: rt.icall("UnityEngine.Transform::get_position_Injected(UnityEngine.Vector3&)").ok(),
-                get_rotation_injected: rt.icall("UnityEngine.Transform::get_rotation_Injected(UnityEngine.Quaternion&)").ok(),
+                get_position_injected: Injected::find(rt, "get_position_Injected", "UnityEngine.Vector3"),
+                get_rotation_injected: Injected::find(rt, "get_rotation_Injected", "UnityEngine.Quaternion"),
                 transform_get_position: rt.method(transform, "get_position", 0)?,
                 transform_get_rotation: rt.method(transform, "get_rotation", 0)?,
                 component_transform: Getter::new(rt, "Component", "get_transform", "get_transform")?,
@@ -266,11 +303,7 @@ impl Unity {
             return Err(Error::Null);
         }
         match self.get_position_injected {
-            Some(f) => {
-                let mut v = Vector3::default();
-                f(transform, &mut v);
-                Ok(v)
-            }
+            Some(f) => Ok(f.get(transform, self.cached_ptr.get::<*mut c_void>(transform))),
             None => rt.unbox(rt.invoke(&self.transform_get_position, transform, &mut [])?),
         }
     }
@@ -282,11 +315,7 @@ impl Unity {
             return Err(Error::Null);
         }
         match self.get_rotation_injected {
-            Some(f) => {
-                let mut q = Quaternion::default();
-                f(transform, &mut q);
-                Ok(q)
-            }
+            Some(f) => Ok(f.get(transform, self.cached_ptr.get::<*mut c_void>(transform))),
             None => rt.unbox(rt.invoke(&self.transform_get_rotation, transform, &mut [])?),
         }
     }
