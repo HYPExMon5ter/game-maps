@@ -3,8 +3,9 @@
 // that open no kind of entry (Favorites) come after those that do.
 
 import { ArrowLeft, Info, Loader2, X } from 'lucide-react'
-import { Fragment, useCallback, useMemo, useState, type ComponentType } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState, type ComponentType } from 'react'
 import { t } from '../i18n'
+import { useControllerFocus } from '../lib/focusNav'
 import type { GameDefinition } from '../lib/game'
 import { useStore } from '../state/store'
 import { IconButton, Kbd } from '../ui/controls'
@@ -28,9 +29,12 @@ export function GuidePanel({ game }: { game: GameDefinition }) {
   const connected = useStore((s) => s.status?.state === 'connected')
   const backend = useMemo(() => ({ ...addonBackend(), connected }), [connected])
   const abouts = useMemo(() => (loading.state === 'ready' ? [...new Set(loading.loaded.map((l) => l.module.About).filter((a): a is ComponentType => !!a))] : []), [loading])
+  // A controller is brought in, and back to where it was once the guide closes.
+  const root = useRef<HTMLDivElement>(null)
+  useControllerFocus(root)
 
   return (
-    <div data-area="guide" role="dialog" aria-label={t('Guide')} className="glass surface-in pointer-events-auto flex size-full min-h-0 flex-col overflow-hidden rounded-card">
+    <div ref={root} data-area="guide" role="dialog" aria-label={t('Guide')} className="glass surface-in pointer-events-auto flex size-full min-h-0 flex-col overflow-hidden rounded-card">
       <header className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
         <IconButton label={t('Back')} disabled={!history.length} onClick={guideBack}>
           <ArrowLeft className="size-5" />

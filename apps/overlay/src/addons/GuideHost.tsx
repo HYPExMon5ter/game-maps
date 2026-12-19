@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { logUiError } from '../lib/errors'
 import { useStore } from '../state/store'
+import { ControllerHints } from '../ui/ControllerHints'
 import { IconButton } from '../ui/controls'
 import { toggleGuide, useAddonsOn, useGuide } from './state'
 
@@ -59,11 +60,13 @@ export function GuideHost() {
   }, [gameId])
   if (!open || !game || !on || !GuidePanel) return null
   return (
-    <div className="pointer-events-none absolute inset-x-3 top-12 bottom-3 z-[25] flex justify-center touch:top-14">
-      <div className="h-full w-full max-w-[1680px]">
+    <div data-covering className="pointer-events-none absolute inset-x-3 top-12 bottom-3 z-[25] flex flex-col items-center gap-2 touch:top-14">
+      <div className="min-h-0 w-full max-w-[1680px] flex-1">
         {/* oxlint-disable-next-line react/static-components -- one component, loaded once and kept */}
         <GuidePanel game={game} />
       </div>
+      {/* The map's own are under the guide. */}
+      <ControllerHints turns={false} />
     </div>
   )
 }

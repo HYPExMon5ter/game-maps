@@ -145,6 +145,12 @@ export function showInGuide(page: string | null, entry: string | null) {
   })
 }
 
+/** Whether the guide is over the map: it's open and an add-on of the game is on. */
+export function useGuideShown(gameId: string | null | undefined): boolean {
+  const open = useGuide((s) => s.open)
+  return useAddonsOn(gameId).length > 0 && open
+}
+
 export function closeGuide() {
   useGuide.setState({ open: false })
 }
