@@ -8,8 +8,9 @@ import type { AddonDef } from './types'
 
 const TLD = ['the-long-dark']
 
-/** The Long Dark's loot pins carry their item's picture, `game:item-<item>` (see `tools/pins/tld.py`). */
-const isItemPin = (pin: Pin) => !pin.custom && !!pin.icon?.startsWith('game:item-')
+/** The Long Dark's loot and plant pins: their item's picture is `game:item-<item>` (see
+ * `tools/pins/tld.py`); those the map has none for (books, lichen) go by their name. */
+const isItemPin = (pin: Pin) => !pin.custom && (pin.category === 'gear' || pin.category === 'plant' || !!pin.icon?.startsWith('game:item-'))
 
 export const ADDONS: readonly AddonDef[] = [
   {

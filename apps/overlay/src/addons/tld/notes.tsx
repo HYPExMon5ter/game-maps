@@ -9,10 +9,10 @@ import { useMemo } from 'react'
 import { t } from '../../i18n'
 import type { Pin } from '../../lib/game'
 import { useStore } from '../../state/store'
-import type { AddonModule, GuidePageProps, PinSectionProps } from '../types'
-import { entry, parseEntry, pinOfItem, searchGuide } from './entries'
+import type { AddonModule, GuideNav, GuidePageProps, PinSectionProps } from '../types'
+import { entry, noteKind, parseEntry, pinOfNote, searchGuide } from './entries'
 import type { Guide, GuideNote } from './guide'
-import { Book, Empty, EntryId, OnePageBack, Page, StarButton, twoDigits, guideData } from './Journal'
+import { Book, Empty, EntryId, Heading, OnePageBack, Page, StarButton, Thumb, twoDigits, guideData } from './Journal'
 import { About } from './About'
 import { starredPage } from './Starred'
 
@@ -24,10 +24,10 @@ export function noteOfPin(guide: Guide, pin: Pin): GuideNote | undefined {
   return guide.notesIn.get(`GEAR_${pin.icon.slice(ITEM_ICON.length)}`)
 }
 
-/** A note's first line: many notes share a title, and this tells them apart. */
-export function firstLine(text: string, max = 80): string {
-  const line = text.split('\n').find((l) => l.trim()) ?? ''
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line.trim()
+/** A note's opening words, across its lines ("Wes," alone says little): many notes share a
+ * title, and this tells them apart. The list cuts it to its width. */
+export function opening(text: string, max = 160): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
 function Notes({ game, data: guide, entry: open, nav }: GuidePageProps<Guide>) {
@@ -50,37 +50,51 @@ function Notes({ game, data: guide, entry: open, nav }: GuidePageProps<Guide>) {
   )
 }
 
-function NoteList({ guide, open, nav }: { guide: Guide; open: string | null; nav: GuidePageProps<Guide>['nav'] }) {
-  const notes = useMemo(
-    () =>
-      [...guide.notes.values()]
-        .map((n) => ({ note: n, title: guide.text(n.title), line: firstLine(guide.text(n.text)) }))
-        .sort((a, b) => a.title.localeCompare(b.title) || a.line.localeCompare(b.line)),
-    [guide],
-  )
+/** The headings notes are listed under, in this order: the game's own kinds of collectible. */
+const TYPES = ['note', 'postcard', 'story']
+
+function typeTitle(type: string): string {
+  if (type === 'postcard') return t('Postcards')
+  if (type === 'story') return t('Story items')
+  return t('Notes')
+}
+
+function NoteList({ guide, open, nav }: { guide: Guide; open: string | null; nav: GuideNav }) {
+  const groups = useMemo(() => {
+    const notes = [...guide.notes.values()]
+      .map((n) => ({ note: n, title: guide.text(n.title), line: opening(guide.text(n.text)) }))
+      .sort((a, b) => a.title.localeCompare(b.title) || a.line.localeCompare(b.line))
+    const typeOf = (n: GuideNote) => (n.type && TYPES.includes(n.type) ? n.type : 'note')
+    return TYPES.map((type) => ({ type, notes: notes.filter((n) => typeOf(n.note) === type) })).filter((g) => g.notes.length > 0)
+  }, [guide])
+  let n = 0
   return (
     <Page title={t('Notes')}>
-      {notes.length === 0 && <Empty>{t('The guide has no notes yet.')}</Empty>}
-      {notes.map(({ note, title, line }, i) => (
-        <button key={note.id} type="button" className="tld-row" aria-current={note.id === open} onClick={() => nav.open(entry('note', note.id))}>
-          <span className="tld-numeral">{twoDigits(i + 1)}</span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[17px] font-semibold">{title}</span>
-            {line && <span className="block truncate text-[15px] text-[var(--j-ink-dim)] italic">{line}</span>}
-          </span>
-        </button>
+      {groups.length === 0 && <Empty>{t('The guide has no notes yet.')}</Empty>}
+      {groups.map(({ type, notes }) => (
+        <div key={type}>
+          {groups.length > 1 && <Heading>{typeTitle(type)}</Heading>}
+          {notes.map(({ note, title, line }) => (
+            <button key={note.id} type="button" className="tld-row" aria-current={note.id === open} onClick={() => nav.open(entry('note', note.id))}>
+              <span className="tld-numeral">{twoDigits(++n)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[17px] font-semibold">{title}</span>
+                {line && line !== title && <span className="block truncate text-[15px] text-[var(--j-ink-dim)] italic">{line}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
       ))}
     </Page>
   )
 }
 
-function NotePage({ gameId, guide, note, nav }: { gameId: string; guide: Guide; note: GuideNote; nav: GuidePageProps<Guide>['nav'] }) {
-  const item = note.item ? guide.items.get(note.item) : undefined
-  // A note's pins: those of its item, or of an item the guide doesn't list, by its picture.
-  const match = useMemo(() => (item ? pinOfItem(item) : note.item ? (pin: Pin) => !pin.custom && pin.icon === ITEM_ICON + note.item!.replace(/^GEAR_/, '') : null), [item, note.item])
+function NotePage({ gameId, guide, note, nav }: { gameId: string; guide: Guide; note: GuideNote; nav: GuideNav }) {
+  const match = useMemo(() => pinOfNote(guide, note), [guide, note])
   const gamePins = useStore((s) => s.gamePins)
-  const count = useMemo(() => (match ? gamePins.filter(match).length : 0), [gamePins, match])
+  const count = useMemo(() => gamePins.filter(match).length, [gamePins, match])
   const title = guide.text(note.title)
+  const image = guide.image(note.image)
   return (
     <Page
       title={title}
@@ -92,9 +106,15 @@ function NotePage({ gameId, guide, note, nav }: { gameId: string; guide: Guide; 
         </>
       }
     >
+      <p className="mb-2 text-[14px] font-semibold tracking-wide text-[var(--j-accent)] uppercase">{noteKind(note.type)}</p>
+      {image && (
+        <div className="float-right mb-2 ml-4">
+          <Thumb src={image} size={96} />
+        </div>
+      )}
       <div className="tld-letter select-text">{guide.text(note.text)}</div>
-      <div className="mt-5">
-        <button type="button" className="tld-button" disabled={!count} onClick={() => match && nav.showOnMap(title, match)}>
+      <div className="clear-both mt-5">
+        <button type="button" className="tld-button" disabled={!count} onClick={() => nav.showOnMap(title, match)}>
           <MapPin className="size-4" aria-hidden="true" />
           {count ? t('Show where it is') : t('Not on the map')}
         </button>
