@@ -71,6 +71,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `checks` | What's in the way of the game, such as `needs_admin,map_outdated` |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
 | `still` | Nobody moves, for screenshots |
+| `dead` | You're dead: the game's death screen, where the mini-map hides and The Long Dark's console is refused |
 | `controller` | A controller was used last: its hints and focus show until the mouse moves |
 | `hz` | How many snapshots a second: 30 (the default) as on the map, 120 as while markers are over the game |
 
