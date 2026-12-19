@@ -559,6 +559,10 @@ pub enum TeleportNote {
     Via { destination: String, meters: f64 },
     Nearest { destination: String, meters: f64 },
     NearestUnlocked { destination: String, meters: f64 },
+    /// The target is in another part of the world that the game loads first (a region or
+    /// a building in The Long Dark), named as the map names it. The player lands once it
+    /// has loaded.
+    LoadingArea { destination: String },
 }
 
 /// Where to teleport.

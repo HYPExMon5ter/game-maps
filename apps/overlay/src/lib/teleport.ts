@@ -9,6 +9,7 @@ import { selectCanTeleport, useStore } from '../state/store'
 export function travelNotice(note: TeleportNote, units: Units): string {
   if (note.kind === 'awaiting_ground') return t('Waiting for the ground to load…')
   if (note.kind === 'sea_surface') return t('At the surface above this point. The map has no depth for this location.')
+  if (note.kind === 'loading_area') return t('Loading {{place}}…', { place: t(note.destination) })
   const values = { place: t(note.destination), distance: formatDistance(note.meters, units) }
   if (note.kind === 'via') return t('Travelling via {{place}}, {{distance}} away. You’ll stay there if the target is blocked.', values)
   if (note.kind === 'nearest_unlocked') return t('Travelling to the nearest unlocked destination, {{place}}, {{distance}} from the target.', values)

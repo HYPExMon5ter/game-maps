@@ -276,6 +276,7 @@ export type TeleportNote =
   | { kind: 'awaiting_ground' }
   | { kind: 'sea_surface' }
   | { kind: 'via' | 'nearest' | 'nearest_unlocked'; destination: string; meters: number }
+  | { kind: 'loading_area'; destination: string }
 
 export type TeleportTarget =
   | { kind: 'position'; position: Vec3; snap_to_ground: boolean; layer?: WorldLayer }
