@@ -19,7 +19,7 @@ separate data for each world, except where the table says otherwise. What's diff
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Map comes from | Download | Download | Your world, as you load it | Your world, as you load it | Download | Download | Download | Download |
 | Underground map | ✓ | | | | The Abyss | Loot in caves and dungeons | | Floor plans of buildings, caves and mines |
-| Optional 3D terrain | ✓ | ✓ | Your world's land | Your world's islands | ✓ | ✓ | ✓ | |
+| Optional 3D terrain | ✓ | ✓ | Your world's land | | ✓ | ✓ | ✓ | |
 | Pin previews | Items | Locations and items | Resources | Resources | Landmarks and items | Items | Resources and items | Items and animals |
 | Walking routes through caves | ✓ | | | | | | | |
 | Companion stats and orders | ✓ | ✓ | | | Your buggy | | | |

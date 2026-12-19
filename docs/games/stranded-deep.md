@@ -23,9 +23,6 @@ sand at the shore, then grass, forest and bare rock on cliffs and rocky islands,
 shallow water lighter over reefs. Where there's no floor, the sea darkens with distance
 from the nearest island's drop-off, over a soft swell, so it reads as ocean rather than
 empty map. `biomes.bin` has land, shallows (to 6 m deep), open sea (to 60 m) and deep sea.
-The 3D map gets the heights at 2.3 m a sample (`heights.bin`, cut into tiles by the app's
-`worldmaps.rs`). Past a zone's edge its floor falls to 150 m deep over 200 m, so the zones
-don't stand on walls.
 
 The zones are laid out and given their biomes during the opening cutscene, after the world
 exists: the agent waits until some zone has an island biome before it reads anything, or

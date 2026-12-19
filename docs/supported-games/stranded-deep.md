@@ -22,7 +22,6 @@ and the carrier marked. Wrecks, crates and plants are remembered as you find the
 | **Live location** | You, other players, and nearby sharks, crabs, boars, snakes and bosses |
 | **Teleport** | Anywhere on the map, to any pin, island or player |
 | **Progress** | The story checklist, the islands you've landed on, and how much you've found |
-| **3D** | Your world's islands and reefs, made with its map |
 | **Graphics** | Direct3D 11 |
 
 ## A map of your world

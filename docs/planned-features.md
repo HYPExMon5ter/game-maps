@@ -120,6 +120,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Game's mini-map hidden | Built | While the app's mini-map is on; back when it's off or the app disconnects. |
 | Ships and carts from anywhere | Deferred | Left out for lag: they're only known where the player has been, and finding them all means reading every object in the world, millions on an old world, on the main thread. Portals don't need it because the game lists them apart. |
 | Resources before you get there | Deferred | Left out: the game places them as an area generates. Predicting them from the seed would mean copying its placement rules, which would be slow and break with game updates. |
+| 3D terrain | Built | The world's own heights at 12 m a sample, cut into 3D tiles by the app when it maps the world. The land only, without buildings or plants. |
 | Connected portals | Built | A portal's pin says what it links to, from the tags: the game pairs up portals with the same tag. Costs the game nothing. |
 | Rested and weather alerts | Deferred | Left out for little gain: the game already announces raids and shows the weather and rested status. Warning of a storm before it comes would mean copying its weather rules, which would break with updates. |
 
@@ -171,6 +172,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Wind on the mini-map | Deferred | Left out: the game has a wind direction, but sails push the raft forward whatever it is, so an arrow would mislead. |
 | Second player | Built | Players from `PlayerRegistry` and the session from Photon Bolt; tested with a fake friend, not a second player yet. |
 | In-game pins and pings | Deferred | Not possible: the game has no map or ping of its own. |
+| 3D terrain | Deferred | Left out: the islands rise about 5 m above the sea, so a 3D view shows little the flat map doesn't. The heights are already read for the map, so it could come back. |
 | Loot left in containers | Idea | Hide crates and lockers that have been emptied. Needs their storage read. |
 
 ## Grounded 2
