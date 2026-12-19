@@ -2,7 +2,7 @@
 // a game, and brings in its code (`load`) only then, when something needs it. See `types.ts`
 // for what one can add, and docs/architecture.md → Add-ons.
 
-import { BookOpen, Hammer, HeartPulse, ScrollText } from 'lucide-react'
+import { BookOpen, Hammer, HeartPulse, ScrollText, Terminal } from 'lucide-react'
 import type { Pin } from '../lib/game'
 import type { AddonDef } from './types'
 
@@ -53,6 +53,18 @@ export const ADDONS: readonly AddonDef[] = [
     pins: (pin) => !pin.custom && pin.category === 'collectible',
     searches: true,
     load: () => import('./tld/notes').then((m) => m.default),
+  },
+  {
+    id: 'tld-console',
+    games: TLD,
+    name: 'Console',
+    description: "Add items, set skills and the status bars, cure afflictions, change the time and weather, bring animals and reveal the map, the way the game's developer console does",
+    icon: Terminal,
+    // The item picker's names and pictures.
+    dataPart: 'guide',
+    warning:
+      "The console changes your game, and what it does stays in your save. Revealing a region's map counts its places as surveyed, which counts toward the Faithful Cartographer achievement.",
+    load: () => import('./tld/console').then((m) => m.default),
   },
 ]
 
