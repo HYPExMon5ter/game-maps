@@ -31,6 +31,9 @@ Game Maps is connected, the time in the game and the faces of who's playing with
 
 Updates, setup problems and errors show above the games, each with what to do about it.
 
+**Find a game** at the top narrows the games to those whose name matches what you type, hidden
+games included. Initials work too, such as `sotf` for Sons of the Forest.
+
 The button at the top right opens the [settings](settings.md), the same as on the map.
 Choose a game under **For** to see the settings kept for each game, such as how Game Maps
 connects to it, the key that opens its map, and creatures around you. The rest apply to every

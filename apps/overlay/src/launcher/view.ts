@@ -1,6 +1,7 @@
 // Plain-language launcher states, derived from backend status.
 
 import { activeLocale, t } from '../i18n'
+import { searchTerm } from '../i18n/search'
 import type { GameEntry, HookMode, PackStatus, UpdateState } from '../lib/backend'
 import type { Hotkey, LinkStatus } from '../lib/protocol'
 
@@ -45,6 +46,15 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
     case 'error':
       return { ...running, tone: 'error', text: t(status.message ?? 'Could not connect'), canConnect: true }
   }
+}
+
+/** Whether a game's name has `query` in it, or starts with its letters: "sotf" finds Sons of the Forest. */
+export function matchesGame(game: GameEntry, query: string): boolean {
+  const q = searchTerm(query).trim().replace(/\s+/g, ' ')
+  if (!q) return true
+  const name = searchTerm(game.name)
+  const initials = name.split(/[^\p{L}\p{N}]+/u).map((word) => word.slice(0, /^\p{N}/u.test(word) ? undefined : 1)).join('')
+  return name.includes(q) || initials.startsWith(q.replace(/ /g, ''))
 }
 
 /** The games the launcher shows, and those the player hid: a running game is never hidden. */

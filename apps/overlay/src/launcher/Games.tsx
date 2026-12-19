@@ -1,6 +1,7 @@
 // The games: the one that's running or was played last across the top, the others on a shelf
 // below it. Every game has a button for its map, with or without the game running. Games the
-// player doesn't play can be hidden, and shown again from the end of the shelf.
+// player doesn't play can be hidden, and shown again from the end of the shelf. A search shows
+// only the games it finds, hidden ones too, all on the shelf.
 
 import { Download, Eye, EyeOff, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
@@ -17,18 +18,19 @@ import { Button, IconButton, Kbd } from '../ui/controls'
 import { Face, ManyFaces } from '../ui/people/Face'
 import { artOf } from './covers'
 import { ProgressBar, type RunAction } from './Notices'
-import { gameView, orderGames, shelfView, splitHidden, type ShelfView, type Tone } from './view'
+import { gameView, matchesGame, orderGames, shelfView, splitHidden, type ShelfView, type Tone } from './view'
 
 /** How many faces there's room for beside the world's name. */
 const MAX_FACES = 5
 
 const DOTS: Record<Tone, string | null> = { idle: null, busy: 'bg-ink-dim animate-pulse', ok: 'bg-live', error: 'bg-danger' }
 
-export function Games({ games, status, packs, onAction }: { games: GameEntry[]; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction }) {
+export function Games({ games, query, status, packs, onAction }: { games: GameEntry[]; query: string; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction }) {
   const lastPlayed = useSettings((s) => s.ui.lastPlayed)
   const hiddenIds = useSettings((s) => s.ui.hiddenGames)
   const [showHidden, setShowHidden] = useState(false)
   const runningId = status?.game_id ?? null
+  const searching = query.trim() !== ''
   const { shown, hidden } = splitHidden(games, hiddenIds, runningId)
   const [first, ...others] = orderGames(shown, lastPlayed, runningId)
   const packOf = (game: GameEntry) => packs.find((p) => p.game_id === game.id) ?? null
@@ -36,10 +38,14 @@ export function Games({ games, status, packs, onAction }: { games: GameEntry[]; 
     const { ui, setUi } = useSettings.getState()
     setUi({ hiddenGames: hide ? [...ui.hiddenGames.filter((id) => id !== game.id), game.id] : ui.hiddenGames.filter((id) => id !== game.id) })
   }
-  const shelf = [...others.map((game) => ({ game, hidden: false })), ...(showHidden ? orderGames(hidden, lastPlayed, null).map((game) => ({ game, hidden: true })) : [])]
+  const isHidden = (game: GameEntry) => hidden.includes(game)
+  const shelf = searching
+    ? orderGames(games.filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: isHidden(game) }))
+    : [...others.map((game) => ({ game, hidden: false })), ...(showHidden ? orderGames(hidden, lastPlayed, null).map((game) => ({ game, hidden: true })) : [])]
   return (
     <div className="@container flex flex-col gap-4">
-      {first && <Hero key={first.id} game={first} status={status} pack={packOf(first)} onAction={onAction} />}
+      {searching && !shelf.length && <p className="py-10 text-center text-body text-ink-dim">{t('No game matches “{{query}}”', { query: query.trim() })}</p>}
+      {first && !searching && <Hero key={first.id} game={first} status={status} pack={packOf(first)} onAction={onAction} />}
       {shelf.length > 0 && (
         <ul aria-label={t('Other games')} className="grid gap-x-4 gap-y-3 @xl:grid-cols-[repeat(auto-fit,minmax(8.125rem,1fr))] @xl:gap-y-5">
           {shelf.map(({ game, hidden }) => (
@@ -47,7 +53,7 @@ export function Games({ games, status, packs, onAction }: { games: GameEntry[]; 
           ))}
         </ul>
       )}
-      {hidden.length > 0 && (
+      {hidden.length > 0 && !searching && (
         <Button tone="plain" small className="self-center text-ink-dim" aria-expanded={showHidden} onClick={() => setShowHidden((s) => !s)}>
           {showHidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           {showHidden ? t('Leave out hidden games') : t('Show hidden games ({{count}})', { count: hidden.length })}
