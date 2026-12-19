@@ -19,6 +19,7 @@
 //!   is held (see `focus::install_map_key_guard`).
 //! - `TimeOfDay`, `Weather`, `Wind`: see [`environment`].
 
+mod arrival;
 mod atlas;
 mod calls;
 mod discovery;
@@ -36,6 +37,7 @@ use unity_runtime::{read_string, Field, ManagedObject, Method, Runtime};
 
 use super::{to_proto, to_unity, Cx, MapFrame, Provider};
 use crate::hook::{target, HookTarget, Shape};
+use arrival::Arrival;
 use atlas::{Atlas, Kind};
 use discovery::Discovery;
 use environment::EnvironmentMembers;
@@ -82,6 +84,7 @@ pub struct TheLongDark {
     scene: Option<usize>,
     /// Scenes said not to be on the map already.
     unknown_scenes: Vec<String>,
+    arrival: Arrival,
 
     last_status: Option<Instant>,
     last_creatures: Option<Instant>,
@@ -166,6 +169,7 @@ impl TheLongDark {
             scene_name: None,
             scene: None,
             unknown_scenes: Vec::new(),
+            arrival: Arrival::default(),
             last_status: None,
             last_creatures: None,
             last_world: None,
@@ -310,6 +314,7 @@ impl Provider for TheLongDark {
         self.read_scene(cx, !player.is_null());
         let map_frame = self.frame();
         let world_position = (!player.is_null()).then(|| cx.unity.position(cx.rt, player).ok()).flatten().map(to_proto).filter(|p| p.is_finite() && *p != Vec3::ZERO);
+        let world_position = self.arrival.settle(world_position, self.scene, now);
         let local = world_position.zip(map_frame).map(|(p, f)| {
             let forward = cx.unity.rotation(cx.rt, player).ok().map(|q| f.direction_to_map(to_proto(q.forward())));
             LocalPlayer { position: f.to_map(p), forward, layer: WorldLayer::Surface, camera: None, color: None, character: None }
