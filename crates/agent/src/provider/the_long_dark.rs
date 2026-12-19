@@ -4,7 +4,8 @@
 //! map the app shows, and every position is reported there.
 //!
 //! Members used (all looked up by name):
-//! - `GameManager`: `m_ActiveScene` (static), `GetPlayerTransform()`, `GetMainCamera()`
+//! - `GameManager`: `m_ActiveScene` (static), `GetPlayerTransform()`, `IsMainMenuActive()`
+//!   (the player outlives a game quit to the menu), `GetMainCamera()`
 //!   (`Camera.main` is none: the game's camera isn't tagged as it),
 //!   `GetPlayerManagerComponent()`, `GetTimeOfDayComponent()`, `GetWeatherComponent()`,
 //!   `GetWindComponent()`, `LoadSceneWithLoadingScreen(scene)` (only with
@@ -68,6 +69,9 @@ pub struct TheLongDark {
     atlas: Option<&'static Atlas>,
     active_scene: Field,
     player_transform: Method,
+    /// `GameManager.IsMainMenuActive()`: once a game is quit to the menu, the player's
+    /// transform is still there.
+    main_menu: Option<Method>,
     main_camera: Option<Method>,
     /// `InterfaceManager.s_IsOverlayActive`: a panel (map, inventory, journal...) covers the
     /// world, so nothing is drawn over it.
@@ -118,6 +122,7 @@ impl TheLongDark {
         rt.class("TLD.Scenes", "RegionSpecification").ok()?;
         let active_scene = rt.field_of(game_manager, "m_ActiveScene", "String").ok().filter(|f| f.is_static)?;
         let player_transform = rt.method(game_manager, "GetPlayerTransform", 0).ok().filter(|m| m.is_static)?;
+        let main_menu = rt.method(game_manager, "IsMainMenuActive", 0).ok().filter(|m| m.is_static);
         let main_camera = rt.method(game_manager, "GetMainCamera", 0).ok().filter(|m| m.is_static);
         let interface_manager = rt.class("", "InterfaceManager").ok();
         let overlay_active = interface_manager.and_then(|c| rt.field_of(c, "s_IsOverlayActive", "Boolean").ok()).filter(|f| f.is_static);
@@ -161,6 +166,7 @@ impl TheLongDark {
             atlas,
             active_scene,
             player_transform,
+            main_menu,
             main_camera,
             overlay_active,
             map_key_check,
@@ -197,6 +203,10 @@ impl TheLongDark {
 
     /// The player's transform; null in menus and while loading.
     unsafe fn player(&self, cx: &Cx) -> *mut ManagedObject {
+        let at_menu = self.main_menu.as_ref().is_some_and(|m| cx.rt.invoke(m, std::ptr::null_mut(), &mut []).and_then(|b| cx.rt.unbox::<bool>(b)).unwrap_or(false));
+        if at_menu {
+            return std::ptr::null_mut();
+        }
         cx.rt.invoke(&self.player_transform, std::ptr::null_mut(), &mut []).ok().filter(|t| cx.unity.is_alive(*t)).unwrap_or(std::ptr::null_mut())
     }
 
@@ -487,7 +497,6 @@ impl Provider for TheLongDark {
             if let Some(why) = busy {
                 return Err(why.into());
             }
-            self.notes.push(format!("Console: {action:?}"));
         }
         let console = self.console.as_mut().ok_or("the game's console isn't available")?;
         console.act(cx.rt, action, in_game && busy.is_none())
