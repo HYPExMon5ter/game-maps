@@ -155,6 +155,7 @@ function world(): WorldSnapshot {
     creatures: makeCreatures(options.game, options.creatures, here, seconds),
     ...(areas.length && { indoors: !!areaAt(areas, PROJECTION_AXES, position)?.parent }),
     ...(options.markers && markers()),
+    ...(options.dead && { dying: true }),
   }
 }
 
@@ -392,6 +393,25 @@ const commands: Record<string, (args: any) => unknown> = {
   probe_ground: ({ points }: { points: Vec3[] }) => points.map((p) => ({ y: p.y, visible: true })),
   log_ui_error: ({ message }: { message: string }) => console.error(message),
   log_ui_info: ({ message }: { message: string }) => console.info(message),
+  // The Long Dark's console: a player who's well, whatever is asked; refused once they're dead.
+  'plugin:console|run': () => {
+    if (options.dead) throw new Error('You are dead.')
+    return {
+      stats: (['condition', 'hunger', 'thirst', 'fatigue', 'cold'] as const).map((stat, i) => ({ stat, percent: 90 - i * 15 })),
+      skills: ['archery', 'cooking', 'fire_starting', 'ice_fishing', 'rifle'].map((skill, i) => ({ skill, level: 1 + (i % 5), max: 5 })),
+      offers: {
+        items: true,
+        skills: ['archery', 'cooking', 'fire_starting', 'ice_fishing', 'rifle'],
+        stats: ['condition', 'hunger', 'thirst', 'fatigue', 'cold'],
+        cures: ['hypothermia', 'sprained_ankle', 'food_poisoning'],
+        cure_all: true,
+        time: true,
+        weathers: ['clear', 'cloudy', 'light_snow', 'blizzard'],
+        animals: ['wolf', 'timberwolf'],
+        reveal_map: true,
+      },
+    }
+  },
 }
 /** Settings the backend keeps: these answer with all of them. */
 const SETTERS: Record<string, (args: never) => Partial<AppSettings>> = {

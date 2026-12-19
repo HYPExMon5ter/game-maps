@@ -45,7 +45,7 @@ import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
-import { applyPinDisplay, AREA_FOG, AREA_NAMES, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
+import { applyPinDisplay, AREA_FOG, AREA_NAMES, baseLayers, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
@@ -936,8 +936,10 @@ function useLayerShading(map: MlMap | null) {
   const clouded = useSettings((s) => s.ui.fogOfWar && s.ui.fogHideMap)
   useEffect(() => {
     if (!map) return
-    map.setPaintProperty('base', 'raster-brightness-max', underground ? 0.32 : 1)
-    map.setPaintProperty('base', 'raster-saturation', underground ? -0.7 : 0)
+    for (const layer of baseLayers(map)) {
+      map.setPaintProperty(layer, 'raster-brightness-max', underground ? 0.32 : 1)
+      map.setPaintProperty(layer, 'raster-saturation', underground ? -0.7 : 0)
+    }
     if (map.getLayer(CAVES_LAYER)) map.setLayoutProperty(CAVES_LAYER, 'visibility', underground ? 'visible' : 'none')
     const surface = clouded ? CLOUD_BACKGROUND : (useStore.getState().map?.background ?? '#000')
     map.setPaintProperty('background', 'background-color', underground ? '#11161c' : surface)
@@ -1330,8 +1332,9 @@ function addRelief(map: MlMap, p: Projection, terrain: TerrainInfo, ground: Grou
     // textures of the ground first, which more tiles wouldn't make any sharper.
     map.addSource(GROUND, { type: 'raster', tiles: [url], tileSize, minzoom: minNativeZoom, maxzoom: maxNativeZoom, bounds })
     const order = map.getLayersOrder()
-    map.addLayer({ id: GROUND, type: 'raster', source: GROUND, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, order[order.indexOf('base') + 1])
-    map.setLayoutProperty('base', 'visibility', 'none')
+    const pictures = baseLayers(map)
+    map.addLayer({ id: GROUND, type: 'raster', source: GROUND, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, order[order.indexOf(pictures[pictures.length - 1]) + 1])
+    for (const layer of pictures) map.setLayoutProperty(layer, 'visibility', 'none')
     // Where there's no ground there's nothing (see `cutHoles`): the canvas has the colour.
     map.setPaintProperty('background', 'background-opacity', 0)
   }
@@ -1345,7 +1348,7 @@ function removeRelief(map: MlMap) {
   // The models are gone already after a lost graphics context: MapLibre can't put them back.
   for (const layer of [MODELS_LAYER, GROUND]) if (map.getLayer(layer)) map.removeLayer(layer)
   for (const source of [DEM_SOURCE, GROUND]) if (map.getSource(source)) map.removeSource(source)
-  map.setLayoutProperty('base', 'visibility', 'visible')
+  for (const layer of baseLayers(map)) map.setLayoutProperty(layer, 'visibility', 'visible')
   map.setPaintProperty('background', 'background-opacity', 1)
   raiseMarks(map, null)
 }

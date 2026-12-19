@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MapArea, Pin } from './game'
-import { doorOutside, interiorOf, sceneOf, tally } from './interiors'
+import { doorOutside, doorsInto, interiorOf, nearestDoor, sceneOf, tally } from './interiors'
 
 const p = { east: 'x', north: 'z' } as const
 const at = (x: number, z: number) => ({ x, y: 0, z })
@@ -87,6 +87,28 @@ describe('doorOutside', () => {
   it('leaves out ways in from other places apart from the land, and has none for a place without', () => {
     expect(doorOutside('CampOffice', [exit, tunnel], new Set(['LakeCave']), null, p)).toBeUndefined()
     expect(doorOutside('Nowhere', pins, new Set(), null, p)).toBeUndefined()
+  })
+})
+
+describe('doorsInto', () => {
+  it('finds the doors on the land whose way in lies on the plan', () => {
+    const twin = pin('building:LakeRegion:camp-office@900,900', 900, 900, { name: 'Camp Office', link: exit.id })
+    expect(doorsInto(office, [...pins, twin], areas, p)).toEqual([door, twin])
+  })
+
+  it('leaves out ways in from another plan', () => {
+    const cellar: MapArea = { name: 'Cellar', parent: 'Mystery Lake', minEast: 100, maxEast: 140, minNorth: -200, maxNorth: -160 }
+    const stairs = pin('exit:Cellar:to-camp-office@120,-180', 120, -180, { link: exit.id })
+    expect(doorsInto(office, [...pins, stairs], [...areas, cellar], p)).toEqual([door])
+  })
+})
+
+describe('nearestDoor', () => {
+  const twin = pin('building:LakeRegion:camp-office@900,900', 900, 900)
+  it('takes the door nearest a spot, or the first without one', () => {
+    expect(nearestDoor([door, twin], at(850, 850), p)).toBe(twin)
+    expect(nearestDoor([door, twin], null, p)).toBe(door)
+    expect(nearestDoor([], at(0, 0), p)).toBeUndefined()
   })
 })
 

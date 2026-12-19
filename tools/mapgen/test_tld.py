@@ -314,6 +314,28 @@ class Pack(unittest.TestCase):
         for (a, ra), (b, rb) in itertools.combinations(boxes.items(), 2):
             self.assertFalse(ra[0] < rb[2] and rb[0] < ra[2] and ra[1] < rb[3] and rb[1] < ra[3], f"{a} and {b} overlap")
 
+    def test_the_island_stops_at_its_level_and_the_floor_plans_go_deeper_off_it(self):
+        drawn = {k for k, s in self.scenes.items() if s["kind"] == "interior"}
+        source = tld.map_tiles(self.scenes, {k: {"bounds": [0, 0, 1, 1]} for k in drawn}, 6)
+        self.assertEqual((source["minNativeZoom"], source["maxNativeZoom"]), (tld.TILE_ZOOM, tld.TILE_ZOOM + 6))
+        [part] = source["parts"]
+        self.assertEqual(part["maxNativeZoom"], tld.TILE_ZOOM + 6 + tld.PLAN_ZOOMS)
+        self.assertEqual(source["maxZoom"], part["maxNativeZoom"] + tld.EXTRA_ZOOM)
+        island_south = min(s["bounds"][1] for s in self.scenes.values() if s["kind"] == "region")
+        self.assertLess(part["maxNorth"], island_south)
+        for key in drawn:
+            b = self.scenes[key]["bounds"]
+            self.assertTrue(part["minEast"] <= b[0] and b[2] <= part["maxEast"] and part["minNorth"] <= b[1] and b[3] <= part["maxNorth"], key)
+        # Without a drawn plan there's nothing deeper.
+        self.assertNotIn("parts", tld.map_tiles(self.scenes, {}, 6))
+
+    def test_the_kept_frame_is_read_back_from_game_json(self):
+        with open(os.path.join(os.path.dirname(ATLAS_JSON), "game.json"), encoding="utf-8") as f:
+            tiles_ = json.load(f)["maps"][0]["tiles"]
+        _, _, side, levels = tld.projection_frame(os.path.join(os.path.dirname(ATLAS_JSON), "game.json"))
+        self.assertEqual(tld.TILE_ZOOM + levels, tiles_["maxNativeZoom"])
+        self.assertEqual(side / (256 * 2**levels), tld.REGION_MPP)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -441,7 +441,7 @@ def projection_frame(game_json: str) -> tuple[float, float, float, int] | None:
     if not maps:
         return None
     p, t = maps[0]["projection"], maps[0]["tiles"]
-    return p["minEast"], p["minNorth"], p["maxEast"] - p["minEast"], t["maxNativeZoom"] - PLAN_ZOOMS - TILE_ZOOM
+    return p["minEast"], p["minNorth"], p["maxEast"] - p["minEast"], t["maxNativeZoom"] - TILE_ZOOM
 
 
 def inside(scenes: dict, framed: tuple[float, float, float, int]) -> bool:
@@ -722,7 +722,23 @@ def write_plan_tiles(base: Image.Image, scenes: dict, plans: dict[str, dict], pl
 # --- game.json ------------------------------------------------------------------------------
 
 
-def update_game_json(out: str, scenes: dict, origin: tuple[float, float], side: float, levels: int) -> None:
+def map_tiles(scenes: dict, plans: dict[str, dict], levels: int) -> dict:
+    """The map's `tiles` in game.json. The island's pictures stop at its level, and the floor
+    plans', `PLAN_ZOOMS` deeper, are a part of their own (`parts`) around every interior with a
+    plan: one source to the plans' depth would have the app ask for island tiles that aren't
+    there, and show nothing in their place."""
+    island_top = TILE_ZOOM + levels
+    source = {"url": "tiles/surface/{z}/{x}/{y}.webp", "tileSize": tiles.TILE, "minNativeZoom": TILE_ZOOM,
+              "maxNativeZoom": island_top, "maxZoom": island_top + PLAN_ZOOMS + EXTRA_ZOOM}
+    drawn = [e["bounds"] for s, e in scenes.items() if e["kind"] == "interior" and plans.get(s, {}).get("bounds")]
+    if drawn:
+        source["parts"] = [{"minEast": min(b[0] for b in drawn), "maxEast": max(b[2] for b in drawn),
+                            "minNorth": min(b[1] for b in drawn), "maxNorth": max(b[3] for b in drawn),
+                            "maxNativeZoom": island_top + PLAN_ZOOMS}]
+    return source
+
+
+def update_game_json(out: str, scenes: dict, plans: dict[str, dict], origin: tuple[float, float], side: float, levels: int) -> None:
     """The map in game.json: its areas (regions first, with their outlines, then interiors
     under their region), tiles and projection. Categories and groups are written by hand."""
     path = os.path.join(out, "game.json")
@@ -739,14 +755,13 @@ def update_game_json(out: str, scenes: dict, origin: tuple[float, float], side: 
             if e["kind"] == "interior" and e["region"] == region:
                 b = e["bounds"]
                 areas.append({"name": e["name"], "parent": scenes[region]["name"], "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3]})
-    top = TILE_ZOOM + levels + PLAN_ZOOMS
     game["maps"] = [{
         "id": MAP_ID,
         "name": MAP_NAME,
         "areas": areas,
         "layers": ["surface"],
         "background": "#%02x%02x%02x" % BACKGROUND,
-        "tiles": {"url": "tiles/surface/{z}/{x}/{y}.webp", "tileSize": tiles.TILE, "minNativeZoom": TILE_ZOOM, "maxNativeZoom": top, "maxZoom": top + EXTRA_ZOOM},
+        "tiles": map_tiles(scenes, plans, levels),
         "projection": {"east": "x", "north": "z", "up": "y", "minEast": origin[0], "maxEast": origin[0] + side, "minNorth": origin[1],
                        "maxNorth": origin[1] + side, "tileZoom": TILE_ZOOM, "tileX": TILE_X, "tileY": TILE_Y},
     }]
@@ -1010,7 +1025,7 @@ def main() -> None:
     min_east, min_north, side, levels = kept_frame or frame(layout["scenes"])
     log(f"atlas: {len(layout['scenes'])} scenes ({'kept' if keep else 'laid out anew'}) on {side / 1000:.1f} km square, "
         f"the island at zoom {TILE_ZOOM + levels}, {side / (tiles.TILE * 2**levels):.2f} m a pixel ({time.time() - started:.0f} s)")
-    update_game_json(args.out, layout["scenes"], (min_east, min_north), side, levels)
+    update_game_json(args.out, layout["scenes"], plans, (min_east, min_north), side, levels)
 
     canvas = Canvas.blank(min_east, min_north, side, tiles.TILE * 2**levels)
     models, textures, water = Models(surface.SMALLEST_MODEL), surface.Textures(), Water(land)

@@ -348,9 +348,23 @@ export function rasterTileSize(pixels: number, pixelRatio = globalThis.devicePix
  */
 const MARK_TILE_LEVELS = 3
 
+/** The raster layer, and source, of the map's own pictures. */
+const BASE = 'base'
+const partLayer = (index: number) => `${BASE}-part-${index}`
+
+/** The layers with the map's own pictures: the base, then one for each part of it that goes
+ * deeper (see `TileSource.parts`), each a source of its own. */
+export const baseLayers = (ml: Pick<MlMap, 'getLayersOrder'>): string[] =>
+  ml.getLayersOrder().filter((id) => id === BASE || id.startsWith(`${BASE}-part-`))
+
 /**
  * `baseTiles` is where the map's own
  * imagery comes from, for games whose worlds each have theirs.
+ *
+ * A map whose pictures go deeper in some parts than in the rest (see `TileSource.parts`) has
+ * the base stop at the rest's deepest level, from where MapLibre enlarges it, and a source over
+ * it for each part, from the level after that. One source to the deepest level would ask for
+ * tiles of the rest that aren't there, and have nothing to show in their place.
  *
  * The mini-map takes the pictures at their own size: it's small, and at its usual zoom a
  * smaller one would have it load four times the tiles as the player walks.
@@ -362,6 +376,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
   const names = areaNamesBelow(map)
   const interiors = hasInteriors(map.areas)
   const empty = { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } }
+  const parts = map.tiles.parts ?? []
+  const picture = { 'raster-fade-duration': 0, 'raster-resampling': 'linear' as const }
   const marks = (options?: { promoteId: string }) => ({
     type: 'geojson' as const,
     maxzoom: map.tiles.maxZoom - MARK_TILE_LEVELS,
@@ -371,7 +387,7 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
   return {
     version: 8,
     sources: {
-      base: {
+      [BASE]: {
         type: 'raster',
         tiles: [baseTiles],
         tileSize: tileSize(map.tiles.tileSize),
@@ -379,6 +395,14 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         maxzoom: map.tiles.maxNativeZoom,
         bounds: insetBounds(mapBounds(map.projection)),
       },
+      ...Object.fromEntries(parts.map((part, i) => [partLayer(i), {
+        type: 'raster' as const,
+        tiles: [baseTiles],
+        tileSize: tileSize(map.tiles.tileSize),
+        minzoom: map.tiles.maxNativeZoom + 1,
+        maxzoom: part.maxNativeZoom,
+        bounds: insetBounds(mapBounds(map.projection, part)),
+      }])),
       // By id, so marking one found changes that one (feature state) instead of sending
       // thousands of pins to be tiled again.
       pins: marks({ promoteId: 'id' }),
@@ -404,7 +428,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
     },
     layers: withMarksHidden(withTwins([
       { id: 'background', type: 'background', paint: { 'background-color': map.background, 'background-opacity-transition': { duration: 0, delay: 0 } } },
-      { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
+      { id: BASE, type: 'raster', source: BASE, paint: picture },
+      ...parts.map((_, i) => ({ id: partLayer(i), type: 'raster' as const, source: partLayer(i), paint: picture })),
       // Cave layouts, shown only while viewing the underground layer.
       ...(caves
         ? [

@@ -18,6 +18,7 @@ import type { Vec3 } from '../lib/protocol'
 import { resolveTracked } from '../lib/tracking'
 import { useUiScale } from '../lib/uiScale'
 import { useMapUi } from '../state/mapUi'
+import { doorOnLand } from '../state/outside'
 import { useStore } from '../state/store'
 import { dragPeople } from '../ui/people/dragPeople'
 import { Face, ManyFaces } from '../ui/people/Face'
@@ -51,6 +52,17 @@ function nameWidth(name: string): number {
     widths.set(name, width)
   }
   return width
+}
+
+/**
+ * Where the player shows on the map: where they are, but inside a building whose floor plan
+ * lies apart from the land (The Long Dark's) and out of view, at its door on the land. Looking
+ * at the land, they're in that building, not off the island where its plan is laid out.
+ */
+function seenAt(position: Vec3, at: (position: Vec3) => { x: number; y: number }, width: number, height: number): Vec3 {
+  const { x, y } = at(position)
+  if (x >= 0 && y >= 0 && x <= width && y <= height) return position
+  return doorOnLand(position) ?? position
 }
 
 /** What of the pieces React has to draw again for. */
@@ -93,16 +105,16 @@ export function MapPeople({ map, projection, project }: Props) {
       if (heading !== null) headings.set(id, heading - map.getBearing())
       points.push({ id, name, x, y, apart })
     }
+    if (!size.current) size.current = { width: map.getContainer().clientWidth, height: map.getContainer().clientHeight }
+    const { width, height } = size.current
     const local = snapshot?.local
-    if (local) add(YOU, t('You'), local.position, local.forward, true)
+    if (local) add(YOU, t('You'), seenAt(local.position, at, width, height), local.forward, true)
     const forwards = new Map(snapshot?.others.map((o) => [o.id, o.forward]))
     eachMover(snapshot, (id, name, _kind, _color, position) => {
       add(id, personLabel({ name, nth: numbers.get(id) ?? null }), position, forwards.get(id), id === selectedLiveId || id === trackedId || !!dragged?.includes(id))
     })
     // Who keeps their own face has their place first.
     points.sort((a, b) => Number(b.apart) - Number(a.apart))
-    if (!size.current) size.current = { width: map.getContainer().clientWidth, height: map.getContainer().clientHeight }
-    const { width, height } = size.current
     const pin = tracked && resolveTracked(tracked, snapshot).position
     const keepClear = pin && tracked.kind !== 'live' ? [at(pin)] : []
     const open = selectedPinId && tracked?.kind === 'pin' && tracked.id === selectedPinId ? null : selectedPinId

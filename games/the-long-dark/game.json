@@ -6385,8 +6385,17 @@
     "url": "tiles/surface/{z}/{x}/{y}.webp",
     "tileSize": 256,
     "minNativeZoom": 3,
-    "maxNativeZoom": 12,
-    "maxZoom": 14
+    "maxNativeZoom": 9,
+    "maxZoom": 14,
+    "parts": [
+     {
+      "minEast": -4315.9,
+      "maxEast": 5424.4,
+      "minNorth": -4013.9,
+      "maxNorth": -3313.4,
+      "maxNativeZoom": 12
+     }
+    ]
    },
    "projection": {
     "east": "x",

@@ -7,7 +7,7 @@
 // other pins there; the plan is the area with a `parent` (its region) that holds the exit, as the
 // atlas lays out both together. A pin without a link finds a plan with its own name in its region.
 
-import { areaAt, areaNamed, regionOf } from './areas'
+import { areaAt, areaNamed, interiors, regionOf } from './areas'
 import type { MapArea, Pin } from './game'
 import type { Axis, Projection } from './projection'
 import type { Vec3 } from './protocol'
@@ -67,6 +67,21 @@ export function doorOutside(scene: string, pins: readonly Pin[], apart: Readonly
     const from = sceneOf(x.id)
     return !!x.link && inside.has(x.link) && from !== null && from !== scene && !apart.has(from)
   })
+  return nearestDoor(doors, near, p)
+}
+
+/**
+ * The doors on the land into the floor plan `plan`: pins linking to one on it, lying on no
+ * plan themselves (a cave's other way in, from a mine, isn't on the land).
+ */
+export function doorsInto(plan: MapArea, pins: readonly Pin[], areas: readonly MapArea[] | undefined, p: Axes): Pin[] {
+  const plans = interiors(areas)
+  const inside = new Set(pins.filter((x) => holds(plan, p, x)).map((x) => x.id))
+  return pins.filter((x) => !!x.link && inside.has(x.link) && !plans.some((a) => holds(a, p, x)))
+}
+
+/** Of `doors`, the one nearest `near` (where the player last was on the land), else the first. */
+export function nearestDoor(doors: readonly Pin[], near: Vec3 | null, p: Axes): Pin | undefined {
   if (!near) return doors[0]
   const far = (x: Pin) => Math.hypot(x.position[p.east] - near[p.east], x.position[p.north] - near[p.north])
   return doors.reduce<Pin | undefined>((best, x) => (!best || far(x) < far(best) ? x : best), undefined)
