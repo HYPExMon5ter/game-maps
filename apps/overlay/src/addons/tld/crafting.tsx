@@ -9,8 +9,8 @@ import { useMemo, useState } from 'react'
 import { t } from '../../i18n'
 import type { AddonModule, GuideNav, GuidePageProps } from '../types'
 import { entry, parseEntry, recipeImage, recipeKind, recipeName, searchGuide } from './entries'
-import { formatMinutes, formatNumber, formatWeight } from './format'
-import { readable, stationName, type Guide, type GuideRecipe, type RecipeKind } from './guide'
+import { formatList, formatMinutes, formatNumber, formatWeight } from './format'
+import { itemName, readable, stationName, type Guide, type GuideRecipe, type RecipeKind } from './guide'
 import { Amounts, Book, Empty, EntryId, EntryLink, Fact, Facts, Heading, ItemLink, ItemLinks, OnePageBack, Page, StarButton, Thumb, twoDigits, guideData } from './Journal'
 import { About } from './About'
 import { starredPage } from './Starred'
@@ -46,15 +46,24 @@ function Crafting({ game, data: guide, entry: open, on, nav }: GuidePageProps<Gu
   )
 }
 
+/** Recipes of one kind by what they make. Those that make the same thing (Acorn Grounds from
+ * cooked acorns, or from a large portion of them) say what each is made from. */
+export function listRecipes(guide: Guide, kind: RecipeKind): { recipe: GuideRecipe; name: string; from: string | null }[] {
+  const rows = [...guide.recipes.values()]
+    .filter((r) => r.kind === kind)
+    .map((r) => ({ recipe: r, name: recipeName(guide, r.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const counts = new Map<string, number>()
+  for (const { name } of rows) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return rows.map((row) => {
+    const inputs = (row.recipe.inputs ?? []).map((a) => itemName(guide, a.item))
+    const from = (counts.get(row.name) ?? 0) > 1 && inputs.length > 0 ? t('from {{items}}', { items: formatList(inputs) }) : null
+    return { ...row, from }
+  })
+}
+
 function RecipeList({ guide, kinds, kind, onKind, open, nav }: { guide: Guide; kinds: RecipeKind[]; kind: RecipeKind; onKind: (k: RecipeKind) => void; open: string | null; nav: GuideNav }) {
-  const recipes = useMemo(
-    () =>
-      [...guide.recipes.values()]
-        .filter((r) => r.kind === kind)
-        .map((r) => ({ recipe: r, name: recipeName(guide, r.id) }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [guide, kind],
-  )
+  const recipes = useMemo(() => listRecipes(guide, kind), [guide, kind])
   return (
     <Page title={t('Recipes')}>
       <div className="tld-tabs mb-2" role="tablist" aria-label={t('Recipes')}>
@@ -65,11 +74,14 @@ function RecipeList({ guide, kinds, kind, onKind, open, nav }: { guide: Guide; k
         ))}
       </div>
       {recipes.length === 0 && <Empty>{t('No recipes yet.')}</Empty>}
-      {recipes.map(({ recipe: r, name }, i) => (
+      {recipes.map(({ recipe: r, name, from }, i) => (
         <button key={r.id} type="button" className="tld-row" aria-current={r.id === open} onClick={() => nav.open(entry('recipe', r.id))}>
           <span className="tld-numeral">{twoDigits(i + 1)}</span>
           <Thumb src={recipeImage(guide, r)} />
-          <span className="min-w-0 flex-1 text-[17px] font-semibold">{name}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-semibold">{name}</span>
+            {from && <span className="block text-[15px] text-[var(--j-ink-dim)]">{from}</span>}
+          </span>
           {(r.output.count ?? 1) > 1 && <span className="tabular-nums text-[var(--j-ink-dim)]">×{r.output.count}</span>}
         </button>
       ))}

@@ -4154,6 +4154,7 @@
   "could not sample ground height here": "Не удалось определить высоту поверхности",
   "error": "Ошибка",
   "fast travel destinations are unavailable": "Точки быстрого перемещения недоступны",
+  "from {{items}}": "из: {{items}}",
   "get off the raft or boat first": "Сначала покиньте плот или лодку",
   "get off the ship or seat first": "Сначала сойдите с корабля или встаньте с места",
   "icon is larger than 2 MB": "Размер значка превышает 2 МБ",
