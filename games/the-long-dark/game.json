@@ -1223,5 +1223,78 @@
     "tileY": 3
    }
   }
+ ],
+ "checklistName": "Vistas",
+ "checklist": [
+  {
+   "name": "Mystery Lake",
+   "pins": [
+    "Mystery Lake Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Ash Canyon",
+   "pins": [
+    "Ash Canyon Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Blackrock",
+   "pins": [
+    "Blackrock Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Bleak Inlet",
+   "pins": [
+    "Bleak Inlet Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Coastal Highway",
+   "pins": [
+    "Coastal Highway Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Forlorn Muskeg",
+   "pins": [
+    "Forlorn Muskeg Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Hushed River Valley",
+   "pins": [
+    "Hushed River Valley Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Mountain Town",
+   "pins": [
+    "Mountain Town Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Pleasant Valley",
+   "pins": [
+    "Pleasant Valley Vista"
+   ],
+   "every": true
+  },
+  {
+   "name": "Timberwolf Mountain",
+   "pins": [
+    "Timberwolf Mountain Vista"
+   ],
+   "every": true
+  }
  ]
 }

@@ -87,5 +87,13 @@
     { "id": "dig", "name": "Buried Items", "color": "#795548", "icon": "builtin:shovel", "size": "small", "visible": false },
     { "id": "egg", "name": "Buggy Eggs", "color": "#fff176", "icon": "builtin:egg", "size": "small", "visible": false, "split": true },
     { "id": "boss", "name": "Bosses & Named Creatures", "color": "#c62828", "icon": "builtin:bug", "shape": "shield", "size": "large", "visible": true }
+  ],
+  "checklist": [
+    { "name": "Junk Room Access Pass", "pins": ["Junk Room Access Pass"] },
+    { "name": "Network Center Access Pass", "pins": ["Network Center Access Pass"] },
+    { "name": "ZIP.R", "pins": ["ZIP.R"] },
+    { "name": "Robot Body", "pins": ["Robot Body"] },
+    { "name": "Sizzling Key", "pins": ["Sizzling Key"] },
+    { "name": "Frostbitten Key", "pins": ["Frostbitten Key"] }
   ]
 }

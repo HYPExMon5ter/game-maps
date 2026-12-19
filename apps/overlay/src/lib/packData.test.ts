@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { checklistRows } from './checklist'
 import { filterGroups } from './filters'
 import { loadCreatureIcons, loadGame, withFriendsCategory, withIconAliases, type GameDefinition, type Pin } from './game'
 import { glyphUrl } from './glyphs'
@@ -130,6 +131,14 @@ describe.each(Object.entries(definitions).map(([path, game]) => [game.id, game, 
   const raw = files[path.replace(/game\.json$/, 'pins.json')]
   const shipped: Pin[] = raw ? JSON.parse(raw).pins : []
   const pins = withKindIcons(id, withIconAliases(shipped, game.iconAliases))
+
+  // A world-map game's pins come from the world, so only the shipped maps can be checked.
+  it.runIf(game.checklist && !game.worldMaps)('has pins for every checklist entry, and all the pins an entry names by id', () => {
+    const ids = new Set(pins.map((p) => p.id))
+    const rows = checklistRows(game.checklist ?? [], pins, [])
+    expect(rows.filter((row) => row.pins.length === 0).map((row) => row.name)).toEqual([])
+    expect((game.checklist ?? []).flatMap((entry) => entry.ids ?? []).filter((pinId) => !ids.has(pinId))).toEqual([])
+  })
 
   it('has a translation key for every legend and named location', () => {
     const labels = new Set<string>()

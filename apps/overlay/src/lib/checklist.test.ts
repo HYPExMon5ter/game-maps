@@ -22,6 +22,19 @@ describe('checklistRows', () => {
     expect(checklistRows([{ name: 'Guest keycard', pins: ['Guest Keycard'] }], pins, ['b'])[0].done).toBe(true)
   })
 
+  it('finds pins by id when they share a name', () => {
+    const [row] = checklistRows([{ name: 'Second keycard', ids: ['b', 'd'] }], pins, ['a'])
+    expect(row.pins.map((p) => p.id)).toEqual(['b'])
+    expect(row.done).toBe(false)
+  })
+
+  it('ticks an entry of every pin only when all are found', () => {
+    const entry = { name: 'Guest keycards', pins: ['Guest Keycard'], every: true }
+    expect(checklistRows([entry], pins, ['a'])[0].done).toBe(false)
+    expect(checklistRows([entry], pins, ['a', 'b'])[0].done).toBe(true)
+    expect(checklistRows([{ ...entry, pins: ['Golden Armor'] }], pins, [])[0].done).toBe(false)
+  })
+
   it('keeps entries the map has no pins for', () => {
     expect(checklistRows([{ name: 'Golden armor', pins: ['Golden Armor'] }], pins, [])).toEqual([{ name: 'Golden armor', done: false, pins: [] }])
   })

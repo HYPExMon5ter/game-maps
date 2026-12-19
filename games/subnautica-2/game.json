@@ -107,5 +107,12 @@
     { "id": "node", "name": "Resource Nodes", "color": "#9e9e9e", "icon": "builtin:hammer", "shape": "square", "size": "small", "visible": false, "split": true },
     { "id": "loose", "name": "Loose Resources", "color": "#78909c", "icon": "builtin:gem", "size": "small", "visible": false, "split": true },
     { "id": "regrowing", "name": "Regrowing Resources", "color": "#81c784", "icon": "builtin:leaf", "shape": "shield", "size": "small", "visible": false, "split": true }
+  ],
+  "checklistName": "Story sites",
+  "checklist": [
+    { "name": "Lifepod", "pins": ["Lifepod"] },
+    { "name": "Biolabs", "pins": ["Biolab"], "every": true },
+    { "name": "Colonist Bunkers", "pins": ["Colonist Bunker"], "every": true },
+    { "name": "Tech Sites", "pins": ["Tech Site"], "every": true }
   ]
 }

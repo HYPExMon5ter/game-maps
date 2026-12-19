@@ -24,6 +24,7 @@ marks everyone in the world can see.**
 | **Companions** | Their health and jobs, with orders from the map |
 | **Islands** | Each location's level, how much is scavenged, and what's there |
 | **Pins in the game** | Your pins become map marks everyone in the world can see |
+| **Progress** | What you've found, with a checklist of the three map fragments |
 
 ## The world
 

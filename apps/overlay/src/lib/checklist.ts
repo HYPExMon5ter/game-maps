@@ -7,7 +7,11 @@ import { foundSet } from './lookup'
 export interface ChecklistEntry {
   name: string
   /** Names of the pins that count (any one found ticks the entry). */
-  pins: string[]
+  pins?: string[]
+  /** Ids of the pins that count, for pins the map gives one name. */
+  ids?: string[]
+  /** Ticked only when all of its pins are found, not any one. */
+  every?: boolean
   /** The game's own milestone that ticks it, in place of finding a pin. */
   key?: string
   /** What it's good for. */
@@ -45,8 +49,14 @@ export function checklistRows(entries: ChecklistEntry[], pins: Pin[], found: rea
   const places = placesOf(pins)
   return entries.map((entry) => {
     // In the order the map lists them, whatever the names' order.
-    const matching = [...new Set(entry.pins)].flatMap((name) => places.get(name) ?? []).sort((a, b) => a - b).map((i) => pins[i])
-    const done = entry.key ? progress.includes(entry.key) : matching.some((p) => isFound.has(p.id))
+    const ids = new Set(entry.ids)
+    const byId = ids.size ? pins.flatMap((p, i) => (!p.custom && ids.has(p.id) ? [i] : [])) : []
+    const matching = [...new Set([...new Set(entry.pins)].flatMap((name) => places.get(name) ?? []).concat(byId))].sort((a, b) => a - b).map((i) => pins[i])
+    const done = entry.key
+      ? progress.includes(entry.key)
+      : entry.every
+        ? matching.length > 0 && matching.every((p) => isFound.has(p.id))
+        : matching.some((p) => isFound.has(p.id))
     return { name: entry.name, done, note: entry.note, pins: matching }
   })
 }

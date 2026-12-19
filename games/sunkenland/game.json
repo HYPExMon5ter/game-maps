@@ -187,5 +187,11 @@
       "icon": "builtin:pin",
       "visible": true
     }
+  ],
+  "checklistName": "Map Fragments",
+  "checklist": [
+    { "name": "Zion Atoll", "ids": ["map_fragment:map-fragment@-1088,68,477"] },
+    { "name": "Skeleton Camp", "ids": ["map_fragment:map-fragment@-712,48,-738"] },
+    { "name": "Dreadville", "ids": ["map_fragment:map-fragment@-861,53,-9"] }
   ]
 }

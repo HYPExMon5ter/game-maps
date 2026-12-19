@@ -22,7 +22,7 @@ pinned.**
 | **Pins** | Landmarks, buildings, caves, region exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, ice fishing huts, notes, cairns, gear, containers, bodies, plants, wildlife areas, bear dens and carcasses |
 | **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
 | **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
-| **Progress** | What you've found, as the game's own map counts it |
+| **Progress** | What you've found, as the game's own map counts it, and a checklist of each region's vistas |
 | **Graphics** | Direct3D 11 |
 
 ## One map of the island

@@ -46,7 +46,9 @@ The pins come from the game itself, so they're all there before you've explored 
 - **Resources**: every deposit, node and loose resource, listed by what it gives
   (titanium, quartz, silver, lithium…). Off until you turn them on: there are thousands.
 
-Open **Progress** to see what's left in each category, nearest first.
+Open **Progress** to see what's left in each category, nearest first. Its story sites
+checklist ticks the lifepod, and the biolabs, colonist bunkers and tech sites once you've
+been to all of each.
 
 ## While you play
 
