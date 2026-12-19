@@ -57,7 +57,7 @@ import tld  # noqa: E402
 import tld_game  # noqa: E402
 from models3d import Models  # noqa: E402
 from tld_floorplan import BUILDING, CAVE  # noqa: E402
-from unity_world import Hierarchy, collect_renderers, read_material, read_mesh, read_texture_rgba  # noqa: E402
+from unity_world import SHADOWS_ONLY, Hierarchy, collect_renderers, read_material, read_mesh, read_texture_rgba  # noqa: E402
 
 FOLDER = "interiors"  # in 3d/
 REACH = 6.0  # metres past the places a player stands that are drawn, as on the floor plans
@@ -90,7 +90,6 @@ WATERFALL = re.compile(r"WaterFall", re.I)
 # Terrain, cliffs, snow and trees: in a building, the scenery outside its windows.
 SCENERY = re.compile(r"^TRN_")
 CUTOUT = re.compile(r"Cutout", re.I)
-SHADOWS_ONLY = 3  # MeshRenderer.m_CastShadows
 GEAR = re.compile(r"(^|/)GEAR_")
 # A cave's floor heights for the app's cut (`floors`): every this many metres, from what faces
 # up at least this much, sampled at least this finely (metres).
