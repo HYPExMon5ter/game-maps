@@ -5,7 +5,7 @@ import { glyphUrl } from './glyphs'
 import { KIND_ICONS, withKindIcons, packPicture } from './kindIcons'
 import { toLngLat, toWorld } from './projection'
 import { languageTemplate } from '../i18n'
-import { ITEM_COUNT, ITEM_LIST } from '../i18n/pins'
+import { ITEM_COUNT, ITEM_LIST, WORDED_LINES } from '../i18n/pins'
 import { EMPTY_SESSION, EMPTY_USER_DATA, useStore } from '../state/store'
 import { DEFAULT_WORLD_INFO, EMPTY_INDEX } from '../state/worlds'
 
@@ -150,7 +150,7 @@ describe.each(Object.entries(definitions).map(([path, game]) => [game.id, game, 
     for (const pin of pins) {
       add(pin.name)
       for (const line of pin.description?.split('\n') ?? []) {
-        if (/^(?:Underwater, \d+ m deep|Scan \d+ to unlock|Level \d+)$/.test(line)) continue
+        if (WORDED_LINES.test(line)) continue
         const items = ITEM_LIST.exec(line)
         if (items) items[2].split(', ').forEach((item) => add(item.replace(ITEM_COUNT, '')))
         else add(line)

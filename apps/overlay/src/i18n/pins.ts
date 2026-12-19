@@ -23,6 +23,10 @@ export function pinDescription(pin: Pin): string {
 /** A line that lists items, each with `×2` after it when there's more than one. */
 export const ITEM_LIST = /^(Drops |Contains: |Also there: |Teaches: )(.+)$/
 export const ITEM_COUNT = / ×\d+$/
+/** Where an animal appears, its size and how often it's used: "Spawn area, about 40 m across, 50% chance it's in use". */
+export const SPAWN_AREA = /^Spawn area(?:, about (\d+) m across)?(?:, (\d+)% chance it's in use)?$/
+/** Description lines worded with their numbers (`describe`), not as they are. */
+export const WORDED_LINES = /^(?:Underwater, \d+ m deep|Scan \d+ to unlock|Level \d+|Journal entry \d+)$|^Spawn area, /
 
 function itemCount(item: string): string {
   const count = ITEM_COUNT.exec(item)?.[0] ?? ''
@@ -44,5 +48,14 @@ function describe(line: string): string {
   if (scan) return t('Scan {{count}} to unlock', { count: scan[1] })
   const depth = /^Underwater, (\d+) m deep$/.exec(line)
   if (depth) return t('Underwater, {{depth}} m deep', { depth: depth[1] })
+  const entry = /^Journal entry (\d+)$/.exec(line)
+  if (entry) return t('Journal entry {{number}}', { number: entry[1] })
+  const spawn = SPAWN_AREA.exec(line)
+  if (spawn) {
+    const [, size, chance] = spawn
+    if (size && chance) return t("Spawn area, about {{size}} m across, {{chance}}% chance it's in use", { size, chance })
+    if (size) return t('Spawn area, about {{size}} m across', { size })
+    if (chance) return t("Spawn area, {{chance}}% chance it's in use", { chance })
+  }
   return t(line)
 }

@@ -42,6 +42,13 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
   farmhouse has one left from a prefab, which would pin an exit to Mystery Lake.
 - Creature pictures are drawn from the models (`portraits.py`). Cougar and ptarmigan have
   none yet.
+- A pin a few metres past the edge of its region's map (a cave mouth, firewood beside it)
+  goes on the edge, so that it shows when the app shows only that region.
+- The names and texts are translated with the game's own: `tools/pins/tld_messages.py`
+  finds each in the game's localization and writes them for `bun run messages`. Names the
+  tools put together ("Cave (Ash Canyon – Timberwolf Mountain)", "Trailer B") are put
+  together from translated parts; a few words of the tools' own are in the script. What it
+  can't find (category names, say) it lists, to translate by hand. Run it after the pins.
 
 The regions of Tales from the Far Territory aren't in the pack.
 

@@ -159,10 +159,10 @@ class Loaded(Assets):
         return out
 
 
-def load_strings(root: str) -> dict[str, str]:
-    """English text by localization key."""
+def load_strings(root: str, language: str = "English") -> dict[str, str]:
+    """Text by localization key, in a language as the game names it ("Russian")."""
     env = UnityPy.load(os.path.join(root, DATA, LOCALIZATION))
-    table = env.container["English"].read_typetree()
+    table = env.container[language].read_typetree()
     return {e["m_Key"]: (e["m_Languages"][0] if e["m_Languages"] else "") for e in table["m_Entries"]}
 
 
