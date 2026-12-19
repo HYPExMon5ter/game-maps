@@ -62,22 +62,19 @@ export function beyondFrame({ x, y }: { x: number; y: number }, size: Size, shap
 /** How wide the frame is, and the corners of a square one (CSS pixels). */
 export const FRAME = 10
 export const CORNER = 26
-/** The shortest a piece of the frame may be. */
-const MIN_PIECE = 15
+/** The shortest the scale's bar is drawn. */
+const MIN_BAR = 16
 
 /**
- * The frame is the scale, as on a printed map: how many light and dark pieces it has, and how
- * long each is in the world (meters), a round number of the player's units. The pieces have
- * to come out even, so they're off by a few percent at most.
+ * The scale under the mini-map: a round length in the player's units, and how long a bar of it
+ * is drawn (CSS pixels), from `MIN_BAR` to two and a half times that.
  */
-export function framePieces(size: Size, shape: MinimapShape, zoom: number, unitsPerMeter: number, units: Units): { count: number; meters: number } {
-  const [w, h] = [size.width - FRAME, size.height - FRAME]
-  const around = shape === 'round' ? Math.PI * w : 2 * (w + h) - (8 - 2 * Math.PI) * (CORNER - FRAME / 2)
+export function scaleBar(zoom: number, unitsPerMeter: number, units: Units): { meters: number; pixels: number } {
   const unit = units === 'imperial' ? 1 / FEET_PER_METER : 1
   const pixels = pixelsPerUnit(zoom) * unitsPerMeter * unit
   let steps = 1
-  for (let i = 0; steps * pixels < MIN_PIECE; i++) steps = [1, 2, 5][i % 3] * 10 ** Math.floor(i / 3)
-  return { count: Math.max(4, 2 * Math.round(around / (2 * steps * pixels))), meters: steps * unit }
+  for (let i = 0; steps * pixels < MIN_BAR; i++) steps = [1, 2, 5][i % 3] * 10 ** Math.floor(i / 3)
+  return { meters: steps * unit, pixels: steps * pixels }
 }
 
 /** The shape `size` has, with a width of `share` of the largest there can be. */

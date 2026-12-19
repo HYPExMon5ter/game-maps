@@ -5,7 +5,7 @@ import { formatDistance } from '../lib/compass'
 import { windRotation } from '../lib/environment'
 import { HUD_GAP, HUD_MARGIN, hudRect, hudSize, plateOnTop } from '../lib/hudLayout'
 import { anchoredRect } from '../lib/layout'
-import { framePieces, miniBearing, minimapSize } from '../lib/minimap'
+import { miniBearing, minimapSize, scaleBar } from '../lib/minimap'
 import { useObscured, useOverGame } from '../lib/overGame'
 import { screenSize } from '../lib/screen'
 import { useHudScale, useWindowSize } from '../lib/uiScale'
@@ -84,15 +84,15 @@ function WindArrow({ active }: { active: boolean }) {
   return <ArrowUp role="img" aria-label={t('Wind {{strength}}%', { strength })} className="size-4 shrink-0" style={{ transform: `rotate(${rotation}deg)`, opacity: 0.45 + strength / 180 }} strokeWidth={2.5} />
 }
 
-/** How long a piece of the mini-map's frame is, with such a piece. */
+/** The mini-map's scale: a bar as long on it as the length beside it. */
 function Scale() {
   const hud = useGameHud(useStore((s) => s.game?.id))
   const units = useSettings((s) => s.ui.units)
   const unitsPerMeter = useStore((s) => s.game?.unitsPerMeter ?? 1)
-  const { meters } = framePieces(minimapSize(hud, screenSize()), hud.shape, hud.zoom, unitsPerMeter, units)
+  const { meters, pixels } = scaleBar(hud.zoom, unitsPerMeter, units)
   return (
     <span className="flex shrink-0 items-center gap-1 text-ink-dim">
-      <i className="h-[6px] w-[18px] bg-ink" aria-hidden="true" />
+      <i className="h-[4px] border-x-2 border-ink bg-ink/60" style={{ width: Math.round(pixels) }} aria-hidden="true" />
       {formatDistance(meters, units)}
     </span>
   )

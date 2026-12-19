@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import grounded from '../../../../games/grounded-2/game.json'
 import type { GameMap } from './game'
-import { beyondFrame, framePieces, MIN_MINIMAP_SIZE, miniBearing, minimapSize, miniOffset, onFrame, scaledMinimap } from './minimap'
+import { beyondFrame, MIN_MINIMAP_SIZE, miniBearing, minimapSize, miniOffset, onFrame, scaledMinimap, scaleBar } from './minimap'
 import type { Projection } from './projection'
 
 describe('minimap', () => {
@@ -43,13 +43,13 @@ describe('minimap', () => {
     expect(onFrame({ x: 30, y: 40 }, { width: 110, height: 110 }, 'round')).toEqual({ x: 30, y: 40 })
   })
 
-  it('cuts the frame in pieces of a round length', () => {
-    const size = { width: 300, height: 300 }
-    expect(framePieces(size, 'round', 0, 1, 'metric')).toEqual({ count: 46, meters: 20 })
-    expect(framePieces(size, 'round', 1, 1, 'metric')).toEqual({ count: 46, meters: 10 })
-    const { count, meters } = framePieces(size, 'square', 0, 1, 'imperial')
-    expect(count % 2).toBe(0)
-    expect(Math.round(meters * 3.28084)).toBe(50)
+  it('measures a round length for the scale', () => {
+    expect(scaleBar(0, 1, 'metric')).toEqual({ meters: 20, pixels: 20 })
+    expect(scaleBar(1, 1, 'metric')).toEqual({ meters: 10, pixels: 20 })
+    expect(scaleBar(3, 1, 'metric')).toEqual({ meters: 2, pixels: 16 })
+    const { meters, pixels } = scaleBar(0, 1, 'imperial')
+    expect(Math.round(meters * 3.28084)).toBe(100)
+    expect(pixels).toBeCloseTo(meters)
   })
   it('keeps its shape while it grows and shrinks, as far as it can', () => {
     const screen = { width: 1920, height: 1080 }

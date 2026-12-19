@@ -1,12 +1,11 @@
-// The mini-map in its frame. The frame is the map's scale: each light or dark piece is as
-// long as the plate says, and turns with the map. On it are north, the way to what's tracked
-// and the players further away than the map shows.
+// The mini-map in its frame. On the frame are north, the way to what's tracked and the players
+// further away than the map shows; the scale is on the plate under it (see `Hud`).
 
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { gather, type Crowd } from '../lib/crowd'
 import type { Size } from '../lib/layout'
-import { beyondFrame, CORNER, FRAME, framePieces, miniBearing, miniOffset, onFrame } from '../lib/minimap'
+import { beyondFrame, CORNER, FRAME, miniBearing, miniOffset, onFrame } from '../lib/minimap'
 import { findMover } from '../lib/movers'
 import { usePeople, type Person } from '../lib/party/people'
 import { resolveTracked } from '../lib/tracking'
@@ -86,15 +85,10 @@ export function MiniMap({ size, shape, active }: { size: Size; shape: MinimapSha
 }
 
 function Frame({ ref, size: { width, height }, shape }: { ref: React.Ref<SVGSVGElement>; size: Size; shape: MinimapShape }) {
-  const zoom = useSettings((s) => s.ui.hud.zoom)
-  const units = useSettings((s) => s.ui.units)
-  const unitsPerMeter = useStore((s) => s.game?.unitsPerMeter ?? 1)
-  const { count } = framePieces({ width, height }, shape, zoom, unitsPerMeter, units)
   const line = { x: FRAME / 2, y: FRAME / 2, width: width - FRAME, height: height - FRAME, rx: shape === 'round' ? (width - FRAME) / 2 : CORNER - FRAME / 2 }
   return (
     <svg ref={ref} width={width} height={height} className="absolute inset-0" fill="none" aria-hidden="true">
       <rect {...line} stroke="var(--color-panel)" strokeWidth={FRAME} />
-      <rect {...line} stroke="var(--color-ink)" strokeWidth={FRAME - 4} pathLength={count} strokeDasharray="1" />
       <rect x={FRAME} y={FRAME} width={width - 2 * FRAME} height={height - 2 * FRAME} rx={line.rx - FRAME / 2} stroke="var(--color-edge)" />
     </svg>
   )
