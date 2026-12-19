@@ -38,7 +38,7 @@ import { IS_MAP_WINDOW } from '../lib/view'
 import { pinRanks, shownPins, type PinLook, type ShownPin } from '../lib/filters'
 import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPortrait, selectViewLayer, useStore } from '../state/store'
 import { badgeKey, ensureBadge, withBadges } from './badges'
-import { areaZoomHandle, fitMapHandle, mapHandle, setMapHandle } from './handle'
+import { areaZoomHandle, fitMapHandle, mapHandle, OUTSIDE_STEPS, setMapHandle } from './handle'
 import { chooseAt, featureAt, pointAt, tappedAt } from './hit'
 import { MapPeople } from './MapPeople'
 import { PlayerMarkers, type Portrait } from './players'
@@ -1210,7 +1210,7 @@ function useFollowing(map: MlMap | null, active: boolean, covered: boolean, vari
           } else {
             const ll = toLngLat(p, local.position)
             // Out of a building the map was never outside of with this player: a part of the region.
-            const out = left?.parent ? (outside.current ?? Math.min(map.getZoom(), zoomToArea(map, gameMap, here, fitPadding.current) + 2)) : map.getZoom()
+            const out = left?.parent ? (outside.current ?? Math.min(map.getZoom(), zoomToArea(map, gameMap, here, fitPadding.current) + OUTSIDE_STEPS)) : map.getZoom()
             map.jumpTo({ center: [ll.lng, ll.lat], zoom: out })
           }
         }

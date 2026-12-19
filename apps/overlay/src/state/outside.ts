@@ -3,13 +3,13 @@
 // plan serves several houses. Without that, the land view opened on the empty spot where the
 // floor plan is laid out, off the island.
 
-import { interiors } from '../lib/areas'
+import { areaAt, interiors } from '../lib/areas'
 import type { MapArea } from '../lib/game'
 import { doorOutside } from '../lib/interiors'
 import { undergroundAreas, type AreaInfo, type Map3D } from '../lib/map3d'
 import { toLngLat, type Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
-import { mapHandle } from '../map/handle'
+import { areaZoomHandle, mapHandle, OUTSIDE_STEPS } from '../map/handle'
 import { useStore } from './store'
 
 /** Where the player last was outside every floor plan. */
@@ -36,6 +36,12 @@ export function lookOutside(data: Map3D, place: AreaInfo) {
   if (!map || !door) return
   // Following would take the map straight back inside.
   if (followPlayer) setFollowPlayer(false)
+  const handle = mapHandle.current
+  if (!handle) return
   const at = toLngLat(map.projection, door.position)
-  mapHandle.current?.jumpTo({ center: [at.lng, at.lat] })
+  // The floor plan's zoom is far closer than the land is drawn: as close as walking out goes.
+  const region = areaAt(map.areas, map.projection, door.position)
+  const regionZoom = region && areaZoomHandle.current?.(region)
+  const zoom = regionZoom === undefined ? handle.getZoom() : Math.min(handle.getZoom(), regionZoom + OUTSIDE_STEPS)
+  handle.jumpTo({ center: [at.lng, at.lat], zoom })
 }
