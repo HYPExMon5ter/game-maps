@@ -104,6 +104,10 @@ Track any pin, player, ship or cart and a waypoint shows in the world, with a co
 under the mini-map. Valheim's worlds are too big for walking routes, so tracking gives you
 the straight line.
 
+<img src="../images/valheim/waypoint.webp" alt="A waypoint to Eikthyr over the game, with the mini-map and the distance under it" width="900">
+
+<sub>Heading for Eikthyr's altar.</sub>
+
 <img src="../images/valheim/mini-map.webp" alt="The mini-map with creatures and raspberries nearby, the time and the distance to a tracked bush" width="240" align="right">
 
 The **mini-map** replaces the game's own while Game Maps is connected:
