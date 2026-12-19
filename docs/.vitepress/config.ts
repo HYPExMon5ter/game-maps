@@ -13,6 +13,7 @@ const GAMES = [
   ['Stranded Deep', 'stranded-deep'],
   ['Enshrouded', 'enshrouded'],
   ['Subnautica 2', 'subnautica-2'],
+  ['The Long Dark', 'the-long-dark'],
 ]
 
 export default defineConfig({

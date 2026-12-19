@@ -5,7 +5,7 @@
 **Find a resource, check the picture of a landmark or track a friend across Brookhollow
 Park and the Abyss.**
 
-[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md) · [The Long Dark](the-long-dark.md)
 
 <img src="../images/grounded-2/map.webp" alt="Brookhollow Park in Game Maps, with pins over the game's own map art" width="900">
 

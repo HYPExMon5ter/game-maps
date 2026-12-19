@@ -5,7 +5,7 @@
 **The whole island and everything on it, caves and bunkers included, with walking routes
 and orders for Kelvin.**
 
-[All games](index.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md) · [The Long Dark](the-long-dark.md)
 
 <img src="../images/sons-of-the-forest/map.webp" alt="The Sons of the Forest island with its pins, open over the game" width="900">
 

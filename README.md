@@ -19,7 +19,7 @@ your friends, and teleport. Press a key and it's there.**
 [Download](https://github.com/HYPExMon5ter/game-maps/releases/latest) ·
 [Watch the showcase](https://youtu.be/pidK20TMtgQ)
 
-[Sons of the Forest](https://hypexmon5ter.github.io/game-maps/supported-games/sons-of-the-forest) · [Grounded 2](https://hypexmon5ter.github.io/game-maps/supported-games/grounded-2) · [Sunkenland](https://hypexmon5ter.github.io/game-maps/supported-games/sunkenland) · [Valheim](https://hypexmon5ter.github.io/game-maps/supported-games/valheim) · [Stranded Deep](https://hypexmon5ter.github.io/game-maps/supported-games/stranded-deep) · [Enshrouded](https://hypexmon5ter.github.io/game-maps/supported-games/enshrouded) · [Subnautica 2](https://hypexmon5ter.github.io/game-maps/supported-games/subnautica-2)
+[Sons of the Forest](https://hypexmon5ter.github.io/game-maps/supported-games/sons-of-the-forest) · [Grounded 2](https://hypexmon5ter.github.io/game-maps/supported-games/grounded-2) · [Sunkenland](https://hypexmon5ter.github.io/game-maps/supported-games/sunkenland) · [Valheim](https://hypexmon5ter.github.io/game-maps/supported-games/valheim) · [Stranded Deep](https://hypexmon5ter.github.io/game-maps/supported-games/stranded-deep) · [Enshrouded](https://hypexmon5ter.github.io/game-maps/supported-games/enshrouded) · [Subnautica 2](https://hypexmon5ter.github.io/game-maps/supported-games/subnautica-2) · [The Long Dark](https://hypexmon5ter.github.io/game-maps/supported-games/the-long-dark)
 
 </div>
 

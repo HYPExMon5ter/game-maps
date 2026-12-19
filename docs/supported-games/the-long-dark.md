@@ -1,0 +1,103 @@
+<div align="center">
+
+# Game Maps for The Long Dark
+
+**Every region of Great Bear Island on one map, from the game's own map art, with a floor
+plan of each building, cave and mine. Beds, stoves, workbenches, gear and wildlife are all
+pinned.**
+
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+
+<img src="../images/the-long-dark/map.webp" alt="Pleasant Valley in Game Maps, with its landmarks, buildings, caves and cairns pinned" width="900">
+
+<sub>Pleasant Valley, with its farmsteads, caves, cairns and the bear den.</sub>
+
+</div>
+
+## At a glance
+
+| | |
+|---|---|
+| **Map** | Download: all 17 regions, each with floor plans of its buildings, caves and mines |
+| **Pins** | Landmarks, buildings, caves, region exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, ice fishing huts, notes, cairns, gear, containers, bodies, plants, wildlife areas, bear dens and carcasses |
+| **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
+| **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
+| **Progress** | What you've found, as the game's own map counts it |
+| **Graphics** | Direct3D 11 |
+
+## One map of the island
+
+The map is the game's own: each region is the hand-drawn map you fill in as you explore,
+laid out where it sits on Great Bear Island. Pick a region from the list at the top of the
+map.
+
+The map follows you. Walk into the farmhouse and it shows the farmhouse; go through a region
+exit and it shows the region you've come to.
+
+<img src="../images/the-long-dark/floor-plan.webp" alt="The Pleasant Valley farmhouse as a floor plan, with its doors and a note pinned" width="900">
+
+<sub>Inside the Pleasant Valley farmhouse: its floor plan, the doors out and the way to the
+basement.</sub>
+
+### Floor plans
+
+Every building, cave and mine Survival can reach has a floor plan, drawn from above from
+the game's models, with its doors and what's inside pinned. The list at the top of the map
+goes from the region to the building you're in, and lists the buildings of a region.
+
+Only the ground floor is drawn. Pins upstairs still show, on top of it.
+
+### What's pinned
+
+- **Places**: landmarks, buildings, caves and mines, the ways into other regions, prepper
+  cache hatches, vistas and rope climbs.
+- **Shelter and crafting**: beds, stoves and fire barrels, workbenches and forges, and ice
+  fishing huts.
+- **Collectibles**: notes, journals and cairns.
+- **Loot**: where gear can be found, containers and bodies to search. It's hidden at first:
+  there's a lot of it.
+- **Plants**, also hidden at first.
+- **Wildlife**: where wolves, deer, rabbits and other animals roam, bear dens and carcasses.
+
+Places on the game's own map that you've found are marked found, including ones from before
+you had Game Maps.
+
+## While you play
+
+- **The mini-map** shows the region or building around you, nearby animals with their
+  pictures, the day, the time, the weather and the wind.
+- **Danger alert**: wolves, bears, cougars and moose close by are marked over the game, with arrows
+  at the screen edge for those out of view.
+- **Tracking** a pin in another region or building names where it is on the compass,
+  instead of pointing at it through the hills.
+
+## Your pins on the game's map
+
+Pins you make in Game Maps are added to the game's own map of the region you're in, with
+their names. Pings show over the game for 30 seconds. Both can be turned off in
+**Settings → Playing**.
+
+## Teleport
+
+Teleport to any spot or pin in the region or building you're in, or into a building, cave
+or region next to it: one you could walk into from where you are. The game saves and loads
+as it does when you go through the door yourself. Somewhere further away is a few steps:
+teleport to the place in between first. **Backspace** takes you back.
+
+It's refused while you're climbing a rope, and once you're dead.
+
+## Getting started
+
+1. [Install Game Maps](../install.md) and start the game. Its full screen is already the
+   borderless window Game Maps needs.
+2. Load a game, and press **M**.
+
+**M** opens Game Maps instead of the game's own map. The game's map is still on the
+inventory's **Map** tab, or give one of them a different key.
+
+Game Maps is for Survival. Wintermute and the regions of Tales from the Far Territory
+aren't on the map yet.
+
+---
+
+Technical notes for this game are in [docs/games/the-long-dark.md](../games/the-long-dark.md).

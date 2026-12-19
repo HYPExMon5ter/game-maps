@@ -5,7 +5,7 @@
 **The whole drowned world from above, with what's on each island, your crew's orders, and
 marks everyone in the world can see.**
 
-[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md) · [The Long Dark](the-long-dark.md)
 
 <img src="../images/sunkenland/map.webp" alt="The Sunkenland islands in Game Maps, with their pins" width="900">
 

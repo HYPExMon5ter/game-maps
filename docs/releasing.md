@@ -67,7 +67,7 @@ python -I tools/mappack/outdated.py
 
 ## Updating maps automatically
 
-`tools/mappack/regenerate.py` can rebuild Sunkenland, Enshrouded and Subnautica 2,
+`tools/mappack/regenerate.py` can rebuild Sunkenland, Enshrouded, Subnautica 2 and The Long Dark,
 plus the icon packs for Valheim and Stranded Deep, from the installed games. Run on a
 schedule, it looks for games whose installed Steam build differs from their published
 map's, and for each:

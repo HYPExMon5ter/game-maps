@@ -5,7 +5,7 @@
 **All of Embervale on one map, shaded so every ridge, cliff and valley stands out, with its
 biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.**
 
-[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Subnautica 2](subnautica-2.md) · [The Long Dark](the-long-dark.md)
 
 <img src="../images/enshrouded/map.webp" alt="Embervale in Game Maps, with its biomes and pins" width="900">
 

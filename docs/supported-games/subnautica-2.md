@@ -6,7 +6,7 @@
 blueprint fragment, black box, wreck and resource deposit on it, and you, your signals and
 the creatures around you live.**
 
-[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [The Long Dark](the-long-dark.md)
 
 <img src="../images/subnautica-2/map.webp" alt="The Subnautica 2 seabed in Game Maps, with pins, biome names and the player" width="900">
 

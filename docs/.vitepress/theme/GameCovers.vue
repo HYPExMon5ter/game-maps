@@ -13,6 +13,7 @@ const GAMES = [
   { id: 'stranded-deep', name: 'Stranded Deep', about: 'Every island of your world, bosses and the carrier' },
   { id: 'enshrouded', name: 'Enshrouded', about: 'Embervale shaded by height, spires and vaults' },
   { id: 'subnautica-2', name: 'Subnautica 2', about: 'The seabed by depth, fragments and deposits' },
+  { id: 'the-long-dark', name: 'The Long Dark', about: 'Every region and building, from its own maps' },
 ]
 </script>
 

@@ -83,7 +83,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Map window on a second monitor | Built | Mirrors the overlay's connection: friends' pins, requests, pings and Share all work there. |
 | Connection check | Built | Tests the servers that find friends and your network type, says how each friend is connected, and who isn't and why. Connections stay direct: there's no relay, so two strict networks can't link. |
 | Regroup key | Idea | One press asks everyone to track you. |
-| In-game pins and pings | Built (Valheim, Sunkenland, Grounded 2, Enshrouded, Subnautica 2) | Your pins go on the game's own map, so players without Game Maps see them too (`Capabilities.game_map`). Valheim also uses the game's ping and shows theirs in Game Maps; Sunkenland has marks but no ping. Grounded 2 takes pings as your waypoint, but has one per player, so pins stay in Game Maps. Enshrouded takes pings the game's way and what you track as its waypoint (`Capabilities.game_pings`, `game_waypoint`), and shows everyone's in Game Maps offline and hosting; nothing found there creates lasting map markers. Subnautica 2 takes pings as the ping players make by pointing; pins as beacons were skipped. Sons of the Forest has no player-placed map marks. |
+| In-game pins and pings | Built (Valheim, Sunkenland, Grounded 2, Enshrouded, Subnautica 2, The Long Dark) | Your pins go on the game's own map, so players without Game Maps see them too (`Capabilities.game_map`). Valheim also uses the game's ping and shows theirs in Game Maps; Sunkenland has marks but no ping. Grounded 2 takes pings as your waypoint, but has one per player, so pins stay in Game Maps. Enshrouded takes pings the game's way and what you track as its waypoint (`Capabilities.game_pings`, `game_waypoint`), and shows everyone's in Game Maps offline and hosting; nothing found there creates lasting map markers. Subnautica 2 takes pings as the ping players make by pointing; pins as beacons were skipped. The Long Dark takes your pins with their names on its map of the region you're in; it has no ping. Sons of the Forest has no player-placed map marks. |
 
 ### Safety and upkeep
 
@@ -245,6 +245,22 @@ region and may move to another engine version: the map data is regenerated after
 | Pins as beacons | Skipped | Every pin would be a signal on every player's screen, and saved with the world. |
 | Routes | Skipped | Under water the way is a straight line, which the compass shows; the game has no navigation for players. |
 
+## The Long Dark
+
+| Feature | Status | Notes |
+|---|---|---|
+| Map | Built | All 17 regions from the game's own map art on one plane, and a floor plan of every building, cave and mine Survival reaches, drawn from its meshes. The map follows the player into each. |
+| Pins | Built | About 17,600 from the game's files: landmarks, buildings, caves, exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, fishing huts, notes, cairns, gear spawns, containers, bodies, plants, wildlife areas, dens and carcasses. Found from the game's own map. |
+| Live location, wildlife, time, weather and wind | Built | |
+| Pins on the game's map | Built | Named, in the region you're in; left over ones are taken off by their id. |
+| Teleport | Built | Anywhere in the scene you're in, and through a door or exit of it into the next. Tested between five regions and into three buildings. |
+| Teleport further than the next scene | Skipped | Loading a scene with no door skips where the game puts you and what it saves of the scene you left (`travel::DIRECT_SCENE_LOADS`). Going door by door would chain loading screens and saves without the player seeing why. |
+| Routes through doors | Idea | Routes stop at a scene's edge; a route could lead to the door that goes towards the target. |
+| Upper floors | Idea | Floor plans show the floor the doors are on; pins upstairs show on it. A floor picker would need each floor's height. |
+| Cougar and ptarmigan pictures | Idea | The other animals' pictures are drawn from their models; these two have none yet. |
+| Tales from the Far Territory | Deferred | The expansion's regions weren't in the install the pack was made from. |
+| Wintermute | Idea | Each episode is a separate game in `tld_dlc`, with scenes of its own. |
+
 ## Other games
 
 Ranked by players, how much of Game Maps already applies, and whether the owner has
@@ -264,3 +280,4 @@ anti-cheat stays out: injecting into it and teleporting could get players banned
 | Raft | 7k | Unity | Idea | |
 | Project Zomboid | 46k | Java | Deferred | Needs a third agent type, and its servers may reject teleports. A strong candidate later. |
 | Enshrouded | 41k | Keen (Holistic) | Built | The executable carries the engine's reflection, so a third runtime reads it by name: see above. |
+| The Long Dark | Not checked | Unity IL2CPP | Built | Single player; one map of many scenes: see above. |

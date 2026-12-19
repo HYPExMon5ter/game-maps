@@ -53,7 +53,9 @@ Text stays readable whatever colors a game sends.
   whether it turns with your view, time and weather, and fading when danger is behind it.
 - **Around you**: warn me about enemies, creatures on the map, marking things found when you
   reach them, and a pin where you die.
-- **What you track**: the route on the map, and the marker in the game.
+- **What you track**: the route on the map, and the marker in the game. In a single-player
+  game, also pings over the game and using the game's own map, since there's no **Friends**
+  page.
 
 ## Friends
 

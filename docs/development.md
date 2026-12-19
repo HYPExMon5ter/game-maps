@@ -52,6 +52,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 |---|---|
 | `game`, `people` | Which game, and how many are in it, you included (1 to 40) |
 | `world`, `name` | `hosted`, `joined` or `single_player`; the world's name |
+| `area` | Which of the map's areas you start in, by name: `Barn B` (see `GameMap.areas`) |
 | `id` | The world's id: for Valheim and Stranded Deep, which world's map to show (see below) |
 | `app`, `answers` | Who uses Game Maps (`some`, `all`, `none`), and what they say when asked (`mixed`, `yes`, `no`, `none`) |
 | `requests` | How many of them ask you something |
@@ -203,7 +204,7 @@ directory, copy each game's current `game.json` into its own subdirectory and us
 that subdirectory as the output path for every step. See [publishing from a
 staged folder](releasing.md#map-updates).
 
-For Sunkenland, Enshrouded and Subnautica 2 nobody needs to run these after a game update:
+For Sunkenland, Enshrouded, Subnautica 2 and The Long Dark nobody needs to run these after a game update:
 a scheduled job does it and publishes the map (see
 [Releasing](releasing.md#updating-maps-automatically)). Its steps per game are
 `RECIPES` in `tools/mappack/regenerate.py`: change them there when a game's commands below
@@ -346,6 +347,22 @@ what it wrote is there to look at, but a map built from it would have holes. Add
 as `--engine` (see [Subnautica 2](games/subnautica-2.md#map-data)), and put the projection
 and biomes the map step prints into `game.json` if they changed.
 
+### The Long Dark
+
+Everything comes from the game's files. The world export is what's in each scene; the map
+step draws the regions and floor plans and keeps the layout of `atlas.json` (see
+[One map of many scenes](games/the-long-dark.md#one-map-of-many-scenes)).
+
+```sh
+.venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --export-world <data dir>/world.json
+.venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --out games/the-long-dark
+.venv/Scripts/python -I tools/pins/tld.py --out games/the-long-dark <data dir>/world.json
+```
+
+When a game update adds or moves a scene, the map step stops: `--new-layout` lays the map
+out anew, and the app and agent need a release with the new `atlas.json` and `game.json`
+before the pack is published.
+
 ### Valheim
 
 [Valheim](games/valheim.md#world) supplies the terrain and pins from the running game.
@@ -371,7 +388,8 @@ out of both games' icon packs.
    `process` (the executable name), `steamAppId` (for the Play button),
    `defaultHotkeys`, map projection, categories and `groups`. Every category goes in a
    group; set `split` on one to list it by pin name. Set `liveFeatures` to `false` until the
-   game has a provider (step 4).
+   game has a provider (step 4), and `singlePlayer` for a game nobody plays together (it
+   drops the friends settings).
 2. Generate tiles, icons and `pins.json` into `games/<id>/`. For a game with generated
    worlds, set `worldMaps` in `game.json` and implement `Provider::read_world_map` instead.
 3. Add the `game.json` to `bundle.resources` in `apps/overlay/src-tauri/tauri.conf.json`.

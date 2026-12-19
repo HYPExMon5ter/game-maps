@@ -1,0 +1,107 @@
+# The Long Dark
+
+Unity 6000.0, **IL2CPP** (metadata v31, `GameAssembly.dll`), Steam app 305620. No
+anti-cheat, single player only. The game is `tld.exe`. Tested on Direct3D 11, in Survival.
+
+The provider is `crates/agent/src/provider/the_long_dark.rs`, the map pack comes from
+`tools/mapgen/tld.py` and the pins from `tools/pins/tld.py`.
+
+## One map of many scenes
+
+The game loads one scene at a time: a region, a transition zone between two regions
+(Ravine, Winding River...), or a building, cave or mine. Each has coordinates of its own,
+and an interior's have nothing to do with where its door is.
+
+The map pack puts them all on one plane. `tools/mapgen/tld_atlas.py` lays the 17 regions out
+roughly where the game's world map has them, each with its interiors in a band below it,
+and writes `games/the-long-dark/atlas.json`: where each scene went, turned and moved. The
+agent has that file built in (`provider/the_long_dark/atlas.rs`) and reports every position
+on the plane, through the engine's `MapFrame`; `tools/pins/tld.py` places pins the same way.
+`game.json`'s `maps[].areas` are the rectangles, and an interior names its region as
+`parent`: the app's area list, the region breadcrumb and the map following the player into a
+building all come from that.
+
+A scene and its parts (`_SANDBOX`, `_DLC`, `_WILDLIFE`...) are one scene to the atlas. A new
+or moved scene after a game update stops the generator: `--new-layout` lays the map out
+anew, and the agent and app then need a release with the new `atlas.json` and `game.json`.
+
+## The map pack
+
+Everything comes from the game's own Addressables bundles, read with UnityPy:
+
+- A region is its own hand-drawn map (`map_bg_*` with `map_details_*` on top), placed by the
+  game's transform from world to map.
+- An interior has no map art, so `tools/mapgen/tld_floorplan.py` draws it from above from
+  its meshes, cut at the floor the doors are on. Floors above are left out; their pins still
+  show.
+- `--export-world` writes what's in every scene Survival reaches (doors, map labels, beds,
+  containers, gear spawns, plants, wildlife spawn regions...) in its own coordinates, with
+  the English text that names it, cached in the work folder by the game's catalog version
+  and `WORLD_VERSION`. Raise `WORLD_VERSION` when the export changes.
+- A `LoadScene` whose component is switched off (`m_Enabled` 0) isn't a way anywhere: the
+  farmhouse has one left from a prefab, which would pin an exit to Mystery Lake.
+- Creature pictures are drawn from the models (`portraits.py`). Cougar and ptarmigan have
+  none yet.
+
+The regions of Tales from the Far Territory aren't in the pack.
+
+## Agent
+
+Members are all looked up by name; the list is at the top of the provider. Notes:
+
+- **Camera.** `Camera.main` is none: the game's camera isn't tagged `MainCamera`. The
+  provider reads `GameManager.GetMainCamera()` instead (`Provider::camera`), and reports no
+  camera while `InterfaceManager.s_IsOverlayActive` (the inventory, journal or map covers the
+  world), so nothing is drawn over the game's panels.
+- **Map key.** Input goes through Rewired, not `UnityEngine.Input`, so the usual input guard
+  doesn't hide the map hotkey from the game. `InputManager.GetOpenMapPressed` is hooked
+  instead (`focus::install_map_key_guard`, from `Provider::map_key_check`): it says no while
+  the app's map hotkey is held or the app is in front.
+- **Unity 6 icalls.** Injected icalls take a native pointer and are registered under their
+  bare name; `unity-runtime` falls back to that name.
+- **Saves.** `SaveGameSystem.m_CurrentGameId` is the playthrough (`game-<id>`), the same
+  whatever slot it's saved to; the slot's name the player gave it
+  (`SaveGameSlots.GetUserDefinedSlotName`) is the world's name.
+- **Found.** The game's own map labels (`MapDetailManager.s_MapDetails`) with
+  `m_IsDiscovered` mark pins found.
+- **Wildlife.** `BaseAiManager.m_BaseAis`: the class names the animal (`AiTimberwolf`,
+  `AiStagWhite`...), else `m_AiSubType`. Dead and disabled ones are left out.
+- **Time and weather.** `TimeOfDay.GetDayNumber()` counts from 1; the app's day from 0.
+  `Weather.GetWeatherStage()`, and `Wind.m_CurrentDirection` and `m_CurrentMPH`.
+
+## Teleport
+
+Within the scene the player is in, `PlayerManager.TeleportPlayer(position, rotation)`.
+
+Into another scene, through a door or region exit of the scene the player is in
+(`LoadScene`: `m_SceneToLoad`, `Activate()`), as the player would go through it: the game
+saves the scene left and loads the next with its loading screen, and the player is moved to
+the target once it's loaded. A door switched off (`Behaviour.enabled` false) doesn't count.
+A scene no door here leads to is refused with a message: one hop at a time.
+
+`GameManager.LoadSceneWithLoadingScreen(scene)` loads any scene, but skips what a door sets
+up: where the player comes out and what's saved of the scene left. It's behind
+`travel::DIRECT_SCENE_LOADS`, off.
+
+Refused while dead, while climbing a rope and while the game is already moving the player.
+Tested between Mystery Lake, the Ravine, Coastal Highway, the Abandoned Mine and Pleasant
+Valley, and into and out of the Camp Office, the Pleasant Valley farmhouse and Barn B.
+
+## The game's own map
+
+`Panel_Map.AddMapElement` puts the player's pins on the game's map of the region they're
+in, with their names. The game saves its map's elements with the game, so ours are known by
+their location id (`m_LocationNameLocID`), which also says where the pin is: ones left from
+another session are taken off again, and nothing else on the map is touched.
+
+## Testing
+
+- Saves are in `%LOCALAPPDATA%\Hinterland\TheLongDark` (and `TheLongDarkNoSync`). Back the
+  folder up first; a Survival game rewrites the Survival profile (`profile_survival.*`).
+- Make a throwaway Pilgrim game and delete it after: Survival is permadeath, and loading
+  someone's save moves it on.
+- The game takes synthetic clicks and keys on the main monitor. On 3440×1440: Survival
+  (368, 788), Load (278, 893), Load Game (3050, 1352); in game, Quit (273, 995) and Confirm
+  (1587, 853). **I** opens the inventory, whose **Map** tab is at (1940, 86).
+- The game minimizes when the dev app starts: bring it back before reading anything.
+- `tools/mapgen/test_tld.py` and `tools/pins/test_tld.py` cover the generators.

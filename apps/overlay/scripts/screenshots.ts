@@ -372,6 +372,9 @@ const SHOTS: Shot[] = [
       await zoom(page, 9)
     },
   },
+  // Single player: a region, and a building's floor plan.
+  { name: 'the-long-dark/map', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley'), size: FULL },
+  { name: 'the-long-dark/floor-plan', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Farmhouse&theme=dark&clock=22:30'), size: FULL, dark: true },
   { name: 'valheim/map', url: map('valheim'), size: FULL, world: 'valheim' },
   {
     name: 'valheim/pins',

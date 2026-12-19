@@ -8,7 +8,8 @@ The game's own map works as usual when Game Maps isn't running.
 
 - **On the left**, the list: search, the categories and what you've found.
 - **At the top**, your world (click it for your other worlds), the parts of the map such as
-  Brookhollow Park and the Abyss, and the time in the game. On the right, the mini-map,
+  Brookhollow Park and the Abyss, or The Long Dark's regions and the building you're in, and
+  the time in the game. On the right, the mini-map,
   the settings and closing the map.
 - **At the bottom**, in the middle, you and the people in your world. See [Playing together](playing-together.md).
   In 3D its controls sit on a tab above them.

@@ -5,7 +5,7 @@
 **A map of your own world, drawn from the running game, with every boss, trader and
 dungeon on it. No download needed.**
 
-[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
+[All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Stranded Deep](stranded-deep.md) · [Grounded 2](grounded-2.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md) · [The Long Dark](the-long-dark.md)
 
 <img src="../images/valheim/map.webp" alt="A whole Valheim world in Game Maps, with biomes and pins" width="900">
 
