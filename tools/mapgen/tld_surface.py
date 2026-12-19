@@ -178,7 +178,10 @@ class Material:
             layer = self._layer(key, rgba)
         look = (layer, m.color, clip, m.tiling, not m.two_sided)
         if any(s in m.shader for s in WATER):
-            self.water[look] = ("sea" if "WaterOcean" in m.shader else "river", water_colour(rgba if m.texture else None, m.color))
+            # The ocean shader colours its water with `_Waterlowercolour`; its `_Color` is white.
+            lower = colors.get("_Waterlowercolour")
+            tint = (*_rgb(lower), 1.0) if "WaterOcean" in m.shader and lower else m.color
+            self.water[look] = ("sea" if "WaterOcean" in m.shader else "river", water_colour(rgba if m.texture else None, tint))
         if "SnowShader" in m.shader and "_SnowTex" in textures:
             snow = self._texture(ref[0], textures["_SnowTex"])
             tint = colors.get("_SnowColor")
@@ -392,7 +395,7 @@ def add_trees(assets: Assets, owner: str, td: dict, origin, collector: Collector
         if ref[0] not in hierarchies:
             hierarchies[ref[0]] = Hierarchy(assets, ref[0])
         h = hierarchies[ref[0]]
-        prototypes.append(collect_renderers(h, h.by_go[ref[1]], root=np.eye(4)))
+        prototypes.append(collect_renderers(h, h.by_go[ref[1]], root=np.eye(4), shadow_casters=False))
     for t in dd["m_TreeInstances"]:
         proto = prototypes[t["index"]] if t["index"] < len(prototypes) else None
         if not proto:
@@ -445,9 +448,11 @@ def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 
         weights, textures, tones, repeat = ground_textures(assets, td)
         renderer.add_ground(g.heights, g.origin, g.cell, weights, textures, tones, repeat)
         add_trees(assets, td["_ref"][0], td, h.world(tid)[:3, 3], collector)
+    # Not what only casts a shadow: copies inside what's seen, and black proxies of whole
+    # mountainsides (`TRN_CrashMountain_ShadowProxy`) that stand out of the ground in 3D.
     for h in scenes:
         for root in h.roots():
-            collector.add(collect_renderers(h, root))
+            collector.add(collect_renderers(h, root, shadow_casters=False))
     log(f"    {len(grounds)} terrains, {collector.triangles:,} triangles, {len(renderer.layers)} textures")
     renderer.build()
     return Drawn(renderer, grounds, rect, collector.triangles, collector.water)
@@ -486,12 +491,19 @@ def render(drawn: Drawn, mpp: float, rect=None, bare: bool = False) -> tuple[np.
 GAMMA = 0.85
 SUN_SHARE, SKY_SHARE = 0.3, 0.4
 _LIFT = ((np.arange(256, dtype=np.float32) / 255.0) ** GAMMA * 255.0).astype(np.float32)
+# Outdoors, what the sun doesn't reach the blue sky still lights: how much of the shade its
+# red, green and blue take, measured on the game's snow in and out of shade by the dam.
+OUTDOOR_SHADE = (1.0, 0.92, 0.82)
 
 
-def lit(rgb: np.ndarray, shade: np.ndarray) -> np.ndarray:
-    """A render (uint8 [h, w, 3]) lit by its `shade`, as float32 0..255."""
+def lit(rgb: np.ndarray, shade: np.ndarray, tint: tuple[float, float, float] | None = None) -> np.ndarray:
+    """A render (uint8 [h, w, 3]) lit by its `shade`, as float32 0..255; with a `tint`, its
+    colours take that much of the shade each (`OUTDOOR_SHADE`)."""
     sun, sky = shade[..., 0:1] / np.float32(255), shade[..., 1:2] / np.float32(255)
-    return np.minimum(_LIFT[rgb] * ((1 - SUN_SHARE) + SUN_SHARE * sun) * ((1 - SKY_SHARE) + SKY_SHARE * sky), 255)
+    sun, sky = (1 - SUN_SHARE) + SUN_SHARE * sun, (1 - SKY_SHARE) + SKY_SHARE * sky
+    if tint is None:
+        return np.minimum(_LIFT[rgb] * sun * sky, 255)
+    return np.minimum(_LIFT[rgb] * (1 - (1 - sun * sky) * np.asarray(tint, np.float32)), 255)
 
 
 def look() -> dict:

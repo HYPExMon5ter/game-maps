@@ -81,15 +81,21 @@ DEM_SIZE = 4096  # samples a side of the 3D view's heights
 # scene has its own copies of what's by its edges, and that keeps one of them.
 STANDS_SHARE, LANDMARK, LANDMARK_SHARE = 0.5, 40.0, 0.25
 # The 3D view's ground picture is stretched down steep slopes: from the first slope (metres
-# down a metre) to the second, its colours run together over so many metres.
-STEEP, STEEP_BLUR = (1.0, 2.5), 8.0
+# down a metre) to the second, its colours run together over so many metres: as far as the
+# streaks are apart on the walls where two regions' grounds meet at different heights. Those
+# walls run straight while the regions' colours meet in the territory's steps, up to one of
+# its cells off the wall: the ground that far beside a slope runs together with it.
+STEEP, STEEP_BLUR, STEEP_SPREAD = (1.0, 2.5), 32.0, island.TERRITORY_CELL
+# What's left of a tree's cut-out leaves at each level of detail (`Models`): the game's pines
+# are a trunk and about fifty cards, 600 to 800 triangles, that the packer would thin to poles.
+LEAVES = (900, 480, 240, 120)
 STEEP_ROWS = 1024  # rows of the picture made even at once
-WATER_CELL = 4.0  # metres a side of the squares the 3D view's water is made of
+WATER_CELL = 4.0  # metres a side of the squares the 3D view's rivers are made of
+SEA_CELL = 64.0  # and of its sea's
+SEA_EVENING = 2000  # rounds of evening out the sea's height between the regions'
 # How much of what's under it the water hides, seen from straight above. The game's sea is
 # dark and deep; its rivers are shallow and clear.
 WATER_COVER = {"sea": 0.85, "river": 0.6}
-# Past the coast the sea goes on as far as each region's own does, or this far (metres).
-SEA_REACH = 1500.0
 FIRST_REGION = "LakeRegion"
 
 # Scenes whose plan follows the floor where a player stands (`tld_floorplan.CAVE`): caves,
@@ -637,13 +643,13 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
         mpp = canvas.side / canvas.image.shape[0]
         rgb, heights, light = surface.render(drawn, mpp / RENDER_SCALE, rect)
         north = rect[1] + rgb.shape[0] * mpp / RENDER_SCALE
-        colour = Local(_drawn(surface.lit(rgb, light), heights), rect[0], north, mpp / RENDER_SCALE)
+        colour = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, mpp / RENDER_SCALE)
         tops = Local(heights, rect[0], north, mpp / RENDER_SCALE)
         del rgb, light
         bare_mpp = 2 * mpp
         rgb, heights, light = surface.render(drawn, bare_mpp / RENDER_SCALE, rect, bare=True)
         north = rect[1] + rgb.shape[0] * bare_mpp / RENDER_SCALE
-        bare = Local(_drawn(surface.lit(rgb, light), heights), rect[0], north, bare_mpp / RENDER_SCALE)
+        bare = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, bare_mpp / RENDER_SCALE)
         floor = Local(heights, rect[0], north, bare_mpp / RENDER_SCALE)
         del rgb, light
     finally:
@@ -774,27 +780,36 @@ def update_game_json(out: str, scenes: dict, plans: dict[str, dict], origin: tup
 
 
 class Water:
-    """The 3D view's water: the sea and rivers of each region where the island is that
-    region's, and past the coast where that region is the nearest, each at its own height
-    (the regions' seas aren't at one height). Made of `WATER_CELL` squares, a row of them
-    one rectangle: their edges are under the ground around them."""
+    """The 3D view's water.
+
+    Rivers are each region's own where the island is that region's, at their own height,
+    made of `WATER_CELL` squares, a row of them one rectangle: their edges are under the
+    ground around them.
+
+    The sea is one surface all over the map, of `SEA_CELL` squares: at each region's own
+    sea's height where the island is that region's (the regions' seas aren't at one height),
+    and evened out between them past the coast. Wherever the ground is higher it hides the
+    sea, which is how the sea gets its shore. There's none where a region without a sea is,
+    nor in the gaps between regions inside the island."""
 
     def __init__(self, land: Territory):
-        from scipy import ndimage
-
         self.land = land
         self.split = max(1, round(land.grid.cell / WATER_CELL))
         self.cell = land.grid.cell / self.split
         self.size = land.grid.size * self.split
-        # The nearest region of every cell past the coast, as far as the sea goes on.
-        away, (rows, cols) = ndimage.distance_transform_edt(land.owner < 0, return_indices=True)
-        self.owner = np.where((land.owner >= 0) | (away * land.grid.cell <= SEA_REACH), land.owner[rows, cols], -1).astype(np.int16)
         self.found: dict[tuple, list[tuple[np.ndarray, np.ndarray]]] = {}
+        self.seas: dict[int, list[np.ndarray]] = {}  # the heights of each region's sea's triangles
+        self.sea_colours: list[tuple[int, ...]] = []
 
     def add(self, region: int, triangles: np.ndarray, kind: str, colour: tuple[float, float, float]) -> None:
         """A region's water surfaces ([n, 3, 3] east, up, north), "sea" or "river"."""
         from PIL import ImageDraw
 
+        key = (kind, *(int(round(c * 255)) for c in colour))
+        if kind == "sea":
+            self.seas.setdefault(region, []).append(triangles[..., 1].mean(axis=1))
+            self.sea_colours.append(key[1:])
+            return
         g = self.land.grid
         top = g.min_north + g.size * g.cell
         cols = (triangles[..., 0] - g.min_east) / self.cell
@@ -808,10 +823,9 @@ class Water:
         for tri, y in zip(np.stack([cols - c0, rows - r0], axis=-1), triangles[..., 1].mean(axis=1)):
             draw.polygon([tuple(p) for p in tri.tolist()], fill=float(y))
         heights = np.asarray(height)
-        owner = self.owner[np.arange(r0, r1)[:, None] // self.split, np.arange(c0, c1)[None] // self.split]
+        owner = self.land.owner[np.arange(r0, r1)[:, None] // self.split, np.arange(c0, c1)[None] // self.split]
         wet = np.isfinite(heights) & (owner == region)
         heights = np.where(wet, np.round(heights, 1), np.nan)
-        key = (kind, *(int(round(c * 255)) for c in colour))
         self.found.setdefault(key, []).append(self._rectangles(heights, c0, r0))
 
     def _rectangles(self, heights: np.ndarray, c0: int, r0: int) -> tuple[np.ndarray, np.ndarray]:
@@ -833,11 +847,65 @@ class Water:
         faces = (base + np.array([[0, 1, 2, 0, 2, 3]], np.uint32)).reshape(-1, 3)
         return positions.astype(np.float32), faces
 
-    def write(self, out: str) -> list[dict]:
-        """Writes the surfaces into `out`'s `3d` folder, one file a kind and colour, and says
-        how the app has to show them."""
+    def sea(self, west: float, south: float, side: float) -> tuple[np.ndarray, np.ndarray] | None:
+        """The sea over the map's square (`west`, `south`, `side` metres): positions and faces,
+        or None if no region has one."""
+        from scipy import ndimage
+
+        if not self.seas:
+            return None
+        g, owner = self.land.grid, self.land.owner
+        n = math.ceil(side / SEA_CELL)
+        north = south + n * SEA_CELL
+
+        def owners(east: np.ndarray, north_: np.ndarray, outside: np.ndarray) -> np.ndarray:
+            """Each point's region; -1 in a gap inside the island, -2 out at sea."""
+            row, col = g.cell_of(east, north_)
+            on = (row >= 0) & (row < g.size) & (col >= 0) & (col < g.size)
+            r, c = np.clip(row, 0, g.size - 1), np.clip(col, 0, g.size - 1)
+            return np.where(on, np.where(outside[r, c], -2, owner[r, c]), -2)
+
+        # Past the coast: what's no region's and joined to the edge of the territory's grid.
+        parts, _ = ndimage.label(owner < 0)
+        edge = np.unique(np.concatenate([parts[0], parts[-1], parts[:, 0], parts[:, -1]]))
+        outside = np.isin(parts, edge[edge > 0])
+        level = {r: float(np.median(np.concatenate(h))) for r, h in self.seas.items()}
+        sea_of = np.full(len(self.land.names) + 2, np.nan)  # by owner + 2
+        for r, h in level.items():
+            sea_of[r + 2] = h
+
+        steps = np.arange(n + 1) * SEA_CELL
+        east, north_ = np.meshgrid(west + steps, north - steps)
+        at = owners(east, north_, outside)
+        heights = sea_of[at + 2]
+        known = np.isfinite(heights)
+        # The rest from the nearest known, then evened out: the sea slopes too gently to see.
+        _, (rows, cols) = ndimage.distance_transform_edt(~known, return_indices=True)
+        heights = heights[rows, cols]
+        for _ in range(SEA_EVENING):
+            padded = np.pad(heights, 1, mode="edge")
+            even = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
+            heights = np.where(known, heights, even)
+
+        middle = (steps[:-1] + steps[1:]) / 2
+        cell_owner = owners(*np.meshgrid(west + middle, north - middle), outside)
+        wet = (cell_owner == -2) | np.isfinite(sea_of[cell_owner + 2])
+        positions = np.stack([east, heights, north_], axis=-1).reshape(-1, 3).astype(np.float32)
+        row, col = np.nonzero(wet)
+        sw, se = (row + 1) * (n + 1) + col, (row + 1) * (n + 1) + col + 1
+        ne, nw = row * (n + 1) + col + 1, row * (n + 1) + col
+        faces = np.concatenate([np.stack([sw, se, ne], 1), np.stack([sw, ne, nw], 1)]).astype(np.uint32)
+        return positions, faces
+
+    def write(self, out: str, west: float, south: float, side: float) -> list[dict]:
+        """Writes the rivers and the sea over the map's square into `out`'s `3d` folder, one
+        file a kind and colour, and says how the app has to show them."""
+        found = dict(self.found)
+        if (sea := self.sea(west, south, side)) is not None:
+            colour = max(set(self.sea_colours), key=self.sea_colours.count)
+            found[("sea", *colour)] = found.get(("sea", *colour), []) + [sea]
         listed = []
-        for i, ((kind, *colour), pieces) in enumerate(sorted(self.found.items())):
+        for i, ((kind, *colour), pieces) in enumerate(sorted(found.items())):
             file = f"3d/water-{i}.bin"
             mesh3d.write_mesh(os.path.join(out, file), *mesh3d.merge(pieces))
             listed.append({"file": file, "color": colour, "cover": WATER_COVER[kind]})
@@ -849,10 +917,10 @@ def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float) -> None:
     its steep slopes in even colours (`mesh3d.without_streaks`), a band of rows at a time.
     `heights` are the ground's over the same square, at any size."""
     fine = np.asarray(Image.fromarray(heights.astype(np.float32)).resize(picture.shape[1::-1], Image.BILINEAR))
-    margin = math.ceil(STEEP_BLUR / mpp) + 4
+    margin = math.ceil((STEEP_BLUR + STEEP_SPREAD) / mpp) + 4
     for top in range(0, picture.shape[0], STEEP_ROWS):
         a, b = max(0, top - margin), min(picture.shape[0], top + STEEP_ROWS + margin)
-        part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine[a:b], mpp, STEEP, STEEP_BLUR)
+        part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine[a:b], mpp, STEEP, STEEP_BLUR, STEEP_SPREAD)
         picture[top:top + STEEP_ROWS] = np.clip(part[top - a:top - a + STEEP_ROWS] + 0.5, 0, 255).astype(np.uint8)
 
 
@@ -868,7 +936,7 @@ def write_3d(canvas: Canvas, out: str, levels: int, models: Models, textures: su
                  TILE_Y, max_zoom)
     mesh3d.fill_margins(canvas.terrain, canvas.side / DEM_SIZE, level)
     terrain = mesh3d.write_terrain(canvas.terrain, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
-    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out))
+    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side))
     models.write(textures.layers, out, MAP_ID, surface.look())
 
 
@@ -1028,7 +1096,7 @@ def main() -> None:
     update_game_json(args.out, layout["scenes"], plans, (min_east, min_north), side, levels)
 
     canvas = Canvas.blank(min_east, min_north, side, tiles.TILE * 2**levels)
-    models, textures, water = Models(surface.SMALLEST_MODEL), surface.Textures(), Water(land)
+    models, textures, water = Models(surface.SMALLEST_MODEL, leaves=LEAVES), surface.Textures(), Water(land)
     for region in region_order(world):
         log(f"  {region}")
         # Each region loads its own bundles, so they are let go before the next one: kept for

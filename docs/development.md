@@ -238,6 +238,15 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
   writes `3d/objects.bin` and their textures, `3d/objects.webp`. That needs Bun and the app's
   packages: run `bun install` in `apps/overlay` once before a map with models. It also reads
   how close the map zooms from `game.json` in the output folder.
+- Leaves cut out of a picture are thinned to a few hundred triangles a tree, the rest grown
+  to cover for what's dropped. A game whose trees are only a few dozen cards gives its own
+  counts (`Models(leaves=...)`), or its trees turn to poles: The Long Dark does.
+- `mesh3d.without_streaks` evens the ground picture's colours down steep slopes, where the
+  3D view stretches it (Subnautica 2, The Long Dark). Its `spread` evens the ground just
+  beside a slope too, where the picture's colours change a little off the slope itself.
+- In a Unity game, `collect_renderers(..., shadow_casters=False)` leaves out what only casts
+  a shadow (The Long Dark does): copies inside what's seen, and black proxies that can stand
+  out of the ground.
 - Two more files are for close up, and app versions before 0.12 don't know them: `3d/near.bin`
   has the models too small to see from further away, and `3d/sharp.webp` larger pictures of
   the textures that close views stretch the most.
