@@ -64,19 +64,52 @@ generator can run before or after it.
   player and pins land inside it. After `--new-layout`, run it again.
 - Every floor is in it. The view cuts away what's more than 2.4 m above the player's feet
   (`headroom`): the farmhouse's downstairs ceiling is at 3.2 m, its upstairs floor at 3.5 m.
+- A cave's floors are in `floors.bin` (the area's `floors`): the lowest floor every metre,
+  from what faces up. Over a passage the view cuts away what's more than the headroom above
+  that floor rather than above the player, so the rock over every passage goes, whichever
+  way the cave climbs or drops, and the rock beside it stays. Standing on a passage over
+  another, the cut is level again, over the player.
 - Left out: what's more than 6 m past anywhere a player stands (the scenery outside the
   windows, the outside of a cave's hill), the `_Shadow` copies of furniture that only cast
   shadows, glass, decals, light shafts, and loose gear (`GEAR_...`), which the game places
-  at random and the pins show.
+  at random and the pins show. Also the `GLB_Glow...` cards that fake the light coming in at
+  windows and cave mouths (they were the dome over The Riken), and in a building the
+  terrain, cliffs and trees outside (`TRN_...`).
 - `underground.apart` tells the app these are places beside the land, not under it: no
   ground around them, one at a time, and **Interiors** and **Outside** instead of
   **Underground** and **Surface**.
 
-102 interiors, 41 MB, in about 4 minutes with 4 workers. Most houses are 0.1–0.5 MB and caves
-0.3–0.7 MB; the largest are the prison yard (Blackrock Prison Buildings, 5.2 MB, 1.5 million
-triangles before simplifying), the Blackrock mine (2.1 MB) and the dam (1.8 MB). A frame
-of one takes 0.1–0.3 ms of the processor and at most 0.7 ms of the graphics card at
-1600×1000.
+### Colours
+
+What the game's shaders read, checked material by material in the farmhouse, the dam, the
+mines and the ice caves:
+
+- Most things use `TLD_StandardDiffuse` or `TLD_StandardComplexProp`: the colour is
+  `_MainTex` times `_Color`, which is what's drawn. Their `_DetailOverlay` is the same
+  screen-noise texture everywhere (`FX_ScreenNoiseForMaterial`), grain rather than detail,
+  and `_UseVertexColour` is 0 in every interior looked at, so neither is used.
+- Every texture that shows has its larger, 256-pixel picture (`CLOSEST`): the view gets
+  close to the walls, and the 128-pixel ones were blurred there.
+- The ice caves' fungus (`IceCaveFungus...`, see-through in the game) is drawn where it's
+  at least 30% solid, and glows: its turquoise shows whatever the light (`glow` of the
+  material). The ice rock (`TLD_IceGlow`) is dark navy in its texture and in the game; its
+  shine is specular, which isn't drawn.
+- Falling water is cut out where the game's `_AlphaCut` says.
+- The dam's teal walls are right: its walls are painted that colour in the game.
+- Mines and caves are dark grey rock with red-brown timber, as in the game. The game lights
+  interiors with a strong colour grade (orange by day, blue at night), which the view
+  leaves out: it shows the textures' own colours, lit evenly. Lightmaps aren't used: most
+  of an interior's models have none.
+
+To compare with the game: the farmhouse's kitchen and stairs, the dam's turbine hall, the
+Blackrock mine's timbered tunnels, Ice Cave A's fungus walls, and The Riken's deck.
+
+102 interiors, 56 MB, in about 6 minutes with 4 workers: 21 MB of it the larger textures and
+1.4 MB the caves' floors. Most houses are 0.2–0.8 MB and caves 0.4–0.9 MB; the largest are
+the prison yard (Blackrock Prison Buildings, 5.3 MB, 1.5 million triangles before
+simplifying), the Blackrock mine (2.5 MB) and the dam (2.1 MB). One loads in 0.25–0.75 s
+and a frame of one takes 0.1–0.2 ms of the processor and 0.03–0.25 ms of the graphics card,
+at 1920×1080 and 3440×1440 alike.
 
 ## Agent
 

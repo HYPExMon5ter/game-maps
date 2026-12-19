@@ -357,7 +357,7 @@ step draws the regions and floor plans and keeps the layout of `atlas.json` (see
 .venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --export-world <data dir>/world.json
 .venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --out games/the-long-dark
 .venv/Scripts/python -I tools/pins/tld.py --out games/the-long-dark <data dir>/world.json
-# The insides of buildings, caves and mines in 3D (about 4 minutes; Bun, like models3d.py)
+# The insides of buildings, caves and mines in 3D (about 6 minutes; Bun, like models3d.py)
 .venv/Scripts/python -I tools/mapgen/tld_interiors.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --out games/the-long-dark
 ```
 
