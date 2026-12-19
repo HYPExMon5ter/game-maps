@@ -11,8 +11,8 @@
 //!
 //! A game can also publish optional parts ([`EXTRAS`]) as packs of their own, listed under
 //! its pack's `extras`. They're downloaded only when the player asks (the 3D view's models
-//! are bigger than the rest of the map), into `<app data>/maps/extras/<part>/<id>/`, and
-//! kept up to date from then on.
+//! are bigger than the rest of the map; a guide add-on's data is only for players who turn
+//! it on), into `<app data>/maps/extras/<part>/<id>/`, and kept up to date from then on.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -60,8 +60,9 @@ const MAX_UNPACK_THREADS: usize = 8;
 /// A game start re-checks unless the last check is more recent than this.
 const GAME_START_MAX_AGE: Duration = Duration::from_secs(2 * 60);
 
-/// Optional parts of a map, each the name of the folder it fills in the game's folder.
-pub const EXTRAS: &[&str] = &["3d"];
+/// Optional parts of a map, each the name of the folder it fills in the game's folder: the
+/// 3D view's data, and the data of a game's guide add-ons (`apps/overlay/src/addons`).
+pub const EXTRAS: &[&str] = &["3d", "guide"];
 
 #[derive(Debug, Clone, Deserialize)]
 struct Manifest {
@@ -643,6 +644,8 @@ mod tests {
         assert_eq!(Part::Extra("3d").dir(Path::new("m")), Path::new("m").join("extras").join("3d"));
         assert_eq!(Part::Map.dir(Path::new("m")), Path::new("m"));
         assert_eq!(Part::extra("3d"), Some(Part::Extra("3d")));
+        assert_eq!(Part::extra("guide"), Some(Part::Extra("guide")));
+        assert_eq!(Part::Extra("guide").dir(Path::new("m")), Path::new("m").join("extras").join("guide"));
         assert_eq!(Part::extra("nope"), None);
     }
 

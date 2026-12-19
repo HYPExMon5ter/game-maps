@@ -25,10 +25,10 @@ against what's published and what the released app knows, and any of these stops
 - its pins use a category, or its biomes an id or name, that the latest app release's
   game.json doesn't have: players would get pins they can't hide. Release the app first.
 
-A map's optional parts (EXTRAS: `3d/`, the 3D view's data) are left out of its pack and
-published as packs of their own (`<game>-<part>-<version>.zip`, listed under the game's
-`extras` in maps.json). The app downloads one only when the player asks for it, so the
-map stays small for everyone else.
+A map's optional parts (EXTRAS: `3d/`, the 3D view's data, and `guide/`, the data of a
+game's guide add-ons) are left out of its pack and published as packs of their own
+(`<game>-<part>-<version>.zip`, listed under the game's `extras` in maps.json). The app
+downloads one only when the player asks for it, so the map stays small for everyone else.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ EXCLUDE = {"game.json", "preview.png", "preview-caves.png"}
 # Generator inputs that one tools/mapgen step leaves for another.
 EXCLUDE_DIRS = ("build/",)
 # Optional parts of a map: folders published as packs of their own (see the docstring).
-EXTRAS = ("3d",)
+EXTRAS = ("3d", "guide")
 # Already compressed; storing them avoids wasted CPU for no gain.
 STORED_EXTENSIONS = {".webp", ".png", ".jpg", ".jpeg"}
 # Fixed entry timestamp, so identical files always produce an identical zip.

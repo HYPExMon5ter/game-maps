@@ -105,7 +105,7 @@ class BuildPackTest(unittest.TestCase):
     def test_optional_parts_get_packs_of_their_own(self):
         with tempfile.TemporaryDirectory() as tmp:
             game = os.path.join(tmp, "game")
-            for rel in ["pins.json", "tiles/a.webp", "3d/index.json", "3d/cave-a.bin", "nav/caves.json"]:
+            for rel in ["pins.json", "tiles/a.webp", "3d/index.json", "3d/cave-a.bin", "nav/caves.json", "guide/guide.json", "guide/text/en.json"]:
                 os.makedirs(os.path.dirname(os.path.join(game, rel)), exist_ok=True)
                 with open(os.path.join(game, rel), "wb") as f:
                     f.write(b"x")
@@ -116,6 +116,10 @@ class BuildPackTest(unittest.TestCase):
                 self.assertEqual(sorted(zf.namelist()), ["nav/caves.json", "pins.json", "tiles/a.webp"])
             with zipfile.ZipFile(extra_zip) as zf:
                 self.assertEqual(sorted(zf.namelist()), ["3d/cave-a.bin", "3d/index.json"])
+            guide_zip = os.path.join(tmp, "guide.zip")
+            publish.build_pack(game, guide_zip, "guide")
+            with zipfile.ZipFile(guide_zip) as zf:
+                self.assertEqual(sorted(zf.namelist()), ["guide/guide.json", "guide/text/en.json"])
             self.assertEqual(publish.pack_files(os.path.join(tmp, "nothing"), "3d"), [])
 
     def test_requires_tiles(self):
