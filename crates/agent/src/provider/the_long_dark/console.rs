@@ -4,14 +4,16 @@
 //! `ConsoleManager.Initialize`, which calls `RegisterCommands`), whether or not the console's
 //! window is there: only that window is missing from the released game, and the Developer
 //! Console mod is what puts it back. So a command runs as a line of text through
-//! `uConsole.RunCommandSilent(line)`, once `uConsole.CommandIsRegistered(name)` says the game
-//! has it. The game's own handlers do the work: the item's condition, a skill's points, a bar
-//! kept within what's allowed. Only the lines this module writes have to match the game,
-//! and a command the game drops is no longer offered rather than misused.
+//! `uConsole.RunCommandSilent(line)`, once `uConsole.CommandAlreadyRegistered(name)` says the
+//! game has it. (Not `CommandIsRegistered`: it also says no when another command starts with
+//! the name, `gear_add` because of `gear_add_type`.) The game's own handlers do the work: the
+//! item's condition, a skill's points, a bar kept within what's allowed. Only the lines this
+//! module writes have to match the game, and a command the game drops is no longer offered
+//! rather than misused.
 //!
 //! What a command says goes to `uConsoleLog` (`GetNumLines()`, `GetLine(index)`), read back
 //! after it. Bars are read with the console's own `get_<bar>` commands. Skills are read from
-//! `GameManager.GetSkillsManagerComponent()`: `GetSkill(SkillType)`,
+//! `GameManager.GetSkillsManager()`: `GetSkill(SkillType)`,
 //! `Skill.GetCurrentTierNumber()` and `Skill.m_TierPoints` (one per level).
 //!
 //! Nothing here runs unless the app asks, and nothing per frame. Running a command marks
@@ -143,7 +145,7 @@ impl Console {
         let console = rt.class("", "uConsole").map_err(|e| e.to_string())?;
         let text = kinds(&[Arg::Text(std::ptr::null_mut())]);
         let run = Call::checked(rt, console, "RunCommandSilent", &text)?;
-        let registered = Call::checked(rt, console, "CommandIsRegistered", &text)?;
+        let registered = Call::checked(rt, console, "CommandAlreadyRegistered", &text)?;
         if !run.method.is_static || !registered.method.is_static {
             return Err("uConsole's commands aren't static".into());
         }
@@ -167,7 +169,7 @@ impl Console {
                 })
                 .collect();
             Some(Skills {
-                manager: rt.method(game_manager, "GetSkillsManagerComponent", 0).ok().filter(|m| m.is_static)?,
+                manager: rt.method(game_manager, "GetSkillsManager", 0).ok().filter(|m| m.is_static)?,
                 get: rt.method_with_params(manager, "GetSkill", &["SkillType"]).ok()?,
                 tier: rt.method_with_params(skill, "GetCurrentTierNumber", &[]).ok()?,
                 tiers: rt.field_of(skill, "m_TierPoints", "Int32[]").ok()?,
@@ -273,7 +275,13 @@ impl Console {
     /// # Safety
     /// Main thread only.
     pub unsafe fn act(&mut self, rt: &Runtime, action: &ConsoleAction, player: bool) -> Result<ConsoleStatus, String> {
-        let offers = self.offers(rt);
+        let mut offers = self.offers(rt);
+        if player {
+            // The game has commands for skills it doesn't keep (`skill_shotgun_level`): only
+            // the ones the player has are offered.
+            let held = self.skills(rt, &offers);
+            offers.skills.retain(|id| held.iter().any(|s| s.skill == *id));
+        }
         let said_from = self.log_lines(rt);
         if let Some(line) = command(action, &offers)? {
             self.run(rt, &line)?;
