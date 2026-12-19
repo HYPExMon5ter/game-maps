@@ -228,7 +228,9 @@ third-party code. `apps/overlay/src/addons/` holds them.
   module, data or font is requested, and the `J` key and guide button aren't there. Each
   add-on is a chunk of its own; what add-ons of a game share (The Long Dark's journal look,
   its fonts and paper) is one more chunk, and its fonts and textures load only with its CSS.
-  Nothing runs per frame.
+  The panel's own code (5 KB) loads 2 seconds after an add-on is on, and isn't a `lazy`
+  component: React waits 300 ms before showing what suspended, which made the panel slow to
+  open. Nothing runs per frame.
 
 ### The guide panel
 
