@@ -276,7 +276,7 @@ function zoomFor(at: Vec3, least: number): number {
 }
 
 export function flyToPin(pin: Pick<Pin, 'position'>) {
-  if (view3dHandle.current) return view3dHandle.current.show(pin.position)
+  if (view3dHandle.current?.show(pin.position)) return
   const map = mapHandle.current
   if (!map) return
   const ll = toLngLat(projection(), pin.position)
@@ -285,7 +285,7 @@ export function flyToPin(pin: Pick<Pin, 'position'>) {
 
 export function centerOnPlayer() {
   const local = useStore.getState().snapshot?.local
-  if (view3dHandle.current && local) return view3dHandle.current.show(local.position)
+  if (local && view3dHandle.current?.show(local.position)) return
   const map = mapHandle.current
   if (!map || !local) return
   const ll = toLngLat(projection(), local.position)

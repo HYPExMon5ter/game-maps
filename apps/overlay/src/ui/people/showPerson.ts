@@ -14,8 +14,8 @@ export function showPerson(id: string) {
   if (!at || !state.map) return
   closeList()
   state.selectLive(id)
-  if (view3dHandle.current) view3dHandle.current.show(at)
-  else if (mapHandle.current) frame([id], mapHandle.current, state.map.projection)
+  if (view3dHandle.current?.show(at)) return
+  if (mapHandle.current) frame([id], mapHandle.current, state.map.projection)
 }
 
 /** Opens or closes the list of everyone: in the open card where there is one, about its place. */

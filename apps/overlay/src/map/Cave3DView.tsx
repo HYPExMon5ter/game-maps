@@ -469,10 +469,28 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     // move this view.
     const handle: View3DHandle = {
       show: (position) => {
+        // Places apart from the land each sit on their own, with only the one in view loaded:
+        // a spot in another is shown by bringing that one into view, and a spot on the land
+        // by the land view.
+        if (data.underground?.apart) {
+          const view = useView3D.getState()
+          const place = undergroundAreas(data).find((a) => areaContains(a, position, PIN_MARGIN))
+          if (!place) {
+            const s = useStore.getState()
+            if (s.followPlayer) s.setFollowPlayer(false)
+            view.setPick({ underground: false, at: playerPlace(data, s.snapshot?.local) })
+            return false
+          }
+          if (place.id !== view.current) {
+            view.focusArea(place.id)
+            return true
+          }
+        }
         const target = cave.toScene(position)
         // Close enough to see where it is, never further than now.
         const now = cave.distance
         cave.lookAt(target, Math.min(now, SHOW_DISTANCE))
+        return true
       },
       zoom: (steps) => cave.zoomBy(steps),
       pan: (right, up) => cave.pan(right, up),
@@ -501,7 +519,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
       canvas.removeEventListener('contextmenu', onMenu)
       canvas.removeEventListener('pointerleave', hideTip)
     }
-  }, [cave, gameMap])
+  }, [cave, gameMap, data])
 
   // Back in view: draw what changed while hidden.
   useEffect(() => {

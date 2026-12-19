@@ -283,8 +283,8 @@ function showTracked() {
   if (!tracked || !at || !map) return
   if (tracked.kind === 'live') return showPerson(tracked.id)
   if (tracked.kind === 'pin') selectPin(tracked.id)
-  if (view3dHandle.current) view3dHandle.current.show(at)
-  else mapHandle.current?.easeTo({ center: toLngLat(map.projection, at), duration: 420 })
+  if (view3dHandle.current?.show(at)) return
+  mapHandle.current?.easeTo({ center: toLngLat(map.projection, at), duration: 420 })
 }
 
 // The others --------------------------------------------------------------------------
