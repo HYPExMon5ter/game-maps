@@ -10,8 +10,8 @@ from unittest import mock
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tld_atlas as atlas  # noqa: E402
 import tld_interiors as interiors  # noqa: E402
+import tld_island as atlas  # noqa: E402
 from tld_floorplan import BUILDING, CAVE  # noqa: E402
 from unity_world import MaterialInfo  # noqa: E402
 
