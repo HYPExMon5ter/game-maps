@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { areaAt, areaContains, decodeMesh, forgetWorld3d, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
+import { areaAt, areaContains, areaOnMap, decodeMesh, forgetWorld3d, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
 import { ASSET_BASE } from './game'
 import type { Projection } from './projection'
 
@@ -46,6 +46,13 @@ describe('load3d', () => {
     expect(await load3d('test', 'new', null)).toEqual({ terrain: whole, ground, objects, water, meshes: [], underground })
     expect(await load3d('test', 'old', null)).toEqual({ terrain: whole, meshes: [] })
     expect(await load3d('test', 'none', null)).toBeNull()
+  })
+
+  it('reads a map whose places beside its land are all it has in 3D', async () => {
+    const objects = { file: '3d/interiors/A/objects.bin', look: { gain: 1, gamma: 1 } }
+    const underground = { apart: true, headroom: 2.4, areas: [{ id: 'A', name: 'Barn', min: [0, 0, 0], max: [1, 1, 1], floor: 0.2, objects }] }
+    serve({ version: 1, maps: { island: { underground } } })
+    expect(await load3d('test', 'island', null)).toEqual({ meshes: [], underground })
   })
 
   it('leaves out a format it does not know', async () => {
@@ -158,6 +165,15 @@ describe('an area of rooms', () => {
     expect(areaAt([cave, corridor], { x: 60, y: 5, z: 60 }, SOTF)?.id).toBe('corridor')
     expect(areaAt([cave, corridor], { x: 60, y: 5, z: 20 }, SOTF)?.id).toBe('cave')
     expect(areaAt([cave, corridor], { x: 60, y: 900, z: 60 }, SOTF, false)?.id).toBe('corridor')
+  })
+
+  it('holds a spot of the map at any height, and nothing outside of it', () => {
+    const shed = { ...mesh('shed', [500, 0, 500], [510, 3, 510]), rooms: [[505, 1.5, 505, 5, 0, 0, 0, 1.5, 0, 0, 0, 5]] }
+    expect(areaOnMap([cave, corridor, shed], { x: 60, y: 900, z: 60 }, SOTF)?.id).toBe('corridor')
+    expect(areaOnMap([corridor, shed], { x: 505, y: -50, z: 509 }, SOTF)?.id).toBe('shed')
+    // Close by isn't in it, though it's the nearest.
+    expect(areaOnMap([corridor, shed], { x: 505, y: 1, z: 512 }, SOTF)).toBeUndefined()
+    expect(areaAt([corridor, shed], { x: 505, y: 1, z: 512 }, SOTF)?.id).toBe('shed')
   })
 
   it('has nothing in a room without thickness', () => {

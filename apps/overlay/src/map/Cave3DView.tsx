@@ -17,7 +17,7 @@ import { trackPath } from '../lib/route'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
 import type { GameDefinition, Pin } from '../lib/game'
-import { AUTO_CLIP_ABOVE, clipHeight, isUnderground, useView3D } from '../state/view3d'
+import { clipAbove, clipHeight, isUnderground, playerPlace, useView3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
@@ -30,6 +30,7 @@ import { ModelsRenderer } from './models3d'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
 import type { Cave3D, PinMarker } from './cave3d'
+import type { Vec3 } from '../lib/protocol'
 
 /** Camera distance when looking at the player (meters). */
 const PLAYER_VIEW_DISTANCE = 90
@@ -46,6 +47,11 @@ const SMALLEST_MODEL = 3
 const PIN_MARGIN = 10
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
+
+/** Looks at the player from as far as the place they're in was framed from, if that's nearer. */
+function lookAtPlayer(cave: Cave3D, position: Vec3) {
+  cave.lookAt(cave.toScene(position), Math.min(PLAYER_VIEW_DISTANCE, cave.distance), PLAYER_VIEW_TILT)
+}
 
 /** The underground pins, of which the 3D view shows those the filters let through: those inside
  * a cave or bunker. Thousands of pins in hundreds of rooms, so only worked out when they change. */
@@ -121,11 +127,12 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
         ? areaAt(areas, toWorld(gameMap.projection, center), gameMap.projection, false)
         : areas[0]
     if (first) {
-      if (underground && local) cave.lookAt(cave.toScene(local.position), PLAYER_VIEW_DISTANCE, PLAYER_VIEW_TILT)
-      else cave.frame(first)
+      cave.frame(first)
+      if (underground && local) lookAtPlayer(cave, local.position)
       useView3D.getState().setCurrent(first.id)
     }
-    if (data.underground) {
+    // Models all the places share; a place's own are loaded while it's in view (below).
+    if (data.underground?.objects) {
       const { objects, water } = data.underground
       cave.setModels(new ModelsRenderer(game.id, objects, waterOf(game.id, water, undefined, gameMap.projection), gameMap.projection, SMALLEST_MODEL))
     }
@@ -160,7 +167,8 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
       const queue = order.slice(1).values()
       for (let i = 0; i < PARALLEL_LOADS; i++) void load(queue)
     })()
-    const terrain = data.ground?.terrain ?? data.terrain
+    // Places apart from the land have no ground over them.
+    const terrain = data.underground?.apart ? undefined : (data.ground?.terrain ?? data.terrain)
     if (terrain) {
       void wholeMapTile(terrain, gameMap.projection).then((g) => {
         const p = gameMap.projection
@@ -169,6 +177,30 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     }
     return () => abort.abort()
   }, [cave, game, gameMap, data])
+
+  // The models of the place in view, where each place has its own: only that one is loaded.
+  const current = useView3D((s) => s.current)
+  const own = data.underground && !data.underground.objects ? undergroundAreas(data).find((a) => a.id === current)?.objects : undefined
+  useEffect(() => {
+    if (cave && game && gameMap && own) cave.setModels(new ModelsRenderer(game.id, own, [], gameMap.projection, SMALLEST_MODEL))
+  }, [cave, game, gameMap, own])
+
+  // Walking into another place brings it into view, as walking into the first one did.
+  useEffect(() => {
+    if (!cave) return
+    let at = playerPlace(data, useStore.getState().snapshot?.local)
+    return useStore.subscribe((s) => {
+      const local = s.snapshot?.local
+      const now = playerPlace(data, local)
+      if (now === at) return
+      at = now
+      const area = now !== null && undergroundAreas(data).find((a) => a.id === now)
+      if (!area || !local) return
+      cave.frame(area)
+      lookAtPlayer(cave, local.position)
+      useView3D.getState().setCurrent(area.id)
+    })
+  }, [cave, data])
 
   useModelsRest(cave, active)
 
@@ -204,10 +236,14 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     }
   }, [cave, active])
 
-  // Which cave is in view, for the controls.
+  // Which cave is in view, for the controls. Places apart from each other are far apart on the
+  // map, and only the one in view has its models: the camera stays around that one.
+  const apart = !!data.underground?.apart
+  const around = apart ? current : null
   useEffect(() => {
     if (!cave || !gameMap) return
-    cave.setBounds(undergroundAreas(data))
+    const areas = undergroundAreas(data)
+    cave.setBounds(apart ? areas.filter((a) => a.id === around) : areas)
     cave.setHandlers({
       placed: () => placed.current?.(),
       moveEnd: () => useView3D.getState().setCurrent(areaAt(undergroundAreas(data), cave.toWorld(cave.target), gameMap.projection)?.id ?? null),
@@ -217,7 +253,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
         if (s.followId) s.setFollow(null)
       },
     })
-  }, [cave, gameMap, data])
+  }, [cave, gameMap, data, apart, around])
 
   // Players, the route and following, with each snapshot.
   useEffect(() => {
@@ -251,10 +287,11 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     return Math.round(local.position[s.map.projection.up])
   })
   const unitsPerMeter = game?.unitsPerMeter ?? 1
+  const above = clipAbove(data)
   useEffect(() => {
     // Out of the player's way, or above where the camera looks while they aren't underground.
-    cave?.setClip(clipHeight(clip, playerUp, unitsPerMeter), clip.mode === 'auto' ? AUTO_CLIP_ABOVE * unitsPerMeter : null)
-  }, [cave, clip, playerUp, unitsPerMeter])
+    cave?.setClip(clipHeight(clip, playerUp, unitsPerMeter, above), clip.mode === 'auto' ? above * unitsPerMeter : null)
+  }, [cave, clip, playerUp, unitsPerMeter, above])
 
   const ground = useView3D((s) => s.ground)
   useEffect(() => cave?.setGroundVisible(ground), [cave, ground])
