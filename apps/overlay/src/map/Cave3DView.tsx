@@ -334,12 +334,19 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   const hiddenByFog = usePinFog()
   const allPins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
   const underground = useMemo(() => game && cavePins(game, data, allPins), [game, data, allPins])
+  // Where places sit apart, only the one in view has its models, so only it has its pins: a
+  // neighbour's would hang in the dark beside it.
+  const inView = useMemo(() => {
+    if (!underground || !apart) return underground
+    const area = undergroundAreas(data).find((a) => a.id === around)
+    return area ? underground.filter((pin) => areaContains(area, pin.position, PIN_MARGIN)) : []
+  }, [underground, apart, around, data])
   useEffect(() => {
-    if (!cave || !game || !underground || !active) return
+    if (!cave || !game || !inView || !active) return
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const found = new Set(foundIds)
-    const shown = shownPins(underground, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog })
+    const shown = shownPins(inView, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog })
     const rank = pinRanks(game.categories)
     const markers: PinMarker[] = shown.map(({ pin, look }) => ({
       rank: rank(pin),
@@ -361,7 +368,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     return () => {
       cancelled = true
     }
-  }, [cave, game, underground, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
+  }, [cave, game, inView, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
 
   // Clicks, the right-click menu and the hover tip (positioned directly via DOM ref so
   // hovering never triggers React re-renders and stays clamped inside the viewport).
