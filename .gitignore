@@ -13,6 +13,7 @@ games/*/nav/
 games/*/3d/
 games/*/guide/
 games/*/build/
+games/*/guide/
 games/*/icons/game/
 games/*/icons/kinds.json
 games/*/icons/creatures.json
