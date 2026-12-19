@@ -6,7 +6,7 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import app from '../../package.json'
 import { controllerUsed } from '../lib/controller'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
-import { areaAt, areaNamed, hasInteriors } from '../lib/areas'
+import { areaAt, areaNamed, hasInteriors, islandOf } from '../lib/areas'
 import { loadGame, type GameDefinition, type MapArea, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
@@ -179,7 +179,8 @@ async function start(gameId: string, area: string | null): Promise<Vec3> {
   const { game, pins: all } = await loadGame(gameId, true)
   areas = game.maps[0]?.areas ?? []
   const p = game.maps[0]?.projection ?? PROJECTION_AXES
-  const there = areaNamed(areas, area ?? undefined) ?? (hasInteriors(areas) ? areas[0] : undefined)
+  // On an island, all of it; on separate places side by side, the first.
+  const there = areaNamed(areas, area ?? undefined) ?? (hasInteriors(areas) && !islandOf(areas).length ? areas[0] : undefined)
   const pins = all.filter((pin) => (pin.layer ?? 'surface') === 'surface' && (!there || areaAt(areas, p, pin.position) === there))
   if (!pins.length) return { x: 0, y: 30, z: 0 }
   const mean = (axis: 'x' | 'z') => pins.reduce((sum, p) => sum + p.position[axis], 0) / pins.length

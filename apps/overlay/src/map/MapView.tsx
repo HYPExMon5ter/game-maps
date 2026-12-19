@@ -14,7 +14,7 @@ import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../li
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
 import { mapBounds, mapCenter, toLngLat, toWorld, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
-import { apart, areaAt, areaNear, followsIntoArea, interiors, regions } from '../lib/areas'
+import { apart, areaAt, areaMiddle, areaNear, fittedArea, followsIntoArea, interiors, regions } from '../lib/areas'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
@@ -213,14 +213,14 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       if (el) el.style.display = 'none'
     }
     if (full) {
-      if (!mapView) fitIsland(m, gameMap, fitPaddingRef.current, gameMap.areas?.[0])
+      if (!mapView) fitIsland(m, gameMap, fitPaddingRef.current, fittedArea(gameMap.areas, gameMap.areas?.[0]))
       setMapHandle(m)
       fitMapHandle.current = (area) => {
         const s = useStore.getState()
         if (s.followPlayer) s.setFollowPlayer(false)
         if (s.followId) s.setFollow(null)
-        // On a map of several areas, the whole of the one in view.
-        fitIsland(m, gameMap, fitPaddingRef.current, area ?? areaNear(gameMap.areas, p, toWorld(p, m.getCenter())))
+        // On a map of several areas, the whole of the one in view (of the island it's part of).
+        fitIsland(m, gameMap, fitPaddingRef.current, area ?? fittedArea(gameMap.areas, areaNear(gameMap.areas, p, toWorld(p, m.getCenter()))))
       }
       areaZoomHandle.current = (area) => zoomToArea(m, gameMap, area, fitPaddingRef.current)
       m.on('click', (e) => {
@@ -1241,7 +1241,8 @@ function useAreaNames(map: MlMap | null) {
     source.setData({
       type: 'FeatureCollection',
       features: regions(gameMap.areas).map((area) => {
-        const middle = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: (area.minEast + area.maxEast) / 2, [p.north]: (area.minNorth + area.maxNorth) / 2 })
+        const [east, north] = areaMiddle(area)
+        const middle = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: east, [p.north]: north })
         return { type: 'Feature', geometry: { type: 'Point', coordinates: [middle.lng, middle.lat] }, properties: { name: t(area.name) } }
       }),
     })

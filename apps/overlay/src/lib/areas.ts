@@ -1,15 +1,17 @@
 // A map's play areas (`GameMap.areas`): separate places laid out side by side on one image,
 // such as Grounded 2's park and the Abyss, or The Long Dark's regions and the floor plans of
-// their buildings, which name their region as `parent`.
+// their buildings, which name their region as `parent`. The Long Dark's regions make one
+// island between them: each has the `outline` of its part.
 
 import type { MapArea, Pin } from './game'
-import type { Axis, Projection } from './projection'
+import type { Axis, Projection, WorldBounds } from './projection'
 import type { Vec3 } from './protocol'
 
 type At = Pick<Vec3, Axis>
 type Axes = Pick<Projection, 'east' | 'north'>
 
-const holds = (a: MapArea, east: number, north: number) => east >= a.minEast && east <= a.maxEast && north >= a.minNorth && north <= a.maxNorth
+const inBounds = (a: WorldBounds, east: number, north: number) => east >= a.minEast && east <= a.maxEast && north >= a.minNorth && north <= a.maxNorth
+const holds = (a: MapArea, east: number, north: number) => inBounds(a, east, north) && (!a.outline || inside(a.outline, east, north))
 const extent = (a: MapArea) => (a.maxEast - a.minEast) * (a.maxNorth - a.minNorth)
 
 /** The area a spot is in: the smallest that holds it, so a floor plan drawn inside its region's
@@ -22,18 +24,79 @@ export function areaAt(areas: readonly MapArea[] | undefined, p: Axes, at: At): 
   return best
 }
 
+/** Whether (east, north) is inside a polygon, by the even-odd rule. */
+function inside(polygon: readonly [number, number][], east: number, north: number): boolean {
+  let hit = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [x0, y0] = polygon[i]
+    const [x1, y1] = polygon[j]
+    if (y0 > north !== y1 > north && east < x0 + ((north - y0) * (x1 - x0)) / (y1 - y0)) hit = !hit
+  }
+  return hit
+}
+
+/** How far (east, north) is from an area's edge, outside it. */
+function distanceTo(area: MapArea, east: number, north: number): number {
+  const outline = area.outline
+  if (!outline) return Math.hypot(Math.max(area.minEast - east, 0, east - area.maxEast), Math.max(area.minNorth - north, 0, north - area.maxNorth))
+  let least = Infinity
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const [ax, ay] = outline[j]
+    const [dx, dy] = [outline[i][0] - ax, outline[i][1] - ay]
+    const t = Math.max(0, Math.min(1, ((east - ax) * dx + (north - ay) * dy) / (dx * dx + dy * dy || 1)))
+    least = Math.min(least, Math.hypot(ax + t * dx - east, ay + t * dy - north))
+  }
+  return least
+}
+
 /** The area a spot of the map shows: the one it's in, else the one whose edge is nearest. */
 export function areaNear(areas: readonly MapArea[] | undefined, p: Axes, at: At): MapArea | undefined {
-  const inside = areaAt(areas, p, at)
-  if (inside) return inside
+  const there = areaAt(areas, p, at)
+  if (there) return there
   const [east, north] = [at[p.east], at[p.north]]
   let best: MapArea | undefined
   let least = Infinity
   for (const area of areas ?? []) {
-    const far = Math.hypot(Math.max(area.minEast - east, 0, east - area.maxEast), Math.max(area.minNorth - north, 0, north - area.maxNorth))
+    const far = distanceTo(area, east, north)
     if (far < least) [best, least] = [area, far]
   }
   return best
+}
+
+/** Where an area's name goes: the middle of its outline, else of its bounds. */
+export function areaMiddle(area: MapArea): [number, number] {
+  const outline = area.outline
+  if (outline && outline.length > 2) {
+    // The centroid of the polygon: its area-weighted middle.
+    let [sum, east, north] = [0, 0, 0]
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const [x0, y0] = outline[j]
+      const [x1, y1] = outline[i]
+      const cross = x0 * y1 - x1 * y0
+      sum += cross
+      east += (x0 + x1) * cross
+      north += (y0 + y1) * cross
+    }
+    if (sum !== 0) return [east / (3 * sum), north / (3 * sum)]
+  }
+  return [(area.minEast + area.maxEast) / 2, (area.minNorth + area.maxNorth) / 2]
+}
+
+/** The regions that make one island (those with an outline): together, what the map first
+ * shows and what fitting a region shows. */
+export const islandOf = (areas: readonly MapArea[] | undefined): MapArea[] => regions(areas).filter((a) => a.outline)
+
+/** What the map shows of `area` when it's fitted to it: the whole island for one of its
+ * regions, else the area itself. */
+export function fittedArea(areas: readonly MapArea[] | undefined, area: MapArea | undefined): WorldBounds | undefined {
+  const island = islandOf(areas)
+  if (!area || area.parent || !area.outline || island.length < 2) return area
+  return {
+    minEast: Math.min(...island.map((a) => a.minEast)),
+    maxEast: Math.max(...island.map((a) => a.maxEast)),
+    minNorth: Math.min(...island.map((a) => a.minNorth)),
+    maxNorth: Math.max(...island.map((a) => a.maxNorth)),
+  }
 }
 
 /** The area named `name`. */
