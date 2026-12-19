@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{AgentMessage, ControllerState, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
+use game_maps_protocol::{AgentMessage, ConsoleAction, ControllerState, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
 use tokio::sync::mpsc;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -43,6 +43,7 @@ pub enum Command {
     CompanionOrders { request_id: u32, companion: String },
     PlaceInfo { request_id: u32, position: Vec3 },
     CompanionOrder { request_id: u32, companion: String, order: String },
+    Console { request_id: u32, action: ConsoleAction },
     ReadWorldMap { request_id: u32, dir: String, world: String, terrain: bool },
     SetGamePins(Vec<GamePin>),
     GamePing { request_id: u32, position: Vec3 },
@@ -67,6 +68,7 @@ impl Command {
             | Self::CompanionOrders { .. }
             | Self::PlaceInfo { .. }
             | Self::CompanionOrder { .. }
+            | Self::Console { .. }
             | Self::ReadWorldMap { .. } => true,
             Self::SetHotkeys(_) | Self::SetStreamRate(_) | Self::MapOpened | Self::SetGamePins(_) | Self::SetGameWaypoint(_) | Self::SetGameOptions(_) => false,
         }
@@ -511,6 +513,17 @@ impl<E: Engine> Ticker for Main<E> {
                     };
                     let (place, error) = split(result);
                     answer(reply, AgentMessage::PlaceInfoResult { request_id, place, error });
+                }
+                Command::Console { request_id, action } => {
+                    let result = match st.provider.as_mut() {
+                        Some(p) => unsafe { p.console(&cx, &action) },
+                        None => Err("this game has no console".into()),
+                    };
+                    if let Err(e) = &result {
+                        s.log(LogLevel::Warn, format!("console {action:?} refused: {e}"));
+                    }
+                    let (status, error) = split(result);
+                    answer(reply, AgentMessage::ConsoleResult { request_id, status, error });
                 }
                 Command::CompanionOrders { request_id, companion } => {
                     let result = match st.provider.as_mut() {

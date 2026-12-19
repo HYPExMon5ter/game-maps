@@ -10,7 +10,7 @@ mod sunkenland;
 mod the_long_dark;
 mod valheim;
 
-use game_maps_protocol::{CameraView, Capabilities, CompanionOrderOption, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
+use game_maps_protocol::{CameraView, Capabilities, CompanionOrderOption, ConsoleAction, ConsoleStatus, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
 use unity_runtime::{Physics, Runtime, Vector3};
 
 pub use crate::engine::Cx;
@@ -151,6 +151,15 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// Must run on the game's main thread.
     unsafe fn place_info(&mut self, _cx: &E::Cx<'_>, _at: Vec3) -> Result<PlaceInfo, String> {
         Err("this game has nothing to say about places".into())
+    }
+
+    /// Does `action` the way the game's developer console does, and says how the player is
+    /// after it (see `Capabilities::console`). Only ever asked for, never per frame.
+    ///
+    /// # Safety
+    /// Must run on the game's main thread.
+    unsafe fn console(&mut self, _cx: &E::Cx<'_>, _action: &ConsoleAction) -> Result<ConsoleStatus, String> {
+        Err("this game has no console".into())
     }
 
     /// Tells `companion` to do `order` (an id from [`Provider::companion_orders`]).

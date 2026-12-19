@@ -285,7 +285,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
             other_players: true,
             hotkeys: true,
             game_map: false,
-            move_players: MovePlayers::Host, gather_players: false, resource_survey: false, game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
+            move_players: MovePlayers::Host, gather_players: false, console: false, resource_survey: false, game_pings: self.m.signals.as_ref().is_some_and(SignalMembers::can_ping),
             game_waypoint: false,
         }
     }

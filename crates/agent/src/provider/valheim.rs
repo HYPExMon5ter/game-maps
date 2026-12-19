@@ -1088,7 +1088,7 @@ impl Provider for Valheim {
     fn capabilities(&self) -> Capabilities {
         let pins = self.minimap.as_ref().is_some_and(|m| m.add_pin.is_some() && m.remove_pin.is_some());
         let move_players = if self.send_players.is_some() { MovePlayers::Anyone } else { MovePlayers::Nobody };
-        Capabilities { move_players, gather_players: false, game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, resource_survey: false, game_pings: self.input.ping.is_some() }
+        Capabilities { move_players, gather_players: false, console: false, game_waypoint: false, live_location: true, teleport: self.ground.is_some() && self.player.teleport_to.is_some(), other_players: self.player.all.is_some(), hotkeys: true, game_map: pins, resource_survey: false, game_pings: self.input.ping.is_some() }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {

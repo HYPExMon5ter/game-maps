@@ -871,7 +871,7 @@ impl Provider for Sunkenland {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, game_waypoint: false,
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, console: false, game_waypoint: false,
             live_location: true,
             teleport: self.teleport.is_some(),
             other_players: self.dummy.is_some() && self.world.as_ref().is_some_and(|w| w.players.is_some()),

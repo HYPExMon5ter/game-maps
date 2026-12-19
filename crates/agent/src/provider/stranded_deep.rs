@@ -970,7 +970,7 @@ impl Provider for StrandedDeep {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, resource_survey: false, game_pings: false }
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, console: false, game_waypoint: false, live_location: true, teleport: self.world_members.height.is_some(), other_players: true, hotkeys: true, game_map: false, resource_survey: false, game_pings: false }
     }
 
     fn frame_hooks(&self) -> &'static [HookTarget] {
