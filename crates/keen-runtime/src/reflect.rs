@@ -12,7 +12,8 @@
 //! - Field record, 48 bytes: name slice, type descriptor pointer at +16 (pointing at the
 //!   type's short name slice), offset (u64) at +24.
 //! - System record: name slice, entry function at +0x10, then three `{slice*, count}`
-//!   lists of component names, 0x20 apart from +0x18: triggers, reads, writes.
+//!   lists of component names, 0x20 apart from +0x18: triggers, reads, writes. A system
+//!   with all three lists `{null, 0}` names no components; those are kept apart.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -100,6 +101,9 @@ pub struct System {
 pub struct Reflection {
     types: HashMap<String, Option<TypeInfo>>,
     systems: HashMap<String, Option<System>>,
+    /// The entries of systems whose record names no components (all three lists empty):
+    /// kept apart, as they have no query to read and don't count among [`Self::systems`].
+    bare: HashMap<String, Option<usize>>,
 }
 
 /// Reads of `.rdata`, at its virtual addresses.
@@ -182,6 +186,14 @@ impl<'a> Reader<'a> {
         Some(System { name: name.to_owned(), entry, triggers, reads, writes })
     }
 
+    /// The entry of a system record that names no components: an entry in code and all
+    /// three lists exactly `{null, 0}`, which stray data rarely is.
+    fn bare_entry(&self, va: usize, code: &[Range<usize>]) -> Option<usize> {
+        let entry = self.u64(va + SYSTEM_ENTRY)? as usize;
+        let empty = SYSTEM_LISTS.iter().all(|&at| self.u64(va + at) == Some(0) && self.u64(va + at + 8) == Some(0));
+        (empty && code.iter().any(|c| c.contains(&entry))).then_some(entry)
+    }
+
     fn list(&self, va: usize) -> Vec<String> {
         let (Some(ptr), Some(count)) = (self.u64(va), self.u64(va + 8)) else { return Vec::new() };
         let (ptr, count) = (ptr as usize, count as usize);
@@ -203,6 +215,7 @@ impl Reflection {
         let reader = Reader { data: rdata, va: rdata_va };
         let mut types: HashMap<String, Option<TypeInfo>> = HashMap::new();
         let mut systems: HashMap<String, Option<System>> = HashMap::new();
+        let mut bare: HashMap<String, Option<usize>> = HashMap::new();
         let mut va = rdata_va;
         while va + SLICE <= rdata_va + rdata.len() {
             if let Some(name) = reader.slice(va) {
@@ -211,12 +224,19 @@ impl Reflection {
                 } else if is_system_name(name) {
                     if let Some(system) = reader.system(va, name, code) {
                         systems.entry(system.name.clone()).and_modify(|e| *e = None).or_insert(Some(system));
+                    } else if let Some(entry) = reader.bare_entry(va, code) {
+                        bare.entry(name.to_owned()).and_modify(|e| *e = None).or_insert(Some(entry));
                     }
                 }
             }
             va += 8;
         }
-        Self { types, systems }
+        Self { types, systems, bare }
+    }
+
+    /// The entry of the system `name` whose record names no components.
+    pub fn bare_system(&self, name: &str) -> Option<usize> {
+        *self.bare.get(name)?
     }
 
     pub fn type_info(&self, name: &str) -> Option<&TypeInfo> {
@@ -365,5 +385,21 @@ pub(crate) mod tests {
         let copy = f.0[0x100..0x180].to_vec();
         f.put(VA + 0x200, &copy);
         assert!(Reflection::scan(&f.0, VA, &[text]).system("player_ui").is_none());
+    }
+
+    #[test]
+    fn a_system_that_names_no_components_is_kept_apart() {
+        let text = 0x1000..0x2000;
+        let mut f = Fake::new(0x2000);
+        let record = VA + 0x100;
+        f.slice(record, VA + 0x800, "client_update_daytime");
+        f.u64(record + SYSTEM_ENTRY, 0x1080);
+        let r = Reflection::scan(&f.0, VA, std::slice::from_ref(&text));
+        assert_eq!(r.bare_system("client_update_daytime"), Some(0x1080));
+        assert!(r.system("client_update_daytime").is_none() && r.systems().is_empty());
+
+        // A list that isn't exactly empty (a pointer with no count) isn't a bare record.
+        f.u64(record + SYSTEM_LISTS[0], (VA + 0x600) as u64);
+        assert!(Reflection::scan(&f.0, VA, &[text]).bare_system("client_update_daytime").is_none());
     }
 }

@@ -52,14 +52,55 @@ pub struct IteratorCalls {
     pub buffer: (Register, i64),
 }
 
+/// The iterator call at `code[i]`, if it is one: its target, size and buffer.
+fn iterator_call(code: &[Instruction], i: usize) -> Option<(usize, u32, (Register, i64))> {
+    let target = direct_call(&code[i])?;
+    let before = &code[i.saturating_sub(4)..i];
+    let size = before.iter().rev().find(|p| p.code() == Code::Mov_r32_imm32 && p.op0_register() == Register::R8D)?.immediate32();
+    let buffer = before.iter().rev().find(|p| p.mnemonic() == Mnemonic::Lea && p.op0_register() == Register::RDX).and_then(|p| base_disp(p, 1))?;
+    Some((target, size, buffer))
+}
+
+/// The first iterator call of a system that only reads resources, which has no rows to go
+/// through and so no `next`: `init` and the iterator's buffer.
+pub fn iterator_init(code: &[Instruction]) -> Option<(usize, (Register, i64))> {
+    (0..code.len()).find_map(|i| iterator_call(code, i)).map(|(init, _, buffer)| (init, buffer))
+}
+
+/// Calls made on a word of the iterator: `mov rcx, [buffer + 8 * word]` a few instructions
+/// before a direct call. Each call target with the word it's passed, in order.
+pub fn calls_on_words(code: &[Instruction], buffer: (Register, i64)) -> Vec<(usize, usize)> {
+    let word_of = |ins: &Instruction| {
+        let (base, disp) = base_disp(ins, 1).filter(|_| ins.code() == Code::Mov_r64_rm64 && ins.op0_register() == Register::RCX)?;
+        let offset = disp - buffer.1;
+        (base == buffer.0 && offset >= 0 && offset % 8 == 0).then_some((offset / 8) as usize)
+    };
+    code.iter()
+        .enumerate()
+        .filter_map(|(i, ins)| {
+            let target = direct_call(ins)?;
+            let before = &code[i.saturating_sub(4)..i];
+            // The nearest write of rcx before the call is the word.
+            let last = before.iter().rev().find(|p| p.op0_kind() == OpKind::Register && matches!(p.op0_register(), Register::RCX | Register::ECX | Register::CL))?;
+            Some((word_of(last)?, target))
+        })
+        .collect()
+}
+
+/// Where a function stores what a call returns and then compares it: `call ...;
+/// mov [reg + disp], rax; cmp rax, [...]`. The displacement.
+pub fn stored_and_compared(f: &[Instruction]) -> Option<usize> {
+    f.windows(3).find_map(|w| {
+        direct_call(&w[0])?;
+        let (_, disp) = base_disp(&w[1], 0).filter(|_| w[1].code() == Code::Mov_rm64_r64 && w[1].op1_register() == Register::RAX)?;
+        (w[2].mnemonic() == Mnemonic::Cmp && w[2].op0_register() == Register::RAX && w[2].op1_kind() == OpKind::Memory && disp > 0).then_some(disp as usize)
+    })
+}
+
 pub fn iterator_calls(code: &[Instruction]) -> Option<IteratorCalls> {
     let mut found: Option<IteratorCalls> = None;
-    for (i, ins) in code.iter().enumerate() {
-        let Some(target) = direct_call(ins) else { continue };
-        let before = &code[i.saturating_sub(4)..i];
-        let size = before.iter().rev().find(|p| p.code() == Code::Mov_r32_imm32 && p.op0_register() == Register::R8D).map(|p| p.immediate32());
-        let buffer = before.iter().rev().find(|p| p.mnemonic() == Mnemonic::Lea && p.op0_register() == Register::RDX).and_then(|p| base_disp(p, 1));
-        let (Some(size), Some(buffer)) = (size, buffer) else { continue };
+    for i in 0..code.len() {
+        let Some((target, size, buffer)) = iterator_call(code, i) else { continue };
         match found {
             None => found = Some(IteratorCalls { init: target, next: 0, size, buffer }),
             Some(mut calls) if calls.size == size && calls.buffer == buffer && target != calls.init => {
@@ -469,5 +510,38 @@ mod tests {
         assert_eq!(entity_records(&row_entity), Some(EntityRecords { offset: 0x830, stride: 16 }));
         let check = asm(&[0x39, 0x4A, 0x04, 0x0F, 0x94, 0xC0, 0xC3], 0);
         assert_eq!(local_player_check(&check), Some(4));
+    }
+
+    // The game's `client_update_daytime` (client 1326332), whole, at its own offset.
+    const DAYTIME: &[u8] = &[
+        0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x40, //
+        0x41, 0xB8, 0x18, 0x00, 0x00, 0x00, // mov r8d,18h
+        0x48, 0x8D, 0x54, 0x24, 0x20, // lea rdx,[rsp+20h]
+        0x48, 0x8B, 0xF1, // mov rsi,rcx
+        0xE8, 0xDE, 0x36, 0x6C, 0x00, // call init
+        0x48, 0x8B, 0x4C, 0x24, 0x28, 0xE8, 0x84, 0x4D, 0xBA, 0x00, // mov rcx,[rsp+28h]; call (getter)
+        0x48, 0x8B, 0x4C, 0x24, 0x28, 0x48, 0x8B, 0xF8, 0xE8, 0x47, 0xD5, 0xBA, 0x00, // mov rcx,[rsp+28h]; mov rdi,rax; call (getter)
+        0x48, 0x8D, 0x54, 0x24, 0x58, 0x48, 0x8B, 0xCE, 0x48, 0x8B, 0xD8, 0xE8, 0xD7, 0x08, 0x6C, 0x00, // mov rcx,rsi: the context
+        0x48, 0x8B, 0x4C, 0x24, 0x30, 0x4C, 0x8B, 0xC3, 0x48, 0x8B, 0xD7, 0x4C, 0x8B, 0x08, 0xE8, 0xC4, 0x80, 0xBD, 0x00, // mov rcx,[rsp+30h]; ...; call
+        0x48, 0x8D, 0x54, 0x24, 0x58, 0x48, 0x8B, 0xCE, 0xE8, 0xB7, 0x08, 0x6C, 0x00, //
+        0x48, 0x8B, 0x4C, 0x24, 0x30, 0x48, 0x8B, 0x10, 0xE8, 0x4A, 0x7D, 0xBD, 0x00, // mov rcx,[rsp+30h]; mov rdx,[rax]; call (the clock)
+        0x48, 0x8B, 0x5C, 0x24, 0x50, 0x48, 0x8B, 0x74, 0x24, 0x60, 0x48, 0x83, 0xC4, 0x40, 0x5F, 0xC3,
+    ];
+
+    #[test]
+    fn finds_the_resource_words_a_system_without_rows_passes_on() {
+        let code = asm(DAYTIME, 0x30b1d0);
+        assert_eq!(iterator_init(&code), Some((0x9ce8d0, (Register::RSP, 0x20))));
+        // Word 0 is the context (passed from rsi, not the buffer), then the resources.
+        assert_eq!(calls_on_words(&code, (Register::RSP, 0x20)), vec![(1, 0xeaff80), (1, 0xeb8750), (2, 0xee32f0), (2, 0xee2f90)]);
+        assert_eq!(iterator_calls(&code), None, "no rows, so no next");
+    }
+
+    #[test]
+    fn finds_what_a_function_stores_and_compares() {
+        // call ...; mov [rdi+48h],rax; cmp rax,[r15]: the clock's time of day.
+        let f = asm(&[0xE8, 0xEE, 0x8F, 0xFC, 0xFF, 0x48, 0x89, 0x47, 0x48, 0x49, 0x3B, 0x07, 0x7C, 0x09], 0xee317d);
+        assert_eq!(stored_and_compared(&f), Some(0x48));
+        assert_eq!(stored_and_compared(&asm(DAYTIME, 0x30b1d0)), None);
     }
 }

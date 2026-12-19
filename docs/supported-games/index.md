@@ -34,7 +34,7 @@ separate data for each world, except where the table says otherwise. What's diff
 | Your pings on the game's own map | | | ✓ | | ✓ | ✓ | ✓ | |
 | What you track as the game's waypoint | | | | | | ✓ | | |
 | Wind arrow on the mini-map | | ✓ | ✓ | | | | | ✓ |
-| Time and weather on the mini-map | ✓ | ✓ | ✓ | ✓ | Time | | ✓ | ✓ |
+| Time and weather on the mini-map | ✓ | ✓ | ✓ | ✓ | Time | Time | ✓ | ✓ |
 | Teleport | ✓ | ✓ | ✓ | ✓ | ✓ | Exact in your own world, unlocked fast travel as a guest | To a pin or the surface over a spot | In the region or building you're in, and into the places next to it |
 | Nearby creatures | ✓ | ✓ | ✓ | ✓ | ✓ | Not yet | ✓ | ✓ |
 

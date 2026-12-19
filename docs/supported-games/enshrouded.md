@@ -32,7 +32,8 @@ biomes, every spire, shrine, dungeon, camp and collectible, and you on it live.*
 | **Your grave** | Where your dropped things are, after dying, and a pin where you died |
 | **Progress** | The eight Ancient Spires and the five craftspeople's vaults, ticked as you reach them |
 | **Hidden at first** | Golden and silver chests and quest search areas: turn them on in the pin list |
-| **Not yet** | Waypoints and pings in a friend's world, your own map markers, other players' names, nearby creatures, time of day |
+| **Time of day** | On the mini-map, from the game's own clock |
+| **Not yet** | Waypoints and pings in a friend's world, your own map markers, other players' names, nearby creatures |
 
 ## The height of the land, at every zoom
 

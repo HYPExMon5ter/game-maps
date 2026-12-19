@@ -17,7 +17,7 @@ pub mod ecs;
 pub mod mem;
 pub mod reflect;
 
-pub use ecs::{Column, QueryView, SystemQuery};
+pub use ecs::{Column, Daytime, QueryView, SystemQuery};
 pub use mem::Image;
 pub use reflect::{fnv1a32, Field, Reflection, System, TypeInfo};
 
@@ -137,6 +137,32 @@ impl Keen {
             .and_then(|(check, offset)| Some((code::local_check_word(&entry, check, calls.buffer)?, offset)));
         let transforms = code::copied_transform_words(&entry, calls.buffer);
         Ok(SystemQuery { system: system.to_owned(), entry: sys.entry, components, desc, entities, resources, local, transforms })
+    }
+}
+
+/// The client system that moves the sky on with the time of day. Its record names no
+/// components: it has only resources.
+const DAYTIME_SYSTEM: &str = "client_update_daytime";
+
+impl Keen {
+    /// The client's clock. `client_update_daytime` walks no rows: its iterator holds the
+    /// context, then its resources, and it passes one of them, the clock, to the function
+    /// that works out the time of day from the time the frame started. That function
+    /// stores the time of day and compares it with the day's start and end
+    /// (`mov [clock + x], rax; cmp rax, [...]`).
+    pub fn daytime(&self) -> Result<Daytime> {
+        let not_found = |what: &str| Error::Layout(format!("{DAYTIME_SYSTEM}: {what}"));
+        let entry = self.reflection.bare_system(DAYTIME_SYSTEM).ok_or_else(|| Error::NotFound(format!("system {DAYTIME_SYSTEM}")))?;
+        let code = code::decode(entry, 200);
+        let (init, buffer) = code::iterator_init(&code).ok_or_else(|| not_found("no iterator"))?;
+        let resources = code::resource_layout(&code::decode(init, 200)).ok_or_else(|| not_found("the iterator's resources don't read"))?;
+        // Word 0 is the context; with no rows, the resources follow it.
+        let (clock, time_of_day) = code::calls_on_words(&code, buffer)
+            .into_iter()
+            .filter(|&(word, _)| word > 0)
+            .find_map(|(word, target)| Some((word - 1, code::stored_and_compared(&code::decode(target, 600))?)))
+            .ok_or_else(|| not_found("no time of day stored"))?;
+        Ok(Daytime { entry, resources, clock, time_of_day })
     }
 }
 

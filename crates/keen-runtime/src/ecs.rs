@@ -123,6 +123,40 @@ impl SystemQuery {
     }
 }
 
+/// Resource `index` of the query whose descriptor is at `desc`.
+fn resource(desc: usize, layout: ResourceLayout, index: usize) -> Option<usize> {
+    let array = mem::try_read::<usize>(desc + layout.array).and_then(user_pointer)?;
+    let count = mem::try_read::<u8>(array + layout.count)? as usize;
+    (index < count).then(|| mem::try_read::<usize>(array + index * 8)).flatten().and_then(user_pointer)
+}
+
+/// The client's clock: `client_update_daytime`, a system with only resources, keeps the
+/// time of day in one of them (see [`crate::Keen::daytime`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Daytime {
+    pub entry: usize,
+    pub(crate) resources: ResourceLayout,
+    /// Which resource is the clock.
+    pub(crate) clock: usize,
+    /// Where the clock keeps the time of day: nanoseconds since midnight.
+    pub(crate) time_of_day: usize,
+}
+
+/// Nanoseconds in a day: the clock's time of day is under this.
+const DAY_NANOS: i64 = 86_400 * 1_000_000_000;
+
+impl Daytime {
+    /// The time of day, as nanoseconds since midnight.
+    ///
+    /// # Safety
+    /// Only inside the system, with the context it was called with.
+    pub unsafe fn time_of_day(&self, ctx: usize) -> Option<i64> {
+        let desc = mem::try_read::<usize>(ctx).and_then(user_pointer)?;
+        let clock = resource(desc, self.resources, self.clock)?;
+        mem::try_read::<i64>(clock + self.time_of_day).filter(|t| (0..DAY_NANOS).contains(t))
+    }
+}
+
 /// Where a column starts, once its rows have been looked at.
 #[derive(Debug, Clone, Copy)]
 enum Start {
@@ -200,10 +234,7 @@ impl QueryView<'_> {
 
     /// Resource `index` of the query: what the iterator copies whole after the columns.
     fn resource(&self, index: usize) -> Option<usize> {
-        let layout = self.q.resources?;
-        let array = mem::try_read::<usize>(self.desc + layout.array).and_then(user_pointer)?;
-        let count = mem::try_read::<u8>(array + layout.count)? as usize;
-        (index < count).then(|| mem::try_read::<usize>(array + index * 8)).flatten().and_then(user_pointer)
+        resource(self.desc, self.q.resources?, index)
     }
 
     /// The query's resource that iterator word `word` holds, if it's one.

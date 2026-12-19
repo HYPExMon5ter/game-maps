@@ -162,6 +162,8 @@ process (code may be encrypted on disk by Steam's DRM, so nothing is read from t
 | Row entities | A called function `mov rcx, [rax + records]; mov eax, [rcx + rdx*8]` after `add rdx, rdx` | `entity_records` |
 | Local player | The called check `cmp [rdx + x], ecx; sete al; ret`, and the iterator word passed in `rdx` | `local_player_check`, `local_check_word` |
 | Camera | The resource `player_camera_transform` copies whole as a `WorldTransform` (three 16-byte and one 8-byte move from one register) | `copied_transform_words` |
+| Systems naming no components | A system record whose three lists are all `{null, 0}`, with its entry in code; kept apart from the others | `reflect.rs`, `bare_system` |
+| Time of day | `client_update_daytime` has only resources: after its iterator's `init`, the function it calls with `mov rcx, [buffer + 8 * word]` that stores a call's result and compares it (`mov [rdi + x], rax; cmp rax, [...]`) gives the clock (resource `word - 1`) and where its time of day is | `lib.rs`, `daytime` |
 | Client input builder | The function the systems `pickup_item_setup` and `server_player_input_begin_frame` both call directly (helpers called by 40% of all systems or more aside, least-called first); among its callers' calls, the one made with `mov dword [rsp+38h], 1` to a function whose prologue saves `r9`, `r8` and `rdx` | `lib.rs`, `input_builder` |
 
 A query's read columns follow its reflected `reads` in order, then its `writes`. Each column
@@ -190,6 +192,13 @@ declares the system's signature) and copies values out before the system runs:
   simulation tick (`interpolationNewestTick`, see [Session and world](#session-and-world)),
   and the camera's field of view from the local `ClientPlayerInput.data.camera.fovY`.
 - `player_camera_transform`: the camera's `WorldTransform`.
+- `client_update_daytime`: the time of day, for the mini-map. Its iterator holds the
+  context and two resources: the world's settings, whose object at +0x90 has the day's and
+  the night's real lengths (getters read +0x78 and +0x80), and the client's clock, which
+  turns the time the frame started into the time of day, in nanoseconds since midnight
+  (`keen::Time`; at +0x48 in client 1326332), and compares it with the day's start and end
+  (+0x28, +0x30). On MapTest World's default day it ran 32 game minutes a real minute in
+  daylight. The game has no day count and no weather.
 - `replicate_map_markers_for_ui`: every map marker the client has, with its visibility (an
   optional `MapMarkerVisibilityState` column its reflection record doesn't name, found by
   stride), a few dozen rows per call and about 2 000 calls a second. Read in one 250 ms pass
@@ -466,16 +475,13 @@ travel works from inside the Shroud.
   reading their entries, as below.
 - **The player's own custom markers.** Not in the marker list; likely what
   `custom_map_markers_ui` reads.
-- **Time of day.** `client_update_daytime` names no components: its entry sets up an
-  iterator over two resources, which getters then read. Read raw, neither resource holds a
-  `DaytimeSync` (24 bytes: `ecsTime`, `gameTime`, `gameTimeScale`); both are engine
-  objects whose first words are pointers. Following those getters is the next step.
 - **Nearby creatures.** `fill_ui_healthbar` goes through everything with a health bar, but
   its query has 11 read columns for its two named components, two of them 8 bytes wide, so
   `NetworkHealth` can't be told apart by stride; and none names what the creature is. The
   record's type index (the u16 after the stride) would tell the columns apart once mapped to
-  component names. Unnamed creatures without hostile or not would add dots with no meaning,
-  so they aren't shown.
+  component names. The enemy systems (`enemy01`, `enemy_combat_targets` and the rest) are
+  the server's and name no kind of creature either. Unnamed creatures without hostile or
+  not would add dots with no meaning, so they aren't shown.
 - **Dungeon zones (`indoors`).** `PlayerState.dungeonZoneMapMarkerId` stayed 0 inside a
   hidden temple, a tomb and a vault. The layer from the ground covers caves and dungeons.
 - **Other players' names** beyond the one-other-player case: nothing found names a player

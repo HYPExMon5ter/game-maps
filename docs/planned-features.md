@@ -199,7 +199,7 @@ yet), **Deferred** (wanted, waiting on something).
 Built: the map (height, relief, contours, water, Shroud), biomes, about 2 200 pins, the 3D
 terrain, live location, facing and camera, the map key, the Steam session, which world and
 save are loaded, the underground layer (from the pack's ground), places the game charts
-marked found, a spires-and-vaults checklist, the player's grave, altars and other markers
+marked found, a spires-and-vaults checklist, the time of day on the mini-map, the player's grave, altars and other markers
 made in play, the app's tracked target as the game's waypoint, pings the game's way,
 everyone's waypoints and pings in the app offline and hosting, and teleport (exact to 98% of
 the pins offline and hosting, above and below ground, with a warning for the Shroud; fast
@@ -207,9 +207,8 @@ travel otherwise, to unlocked destinations only in someone else's world). Left:
 
 | Feature | Status | Why |
 |---|---|---|
-| Waypoints, pings and custom markers as a joined client | Not found | `player_waypoints_ui` and `custom_map_markers_ui` name no components, so the reflection scan skips them; registering such systems (entry in code, no component lists) and reading what their entries iterate is the next step. Pings otherwise arrive as `UiPingEvent`s, in none of the client's queries. |
-| Time of day | Not found | `client_update_daytime` iterates two resources that aren't `DaytimeSync` themselves; its getters lead to it. |
-| Nearby creatures | Not found | `fill_ui_healthbar` has two 8-byte columns, so `NetworkHealth` can't be told by stride; mapping a column record's type index to component names would, and a component naming the creature is still needed for them to mean anything. |
+| Waypoints, pings and custom markers as a joined client | Not found | `player_waypoints_ui` and `custom_map_markers_ui` name no components; the reflection scan keeps such systems apart (`Reflection::bare_system`), and reading what their entries iterate is the next step. Pings otherwise arrive as `UiPingEvent`s, in none of the client's queries. |
+| Nearby creatures | Not found | `fill_ui_healthbar` has two 8-byte columns, so `NetworkHealth` can't be told by stride; mapping a column record's type index to component names would. None of the client's components says what a creature is, though (the enemy systems are the server's, and name no kind either), so there would only be unnamed dots. Looked at again in December 2026. |
 | The Shroud timer | Idea | `NetworkPlayerAttributes` (read by `player_ui`) has `fogResistance` and `fogResistanceMax` at +0xAC and +0xAE (u16 seconds, seen 300/300) and `oxygen`/`oxygenMax` at +0xB2/+0xB4. The game already shows the timer at the top of the screen whenever the player is in the Shroud, so an app copy would only repeat it; where it would add something is planning (how far into the Shroud a route can go). It needs a protocol field and a place on the map or mini-map. |
 | Other players' and bases' names | Not found | `ui_custom_name` (with `ClientLineOfSightState`, `RenderTransform`) and `ui_base_name` (with `ClientBaseIdComponent`, `NetworkLevel`) read `CustomPlayerString.stringId`, an opaque 8-byte `CustomStringId`; no reflected type holds the strings. With no other player and no base, `ui_custom_name` had no rows to look at. |
 | Telling the player a fast travel never came | Not possible yet | The protocol has no notice from the agent to the player after a teleport's result; the journey's give-up goes to the agent's log. |

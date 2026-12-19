@@ -11,6 +11,7 @@
 //!   whole.
 //! - `replicate_map_markers_for_ui`: the map's markers (`markers`), for the fast travel
 //!   destinations.
+//! - `client_update_daytime`: the time of day, from the client's clock it passes on.
 //! - Offline and hosting, the server's own systems too (`server`): every player's waypoint
 //!   and pings, and the fast travel to adjust for an exact teleport.
 //!
@@ -32,7 +33,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{Capabilities, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
 use keen_runtime::{mem, Keen};
 
 use super::Provider;
@@ -180,6 +181,9 @@ struct Reads {
     fov_y: AtomicU32,
     notes: Mutex<Vec<String>>,
     camera: Arc<Mutex<Option<Camera>>>,
+    /// The time of day (nanoseconds since midnight) as the client's clock last had it, and
+    /// when that was.
+    clock: Mutex<Option<(i64, Instant)>>,
 }
 
 impl Reads {
@@ -301,6 +305,7 @@ impl Enshrouded {
             fov_y: AtomicU32::new(0),
             notes: Mutex::new(Vec::new()),
             camera: engine.camera.clone(),
+            clock: Mutex::new(None),
         });
         let mut provider = Self {
             reads,
@@ -345,7 +350,32 @@ impl Enshrouded {
         if let Err(e) = provider.watch_camera(engine) {
             provider.reads.note(format!("the camera is unavailable (no waypoints drawn over the game): {e}"));
         }
+        if let Err(e) = provider.watch_clock(engine) {
+            provider.reads.note(format!("the time of day is unavailable: {e}"));
+        }
         Some(provider)
+    }
+
+    /// The time of day, from the client's clock as `client_update_daytime` passes it on.
+    fn watch_clock(&self, engine: &KeenEngine) -> Result<(), String> {
+        let daytime = engine.keen.daytime().map_err(|e| e.to_string())?;
+        let reads = self.reads.clone();
+        let callback = move |call: crate::hook::Call| {
+            // SAFETY: inside the system, with its own context.
+            let Some(time) = (unsafe { daytime.time_of_day(call.first) }) else { return };
+            if let Ok(mut clock) = reads.clock.try_lock() {
+                *clock = Some((time, Instant::now()));
+            }
+        };
+        crate::hook::install_callback(daytime.entry, Box::new(callback))
+    }
+
+    /// The time of day, while the clock runs.
+    fn environment(&self) -> Option<Environment> {
+        let (nanos, at) = (*self.reads.clock.lock().ok()?)?;
+        let minutes = (at.elapsed() <= FRESH).then_some(nanos / 60_000_000_000)?;
+        // Under a day: `Daytime::time_of_day` checks.
+        Some(Environment { day: None, hour: (minutes / 60) as u8, minute: (minutes % 60) as u8, season: None, weather: None, wind: None })
     }
 
     fn watch_players(&self, engine: &KeenEngine) -> Result<(), String> {
@@ -661,6 +691,7 @@ impl Provider<KeenEngine> for Enshrouded {
         }
         self.follow_journey(pose.position);
         snap.dying = players.dying;
+        snap.environment = self.environment();
         snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None, character: None });
         snap.markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {

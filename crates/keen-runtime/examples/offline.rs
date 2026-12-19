@@ -34,6 +34,10 @@ fn main() {
         Ok(at) => println!("input builder: +{:#x} in {:?}", at - base, started.elapsed()),
         Err(e) => println!("{e}"),
     }
+    match keen.daytime() {
+        Ok(d) => println!("time of day: {d:?}"),
+        Err(e) => println!("{e}"),
+    }
     for system in systems {
         match keen.query(system) {
             Ok(q) => println!("{system}: {} columns", q.components.len()),
