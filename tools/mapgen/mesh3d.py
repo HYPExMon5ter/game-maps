@@ -540,15 +540,20 @@ def write_dem_tiles(heights: np.ndarray, out_dir: str, tile_zoom: int, tile_x: i
     return tile_zoom, max_zoom
 
 
-def without_streaks(picture: np.ndarray, height: np.ndarray, per_pixel: float, steep: tuple[float, float], blur: float) -> np.ndarray:
+def without_streaks(picture: np.ndarray, height: np.ndarray, per_pixel: float, steep: tuple[float, float], blur: float,
+                    spread: float = 0.0) -> np.ndarray:
     """A picture from above ([h, w, 3] float, changed in place) to lay over the 3D ground with
     steep slopes in one even colour: stretched down a slope, every speck on it is a streak.
     From the first slope of `steep` (metres down per metre) to the second, its colours run
-    together over `blur` metres. `height` is the ground's, at the picture's size."""
+    together over `blur` metres, and so do those up to `spread` metres beside them (where the
+    picture's colours don't change on the slope itself but just off it). `height` is the
+    ground's, at the picture's size."""
     gy, gx = np.gradient(ndimage.uniform_filter(height, max(1, round(1.0 / per_pixel))), per_pixel)
     share = np.clip((np.hypot(gx, gy) - steep[0]) / (steep[1] - steep[0]), 0.0, 1.0).astype(np.float32)
     if not share.any():
         return picture
+    if spread > 0:
+        share = ndimage.maximum_filter(share, 2 * round(spread / per_pixel) + 1)
     reach = max(1, round(blur / per_pixel))
     weight = ndimage.uniform_filter(share, reach) + 1e-6
     for channel in range(3):

@@ -196,6 +196,21 @@ def quad(x0, z0, x1, z1, y, up=True):
     return np.array(tris, np.float32)
 
 
+class Streaks(unittest.TestCase):
+    def test_colours_just_beside_a_wall_run_together_with_it_only_when_spread(self):
+        # A wall at columns 50-51; beside it, the colour changes every 4 rows.
+        height = np.zeros((100, 100), np.float32)
+        height[:, 51:] = -30.0
+        picture = np.zeros((100, 100, 3), np.float32)
+        picture[:, 52:56] = np.where((np.arange(100) // 4 % 2)[:, None, None], 200.0, 0.0)
+        plain = mesh3d.without_streaks(picture.copy(), height, 1.0, (1.0, 2.5), 16.0)
+        np.testing.assert_array_equal(plain[:, 53:56], picture[:, 53:56])
+        spread = mesh3d.without_streaks(picture.copy(), height, 1.0, (1.0, 2.5), 16.0, spread=4.0)
+        self.assertLess(spread[20:80, 53:56].std(), 0.1 * picture[20:80, 53:56].std())
+        np.testing.assert_array_equal(spread[:, :45], picture[:, :45])
+        np.testing.assert_array_equal(spread[:, 58:], picture[:, 58:])
+
+
 class FloorScans(unittest.TestCase):
     def test_floors_highest_first_with_their_headroom(self):
         # A 4 m square room: floor at 0, a ceiling at 3, a 1 m ledge over its east half
