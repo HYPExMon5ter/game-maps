@@ -77,6 +77,12 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload.
 
+Add-ons are off there as in the app; turn them on in the launcher's add-on menu or with
+`settings`, e.g. `settings={"games":{"the-long-dark":{"addons":["tld-field-guide","tld-crafting","tld-survival","tld-notes"]}}}`
+(URL-encoded). Their data part counts as downloaded, or as one to download with
+`packs=mixed`. Where no `games` folder has a game's `guide/`, the small made-up one in
+`src/dev/guide/` is served.
+
 Valheim and Stranded Deep have no map of their own there: the app makes one for each world.
 To see one, copy a world the app has made from its `worlds` folder
 (`%LOCALAPPDATA%\com.gamemaps.overlay\worlds\<game>\<world>` on Windows) to a folder outside the

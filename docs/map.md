@@ -72,6 +72,24 @@ your friends, who find it under **Friends' pins**.
 To back up this world's pins, or add pins someone sent you, use **Your pins as a file** under
 Settings, Map.
 
+In games with floor plans (The Long Dark), the card of a building, cave or mine lists what's
+**Inside** by kind, and **Show floor plan** takes the map there.
+
+## Add-ons
+
+Some games have add-ons: extra parts of the map you can turn on. The Long Dark has a
+**Field guide** of its items, **Crafting & cooking**, a **Survival reference** (afflictions,
+skills and feats) and a **Notes reader**. Turn them on with the puzzle button next to the game
+in the launcher, or under Settings, Map, Add-ons. The first one you turn on downloads the
+game's guide data. They're all off at first, and while they're off nothing of them loads.
+
+With an add-on on, the book button at the top of the map, or **J**, opens the guide over the
+map. Click a material in a recipe to see the item, or an item's recipes to go back; **Back**
+goes back. **Show on the map** shows only where an item is. Star what you use often:
+**Favorites** keeps the starred entries, with what you've opened lately. Guide entries also
+show in the map's search, and a pin's card shows its entry: a loot pin its item, a note its
+text.
+
 ## Keys on the open map
 
 | Key | What it does |
@@ -89,6 +107,7 @@ Settings, Map.
 | **T** | Teleport yourself there |
 | **Backspace** | Teleport back to where you were |
 | **G** | The list of everyone in your world |
+| **J** | The guide, with an [add-on](#add-ons) on |
 | **1** to **9** | The people in the open card's row |
 | **Esc** | Close the card, then the map |
 

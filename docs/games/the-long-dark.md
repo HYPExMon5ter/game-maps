@@ -101,6 +101,39 @@ in, with their names. The game saves its map's elements with the game, so ours a
 their location id (`m_LocationNameLocID`), which also says where the pin is: ones left from
 another session are taken off again, and nothing else on the map is touched.
 
+## What's inside a building
+
+A building, cave or mine pin on a region links to the exit pin inside it (`link`). Its card
+lists what's inside by category and kind, and **Show floor plan** frames the interior's area
+(`lib/interiors.ts`). The interior is found from data that doesn't depend on where the atlas
+puts it: the exit pin's area, which must have a `parent`, and the scene in the pins' ids
+(`category:scene:slug@x,z`), so the list is every pin with the exit's scene. A landmark without
+a link finds the area that has its name and its region as parent. Open caves with no scene of
+their own have neither, and show no list.
+
+## Guide add-ons
+
+The Field guide, Crafting & cooking, Survival reference and Notes reader are add-ons (see
+[Add-ons](../architecture.md#add-ons)) in `apps/overlay/src/addons/tld/`, all on the `guide`
+map pack part (`games/the-long-dark/guide/`, its shape in
+[the plan](../research/tld-companion-plan.md)).
+Recipes may also have `name`, `image` and `group` (a furnishing's group), which the plan
+doesn't list.
+
+- `guide.ts` reads `guide.json` and the text of the app's language, falling back to English
+  key by key, and `entries.ts` makes the entries (`item:`, `recipe:`, `affliction:`, `skill:`,
+  `feat:`, `note:`) and searches them in both languages (MiniSearch).
+- A loot pin's icon names its item: `game:item-Hatchet` is `GEAR_Hatchet`. That's how a pin
+  card finds the item's entry and an entry finds its pins; a note pin finds its note the same
+  way.
+- The look follows TLD Companion by XAHTEP (an open journal, a terminal for favorites), with
+  its fonts (Golos Text, NeverSmile, Nozhik, DejaVu Sans Mono) and paper and screen textures in
+  `tld/assets/`, and their licences in `tld/assets/licenses/`, shown under About in the panel.
+  Light and dark are two papers.
+- In a browser, `src/dev/guide/the-long-dark/guide/` is a small made-up `guide.json` with
+  English and Russian text, which the dev server serves in place of a downloaded part (see
+  [Development](../development.md#in-a-browser)). Item pictures fall back to the map's icons.
+
 ## Testing
 
 - Saves are in `%LOCALAPPDATA%\Hinterland\TheLongDark` (and `TheLongDarkNoSync`). Back the
