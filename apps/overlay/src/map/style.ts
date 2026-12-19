@@ -614,13 +614,29 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
   }
 }
 
+/** The open pin's ring and name, until the game's own accent is known (see `paintFocus`). */
+const OPEN = '#ffffff'
+/** Tracked in the route's colour, an objective in the game's, and open in `open`. */
+const focusColor = (tracked: string, open: string): ExpressionSpecification => ['case', ['get', 'tracked'], tracked, ['boolean', ['get', 'objective'], false], '#78f2e1', open]
+
+/** Rings and names open pins, and markers in focus, in `open`: white, or a game's accent. */
+export function paintFocus(ml: Pick<MlMap, 'setPaintProperty'>, open: string) {
+  for (const id of ['selected-pin', 'focus-markers']) {
+    const ring = focusColor(ROUTE_COLOR, open)
+    ml.setPaintProperty(id + '-ring', 'circle-color', ring)
+    ml.setPaintProperty(id + '-ring', 'circle-stroke-color', ring)
+    ml.setPaintProperty(twinId(id + '-ring'), 'icon-color', ring)
+    ml.setPaintProperty(id, 'text-color', focusColor('#ffffff', open))
+  }
+}
+
 // Keep objectives, selections and tracked pins above the dense map. Highlighting
 // depends on the target, not the order the game sends its actors or the pin's rank.
 function focusLayers(map: GameMap, id: 'focus-markers' | 'selected-pin'): StyleSpecification['layers'] {
   const live = id === 'focus-markers'
   const source = live ? 'markers' : 'selected-pin'
   const onlyFocus = live ? { filter: ['==', ['get', 'focus'], true] as ExpressionSpecification } : {}
-  const accent = (tracked: string): ExpressionSpecification => ['case', ['get', 'tracked'], tracked, ['boolean', ['get', 'objective'], false], '#78f2e1', '#ffffff']
+  const accent = (tracked: string) => focusColor(tracked, OPEN)
   return [
     {
       id: id + '-ring',

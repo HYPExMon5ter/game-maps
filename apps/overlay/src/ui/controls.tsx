@@ -19,7 +19,7 @@ export function IconButton({
       aria-label={label}
       aria-pressed={active}
       className={`grid size-8.5 touch:size-10 touch:@max-[800px]:size-9 touch:shrink-0 cursor-pointer place-items-center rounded-control transition active:scale-[0.96] ${
-        active ? 'bg-accent text-accent-ink' : 'text-ink hover:bg-well'
+        active ? 'bg-accent text-accent-ink' : 'text-ink hover:bg-hover'
       } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:scale-100 ${className}`}
       {...rest}
     >
@@ -39,7 +39,7 @@ export function CloseButton({
       type="button"
       aria-label={label}
       title={label}
-      className={`grid size-7 touch:size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-dim transition-colors hover:bg-well hover:text-ink ${className}`}
+      className={`grid size-7 touch:size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-ink-dim transition-colors hover:bg-hover hover:text-ink ${className}`}
       {...rest}
     >
       <X className="size-4" />
@@ -53,7 +53,7 @@ const TONES = {
   primary: 'bg-accent text-accent-ink hover:bg-accent-strong',
   danger: 'bg-well text-danger hover:bg-danger-wash',
   /** Without a background, next to others that have one. */
-  plain: 'text-ink hover:bg-well',
+  plain: 'text-ink hover:bg-hover',
   /** Switched on and about the way somewhere: this place is tracked. */
   route: 'bg-route-wash text-route-ink',
   /** Switched on and done with: this pin is found. */
@@ -121,7 +121,7 @@ export function RowButton({ active, className = '', ...rest }: ButtonHTMLAttribu
     <button
       type="button"
       className={`flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-1 text-left text-body transition-colors touch:min-h-12 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${
-        active ? 'bg-well' : 'hover:bg-well'
+        active ? 'bg-well' : 'hover:bg-hover'
       } ${className}`}
       {...rest}
     />
@@ -317,7 +317,7 @@ export function Segmented<T extends string>({
           title={o.title && t(o.title)}
           aria-checked={value === o.id}
           className={`min-h-7 cursor-pointer rounded-[7px] px-2.5 py-0.5 text-body font-semibold transition-colors touch:min-h-9 ${fill ? 'flex-1' : ''} ${
-            value === o.id ? 'bg-raised text-ink shadow-[0_1px_2px_var(--color-shade)]' : 'text-ink-dim hover:text-ink'
+            value === o.id ? 'bg-raised text-accent shadow-[0_1px_2px_var(--color-shade)]' : 'text-ink-dim hover:text-ink'
           }`}
           onClick={() => onChange(o.id)}
         >

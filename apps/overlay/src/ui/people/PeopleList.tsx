@@ -49,7 +49,7 @@ const Row = memo(function Row({ person, to, first, onShow }: { person: Person; t
   const distance = useDistanceTo(person.id)
   const label = personLabel(person)
   return (
-    <li data-person={person.id} className={`flex min-w-0 items-center gap-1 rounded-field pr-1.5 ${picked ? 'bg-well inset-ring-2 inset-ring-ink' : 'hover:bg-well'}`}>
+    <li data-person={person.id} className={`flex min-w-0 items-center gap-1 rounded-field pr-1.5 ${picked ? 'bg-well inset-ring-2 inset-ring-ink' : 'hover:bg-hover'}`}>
       <button
         type="button"
         role="checkbox"

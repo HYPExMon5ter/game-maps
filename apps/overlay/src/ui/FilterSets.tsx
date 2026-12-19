@@ -90,7 +90,7 @@ export function FilterSets() {
       ) : (
         <button
           type="button"
-          className="flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 touch:py-1.5 text-small text-ink-dim transition-colors hover:bg-well hover:text-ink"
+          className="flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 touch:py-1.5 text-small text-ink-dim transition-colors hover:bg-hover hover:text-ink"
           title={t('Save the categories shown now, to come back to in one click')}
           onClick={() => setNaming(true)}
         >

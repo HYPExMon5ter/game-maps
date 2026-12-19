@@ -23,7 +23,7 @@ const SURFACE_TOUCH_HELP: readonly [keys: string, does: string][] = [
   ['Tap', "Open what's there"],
 ]
 
-const BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-well hover:text-ink'
+const BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 touch:py-2 text-ink-dim transition-colors hover:bg-hover hover:text-ink'
 
 export function Surface3DControls({ data }: { data: Map3D }) {
   const [, showUnderground] = useUnderground(data)
@@ -55,7 +55,7 @@ export function Surface3DControls({ data }: { data: Map3D }) {
       <div ref={helpRef} className="controller:hidden">
         <button
           type="button"
-          className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:bg-well hover:text-ink'}`}
+          className={`grid size-7 touch:size-9 cursor-pointer place-items-center rounded-lg transition-colors ${helpOpen ? 'bg-raised text-ink' : 'text-ink-dim hover:bg-hover hover:text-ink'}`}
           aria-label={t('3D surface controls help')}
           aria-expanded={helpOpen}
           onClick={() => setHelpOpen((o) => !o)}

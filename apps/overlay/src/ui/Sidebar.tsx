@@ -137,7 +137,7 @@ const ResultRow = memo(function ResultRow({
         ref={ref}
         type="button"
         className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors ${
-          active ? 'bg-well-strong ring-1 ring-line-strong' : 'hover:bg-well'
+          active ? 'bg-well-strong ring-1 ring-line-strong' : 'hover:bg-hover'
         }`}
         onMouseEnter={() => onHover(pin.id)}
         onClick={() => onOpen(pin)}
@@ -168,7 +168,7 @@ function PeopleMatches({ query }: { query: string }) {
   return (
     <ul className="mb-1 border-b border-line pb-1">
       {found.map((person) => (
-        <li key={person.id} className="flex items-center gap-1 rounded-field pr-1 hover:bg-well">
+        <li key={person.id} className="flex items-center gap-1 rounded-field pr-1 hover:bg-hover">
           <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2 py-1 text-left touch:py-2" disabled={isPeerOnly(person.id)} onClick={() => showPerson(person.id)}>
             <Face person={person} size={26} />
             <span className="min-w-0 flex-1 truncate font-semibold">{personLabel(person)}</span>
@@ -405,7 +405,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
                       <li key={pin.id}>
                         <button
                           type="button"
-                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors hover:bg-well"
+                          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 touch:py-2 text-left transition-colors hover:bg-hover"
                           onClick={() => open(pin)}
                             >
                           <CategoryIcon gameId={game.id} category={categories.get(pin.category)} icon={pin.icon} color={pin.color} />

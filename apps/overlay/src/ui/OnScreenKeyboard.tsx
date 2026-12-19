@@ -115,7 +115,7 @@ function Keyboard({ field, input }: { field: TextField; input: Ref<KeyboardInput
                       ? 'bg-ink text-panel'
                       : key.action
                         ? 'bg-well-strong hover:bg-raised'
-                        : 'bg-raised hover:bg-well'
+                        : 'bg-raised hover:bg-hover'
               }`}
               style={{ width: key.wide * KEY_WIDTH + (key.wide - 1) * KEY_GAP }}
               onClick={() => {

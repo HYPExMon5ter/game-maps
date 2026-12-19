@@ -78,7 +78,7 @@ export function HotkeyInput({
         aria-pressed={capturing}
         onClick={() => setCapturing((c) => !c)}
         className={`h-8 min-w-11 cursor-pointer rounded-lg border border-b-3 px-2.5 text-body leading-none font-semibold transition-colors touch:h-11 ${
-          capturing ? 'border-accent bg-accent text-accent-ink' : `border-line-strong bg-raised hover:bg-well ${value ? '' : 'text-ink-dim'}`
+          capturing ? 'border-accent bg-accent text-accent-ink' : `border-line-strong bg-raised hover:bg-hover ${value ? '' : 'text-ink-dim'}`
         }`}
       >
         {key}

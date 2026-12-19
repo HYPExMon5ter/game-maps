@@ -8,7 +8,7 @@ import type { ThemeChoice } from '../../settings/model'
 import { useStore } from '../../state/store'
 import { hasClock } from '../environment'
 import type { Environment, Palette } from '../protocol'
-import { DARK, darkSurface, themeColors, type Colors } from './colors'
+import { DARK, darkSurface, isColor, themeColors, type Colors } from './colors'
 
 /** The game's hours that count as day. */
 const DAWN = 6
@@ -31,8 +31,9 @@ export function chooseTheme(choice: ThemeChoice, environment: Environment | unde
   return { dark: darkSurface(palette) ?? byClock, palette }
 }
 
-/** For what can't use the custom properties, like drawings on a canvas. */
-export const useTheme = create<{ dark: boolean; colors: Colors }>(() => ({ dark: true, colors: DARK }))
+/** For what can't use the custom properties, like drawings on a canvas. `gameAccent`: the
+ * game's own accent while its colours are used, as it sends it. */
+export const useTheme = create<{ dark: boolean; colors: Colors; gameAccent: string | null }>(() => ({ dark: true, colors: DARK, gameAccent: null }))
 
 function show({ dark, palette }: Theme) {
   const root = document.documentElement
@@ -42,7 +43,7 @@ function show({ dark, palette }: Theme) {
     if (palette) root.style.setProperty(`--color-${name}`, color)
     else root.style.removeProperty(`--color-${name}`)
   }
-  useTheme.setState({ dark, colors })
+  useTheme.setState({ dark, colors, gameAccent: palette && isColor(palette.accent) ? `#${palette.accent.trim().replace(/^#/, '')}` : null })
 }
 
 /** Shows the right theme from now on. */

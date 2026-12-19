@@ -71,7 +71,7 @@ export function WorldMenu() {
           type="button"
           title={`${named ? `${name}, ${game?.name ?? 'Game Maps'}` : name}. ${t(text)}`}
           aria-expanded={open}
-          className="flex h-8.5 touch:h-10 max-w-[min(100%,15rem)] min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 hover:bg-well"
+          className="flex h-8.5 touch:h-10 max-w-[min(100%,15rem)] min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 hover:bg-hover"
           onClick={() => setOpen(!open)}
         >
           <span className={`size-2.5 shrink-0 rounded-full ${DOTS[tone]}`} />
@@ -93,7 +93,7 @@ export function WorldMenu() {
               key={w.id}
               type="button"
               disabled={locked && !current}
-              className={`flex w-full cursor-pointer items-center gap-2 rounded-field px-2.5 py-1.5 text-left touch:py-2.5 disabled:cursor-not-allowed disabled:opacity-45 ${current ? 'bg-well' : 'not-disabled:hover:bg-well'}`}
+              className={`flex w-full cursor-pointer items-center gap-2 rounded-field px-2.5 py-1.5 text-left touch:py-2.5 disabled:cursor-not-allowed disabled:opacity-45 ${current ? 'bg-well' : 'not-disabled:hover:bg-hover'}`}
               onClick={() => {
                 close()
                 if (!current) pickWorld(w.id)

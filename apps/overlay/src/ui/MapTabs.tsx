@@ -55,7 +55,7 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
 }
 
 const SEGMENT = 'flex h-7.5 touch:h-10 min-w-12 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 font-medium transition-colors'
-const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
+const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-accent shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
 
 const inArea = ({ minEast, maxEast, minNorth, maxNorth }: WorldBounds, east: number, north: number) => east >= minEast && east <= maxEast && north >= minNorth && north <= maxNorth
 
@@ -154,7 +154,7 @@ export function CornerTab({ settingsOpen, onSettings }: { settingsOpen: boolean;
           type="button"
           title={t('Close')}
           aria-label={t('Close')}
-          className="flex h-8.5 touch:h-10 cursor-pointer items-center gap-1.5 rounded-control pr-1.5 pl-2 hover:bg-well"
+          className="flex h-8.5 touch:h-10 cursor-pointer items-center gap-1.5 rounded-control pr-1.5 pl-2 hover:bg-hover"
           onClick={() => void backend.closeOverlay()}
         >
           <X className="size-5" aria-hidden="true" />
@@ -325,7 +325,7 @@ function Dial() {
       type="button"
       title={northNext ? t('North up') : t('Back to how the map faced and tilted at the start')}
       aria-label={label}
-      className="mb-1 grid size-11 cursor-pointer place-items-center rounded-full inset-ring-[1.5px] inset-ring-line-strong hover:bg-well"
+      className="mb-1 grid size-11 cursor-pointer place-items-center rounded-full inset-ring-[1.5px] inset-ring-line-strong hover:bg-hover"
       onClick={() => turnView(northNext ? 0 : start)}
     >
       <span className="grid justify-items-center gap-0.5" style={{ rotate: `${-view.bearing}deg` } as CSSProperties}>
