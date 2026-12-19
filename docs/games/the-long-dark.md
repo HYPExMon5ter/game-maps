@@ -78,6 +78,72 @@ triangles before simplifying), the Blackrock mine (2.1 MB) and the dam (1.8 MB).
 of one takes 0.1–0.3 ms of the processor and at most 0.7 ms of the graphics card at
 1600×1000.
 
+## The guide data
+
+The add-ons (Field guide, Crafting & cooking, Survival reference, Notes reader, Console)
+read the pack part `guide` (`games/the-long-dark/guide/`, gitignored), made from the game's
+files by `tools/mapgen/tld_guide.py`:
+
+```
+python -I tools/mapgen/tld_guide.py --game "D:\SteamLibrary\steamapps\common\TheLongDark"
+```
+
+- `tools/mapgen/tld_guide_read.py` reads the raw data (every gear prefab and its components,
+  the blueprints, skills, feats, afflictions and the condition systems), with PPtrs turned
+  into names and the game's fixed-point numbers left as they are. Reading all the gear takes
+  about five minutes, so the result is kept as `build/<catalog version>/guide-raw.json`.
+  Raise `RAW_VERSION` when what it reads changes.
+- The names of the game's enums (inventory categories, difficulties, skills, crafting
+  stations, affliction types...) come from its IL2CPP metadata
+  (`tools/mapgen/il2cpp_metadata.py`), so a renumbered enum doesn't go unnoticed.
+- Every text is the game's own localization key; `text/<lang>.json` has it in each of the
+  app's languages. A text with numbers in it (`{cal-bonus} Calories from any cooked food`)
+  is filled in from the same component the game reads, under a key of its own
+  (`<key>#<what>`). The few words the game has no text for are `guide.*` keys, translated in
+  the script (`OURS`). The script lists any placeholder it couldn't fill.
+- Pictures are the game's: inventory art (512 px, cut down to 256), the HD UI atlas for
+  skill and affliction icons (128 px), the skills' large art, the feats' badges and the
+  furnishing's inventory art, all as webp.
+
+What's in it:
+
+- **items**: every gear item a Survival game can have. An item is left out when every
+  Survival difficulty (Pilgrim, Voyageur, Stalker, Interloper, Misery) switches it off, when
+  it's story only, a dummy, or has no name in the game's text. `notIn` lists the
+  difficulties that leave it out (most tools aren't in Interloper or Misery). Notes are
+  `notes`, not items. Items the game names the same are one card: the first by id has
+  `variants`, the others `variantOf`.
+- `category` is the inventory filter (`food`, `clothing`, `material`, `tool`, `firstaid`,
+  `firestarting`, `other`); `subcategory` is where clothing is worn, and for the rest the
+  folder the game keeps the prefab in, where at least three items share it.
+- `stats` are `{id, label, value, unit}`; a stat with no value is a yes (it stops bleeding).
+  Units: `kg`, `cal`, `cal/kg`, `%`, `%/day`, `%/h`, `C` (degrees), `min`, `h`, `s`, `L`,
+  `L/h`, `hp`, `x` (a multiplier). A fish's `weightKg` is `[min, max]`.
+- `harvest`, `repair` and `becomes` (what an item cures into, and how many days) say what
+  else can be done with it; `skill` is the skill a book trains.
+- `pinNames` are the names of the item's pins in `pins.json`, matched as
+  `tools/pins/tld.py` names their pictures (`item-<prefab without GEAR_ and its number>`).
+- **recipes**: `craft` (the blueprints), `furnish` (the furnishing blueprints, whose
+  `output` is a `decoration`, listed in `decorations`) and `cook` (from the food's `Cookable`:
+  what it becomes on a fire, `readyMinutes` before it burns). `tools` are alternatives: any
+  one does. `station` is one of `stations`. `requires` can hold `light`, `litFire`, `unlock`
+  (locked in Survival until found) and `skill`. A powder or liquid input is the item that
+  holds it with `kg` or `liters` instead of `count`.
+- **skills** with their levels' points, benefits and descriptions; **afflictions** with
+  `kind` (`affliction`, `risk`, `beneficial`), causes, treatment, `remedies` and
+  `alternateRemedies`, and a few `stats` (how long it lasts, rest needed, condition lost);
+  **feats** with `requirement` and `benefit`; **notes** with their full text.
+
+Tales from the Far Territory isn't installed here, so the guide has none of its items,
+recipes (the cooking pot's dishes) or notes; the script says so if it finds it. Its gear
+prefabs are in the base game's bundles but their data isn't, so they drop out on their own.
+The Shotgun skill is in the game's data but has no icon in its art yet, so it's left out.
+
+`tools/mapgen/tld_guide_check.py` compares
+[TLD-Companion](https://github.com/XAHTEP-BNA/TLD-Companion)'s data with the game's and
+writes `docs/research/tld-guide-check.md`, including which of its console commands are still
+in the game's code. Run it after the guide.
+
 ## Agent
 
 Members are all looked up by name; the list is at the top of the provider. Notes:
