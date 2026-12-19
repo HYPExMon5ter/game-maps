@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameEntry, PackStatus } from '../lib/backend'
 import type { LinkStatus } from '../lib/protocol'
-import { formatSize, gameView, orderGames, packView, playedText, shelfView, updateView } from './view'
+import { formatSize, gameView, orderGames, packView, playedText, shelfView, splitHidden, updateView } from './view'
 
 const game: GameEntry = { id: 'sotf', name: 'Sons of the Forest', process: 'x.exe', steamAppId: 1, defaultHotkeys: [], liveFeatures: true }
 const status = (s: Partial<LinkStatus>): LinkStatus => ({
@@ -144,5 +144,14 @@ describe('shelfView', () => {
   it('shows progress and errors', () => {
     expect(view({ downloading: { received: 1, total: 4 } })).toMatchObject({ progress: 0.25, action: null })
     expect(view({ error: 'offline' })).toMatchObject({ tone: 'error', text: 'offline', action: 'Retry download' })
+  })
+})
+
+describe('splitHidden', () => {
+  const other: GameEntry = { ...game, id: 'valheim', name: 'Valheim' }
+  it('leaves out hidden games, unless they are running', () => {
+    expect(splitHidden([game, other], ['valheim'], null)).toEqual({ shown: [game], hidden: [other] })
+    expect(splitHidden([game, other], ['valheim'], 'valheim')).toEqual({ shown: [game, other], hidden: [] })
+    expect(splitHidden([game, other], [], null)).toEqual({ shown: [game, other], hidden: [] })
   })
 })

@@ -148,6 +148,8 @@ export interface Settings {
   keptPlayers: string[]
   /** When each game was last running, by game id (milliseconds): the launcher shows the latest first. */
   lastPlayed: Record<string, number>
+  /** Games the launcher leaves out unless they're running, by game id. */
+  hiddenGames: string[]
   hud: HudSettings
   /** Per game, by game id; missing values use `DEFAULT_GAME_SETTINGS`. */
   games: Record<string, Partial<GameSettings>>
@@ -211,6 +213,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trustedPlayers: [],
   keptPlayers: [],
   lastPlayed: {},
+  hiddenGames: [],
   hud: { minimap: false, anchor: { x: 1, y: 0 }, shape: 'round', width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
 }

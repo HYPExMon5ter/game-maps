@@ -1,8 +1,9 @@
 // The games: the one that's running or was played last across the top, the others on a shelf
-// below it. Every game has a button for its map, with or without the game running.
+// below it. Every game has a button for its map, with or without the game running. Games the
+// player doesn't play can be hidden, and shown again from the end of the shelf.
 
-import { Download, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { Download, Eye, EyeOff, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
+import { useState, type CSSProperties } from 'react'
 import { t } from '../i18n'
 import { backend, type GameEntry, type PackStatus } from '../lib/backend'
 import { formatEnvironment } from '../lib/environment'
@@ -16,7 +17,7 @@ import { Button, IconButton, Kbd } from '../ui/controls'
 import { Face, ManyFaces } from '../ui/people/Face'
 import { artOf } from './covers'
 import { ProgressBar, type RunAction } from './Notices'
-import { gameView, orderGames, shelfView, type ShelfView, type Tone } from './view'
+import { gameView, orderGames, shelfView, splitHidden, type ShelfView, type Tone } from './view'
 
 /** How many faces there's room for beside the world's name. */
 const MAX_FACES = 5
@@ -25,17 +26,33 @@ const DOTS: Record<Tone, string | null> = { idle: null, busy: 'bg-ink-dim animat
 
 export function Games({ games, status, packs, onAction }: { games: GameEntry[]; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction }) {
   const lastPlayed = useSettings((s) => s.ui.lastPlayed)
-  const [first, ...others] = orderGames(games, lastPlayed, status?.game_id ?? null)
-  if (!first) return null
+  const hiddenIds = useSettings((s) => s.ui.hiddenGames)
+  const [showHidden, setShowHidden] = useState(false)
+  const runningId = status?.game_id ?? null
+  const { shown, hidden } = splitHidden(games, hiddenIds, runningId)
+  const [first, ...others] = orderGames(shown, lastPlayed, runningId)
   const packOf = (game: GameEntry) => packs.find((p) => p.game_id === game.id) ?? null
+  const hide = (game: GameEntry, hide: boolean) => {
+    const { ui, setUi } = useSettings.getState()
+    setUi({ hiddenGames: hide ? [...ui.hiddenGames.filter((id) => id !== game.id), game.id] : ui.hiddenGames.filter((id) => id !== game.id) })
+  }
+  const shelf = [...others.map((game) => ({ game, hidden: false })), ...(showHidden ? orderGames(hidden, lastPlayed, null).map((game) => ({ game, hidden: true })) : [])]
   return (
     <div className="@container flex flex-col gap-4">
-      <Hero key={first.id} game={first} status={status} pack={packOf(first)} onAction={onAction} />
-      <ul aria-label={t('Other games')} className="grid gap-x-4 gap-y-3 @xl:grid-cols-[repeat(auto-fit,minmax(8.125rem,1fr))] @xl:gap-y-5">
-        {others.map((game) => (
-          <Cover key={game.id} game={game} view={shelfView(game, packOf(game), lastPlayed[game.id])} onAction={onAction} />
-        ))}
-      </ul>
+      {first && <Hero key={first.id} game={first} status={status} pack={packOf(first)} onAction={onAction} />}
+      {shelf.length > 0 && (
+        <ul aria-label={t('Other games')} className="grid gap-x-4 gap-y-3 @xl:grid-cols-[repeat(auto-fit,minmax(8.125rem,1fr))] @xl:gap-y-5">
+          {shelf.map(({ game, hidden }) => (
+            <Cover key={game.id} game={game} view={shelfView(game, packOf(game), lastPlayed[game.id])} hidden={hidden} onHide={(h) => hide(game, h)} onAction={onAction} />
+          ))}
+        </ul>
+      )}
+      {hidden.length > 0 && (
+        <Button tone="plain" small className="self-center text-ink-dim" aria-expanded={showHidden} onClick={() => setShowHidden((s) => !s)}>
+          {showHidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          {showHidden ? t('Leave out hidden games') : t('Show hidden games ({{count}})', { count: hidden.length })}
+        </Button>
+      )}
     </div>
   )
 }
@@ -164,12 +181,13 @@ function DataLine({ view, onInstall }: { view: ShelfView; onInstall: () => void 
   )
 }
 
-/** A game on the shelf. In a narrow window it's a row, with its cover beside its name. */
-function Cover({ game, view, onAction }: { game: GameEntry; view: ShelfView; onAction: RunAction }) {
+/** A game on the shelf. In a narrow window it's a row, with its cover beside its name. `hidden`:
+ * shown only while the player looks at the games they hid. */
+function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view: ShelfView; hidden: boolean; onHide: (hide: boolean) => void; onAction: RunAction }) {
   const portrait = artOf(game.id, 'portrait')
   const open = () => onAction(openMap(game))
   return (
-    <li className="flex min-w-0 items-center gap-3 @xl:row-span-3 @xl:grid @xl:grid-rows-subgrid @xl:items-start @xl:gap-0">
+    <li className={`flex min-w-0 items-center gap-3 @xl:row-span-3 @xl:grid @xl:grid-rows-subgrid @xl:items-start @xl:gap-0 ${hidden ? 'opacity-60' : ''}`}>
       <button
         type="button"
         // The button below says the same.
@@ -204,6 +222,9 @@ function Cover({ game, view, onAction }: { game: GameEntry; view: ShelfView; onA
             {t('Play')}
           </Button>
         )}
+        <IconButton label={hidden ? t('Show {{game}} again', { game: game.name }) : t('Hide {{game}}', { game: game.name })} className="text-ink-dim @xl:flex-none!" onClick={() => onHide(!hidden)}>
+          {hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+        </IconButton>
       </div>
     </li>
   )

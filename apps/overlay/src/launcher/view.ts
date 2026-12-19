@@ -47,6 +47,12 @@ export function gameView(game: GameEntry, status: LinkStatus | null, hookMode: H
   }
 }
 
+/** The games the launcher shows, and those the player hid: a running game is never hidden. */
+export function splitHidden(games: GameEntry[], hidden: readonly string[], runningId: string | null): { shown: GameEntry[]; hidden: GameEntry[] } {
+  const isHidden = (g: GameEntry) => hidden.includes(g.id) && g.id !== runningId
+  return { shown: games.filter((g) => !isHidden(g)), hidden: games.filter(isHidden) }
+}
+
 /** The running game, then the last played one first, then the rest by name. */
 export function orderGames(games: GameEntry[], lastPlayed: Record<string, number>, runningId: string | null): GameEntry[] {
   const when = (g: GameEntry) => (g.id === runningId ? Infinity : (lastPlayed[g.id] ?? 0))
