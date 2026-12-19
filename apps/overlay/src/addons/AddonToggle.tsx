@@ -24,7 +24,7 @@ export function AddonToggle({ gameId, addon, label = t(addon.name), hint = t(add
   }
   return (
     <div>
-      <SwitchRow label={label} hint={size ? `${hint}. ${size}` : hint} perGame={perGame} checked={on || asking} onChange={turn} />
+      <SwitchRow label={label} hint={size ? `${hint}. ${size}` : hint} perGame={perGame} checked={on} onChange={turn} />
       {asking && addon.warning && (
         <div className="mb-2 grid gap-2 rounded-field bg-danger-wash p-3 text-small" role="alertdialog" aria-label={label}>
           <p>{t(addon.warning)}</p>
