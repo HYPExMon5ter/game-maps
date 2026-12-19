@@ -257,16 +257,20 @@ def cell_heights(heights: np.ndarray, side: int) -> np.ndarray:
 
 
 def write_ground(bare: Image.Image, full: Image.Image, heights: np.ndarray, level: float, span: float, out: str, map_id: str,
-                 tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int, bare_zooms: int = 1) -> None:
+                 tile_zoom: int, tile_x: int, tile_y: int, max_zoom: int, bare_zooms: int = 1, detail: dict | None = None) -> None:
     """The ground the models stand on: its `heights` (row 0 north, over the map's `span`
     metres; where they're NaN it eases to `level`), and the pictures laid over it. In the
     `bare_zooms` closest zooms those are of the `bare` ground; further out, where the models
     are too small to be drawn, they're the map's own (`full`). Where they're see-through,
-    the ground has a hole."""
+    the ground has a hole. `detail`: what's laid over those pictures up close, written
+    already (`ground.detail` in the index)."""
     grid = cell_heights(heights, mesh3d.DEM_TILE * 2 ** (max_zoom - tile_zoom))
     mesh3d.fill_margins(grid, span / grid.shape[0], level)
     terrain = mesh3d.write_terrain(grid, out, tile_zoom, tile_x, tile_y, max_zoom, folder="ground-dem")
     overview = full.resize((bare.width // 2, bare.height // 2), Image.LANCZOS)
     lo, hi = tiles.write_tiles(overview, out, tile_zoom, tile_x, tile_y, "ground", detail=bare, detail_zooms=bare_zooms, folder="3d", gap=GROUND_GAP if bare.mode == "RGBA" else 0, side=GROUND_TILE)
     pictures = {"url": "3d/ground/{z}/{x}/{y}.webp", "tileSize": GROUND_TILE, "minNativeZoom": lo, "maxNativeZoom": hi}
-    mesh3d.update_index(out, map_id, ground={"terrain": terrain, "pictures": pictures})
+    ground = {"terrain": terrain, "pictures": pictures}
+    if detail:
+        ground["detail"] = detail
+    mesh3d.update_index(out, map_id, ground=ground)

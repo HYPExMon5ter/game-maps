@@ -57,7 +57,7 @@ import tld_game  # noqa: E402
 import tld_island as island  # noqa: E402
 import tld_surface as surface  # noqa: E402
 from icons import trim_icon, write_creature_icons, write_icon_index  # noqa: E402
-from models3d import Models, write_ground  # noqa: E402
+from models3d import GROUND_TILE, Models, write_ground  # noqa: E402
 from portraits import WHOLE, View, portrait  # noqa: E402
 from unity_world import Hierarchy  # noqa: E402
 
@@ -86,6 +86,23 @@ STANDS_SHARE, LANDMARK, LANDMARK_SHARE = 0.5, 40.0, 0.25
 # walls run straight while the regions' colours meet in the territory's steps, up to one of
 # its cells off the wall: the ground that far beside a slope runs together with it.
 STEEP, STEEP_BLUR, STEEP_SPREAD = (1.0, 2.5), 32.0, island.TERRITORY_CELL
+# Walls steeper still, from the first slope to the second, are the game's rock (its colour on
+# the cliffs of the dam's gorge), as the game's cliffs are: the tallest are the seams where
+# two regions' grounds meet, and from above they show the snow on top, which stretched down
+# them was tall white sheets. The rock reaches this far (metres) past their foot and their
+# top, so that however coarsely the view draws a wall's face (MapLibre's 128 squares a tile),
+# all of it is rock; little past the top, where it's seen from above as a dark rim.
+ROCK, ROCK_STEEP, ROCK_SPREAD = (45.0, 58.0, 80.0), (2.5, 4.0), (8.0, 2.0)
+# Up close the ground's pictures (1 m a pixel) are a smear where the game has the grain of its
+# snow. Its two commonest snows, as Mystery Lake has them (each repeating every 15 m), lighten
+# and darken the ground there (`ground.detail` in the 3D index): each zoom one picture that all
+# its tiles show, which the view draws only where it would draw tiles that close, from where
+# the pictures are shown twice their size, 0.5 m a pixel, to 12.5 cm (closer still it's drawn
+# larger). Each has as much of the grain as its pixels hold, from what's finer than the
+# pictures have (metres). Every tile the view draws costs it time each frame, however small:
+# so they're big, as many pixels a side as the view counts it.
+DETAIL_REGION, DETAIL_LAYERS = "LakeRegion", ("TRN_Snow_Ground_A_Noise", "TRN_Snow_Ground_B_Noise")
+DETAIL_REPEAT, DETAIL_COARSEST, DETAIL_ZOOMS, DETAIL_TILE = 15.0, 1.0, 3, 1024
 # What's left of a tree's cut-out leaves at each level of detail (`Models`): the game's pines
 # are a trunk and about fifty cards, 600 to 800 triangles, that the packer would thin to poles.
 LEAVES = (900, 480, 240, 120)
@@ -461,10 +478,10 @@ def inside(scenes: dict, framed: tuple[float, float, float, int]) -> bool:
 
 @dataclass
 class Canvas:
-    """The island's level and what the 3D view takes from it: the bare ground and the island
-    with everything on it (`overview`, for the 3D view from afar) at half its sharpness, both
-    not faded past the playable land, and the heights of its top (`terrain`) and of the
-    ground (`ground`), row 0 north."""
+    """The island's level and what the 3D view takes from it: the bare ground, as sharp as the
+    level, and the island with everything on it (`overview`, for the 3D view from afar) at
+    half its sharpness, both not faded past the playable land, and the heights of its top
+    (`terrain`) and of the ground (`ground`), row 0 north."""
 
     min_east: float
     min_north: float
@@ -480,7 +497,7 @@ class Canvas:
         def picture(n: int) -> np.ndarray:
             return np.full((n, n, 3), BACKGROUND, np.uint8)
 
-        return cls(min_east, min_north, side, picture(px), picture(px // 2), picture(px // 2),
+        return cls(min_east, min_north, side, picture(px), picture(px), picture(px // 2),
                    np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32), np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32))
 
 
@@ -646,11 +663,9 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
         colour = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, mpp / RENDER_SCALE)
         tops = Local(heights, rect[0], north, mpp / RENDER_SCALE)
         del rgb, light
-        bare_mpp = 2 * mpp
-        rgb, heights, light = surface.render(drawn, bare_mpp / RENDER_SCALE, rect, bare=True)
-        north = rect[1] + rgb.shape[0] * bare_mpp / RENDER_SCALE
-        bare = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, bare_mpp / RENDER_SCALE)
-        floor = Local(heights, rect[0], north, bare_mpp / RENDER_SCALE)
+        rgb, heights, light = surface.render(drawn, mpp / RENDER_SCALE, rect, bare=True)
+        bare = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, mpp / RENDER_SCALE)
+        floor = Local(heights, rect[0], north, mpp / RENDER_SCALE)
         del rgb, light
     finally:
         drawn.renderer.release()
@@ -914,26 +929,123 @@ class Water:
 
 def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float) -> None:
     """A picture of the 3D view's ground (uint8, changed in place, `mpp` metres a pixel) with
-    its steep slopes in even colours (`mesh3d.without_streaks`), a band of rows at a time.
-    `heights` are the ground's over the same square, at any size."""
-    fine = np.asarray(Image.fromarray(heights.astype(np.float32)).resize(picture.shape[1::-1], Image.BILINEAR))
-    margin = math.ceil((STEEP_BLUR + STEEP_SPREAD) / mpp) + 4
-    for top in range(0, picture.shape[0], STEEP_ROWS):
-        a, b = max(0, top - margin), min(picture.shape[0], top + STEEP_ROWS + margin)
-        part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine[a:b], mpp, STEEP, STEEP_BLUR, STEEP_SPREAD)
+    its steep slopes in even colours (`mesh3d.without_streaks`) and its walls rock (`ROCK`),
+    a band of rows at a time. `heights` are the ground's over the same square, at any size:
+    enlarged to the picture's a band at a time too, as all at once they'd be a gigabyte."""
+    source = Image.fromarray(heights.astype(np.float32))
+    rows, side = picture.shape[0], picture.shape[1]
+    scale = source.height / rows
+    margin = math.ceil(max(STEEP_BLUR + STEEP_SPREAD, 2 * ROCK_SPREAD[0]) / mpp) + 4
+    for top in range(0, rows, STEEP_ROWS):
+        a, b = max(0, top - margin), min(rows, top + STEEP_ROWS + margin)
+        fine = np.asarray(source.resize((side, b - a), Image.BILINEAR, box=(0, a * scale, source.width, b * scale)))
+        part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine, mpp, STEEP, STEEP_BLUR, STEEP_SPREAD)
+        part += (np.asarray(ROCK, np.float32) - part) * rock(fine, mpp)[..., None]
         picture[top:top + STEEP_ROWS] = np.clip(part[top - a:top - a + STEEP_ROWS] + 0.5, 0, 255).astype(np.uint8)
 
 
-def write_3d(canvas: Canvas, out: str, levels: int, models: Models, textures: surface.Textures, water: Water) -> None:
+def rock(heights: np.ndarray, mpp: float) -> np.ndarray:
+    """How much of each pixel of a picture of the ground (`heights` at its size, `mpp` metres
+    a pixel) is a wall's rock: from `ROCK_STEEP`'s first slope to its second, and past it as
+    far as `ROCK_SPREAD` has: below the wall's middle height nearby, past its foot, and
+    otherwise past its top. Its edge is softened over a metre either side."""
+    from scipy import ndimage
+
+    gy, gx = np.gradient(heights, mpp)
+    share = np.clip((np.hypot(gx, gy) - ROCK_STEEP[0]) / (ROCK_STEEP[1] - ROCK_STEEP[0]), 0.0, 1.0).astype(np.float32)
+    if not share.any():
+        return share
+    foot, top = (2 * round(spread / mpp) + 1 for spread in ROCK_SPREAD)
+    weight = ndimage.uniform_filter(share, foot)
+    middle = ndimage.uniform_filter(share * heights, foot) / np.maximum(weight, 1e-6)
+    below = (weight > 0) & (heights < middle)
+    share = np.where(below, ndimage.maximum_filter(share, foot), ndimage.maximum_filter(share, top))
+    return ndimage.uniform_filter(share, max(1, round(2 / mpp)))
+
+
+def snow(assets, world: dict) -> np.ndarray | None:
+    """The snow the ground's detail is made of: `DETAIL_LAYERS`' textures as `DETAIL_REGION`'s
+    terrains have them, half and half, in shades of grey. None when the game has none of them."""
+    scenes = [Hierarchy(assets, assets.asset(p)) for p in world["scenes"][DETAIL_REGION]["parts"] if not surface.skipped(p)]
+    found: dict[str, Image.Image] = {}
+    for _, _, _, td in surface.terrains(assets, scenes):
+        owner = td["_ref"][0]
+        for pptr in td["m_SplatDatabase"]["m_TerrainLayers"]:
+            layer = assets.deref(owner, pptr)
+            texture = layer and assets.resolve(layer[0][0], layer[1]["m_DiffuseTexture"])
+            name = texture and assets.tt(texture).get("m_Name")
+            if name in DETAIL_LAYERS and name not in found:
+                found[name] = assets.obj(texture).read().image.convert("RGB")
+    if len(found) < len(DETAIL_LAYERS):
+        log(f"  no detail up close: {DETAIL_REGION} has none of {sorted(set(DETAIL_LAYERS) - set(found))}")
+        return None
+    side = max(image.width for image in found.values())
+    mixed = np.mean([np.asarray(image.resize((side, side), Image.LANCZOS), np.float32) for image in found.values()], axis=0)
+    return np.asarray(Image.fromarray(np.clip(mixed + 0.5, 0, 255).astype(np.uint8)).convert("L"), np.float32)
+
+
+def write_detail(snow: np.ndarray, out: str, side: float, ground_zoom: int, brightness: float) -> dict:
+    """A picture of `snow`'s grain (`snow` is one repeat of it) for each of `DETAIL_ZOOMS`, on
+    a map `side` metres across whose closest ground pictures are at `ground_zoom` and of land
+    this bright in the middle (`detail_rgba`): what `write_ground` puts in the index."""
+    from scipy import ndimage
+
+    folder = os.path.join(out, "3d", "ground-detail")
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.makedirs(folder)
+    ground, source = float(snow.mean()), Image.fromarray(snow)
+    # The view draws a zoom's tiles where they'd be about their size on screen: from where the
+    # closest pictures are drawn twice their size.
+    lo = ground_zoom + 1 - int(math.log2(DETAIL_TILE / GROUND_TILE))
+    hi = lo + DETAIL_ZOOMS - 1
+    for zoom in range(lo, hi + 1):
+        tile = side / 2 ** (zoom - TILE_ZOOM)
+        # A whole number of repeats (a power of two, so the picture stays DETAIL_TILE pixels)
+        repeats = 2 ** max(0, round(math.log2(tile / DETAIL_REPEAT)))
+        pixel = tile / DETAIL_TILE
+        grain = np.asarray(source.resize((DETAIL_TILE // repeats,) * 2, Image.BOX), np.float32)
+        grain = (grain - ndimage.gaussian_filter(grain, DETAIL_COARSEST / pixel, mode="wrap")) / ground
+        picture = np.tile(detail_rgba(grain, brightness), (repeats, repeats, 1))
+        Image.fromarray(picture, "RGBA").save(os.path.join(folder, f"{zoom}.webp"), lossless=True, exact=True, method=6)
+    return {"url": "3d/ground-detail/{z}.webp", "tileSize": DETAIL_TILE, "minNativeZoom": lo, "maxNativeZoom": hi}
+
+
+def detail_rgba(grain: np.ndarray, ground: float) -> np.ndarray:
+    """A picture that, laid over ground of `ground` brightness, makes each pixel lighter or
+    darker by its share in `grain` (-0.05: 5% darker): white or black, as see-through as that
+    takes. On other ground it darkens as much (a share of what's there) and lightens more on
+    darker ground and less on lighter: made for the land's middle brightness, sunlit snow is
+    left a level or two (in 255) darker on the whole, where made for the snow white specks
+    stood out on the shaded ground and ice."""
+    lighter = grain > 0
+    alpha = np.where(lighter, grain * ground / (255.0 - ground), -grain)
+    rgba = np.zeros((*grain.shape, 4), np.uint8)
+    rgba[lighter, :3] = 255
+    rgba[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
+    return rgba
+
+
+def write_3d(canvas: Canvas, out: str, levels: int, models: Models, textures: surface.Textures, water: Water,
+             snow: np.ndarray | None) -> None:
     """The ground's heights and pictures, the heights of what's on it, the models that stand
-    on it and the water. Only the keys this writes change in `3d/index.json`."""
+    on it and the water. Only the keys this writes change in `3d/index.json`. `snow`: what
+    the ground's detail up close is made of (`snow()`), if anything."""
     level = float(np.nanmin(canvas.ground))
     max_zoom = TILE_ZOOM + (DEM_SIZE // mesh3d.DEM_TILE).bit_length() - 1
     known = np.where(np.isfinite(canvas.ground), canvas.ground, level)
     for picture in (canvas.bare, canvas.overview):
         even_slopes(picture, known, canvas.side / picture.shape[0])
+    ground_zoom = TILE_ZOOM + (canvas.bare.shape[0] // GROUND_TILE).bit_length() - 1
+    detail = None
+    if snow is not None:
+        step = canvas.bare.shape[0] // canvas.ground.shape[0]
+        brightness = float(np.median(canvas.bare[::step, ::step][np.isfinite(canvas.ground)].mean(axis=1)))
+        detail = write_detail(snow, out, canvas.side, ground_zoom, brightness)
+    # The bare ground for the two closest levels: at 1 m a pixel, the game's own snow and
+    # paths up close, where 2 m was a smear; further out the overview.
     write_ground(Image.fromarray(canvas.bare), Image.fromarray(canvas.overview), canvas.ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X,
-                 TILE_Y, max_zoom)
+                 TILE_Y, max_zoom, bare_zooms=2, detail=detail)
     mesh3d.fill_margins(canvas.terrain, canvas.side / DEM_SIZE, level)
     terrain = mesh3d.write_terrain(canvas.terrain, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
     mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side))
@@ -1107,7 +1219,8 @@ def main() -> None:
     canvas.image = None
     lay_plans(base, layout["scenes"], plans, plan_dir, (min_east, min_north), side)
     previews(base, args.out)
-    write_3d(canvas, args.out, levels, models, textures, water)
+    write_3d(canvas, args.out, levels, models, textures, water, snow(game.assets(), world))
+    canvas.bare = canvas.overview = None  # a gigabyte the map's own tiles need more
     log(f"3D view: ground, heights and models ({time.time() - started:.0f} s)")
     tiles_dir = os.path.join(args.out, "tiles")
     if os.path.isdir(tiles_dir):
