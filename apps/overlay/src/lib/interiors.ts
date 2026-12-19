@@ -1,0 +1,68 @@
+// What's inside a building or cave whose floor plan the map has (The Long Dark's interiors):
+// its plan's area, and the pins on it.
+//
+// Found through what the map's data keeps when its layout changes, never by how near things
+// are: a building's pin links (`Pin.link`) to the exit inside it; the exit's id names the scene
+// it's in (`<category>:<scene>:<slug>@<x>,<z>`, see tools/pins/tld.py), and so do the ids of the
+// other pins there; the plan is the area with a `parent` (its region) that holds the exit, as the
+// atlas lays out both together. A pin without a link finds a plan with its own name in its region.
+
+import { areaAt, areaNamed, regionOf } from './areas'
+import type { MapArea, Pin } from './game'
+import type { Axis, Projection } from './projection'
+
+type Axes = Pick<Projection, 'east' | 'north'>
+
+/** The scene a pin's id names (`exit:AshCabinD:…` → `AshCabinD`), if it names one. */
+export function sceneOf(id: string): string | null {
+  const parts = id.split(':')
+  return parts.length >= 3 && parts[1] ? parts[1] : null
+}
+
+/** A building or cave's floor plan, and what's on it. */
+export interface Interior {
+  area: MapArea
+  /** The pins inside it, the ways out of it left out. */
+  pins: Pin[]
+}
+
+const holds = (area: MapArea, p: Axes, pin: Pin) => {
+  const at = pin.position as Record<Axis, number>
+  return at[p.east] >= area.minEast && at[p.east] <= area.maxEast && at[p.north] >= area.minNorth && at[p.north] <= area.maxNorth
+}
+
+/** The floor plan `pin` (a building, a cave...) leads into, if the map has one. */
+export function interiorOf(pin: Pin, pins: readonly Pin[], areas: readonly MapArea[] | undefined, p: Axes): Interior | null {
+  if (!areas?.length) return null
+  const to = pin.link ? pins.find((x) => x.id === pin.link) : undefined
+  let area: MapArea | undefined
+  let inside: Pin[] = []
+  if (to) {
+    const there = areaAt(areas, p, to.position)
+    // Only a plan: a link to another region's door isn't into a building.
+    if (!there?.parent || !areaNamed(areas, there.parent) || there === areaAt(areas, p, pin.position)) return null
+    area = there
+    const scene = sceneOf(to.id)
+    inside = scene ? pins.filter((x) => !x.custom && sceneOf(x.id) === scene) : []
+  } else {
+    const region = regionOf(areas, areaAt(areas, p, pin.position))
+    area = areas.find((a) => a.name === pin.name && a.parent !== undefined && a.parent === region?.name)
+    if (!area) return null
+  }
+  // Ids without a scene: what lies on the plan.
+  if (!inside.length) inside = pins.filter((x) => !x.custom && holds(area, p, x))
+  // The ways out (exits, doors) link elsewhere: they aren't what's inside.
+  return { area, pins: inside.filter((x) => !x.link && x.id !== pin.id) }
+}
+
+/** Pins by what they are, for a list: each name once, with how many there are. */
+export function tally(pins: readonly Pin[], name: (pin: Pin) => string): { name: string; count: number; first: Pin }[] {
+  const by = new Map<string, { name: string; count: number; first: Pin }>()
+  for (const pin of pins) {
+    const n = name(pin)
+    const row = by.get(n)
+    if (row) row.count++
+    else by.set(n, { name: n, count: 1, first: pin })
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+}

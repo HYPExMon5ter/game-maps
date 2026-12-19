@@ -1,12 +1,12 @@
-// A pin's card: its picture, what it is and how far, the things done most with a pin, the
-// player's own note, and who to teleport there.
+// A pin's card: its picture, what it is and how far, what's inside a building, the things done
+// most with a pin, the player's own note, and who to teleport there.
 
 import { ArrowRight, Check, LocateFixed, Navigation, NotebookPen, Pencil, Send, Timer, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../i18n'
 import { pinName } from '../../i18n/pins'
 import { findPin, flyToPin } from '../../lib/actions'
-import { areaAt, areaTrail, linkedArea } from '../../lib/areas'
+import { areaAt, areaTrail, hasInteriors, linkedArea } from '../../lib/areas'
 import { formatDistance } from '../../lib/compass'
 import { depthText } from '../../lib/depth'
 import { useControllerFocus } from '../../lib/focusNav'
@@ -26,6 +26,7 @@ import { Strip } from '../people/Strip'
 import { PinPreview } from '../PinPreview'
 import { PlaceDetails } from '../PlaceDetails'
 import { CardList } from './CardList'
+import { InsideList } from './InsideList'
 import { CardBody, CardHead, Coordinates, PingTile, Tile, Tiles } from './parts'
 import { useDistance, usePings } from './hooks'
 import type { Anchor } from './placeCard'
@@ -102,6 +103,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
   const { toggleFound, setTracked, deleteCustomPin } = useStore.getState()
   const category = game.categories.find((c) => c.id === pin.category)
   const portals = useMemo(() => (category?.linksByName ? linkedPortals(pin, gamePins) : null), [pin, category?.linksByName, gamePins])
+  const hasPlans = useStore((s) => hasInteriors(s.map?.areas))
   const body = useRef<HTMLDivElement>(null)
   useControllerFocus(body, pin.id)
   return (
@@ -113,6 +115,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
           {(pin.description || pin.sharedBy) && <PinText pin={pin} gameId={game.id} />}
           {pin.link && <LinkTo pin={pin} />}
           {portals && <PortalLink pin={pin} others={portals} />}
+          {hasPlans && <InsideList pin={pin} />}
           <Tiles>
             <Tile icon={Navigation} label={tracked ? t('Tracking') : t('Track')} on={tracked} tone="route" onClick={() => setTracked(tracked ? null : { kind: 'pin', id: pin.id })} />
             {!pin.custom && <Tile icon={Check} label={t('Found')} on={found} tone="done" onClick={() => toggleFound(pin.id)} />}
