@@ -31,8 +31,8 @@ export function parseEntry(key: string | null | undefined): { kind: EntryKind; i
 }
 
 /** What an entry is called, what it is (translated) and its picture: for lists of entries. Null
- * for one the guide doesn't have. */
-export function describe(guide: Guide, key: string): { title: string; kind: string; image: string | null } | null {
+ * for one the guide doesn't have. `mono`: the picture is one of the game's white icons. */
+export function describe(guide: Guide, key: string): { title: string; kind: string; image: string | null; mono?: boolean } | null {
   const e = parseEntry(key)
   if (!e) return null
   const { text } = guide
@@ -47,11 +47,11 @@ export function describe(guide: Guide, key: string): { title: string; kind: stri
     }
     case 'skill': {
       const s = guide.skills.get(e.id)
-      return s ? { title: text(s.name), kind: t('Skill'), image: guide.image(s.icon) } : null
+      return s ? { title: text(s.name), kind: t('Skill'), image: guide.image(s.icon), mono: true } : null
     }
     case 'affliction': {
       const a = guide.afflictions.get(e.id)
-      return a ? { title: text(a.name), kind: afflictionKind(a.kind), image: guide.image(a.icon) } : null
+      return a ? { title: text(a.name), kind: afflictionKind(a.kind), image: guide.image(a.icon), mono: true } : null
     }
     case 'feat': {
       const f = guide.feats.get(e.id)

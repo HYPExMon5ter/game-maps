@@ -58,7 +58,7 @@ function Starred({ game, data: guide, on, nav }: GuidePageProps<Guide>) {
               )}
               {rows.map((row) => (
                 <button key={row.key} type="button" className="tld-screen-row" onClick={() => nav.open(row.key)}>
-                  {row.image ? <img src={row.image} alt="" loading="lazy" /> : <span className="w-[max(22px,8cqh)]" />}
+                  {row.image ? <img src={row.image} alt="" loading="lazy" className={row.mono ? 'tld-screen-mono' : undefined} /> : <span className="w-[max(22px,8cqh)]" />}
                   <span className="min-w-0 flex-1 truncate">{row.title}</span>
                   <span className="shrink-0 text-[max(11px,3.6cqh)] opacity-70">{row.kind}</span>
                 </button>
