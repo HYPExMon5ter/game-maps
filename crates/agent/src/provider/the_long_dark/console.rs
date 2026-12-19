@@ -136,6 +136,9 @@ pub struct Console {
     registered: Call,
     log: Option<Log>,
     skills: Option<Skills>,
+    /// `ConsoleManager.m_SearchStringToGearNames`: the items `gear_add` knows, by their
+    /// lowercase name. It says nothing about one it doesn't, so that's checked first.
+    gear_names: Option<Field>,
     /// Worked out on first use: the commands are registered once the game has started.
     offers: Option<ConsoleOffers>,
 }
@@ -176,17 +179,32 @@ impl Console {
                 types,
             })
         })();
-        Ok(Self { run, registered, log, skills, offers: None })
+        let gear_names = rt
+            .class("", "ConsoleManager")
+            .and_then(|c| rt.field_of(c, "m_SearchStringToGearNames", "Dictionary"))
+            .ok()
+            .filter(|f| f.is_static);
+        Ok(Self { run, registered, log, skills, gear_names, offers: None })
     }
 
     pub fn describe(&self) -> String {
-        format!("log={} skills={}", self.log.is_some(), self.skills.as_ref().map_or(0, |s| s.types.len()))
+        format!("log={} skills={} items={}", self.log.is_some(), self.skills.as_ref().map_or(0, |s| s.types.len()), self.gear_names.is_some())
     }
 
     /// Whether the game has the console command `name`.
     unsafe fn has(&self, rt: &Runtime, name: &str) -> bool {
         let name = rt.new_string(name);
         self.registered.call(rt, std::ptr::null_mut(), &[Arg::Text(name)]).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(false)
+    }
+
+    /// Whether `gear_add` knows the item, if that can be told.
+    unsafe fn knows_item(&self, rt: &Runtime, item: &str) -> Option<bool> {
+        let names = rt.static_value::<*mut ManagedObject>(self.gear_names?);
+        let class = rt.class_of(names)?;
+        let contains = rt.method_with_params(class, "ContainsKey", &["System.String"]).ok()?;
+        let key = rt.new_string(&item.to_lowercase());
+        let mut args = [key as *mut c_void];
+        rt.invoke(&contains, names, &mut args).and_then(|b| rt.unbox::<bool>(b)).ok()
     }
 
     /// Runs one console line; what the command returned, if anything.
@@ -282,9 +300,16 @@ impl Console {
             let held = self.skills(rt, &offers);
             offers.skills.retain(|id| held.iter().any(|s| s.skill == *id));
         }
+        if let ConsoleAction::AddItem { item, .. } = action {
+            if self.knows_item(rt, item) == Some(false) {
+                return Err(format!("the game has no item {item}"));
+            }
+        }
         let said_from = self.log_lines(rt);
-        if let Some(line) = command(action, &offers)? {
-            self.run(rt, &line)?;
+        if let Some((line, times)) = command(action, &offers)? {
+            for _ in 0..times {
+                self.run(rt, &line)?;
+            }
         }
         let said = self.said_since(rt, said_from);
         if !player {
@@ -294,11 +319,12 @@ impl Console {
     }
 }
 
-/// The console line for `action`, checked against what the game offers. `None` for `Status`.
-fn command(action: &ConsoleAction, offers: &ConsoleOffers) -> Result<Option<String>, String> {
-    let unavailable = || Err::<Option<String>, String>("the game doesn't have that".into());
+/// The console line for `action`, checked against what the game offers, and how many times to
+/// run it. `None` for `Status`.
+fn command(action: &ConsoleAction, offers: &ConsoleOffers) -> Result<Option<(String, u32)>, String> {
+    let unavailable = || Err::<Option<(String, u32)>, String>("the game doesn't have that".into());
     let offered = |list: &[String], id: &str| list.iter().any(|o| o == id);
-    Ok(Some(match action {
+    Ok(Some((match action {
         ConsoleAction::Status => return Ok(None),
         ConsoleAction::AddItem { item, count, condition } => {
             if !offers.items {
@@ -311,10 +337,13 @@ fn command(action: &ConsoleAction, offers: &ConsoleOffers) -> Result<Option<Stri
             if !(1..=MAX_ITEMS).contains(count) {
                 return Err(format!("from 1 to {MAX_ITEMS} at a time"));
             }
-            match condition {
-                Some(c) => format!("{ADD_ITEM} {item} {count} {}", (*c).min(100)),
-                None => format!("{ADD_ITEM} {item} {count}"),
-            }
+            // One at a time: the game's count only fills a stack (sticks, cartridges), and
+            // anything else would come as one.
+            let line = match condition {
+                Some(c) => format!("{ADD_ITEM} {item} 1 {}", (*c).min(100)),
+                None => format!("{ADD_ITEM} {item} 1"),
+            };
+            return Ok(Some((line, *count)));
         }
         ConsoleAction::SetSkill { skill, level } => {
             let Some((_, _, command)) = SKILLS.iter().find(|(id, ..)| id == skill).filter(|_| offered(&offers.skills, skill)) else { return unavailable() };
@@ -355,7 +384,7 @@ fn command(action: &ConsoleAction, offers: &ConsoleOffers) -> Result<Option<Stri
         }
         ConsoleAction::RevealMap if offers.reveal_map => REVEAL_MAP.to_owned(),
         ConsoleAction::RevealMap => return unavailable(),
-    }))
+    }, 1)))
 }
 
 #[cfg(test)]
@@ -377,13 +406,15 @@ mod tests {
     }
 
     fn line(action: ConsoleAction) -> Result<Option<String>, String> {
-        command(&action, &everything())
+        command(&action, &everything()).map(|c| c.map(|(line, _)| line))
     }
 
     #[test]
     fn actions_become_the_games_console_lines() {
         assert_eq!(line(ConsoleAction::Status), Ok(None));
-        assert_eq!(line(ConsoleAction::AddItem { item: "GEAR_Hatchet".into(), count: 2, condition: Some(40) }).unwrap().unwrap(), "gear_add GEAR_Hatchet 2 40");
+        let two = ConsoleAction::AddItem { item: "GEAR_Hatchet".into(), count: 2, condition: Some(40) };
+        assert_eq!(command(&two, &everything()), Ok(Some(("gear_add GEAR_Hatchet 1 40".into(), 2))));
+        assert_eq!(command(&ConsoleAction::RevealMap, &everything()), Ok(Some(("map_reveal".into(), 1))));
         assert_eq!(line(ConsoleAction::AddItem { item: "GEAR_Hatchet".into(), count: 1, condition: None }).unwrap().unwrap(), "gear_add GEAR_Hatchet 1");
         assert_eq!(line(ConsoleAction::SetSkill { skill: "mending".into(), level: 3 }).unwrap().unwrap(), "skill_clothingrepair_level 3");
         assert_eq!(line(ConsoleAction::SetStat { stat: ConsoleStat::Cold, percent: 150.0 }).unwrap().unwrap(), "set_cold 100.0");
