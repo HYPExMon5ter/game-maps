@@ -24,6 +24,13 @@ export function areaAt(areas: readonly MapArea[] | undefined, p: Axes, at: At): 
   return best
 }
 
+/** The area a box of the world (game axes, `[x, y, z]`) is in, by its middle: where a place of
+ * the 3D view is on the map. */
+export function areaOfBox(areas: readonly MapArea[] | undefined, p: Axes, min: readonly number[], max: readonly number[]): MapArea | undefined {
+  const [x, y, z] = [0, 1, 2].map((i) => (min[i] + max[i]) / 2)
+  return areaAt(areas, p, { x, y, z })
+}
+
 /** Whether (east, north) is inside a polygon, by the even-odd rule. */
 function inside(polygon: readonly [number, number][], east: number, north: number): boolean {
   let hit = false

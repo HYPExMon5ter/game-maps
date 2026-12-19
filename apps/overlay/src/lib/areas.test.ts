@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apart, areaAt, areaMiddle, areaNear, areasInside, areaTrail, fittedArea, followsIntoArea, hasInteriors, interiors, linkedArea, regionOf, regions } from './areas'
+import { apart, areaAt, areaMiddle, areaNear, areaOfBox, areasInside, areaTrail, fittedArea, followsIntoArea, hasInteriors, interiors, linkedArea, regionOf, regions } from './areas'
 import type { MapArea, Pin } from './game'
 
 const p = { east: 'x', north: 'z' } as const
@@ -25,6 +25,13 @@ describe('areaAt', () => {
   it('takes a building drawn inside its region as the building', () => {
     const inside = { ...office, minNorth: 400, maxNorth: 440 }
     expect(areaAt([lake, inside], p, at(20, 420))).toBe(inside)
+  })
+})
+
+describe('areaOfBox', () => {
+  it('finds the area a box is in by its middle', () => {
+    expect(areaOfBox(areas, p, [110, -5, -290], [290, 20, -170])).toBe(dam)
+    expect(areaOfBox(areas, p, [1100, 0, 400], [1150, 10, 500])).toBeUndefined()
   })
 })
 
