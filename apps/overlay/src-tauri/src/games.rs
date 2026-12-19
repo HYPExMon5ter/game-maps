@@ -32,6 +32,9 @@ pub struct GameEntry {
     /// The game supports native map actions such as pins, pings or resource tracking.
     #[serde(default)]
     pub game_map: bool,
+    /// Nobody else can play in it: the settings for friends don't apply.
+    #[serde(default)]
+    pub single_player: bool,
 }
 
 impl GameEntry {
@@ -356,7 +359,7 @@ mod tests {
         // Survival; Wintermute and the fifth episode run as tld.exe of their own, under tld_dlc.
         assert_eq!(game.process, "tld.exe");
         assert_eq!(game.steam_app_id, Some(305620));
-        // A fixed world of regions and buildings, on the game's own map too.
-        assert!(game.live_features && !game.world_maps && game.game_map);
+        // A fixed world of regions and buildings, on the game's own map too, played alone.
+        assert!(game.live_features && !game.world_maps && game.game_map && game.single_player);
     }
 }

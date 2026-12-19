@@ -149,14 +149,16 @@ export function PinEditor({ pin, onClose }: { pin: Pin; onClose: () => void }) {
           </div>
         </div>
 
-        <div className="mb-3">
-          <Toggle
-            label={t('Share with players on this server')}
-            hint={t('Others running Game Maps in your game see it while you\'re both connected')}
-            checked={!!draft.shared}
-            onChange={(shared) => setDraft({ ...draft, shared: shared || undefined })}
-          />
-        </div>
+        {!game?.singlePlayer && (
+          <div className="mb-3">
+            <Toggle
+              label={t('Share with players on this server')}
+              hint={t('Others running Game Maps in your game see it while you\'re both connected')}
+              checked={!!draft.shared}
+              onChange={(shared) => setDraft({ ...draft, shared: shared || undefined })}
+            />
+          </div>
+        )}
 
         <div className="mb-5">
           <span className="mb-1.5 block text-small text-ink-dim">{t('Icon')}</span>

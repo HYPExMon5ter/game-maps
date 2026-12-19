@@ -130,6 +130,8 @@ export interface GameDefinition {
   pendingPack?: boolean
   /** The game supports native map actions such as pins, pings and resource tracking (see `Capabilities.game_map`). */
   gameMap?: boolean
+  /** Nobody else can play in it (see `GameEntry.singlePlayer`). */
+  singlePlayer?: boolean
   /** Key items worth a list of their own. */
   checklist?: ChecklistEntry[]
   /** Pin icons shown as another: game icons that don't read on a one-color badge. */

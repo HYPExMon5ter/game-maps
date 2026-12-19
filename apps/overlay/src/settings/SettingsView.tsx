@@ -43,13 +43,17 @@ export function SettingsView({ window, initialGameId, onClose, onError }: Settin
   const list = useRef<HTMLDivElement>(null)
   useControllerFocus(panel)
   const games = useSettings((s) => s.games)
-  const [page, setPage] = useState<PageId>('map')
+  const [picked, setPage] = useState<PageId>('map')
   const [query, setQuery] = useState('')
   const [pickedId, setPickedId] = useState<string | null>(null)
   const gameId = pickedId ?? initialGameId ?? games[0]?.id ?? null
   const game = games.find((g) => g.id === gameId) ?? null
   const ctx = useMemo<SettingsContext>(() => ({ game, window, onError }), [game, window, onError])
   const all = useMemo(() => applicableSettings(ctx), [ctx])
+  // A single-player game has nothing for friends: its page goes, and the map's is shown
+  // instead if it was open.
+  const pages = PAGES.filter((p) => all.some((s) => s.page === p.id))
+  const page = pages.some((p) => p.id === picked) ? picked : 'map'
 
   const words = queryWords(query)
   const searching = words.length > 0
@@ -97,7 +101,7 @@ export function SettingsView({ window, initialGameId, onClose, onError }: Settin
       </header>
 
       <nav className="scroll-thin flex shrink-0 overflow-x-auto border-b border-line px-2" aria-label={t('Settings pages')}>
-        {PAGES.map(({ id, title }) => {
+        {pages.map(({ id, title }) => {
           const active = !searching && id === page
           return (
             <button

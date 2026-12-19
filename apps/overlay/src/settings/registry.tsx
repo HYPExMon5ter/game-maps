@@ -64,6 +64,9 @@ export interface SettingDef {
 }
 
 const live = (ctx: SettingsContext) => !!ctx.game?.liveFeatures
+/** A live game others can play in with you; a single-player one has no friends to share with. */
+const together = (ctx: SettingsContext) => live(ctx) && !ctx.game?.singlePlayer
+const solo = (ctx: SettingsContext) => live(ctx) && !!ctx.game?.singlePlayer
 /** Only on the map: what it does needs the map in front of the player. */
 const onMap = (ctx: SettingsContext) => ctx.window === 'map'
 
@@ -109,18 +112,20 @@ export const SETTINGS: SettingDef[] = [
 
   { id: 'route', page: 'playing', group: 'What you track', scope: 'all', label: 'Route on the map', hint: 'The way there on foot, also on the mini-map', keywords: 'path navigation directions line', Control: uiToggle('showRoute') },
   { id: 'waypoint', page: 'playing', group: 'What you track', scope: 'all', label: 'Marker in the game', hint: 'With the distance to it', keywords: 'waypoint objective hud compass', Control: hudToggle('waypoint') },
+  { id: 'pings-solo', page: 'playing', group: 'What you track', scope: 'game', label: 'Pings over the game', hint: 'For 30 seconds', keywords: 'ping marker hud', applies: solo, Control: gameToggle('pingsInGame') },
+  { id: 'game-map-solo', page: 'playing', group: 'What you track', scope: 'game', label: "Use the game's own map too", hint: 'Puts your pins on it', keywords: 'marker in-game pins', applies: (ctx) => solo(ctx) && !!ctx.game?.gameMap, Control: gameToggle('gameMap') },
 
   { id: 'resource-timers', page: 'playing', group: null, only: 'valheim', scope: 'game', label: 'Regrowth timers', hint: "Starts a timer on berries and plants you've picked, so you know when they're back", keywords: 'respawn pick', Control: gameToggle('resourceTimers') },
   { id: 'survey-tracked', page: 'playing', group: null, only: 'grounded-2', scope: 'game', label: 'Track resources in PEEP.R', hint: "Uses one free survey slot while you track a resource. Needs the game's own map, under Friends", keywords: 'survey scanner', Control: gameToggle('surveyTracked', 'gameMap') },
 
   // Friends
-  { id: 'play-together', page: 'friends', group: 'Playing together', scope: 'game', label: 'Share with friends', hint: 'What you track, your pings and the pins you share. They need Game Maps too', keywords: 'play together multiplayer sync coop co-op connect', applies: live, Control: PlayTogether },
-  { id: 'share-progress', page: 'friends', group: 'Playing together', scope: 'game', label: 'Share what you found and explored', hint: 'With friends who also turned this on', keywords: 'progress fog merge', applies: live, Control: gameToggle('shareProgress', 'playTogether') },
-  { id: 'friend-markers', page: 'friends', group: 'Playing together', scope: 'game', label: 'Friends over the game', hint: 'Where they are, with their name and distance', keywords: 'players teammates names marker hud', applies: live, Control: gameToggle('friendMarkers') },
-  { id: 'pings-in-game', page: 'friends', group: 'Playing together', scope: 'game', label: 'Pings over the game', hint: 'Yours and those of friends, for 30 seconds', keywords: 'ping marker hud', applies: live, Control: gameToggle('pingsInGame') },
-  { id: 'game-map', page: 'friends', group: 'Playing together', scope: 'game', label: "Use the game's own map too", hint: 'Sync supported pins, pings and tracked targets. In Grounded 2, a ping moves your shared waypoint.', keywords: 'marker in-game shared cartography table', applies: (ctx) => !!ctx.game?.gameMap, Control: gameToggle('gameMap') },
-  { id: 'connection-check', page: 'friends', group: 'Playing together', scope: 'game', label: 'Connection to friends', hint: "Tests your connection to friends, and what's in the way if you can't reach them", keywords: 'check network firewall nat vpn troubleshoot cant connect', applies: (ctx) => live(ctx) && onMap(ctx), Control: ConnectionCheck },
-  { id: 'trusted-players', page: 'friends', group: 'When a friend asks', scope: 'all', label: 'When a friend asks', hint: 'For teleports and what to track. With Always accept you still get 5 seconds to cancel a teleport.', keywords: 'trust trusted always accept auto party request', Control: Friends },
+  { id: 'play-together', page: 'friends', group: 'Playing together', scope: 'game', label: 'Share with friends', hint: 'What you track, your pings and the pins you share. They need Game Maps too', keywords: 'play together multiplayer sync coop co-op connect', applies: together, Control: PlayTogether },
+  { id: 'share-progress', page: 'friends', group: 'Playing together', scope: 'game', label: 'Share what you found and explored', hint: 'With friends who also turned this on', keywords: 'progress fog merge', applies: together, Control: gameToggle('shareProgress', 'playTogether') },
+  { id: 'friend-markers', page: 'friends', group: 'Playing together', scope: 'game', label: 'Friends over the game', hint: 'Where they are, with their name and distance', keywords: 'players teammates names marker hud', applies: together, Control: gameToggle('friendMarkers') },
+  { id: 'pings-in-game', page: 'friends', group: 'Playing together', scope: 'game', label: 'Pings over the game', hint: 'Yours and those of friends, for 30 seconds', keywords: 'ping marker hud', applies: together, Control: gameToggle('pingsInGame') },
+  { id: 'game-map', page: 'friends', group: 'Playing together', scope: 'game', label: "Use the game's own map too", hint: 'Sync supported pins, pings and tracked targets. In Grounded 2, a ping moves your shared waypoint.', keywords: 'marker in-game shared cartography table', applies: (ctx) => !!ctx.game?.gameMap && !ctx.game.singlePlayer, Control: gameToggle('gameMap') },
+  { id: 'connection-check', page: 'friends', group: 'Playing together', scope: 'game', label: 'Connection to friends', hint: "Tests your connection to friends, and what's in the way if you can't reach them", keywords: 'check network firewall nat vpn troubleshoot cant connect', applies: (ctx) => together(ctx) && onMap(ctx), Control: ConnectionCheck },
+  { id: 'trusted-players', page: 'friends', group: 'When a friend asks', scope: 'all', label: 'When a friend asks', hint: 'For teleports and what to track. With Always accept you still get 5 seconds to cancel a teleport.', keywords: 'trust trusted always accept auto party request', applies: (ctx) => !ctx.game?.singlePlayer, Control: Friends },
   { id: 'share-locations', page: 'friends', group: null, only: 'valheim', scope: 'game', label: 'Share this world with friends', hint: "When you host, friends who join get the world's locations, which the game doesn't give them", keywords: 'host pins', Control: gameToggle('shareLocations') },
 
   // Keys

@@ -19,6 +19,8 @@ export interface GameEntry {
   worldMaps?: boolean
   /** Pins and pings can go on the game's own map. */
   gameMap?: boolean
+  /** Nobody else can play in it: nothing to share with friends. */
+  singlePlayer?: boolean
 }
 
 /** What the player looks at. The last two are Steam's Game mode (see `lib/screen`). */

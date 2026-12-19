@@ -20,6 +20,16 @@ describe('settings registry', () => {
     expect(ids(ctx(game(true)))).toEqual(expect.arrayContaining(['map-key', 'creatures', 'play-together', 'connect']))
   })
 
+  it('has nothing for friends in a single-player game, and its own map under Playing', () => {
+    const alone: GameEntry = { ...game(true), gameMap: true, singlePlayer: true }
+    const shown = applicableSettings(ctx(alone, 'map'))
+    expect(shown.filter((s) => s.page === 'friends')).toEqual([])
+    expect(shown.filter((s) => s.page === 'playing').map((s) => s.id)).toEqual(expect.arrayContaining(['pings-solo', 'game-map-solo']))
+    const together = ids(ctx({ ...game(true), gameMap: true }, 'map'))
+    expect(together).toEqual(expect.arrayContaining(['play-together', 'game-map', 'trusted-players']))
+    expect(together).not.toContain('game-map-solo')
+  })
+
   it('shows what one game has only for that game', () => {
     const special = (g: string) => applicableSettings(ctx(game(true, g))).filter((s) => s.only).map((s) => s.id)
     expect(special('g')).toEqual([])

@@ -399,8 +399,8 @@ async function listGames(): Promise<GameEntry[]> {
   return Promise.all(
     GAME_IDS.map(async (id) => {
       const game = (await (await fetch(`/games/${id}/game.json`)).json()) as GameDefinition & { steamAppId: number | null; liveFeatures?: boolean }
-      const { name, process, steamAppId, defaultHotkeys, liveFeatures, worldMaps, gameMap } = game
-      return { id, name, process, steamAppId, defaultHotkeys, liveFeatures: !!liveFeatures, worldMaps, gameMap }
+      const { name, process, steamAppId, defaultHotkeys, liveFeatures, worldMaps, gameMap, singlePlayer } = game
+      return { id, name, process, steamAppId, defaultHotkeys, liveFeatures: !!liveFeatures, worldMaps, gameMap, singlePlayer }
     }),
   )
 }

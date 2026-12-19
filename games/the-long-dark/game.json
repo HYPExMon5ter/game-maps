@@ -5,6 +5,7 @@
  "steamAppId": 305620,
  "liveFeatures": true,
  "gameMap": true,
+ "singlePlayer": true,
  "engine": "unity-il2cpp",
  "unitsPerMeter": 1,
  "defaultHotkeys": [
