@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { PackStatus, RemotePack } from '../lib/backend'
-import type { Map3D } from '../lib/map3d'
+import type { Floors, Map3D } from '../lib/map3d'
+import type { Projection } from '../lib/projection'
 import type { LocalPlayer } from '../lib/protocol'
-import { AUTO_CLIP_ABOVE, clipAbove, clipHeight, download3d, isUnderground, playerPlace, turnBetween } from './view3d'
+import { AUTO_CLIP_ABOVE, clipAbove, clipHeight, download3d, followsFloor, isUnderground, playerPlace, turnBetween } from './view3d'
 
 const remote = (size: number, extras?: Record<string, RemotePack>): RemotePack => ({ version: '1', url: '', sha256: '', size, extras })
 
@@ -92,5 +93,29 @@ describe('turnBetween', () => {
     expect(turnBetween(170, -170)).toBe(20)
     expect(turnBetween(10, 350)).toBe(-20)
     expect(turnBetween(90, 90)).toBe(0)
+  })
+})
+
+describe('followsFloor', () => {
+  const pr: Projection = { east: 'x', north: 'z', up: 'y', minEast: -100, maxEast: 100, minNorth: -100, maxNorth: 100, tileZoom: 3, tileX: 3, tileY: 3 }
+  // A passage at -12 m to the west, under one at -2 m to the east.
+  const floors: Floors = { west: 0, south: 0, cell: 1, columns: 2, rows: 1, heights: new Float32Array([-12, NaN]) }
+
+  it('follows it from outside the cave', () => {
+    expect(followsFloor(floors, null, pr, 2.4)).toBe(true)
+  })
+
+  it('follows it while the player walks its lowest passages', () => {
+    expect(followsFloor(floors, { x: 0.5, y: -11.5, z: 0.5 }, pr, 2.4)).toBe(true)
+    expect(followsFloor(floors, { x: 0.5, y: -9.6, z: 0.5 }, pr, 2.4)).toBe(true)
+  })
+
+  it('is level when the player is on a passage over another', () => {
+    expect(followsFloor(floors, { x: 0.5, y: -2, z: 0.5 }, pr, 2.4)).toBe(false)
+  })
+
+  it('follows it where it knows no floor', () => {
+    expect(followsFloor(floors, { x: 1.5, y: 30, z: 0.5 }, pr, 2.4)).toBe(true)
+    expect(followsFloor(floors, { x: 40, y: 30, z: 0.5 }, pr, 2.4)).toBe(true)
   })
 })

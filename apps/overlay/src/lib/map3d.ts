@@ -33,7 +33,28 @@ export interface AreaInfo {
   /** Its own models, loaded only while it's in view, where the underground has no models shared
    * by all its places. */
   objects?: ObjectsInfo
+  /** Where its floor is, for a cave whose floor rises and falls: the cut follows it. */
+  floors?: FloorsInfo
 }
+
+/** A grid of floor heights: the lowest floor in each square, or in one beside it. The file is
+ * int16 little-endian decimetres, row 0 south, `NO_FLOOR` where there's none. */
+export interface FloorsInfo {
+  file: string
+  /** Map units: where the grid starts, and a square's side. */
+  west: number
+  south: number
+  cell: number
+  columns: number
+  rows: number
+}
+
+/** A grid of floor heights, loaded (NaN: no floor there). */
+export interface Floors extends Omit<FloorsInfo, 'file'> {
+  heights: Float32Array
+}
+
+const NO_FLOOR = -32768
 
 export interface MeshInfo extends AreaInfo {
   /** Mesh file, relative to the game folder. */
@@ -209,6 +230,27 @@ export async function loadMesh(gameId: string, file: string, signal?: AbortSigna
   const r = await fetch(gameAssetUrl(gameId, file), { signal })
   if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`)
   return decodeMesh(await r.arrayBuffer())
+}
+
+export function decodeFloors({ west, south, cell, columns, rows }: FloorsInfo, buffer: ArrayBuffer): Floors {
+  const raw = new Int16Array(buffer, 0, columns * rows)
+  const heights = new Float32Array(raw.length)
+  for (let i = 0; i < raw.length; i++) heights[i] = raw[i] === NO_FLOOR ? NaN : raw[i] / 10
+  return { west, south, cell, columns, rows, heights }
+}
+
+export async function loadFloors(gameId: string, info: FloorsInfo, signal?: AbortSignal): Promise<Floors> {
+  const r = await fetch(gameAssetUrl(gameId, info.file), { signal })
+  if (!r.ok) throw new Error(`${info.file}: HTTP ${r.status}`)
+  return decodeFloors(info, await r.arrayBuffer())
+}
+
+/** The floor height at a place on the map (NaN: none known there). */
+export function floorAt(floors: Floors, east: number, north: number): number {
+  const x = Math.floor((east - floors.west) / floors.cell)
+  const z = Math.floor((north - floors.south) / floors.cell)
+  if (x < 0 || z < 0 || x >= floors.columns || z >= floors.rows) return NaN
+  return floors.heights[z * floors.columns + x]
 }
 
 /** Whether a world position is inside an area (grown by `margin`). */

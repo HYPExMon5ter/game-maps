@@ -8,7 +8,7 @@ import { pinName } from '../i18n/pins'
 import { useSettings } from '../settings/store'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { usePinFog } from '../state/fog'
-import { areaAt, areaContains, loadMesh, undergroundAreas, type Map3D, type MeshInfo } from '../lib/map3d'
+import { areaAt, areaContains, loadFloors, loadMesh, undergroundAreas, type Floors, type FloorsInfo, type Map3D, type MeshInfo } from '../lib/map3d'
 import { wholeMapTile } from '../lib/terrain'
 import { bearingOf, toLngLat, toWorld } from '../lib/projection'
 import { movers, findMover } from '../lib/movers'
@@ -17,7 +17,7 @@ import { trackPath } from '../lib/route'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
 import type { GameDefinition, Pin } from '../lib/game'
-import { clipAbove, clipHeight, isUnderground, playerPlace, useView3D } from '../state/view3d'
+import { clipAbove, clipHeight, followsFloor, isUnderground, playerPlace, useView3D } from '../state/view3d'
 import { TOUCH_SLOP } from '../lib/longPress'
 import { isTouch, tapPoints } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
@@ -185,6 +185,22 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     if (cave && game && gameMap && own) cave.setModels(new ModelsRenderer(game.id, own, [], gameMap.projection, SMALLEST_MODEL))
   }, [cave, game, gameMap, own])
 
+  // And its floor, where that rises and falls: the cut follows it (see `followsFloor`).
+  const floorsInfo = data.underground ? undergroundAreas(data).find((a) => a.id === current)?.floors : undefined
+  const [loadedFloors, setLoadedFloors] = useState<{ info: FloorsInfo; floors: Floors } | null>(null)
+  useEffect(() => {
+    if (!game || !floorsInfo) return
+    const abort = new AbortController()
+    loadFloors(game.id, floorsInfo, abort.signal).then(
+      (floors) => setLoadedFloors({ info: floorsInfo, floors }),
+      (e: unknown) => {
+        if (!abort.signal.aborted) logUiError(`3D view: ${String(e)}`)
+      },
+    )
+    return () => abort.abort()
+  }, [game, floorsInfo])
+  const floors = loadedFloors && loadedFloors.info === floorsInfo ? loadedFloors.floors : null
+
   // Walking into another place brings it into view, as walking into the first one did.
   useEffect(() => {
     if (!cave) return
@@ -288,10 +304,19 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   })
   const unitsPerMeter = game?.unitsPerMeter ?? 1
   const above = clipAbove(data)
+  const alongFloor = useStore((s) => {
+    if (!floors || clip.mode !== 'auto' || !s.map) return false
+    const local = s.snapshot?.local
+    const inside = local && playerPlace(data, local) === current ? local.position : null
+    return followsFloor(floors, inside, s.map.projection, above * unitsPerMeter)
+  })
   useEffect(() => {
+    if (!cave) return
+    cave.setFloorCut(alongFloor && floors ? { floors, above: above * unitsPerMeter } : null)
     // Out of the player's way, or above where the camera looks while they aren't underground.
-    cave?.setClip(clipHeight(clip, playerUp, unitsPerMeter, above), clip.mode === 'auto' ? above * unitsPerMeter : null)
-  }, [cave, clip, playerUp, unitsPerMeter, above])
+    if (alongFloor) cave.setClip(null)
+    else cave.setClip(clipHeight(clip, playerUp, unitsPerMeter, above), clip.mode === 'auto' ? above * unitsPerMeter : null)
+  }, [cave, clip, playerUp, unitsPerMeter, above, alongFloor, floors])
 
   const ground = useView3D((s) => s.ground)
   useEffect(() => cave?.setGroundVisible(ground), [cave, ground])

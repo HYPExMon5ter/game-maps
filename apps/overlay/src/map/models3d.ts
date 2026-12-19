@@ -8,7 +8,7 @@
 import { CLOUD_COLOR } from '../lib/clouds'
 import { logUiError } from '../lib/errors'
 import { changedCells, isExplored, type CellRect, type Fog } from '../lib/fog'
-import { gameAssetUrl } from '../lib/map3d'
+import { gameAssetUrl, type Floors } from '../lib/map3d'
 import type { ObjectsInfo, ObjectsLook, TextureSheet } from '../lib/objects3d'
 import type { ObjectsReply, ObjectsRequest, Pictures } from '../lib/objects3d.worker'
 import { COPIES_PER_ROW, NORMAL_OFFSET, UV_STEPS, VERTEX_BYTES } from '../lib/objects3d'
@@ -52,7 +52,7 @@ out vec3 v_world;
 out vec3 v_normal;
 out vec2 v_uv;
 flat out vec4 v_tint;
-flat out vec3 v_surface;
+flat out vec4 v_surface;
 out float v_open;
 void main() {
   int place = int(u_draw[0].w) + gl_InstanceID;
@@ -84,7 +84,7 @@ void main() {
   v_uv = vec2(a_uv) * (1.0 / ${UV_STEPS}.0);
   int m = int(a_vertex.w) * 2;
   v_tint = texelFetch(u_materials, ivec2(m % 1024, m / 1024), 0);
-  v_surface = texelFetch(u_materials, ivec2(m % 1024 + 1, m / 1024), 0).xyz;
+  v_surface = texelFetch(u_materials, ivec2(m % 1024 + 1, m / 1024), 0);
   gl_Position = u_clip * vec4(v_world, 1.0);
 }`
 
@@ -116,12 +116,15 @@ in vec3 v_world;
 in vec3 v_normal;
 in vec2 v_uv;
 flat in vec4 v_tint;
-flat in vec3 v_surface; // texture, clip, whether its back is left out
+flat in vec4 v_surface; // texture, clip, whether its back is left out, how much it glows
 #ifdef GAPS
 uniform vec2 u_cut; // things are whole from this far from the camera, and how fast they go before that
 uniform float u_shown; // how much of things shows
 uniform vec2 u_steps; // how many times the textures of either can be halved
 uniform float u_ceiling; // what's above this height is cut away
+uniform highp sampler2D u_floors; // and what's more than u_floorsAbove over the floor here
+uniform vec4 u_floorsPlace; // west, south, 1 / width, 1 / height
+uniform float u_floorsAbove; // 0: no floors
 #endif
 in float v_open; // how much light gets between the leaves here: less further down
 out vec4 color;
@@ -131,6 +134,10 @@ void main() {
 #ifdef GAPS
   // The axes are left-handed, so what's called the front here is the back.
   if (v_surface.z > 0.0 && gl_FrontFacing || v_world.y > u_ceiling) discard;
+  if (u_floorsAbove > 0.0) {
+    vec2 at = (v_world.xz - u_floorsPlace.xy) * u_floorsPlace.zw;
+    if (at == clamp(at, 0.0, 1.0) && v_world.y > texture(u_floors, at).r + u_floorsAbove) discard;
+  }
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (max((u_cut.x - 1.0 / gl_FragCoord.w) * u_cut.y, 1.0 - u_shown) > grain) discard;
 #endif
@@ -171,7 +178,7 @@ void main() {
   vec3 c = u_tone.x * (u_tone.y == 1.0 ? base : pow(base, vec3(u_tone.y)));
   if (u_rampRange.z > 0.0) c = mix(texture(u_ramp, vec2((v_world.y - u_rampRange.x) * u_rampRange.y, 0.5)).rgb, c, v_tint.a);
   float snow = clamp((v_world.y - u_snow.x) * u_snow.y, 0.0, 1.0) * clamp(n.y * 1.6, 0.0, 1.0);
-  c = mix(c, u_snowColor, snow * 0.85) * pow(light, u_tone.z);
+  c = mix(mix(c, u_snowColor, snow * 0.85) * pow(light, u_tone.z), c, v_surface.w);
   float depth = u_water.x - v_world.y;
   if (u_water.w > 0.0 && depth > 0.0) c = mix(mix(u_shallow, u_deep, min(depth * u_water.y, 1.0)), c, u_water.w * exp(-depth * u_water.z));
   if (u_tintShare > 0.0) {
@@ -224,6 +231,13 @@ interface Gpu {
   place: Program | null
   fog: WebGLTexture
   tint: WebGLTexture
+  floors: WebGLTexture
+}
+
+/** What's cut away over a floor that rises and falls: more than `above` over it. */
+export interface FloorCut {
+  floors: Floors
+  above: number
 }
 
 /** What the graphics card has of the models. */
@@ -250,6 +264,9 @@ export class ModelsRenderer {
   #water: WaterSurfaces
   /** Nothing above this height is drawn. */
   #ceiling = HIGHEST
+  #floorCut: FloorCut | null = null
+  /** Whether the graphics card's copy of the floors is out of date. */
+  #floorsStale = true
   /** What to load (null: there are no models). */
   #request: ObjectsRequest | null
   #worker: Worker | null = null
@@ -356,6 +373,15 @@ export class ModelsRenderer {
     this.#ceiling = Math.min(height, HIGHEST)
   }
 
+  /** Cuts away what's more than `above` over the floor below it, as well as what's above the
+   * ceiling (null: only that). */
+  setFloorCut(cut: FloorCut | null) {
+    if (cut?.floors === this.#floorCut?.floors && cut?.above === this.#floorCut?.above) return
+    if (cut?.floors !== this.#floorCut?.floors) this.#floorsStale = true
+    this.#floorCut = cut
+    this.#host?.requestRender()
+  }
+
   /** The fog of war over the models; call it again when more has been explored. `hide`:
    * what's unexplored is left out, rather than shaded. */
   setFog(fog: Fog | null, hide: boolean) {
@@ -397,7 +423,9 @@ export class ModelsRenderer {
       place: null,
       fog: gl.createTexture(),
       tint: gl.createTexture(),
+      floors: gl.createTexture(),
     }
+    this.#floorsStale = true
     this.measure()
     this.#startUpload()
     this.#water.attach(gl, host.requestRender)
@@ -413,7 +441,7 @@ export class ModelsRenderer {
     if (!gpu) return
     const { gl } = gpu
     for (const used of [gpu.whole, gpu.gaps, gpu.place]) gl.deleteProgram(used && used.program)
-    for (const texture of [gpu.fog, gpu.tint]) gl.deleteTexture(texture)
+    for (const texture of [gpu.fog, gpu.tint, gpu.floors]) gl.deleteTexture(texture)
   }
 
   /** Of the host (CSS pixels). */
@@ -477,6 +505,7 @@ export class ModelsRenderer {
     this.#frame++
     this.#updateFog(gpu)
     this.#updateTint(gpu)
+    this.#updateFloors(gpu)
     this.#drawModels(gpu)
     this.#drawWater(gpu)
   }
@@ -606,6 +635,7 @@ export class ModelsRenderer {
     bind(5, gl.TEXTURE_2D, gpu.tint)
     bind(6, gl.TEXTURE_2D_ARRAY, textures.sharp)
     bind(7, gl.TEXTURE_2D, textures.ids)
+    bind(8, gl.TEXTURE_2D, gpu.floors)
 
     // There are hundreds of these, and what's changed between two of them costs more than the
     // draw itself: hence so little of it.
@@ -613,7 +643,7 @@ export class ModelsRenderer {
     let vertices = -1
     let mirrored = false
     const own = this.#own
-    const hides = this.#fog?.hide === true || this.#ceiling < HIGHEST
+    const hides = this.#fog?.hide === true || this.#ceiling < HIGHEST || this.#floorCut !== null
     const pass = (kind: Kind) => {
       for (const { mesh, size, smallest, shown, mirrored: turned, distance, first, count } of draws) {
         const from = kind === 'solid' ? 0 : kind === 'open' ? mesh.solid : mesh.solid + mesh.open
@@ -654,7 +684,7 @@ export class ModelsRenderer {
   /** The uniforms that never change. */
   #setLook(gl: WebGL2RenderingContext, { uniforms: u }: Program) {
     const look = this.#look
-    for (const [unit, sampler] of ['u_copies', 'u_materials', 'u_textures', 'u_ramp', 'u_fog', 'u_tint', 'u_sharp', 'u_ids'].entries()) gl.uniform1i(u[sampler], unit)
+    for (const [unit, sampler] of ['u_copies', 'u_materials', 'u_textures', 'u_ramp', 'u_fog', 'u_tint', 'u_sharp', 'u_ids', 'u_floors'].entries()) gl.uniform1i(u[sampler], unit)
     gl.uniform3f(u.u_tone, look.gain, look.gamma, look.contrast ?? look.gamma)
     gl.uniform1f(u.u_sharpCount, this.#textures?.sharp?.count ?? 0)
     if (u.u_steps) gl.uniform2f(u.u_steps, Math.log2(this.#textures?.tile ?? 1), Math.log2(this.#textures?.sharp?.tile ?? 1))
@@ -676,6 +706,14 @@ export class ModelsRenderer {
     gl.uniformMatrix4fv(u.u_clip, false, this.#clip32)
     if (u.u_cut) gl.uniform2f(u.u_cut, CUT[1] * this.#focus, 1 / ((CUT[1] - CUT[0]) * this.#focus))
     if (u.u_ceiling) gl.uniform1f(u.u_ceiling, this.#ceiling)
+    if (u.u_floorsAbove) {
+      const cut = this.#floorCut
+      gl.uniform1f(u.u_floorsAbove, cut ? Math.max(cut.above, 1e-3) : 0)
+      if (cut) {
+        const { west, south, cell, columns, rows } = cut.floors
+        gl.uniform4f(u.u_floorsPlace, west, south, 1 / (columns * cell), 1 / (rows * cell))
+      }
+    }
     gl.uniform1f(u.u_tintShare, this.#tintShare)
     this.#setFogUniforms(gl, u)
   }
@@ -703,6 +741,23 @@ export class ModelsRenderer {
     }
     plain(gl, gl.TEXTURE_2D, gl.LINEAR)
     this.#tint = undefined
+  }
+
+  #updateFloors({ gl, floors: texture }: Gpu) {
+    if (!this.#floorsStale) return
+    this.#floorsStale = false
+    const floors = this.#floorCut?.floors
+    gl.activeTexture(gl.TEXTURE8)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    plainPixels(gl)
+    if (floors) {
+      // Where there's no floor, nothing is cut.
+      const heights = floors.heights.map((h) => (Number.isNaN(h) ? HIGHEST : h))
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, floors.columns, floors.rows, 0, gl.RED, gl.FLOAT, heights)
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1, 1, 0, gl.RED, gl.FLOAT, new Float32Array([HIGHEST]))
+    }
+    plain(gl, gl.TEXTURE_2D, gl.NEAREST)
   }
 
   #updateFog({ gl, fog: texture }: Gpu) {
@@ -844,11 +899,12 @@ function* uploadPictures(gl: WebGL2RenderingContext, texture: WebGLTexture, pict
   if (sharper) gl.texParameteri(target, sharper.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(sharper.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
 }
 
-/** Two texels a material: colour and share, then texture and the alpha of its gaps. */
+/** Two texels a material: colour and share, then texture, the alpha of its gaps, whether its
+ * back is left out and how much it glows. */
 function uploadMaterials(gl: WebGL2RenderingContext, texture: WebGLTexture, materials: number[][]) {
   const rows = Math.max(1, Math.ceil((materials.length * 2) / 1024))
   const data = new Float32Array(rows * 1024 * 4)
-  materials.forEach(([layer, r, g, b, clip, share, solid], i) => data.set([r, g, b, share, layer, clip, solid], i * 8))
+  materials.forEach(([layer, r, g, b, clip, share, solid, glow = 0], i) => data.set([r, g, b, share, layer, clip, solid, glow], i * 8))
   plainPixels(gl)
   gl.bindTexture(gl.TEXTURE_2D, texture)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, rows, 0, gl.RGBA, gl.FLOAT, data)

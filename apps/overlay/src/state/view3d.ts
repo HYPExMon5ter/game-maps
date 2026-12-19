@@ -6,9 +6,9 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { t } from '../i18n'
 import type { PackStatus } from '../lib/backend'
-import { areaContains, areaOnMap, load3d, undergroundAreas, type AreaInfo, type Map3D } from '../lib/map3d'
+import { areaContains, areaOnMap, floorAt, load3d, undergroundAreas, type AreaInfo, type Floors, type Map3D } from '../lib/map3d'
 import { mapBearing } from '../lib/minimap'
-import { toWorld } from '../lib/projection'
+import { toWorld, type Projection } from '../lib/projection'
 import type { LocalPlayer, Vec3 } from '../lib/protocol'
 import { mapHandle } from '../map/handle'
 import { useGameSetting, useSettings } from '../settings/store'
@@ -152,6 +152,15 @@ export function isUnderground(data: Map3D | null, player: LocalPlayer | null | u
   if (!player) return false
   if (!data?.underground) return player.layer === 'caves'
   return playerPlace(data, player) !== null
+}
+
+/** Whether the automatic cut in a cave follows its floor (`floors`, the lowest in each spot):
+ * yes, unless the player is in it (at `position`) higher than `above` over that floor, on a
+ * passage over another, which that cut would take away. There the cut is level, over them. */
+export function followsFloor(floors: Floors, position: Vec3 | null, pr: Projection, above: number): boolean {
+  if (!position) return true
+  const floor = floorAt(floors, position[pr.east], position[pr.north])
+  return Number.isNaN(floor) || position[pr.up] <= floor + above
 }
 
 /** Which of the two a map shows whose underground is only in its 3D data, and the switch. */

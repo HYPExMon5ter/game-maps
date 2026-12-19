@@ -42,12 +42,12 @@ import { alongView, bearingPitch, flySpeed, keepInside, lookedAround, viewDirect
 import { NO_PADDING, type Insets } from '../lib/layout'
 import { CaveBadgeLayout, caveBadgeSize } from './caveBadges'
 import { caveViewport, frameDistance } from './caveFraming'
-import type { AreaInfo, MeshData, MeshInfo } from '../lib/map3d'
+import { floorAt, type AreaInfo, type MeshData, type MeshInfo } from '../lib/map3d'
 import type { Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
 import { MOVE_COLORS, moveRuns, type TrackPath } from '../lib/route'
 import type { FlyCamera } from './fly'
-import type { ModelsRenderer } from './models3d'
+import type { FloorCut, ModelsRenderer } from './models3d'
 
 export interface PinMarker {
   id: string
@@ -288,6 +288,8 @@ export class Cave3D implements FlyCamera {
   #clip = Infinity
   /** With no height to cut at, how far above what the camera looks at to cut (null: nowhere). */
   #aboveTarget: number | null = null
+  /** What's cut away over a floor that rises and falls, as well (see `setFloorCut`). */
+  #floorCut: FloorCut | null = null
   #frame = 0
   #raycaster = new Raycaster()
   #textures = new Map<string, Texture>()
@@ -460,6 +462,7 @@ export class Cave3D implements FlyCamera {
     this.#dropModels()
     this.#models = models
     models.setCeiling(this.#clip)
+    models.setFloorCut(this.#floorCut)
     this.#attachModels()
     this.requestRender()
   }
@@ -549,6 +552,25 @@ export class Cave3D implements FlyCamera {
   setClip(height: number | null, aboveTarget: number | null = null) {
     this.#aboveTarget = height === null ? aboveTarget : null
     if (this.#cutAt(height ?? this.#overTarget())) this.requestRender()
+  }
+
+  /** Cuts the models and pins away more than `above` over the floor below them, wherever the
+   * floor rises and falls (null: only at the clip height). */
+  setFloorCut(cut: FloorCut | null) {
+    if (cut?.floors === this.#floorCut?.floors && cut?.above === this.#floorCut?.above) return
+    this.#floorCut = cut
+    this.#models?.setFloorCut(cut)
+    this.#layoutDirty = true
+    this.requestRender()
+  }
+
+  /** Whether a place in the scene is cut away. */
+  #cutAway(p: Vector3): boolean {
+    if (p.y > this.#clip) return true
+    const cut = this.#floorCut
+    if (!cut) return false
+    const floor = floorAt(cut.floors, p.x, -p.z)
+    return !Number.isNaN(floor) && p.y > floor + cut.above
   }
 
   /** Whole units, so that moving about doesn't lay out the pins again all the time. */
@@ -747,7 +769,7 @@ export class Cave3D implements FlyCamera {
       screen.copy(sprite.position).project(camera)
       const x = screen.x * halfW
       const y = screen.y * halfH
-      sprite.visible = sprite.position.y <= this.#clip && Math.abs(screen.z) <= 1 && Math.abs(x) <= halfW + size && Math.abs(y) <= halfH + size
+      sprite.visible = !this.#cutAway(sprite.position) && Math.abs(screen.z) <= 1 && Math.abs(x) <= halfW + size && Math.abs(y) <= halfH + size
       if (!sprite.visible) continue
       const full = !this.#declutter || this.#layout.place(x, y, size, focused)
       sprite.material = full ? badge : dot
@@ -1001,7 +1023,7 @@ export class Cave3D implements FlyCamera {
     if (!surface) return null
     // The cave surface, skipping what's cut away above the clip height.
     const hits = this.#raycaster.intersectObjects([...this.#meshes.values()].map((m) => m.mesh), false)
-    const hit = hits.find((h) => h.point.y <= this.#clip)
+    const hit = hits.find((h) => !this.#cutAway(h.point))
     if (!hit && this.#models) {
       const at = this.#models.placeAt(x, y)
       this.#renderer.resetState()

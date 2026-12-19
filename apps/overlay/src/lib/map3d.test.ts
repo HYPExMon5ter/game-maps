@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { areaAt, areaContains, areaOnMap, decodeMesh, forgetWorld3d, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
+import { areaAt, areaContains, areaOnMap, decodeFloors, decodeMesh, floorAt, forgetWorld3d, load3d, reset3d, trueScaleExaggeration, type MeshInfo } from './map3d'
 import { ASSET_BASE } from './game'
 import type { Projection } from './projection'
 
@@ -190,5 +190,27 @@ describe('trueScaleExaggeration', () => {
     // A 4 km world on one zoom-3 tile: each unit spans 1/32000 of the Mercator world.
     expect(trueScaleExaggeration(SOTF, 0)).toBeCloseTo(40_075_016.686 / 32_000, 3)
     expect(trueScaleExaggeration(SOTF, 60)).toBeCloseTo(40_075_016.686 / 64_000, 3)
+  })
+})
+
+describe('floors', () => {
+  const info = { file: '3d/interiors/IceCaveA/floors.bin', west: -10, south: 20, cell: 1, columns: 3, rows: 2 }
+  const floors = decodeFloors(info, new Int16Array([-125, -32768, 83, 0, 5, -1]).buffer)
+
+  it('reads decimetres, row 0 south, with none marked', () => {
+    expect(Array.from(floors.heights.slice(0, 3))).toEqual([-12.5, NaN, 8.300000190734863])
+    expect(floors.columns * floors.rows).toBe(floors.heights.length)
+  })
+
+  it('has the floor of the square a place is in', () => {
+    expect(floorAt(floors, -9.5, 20.5)).toBeCloseTo(-12.5)
+    expect(floorAt(floors, -7.01, 21.99)).toBeCloseTo(-0.1)
+    expect(floorAt(floors, -9, 20)).toBeNaN()
+  })
+
+  it('knows none outside the grid', () => {
+    expect(floorAt(floors, -10.01, 20.5)).toBeNaN()
+    expect(floorAt(floors, -7, 20.5)).toBeNaN()
+    expect(floorAt(floors, -9.5, 22)).toBeNaN()
   })
 })
