@@ -8,9 +8,9 @@ pinned.**
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/the-long-dark/map.webp" alt="Pleasant Valley in Game Maps, with its landmarks, buildings, caves and cairns pinned" width="900">
+<img src="../images/the-long-dark/map.webp" alt="Pleasant Valley around the farmhouse in Game Maps, over the game, with deer nearby" width="900">
 
-<sub>Pleasant Valley, with its farmsteads, caves, cairns and the bear den.</sub>
+<sub>Pleasant Valley around the farmhouse, with its stove, a note, the barn and deer nearby.</sub>
 
 </div>
 
@@ -18,7 +18,7 @@ pinned.**
 
 | | |
 |---|---|
-| **Map** | Download: all 17 regions as one island, with optional 3D terrain, and floor plans of the buildings, caves and mines |
+| **Map** | Download: all 17 regions as one island, with floor plans of the buildings, caves and mines, and optional 3D of the land and of every building, cave and mine |
 | **Pins** | Landmarks, buildings, caves, region exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, ice fishing huts, notes, cairns, gear, containers, bodies, plants, wildlife areas, bear dens and carcasses |
 | **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
 | **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
@@ -41,6 +41,8 @@ in the game.
 
 Choose **3D** to see the island's hills, trees and buildings from the side.
 
+<img src="../images/the-long-dark/surface-3d.webp" alt="The Pleasant Valley farmstead in 3D: the farmhouse, its silo and the barn" width="900">
+
 The map follows you. Walk into the farmhouse and it shows the farmhouse; go through a region
 exit and it shows the region you've come to.
 
@@ -56,6 +58,12 @@ the game's models, with its doors and what's inside pinned. The list at the top 
 goes from the region to the building you're in, and lists the buildings of a region.
 
 Only the ground floor is drawn. Pins upstairs still show, on top of it.
+
+In **3D**, **Interiors** builds the building, cave or mine you're in from the game's own
+models, every floor of it, with its pins in their rooms. What's above you is cut away, and it
+goes along through the doors with you. See [3D and flying](../3d.md#underground).
+
+<img src="../images/the-long-dark/interior-3d.webp" alt="The Pleasant Valley farmhouse in 3D, its upper floor cut away: the kitchen, the living room and the stairs" width="900">
 
 ### What's pinned
 
@@ -93,6 +101,8 @@ opened with **J** or the book button at the top:
 Everything in it comes from the game's own files and text, in the game's words for your
 language.
 
+<img src="../images/the-long-dark/guide.webp" alt="The field guide over the map, open at the storm lantern: its stats, where to find it, and how to harvest and repair it" width="900">
+
 Star the entries you need often: they're under **Favorites**, with what you've opened lately.
 A loot pin's card shows its item, and the map's search finds guide entries.
 
@@ -111,6 +121,8 @@ does stays in your save.
 - **Wildlife**: bring a wolf, bear, cougar, moose, deer, rabbit or ptarmigan near you.
 - **Map**: draw the whole map of the region you're in. The places it marks count as
   surveyed, which counts toward the Faithful Cartographer achievement.
+
+<img src="../images/the-long-dark/console.webp" alt="The console over the map, open at World: the time of day and the weather" width="900">
 
 **Recent** keeps the last commands you ran, to run again. The console works while you play,
 not at a menu, while the game loads or after you die.
