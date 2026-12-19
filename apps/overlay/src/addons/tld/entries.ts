@@ -6,7 +6,7 @@ import { t } from '../../i18n'
 import { searchTerm } from '../../i18n/search'
 import type { Pin } from '../../lib/game'
 import type { GuideHit } from '../types'
-import { categoryName, itemName, pageItem, readable, type Guide, type GuideItem, type GuideNote, type GuideRecipe } from './guide'
+import { categoryName, itemName, pageItem, readable, type Guide, type GuideAffliction, type GuideItem, type GuideNote, type GuideRecipe } from './guide'
 
 export type EntryKind = 'item' | 'recipe' | 'skill' | 'affliction' | 'feat' | 'note'
 
@@ -31,8 +31,8 @@ export function parseEntry(key: string | null | undefined): { kind: EntryKind; i
 }
 
 /** What an entry is called, what it is (translated) and its picture: for lists of entries. Null
- * for one the guide doesn't have. */
-export function describe(guide: Guide, key: string): { title: string; kind: string; image: string | null } | null {
+ * for one the guide doesn't have. `mono`: the picture is one of the game's white icons. */
+export function describe(guide: Guide, key: string): { title: string; kind: string; image: string | null; mono?: boolean } | null {
   const e = parseEntry(key)
   if (!e) return null
   const { text } = guide
@@ -47,11 +47,11 @@ export function describe(guide: Guide, key: string): { title: string; kind: stri
     }
     case 'skill': {
       const s = guide.skills.get(e.id)
-      return s ? { title: text(s.name), kind: t('Skill'), image: guide.image(s.icon) } : null
+      return s ? { title: text(s.name), kind: t('Skill'), image: guide.image(s.icon), mono: true } : null
     }
     case 'affliction': {
       const a = guide.afflictions.get(e.id)
-      return a ? { title: text(a.name), kind: afflictionKind(a.kind), image: guide.image(a.icon) } : null
+      return a ? { title: afflictionTitle(guide, a), kind: afflictionKind(a.kind), image: guide.image(a.icon), mono: true } : null
     }
     case 'feat': {
       const f = guide.feats.get(e.id)
@@ -90,6 +90,12 @@ export function recipeKind(kind: string): string {
   if (kind === 'cook') return t('Cooking')
   if (kind === 'furnish') return t('Furnishing')
   return t('Recipe')
+}
+
+/** An affliction's name. The game calls both kinds of burns "Burns". */
+export function afflictionTitle(guide: Guide, a: GuideAffliction): string {
+  const name = guide.text(a.name)
+  return a.id === 'BurnsElectric' ? t('{{name}} (electric)', { name }) : name
 }
 
 /** What a recipe makes. */
@@ -135,7 +141,7 @@ function indexOf(guide: Guide): MiniSearch<Doc> {
     docs.push({ id: entry('recipe', r.id), title: recipeName(guide, r.id), english: name ? english(name) : made, kind: 'recipe' })
   }
   for (const s of guide.skills.values()) add('skill', s.id, s.name)
-  for (const a of guide.afflictions.values()) add('affliction', a.id, a.name)
+  for (const a of guide.afflictions.values()) docs.push({ id: entry('affliction', a.id), title: afflictionTitle(guide, a), english: english(a.name), kind: 'affliction' })
   for (const f of guide.feats.values()) add('feat', f.id, f.name)
   for (const n of guide.notes.values()) add('note', n.id, n.title)
   index.addAll(docs)

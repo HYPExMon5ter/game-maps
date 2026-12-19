@@ -8,11 +8,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { GuideButton } from '../addons/GuideHost'
 import { t } from '../i18n'
 import { centerOnPlayer } from '../lib/actions'
-import { areaAt, areaNamed, areaNear, areasInside, areaTrail, hasInteriors, regionOf, regions } from '../lib/areas'
+import { areaAt, areaNamed, areaNear, areaOfBox, areasInside, areaTrail, hasInteriors, regionOf, regions } from '../lib/areas'
 import { backend } from '../lib/backend'
 import { hasClock } from '../lib/environment'
 import { useControllerFocus } from '../lib/focusNav'
 import { LAYER_LABELS, type MapArea } from '../lib/game'
+import { undergroundAreas } from '../lib/map3d'
 import { hotkeyLabel } from '../lib/keys'
 import { leftTab, rightTab, topTab } from '../lib/mapEdges'
 import { toLngLat, toWorld, type Projection } from '../lib/projection'
@@ -231,10 +232,19 @@ function AreaPicker({ areas }: { areas: MapArea[] }) {
   )
 }
 
-/** Which of the map's areas is in view: the one the middle of the view is in, or nearest. */
+/** Which of the map's areas is in view: the one the middle of the view is in, or nearest. The
+ * 3D view of a cave or building covers the 2D map, which stays where it was: there, the place
+ * that view shows. */
 function useShownArea(): MapArea | undefined {
   const gameMap = useStore((s) => s.map)
   const [shown, setShown] = useState<MapArea>()
+  const mode = use3DMode()
+  const data = useMap3D()
+  const place = useView3D((s) => s.current)
+  const in3d = useMemo(() => {
+    const area = mode === 'caves' && data && place !== null ? undergroundAreas(data).find((a) => a.id === place) : undefined
+    return area && gameMap ? areaOfBox(gameMap.areas, gameMap.projection, area.min, area.max) : undefined
+  }, [mode, data, place, gameMap])
   useEffect(() => {
     const areas = gameMap?.areas
     if (!gameMap || !areas?.length) return
@@ -256,7 +266,7 @@ function useShownArea(): MapArea | undefined {
       bind(null)
     }
   }, [gameMap])
-  return shown
+  return in3d ?? shown
 }
 
 // The corner --------------------------------------------------------------------------

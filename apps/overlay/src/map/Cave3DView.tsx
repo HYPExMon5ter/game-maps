@@ -334,12 +334,19 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   const hiddenByFog = usePinFog()
   const allPins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
   const underground = useMemo(() => game && cavePins(game, data, allPins), [game, data, allPins])
+  // Where places sit apart, only the one in view has its models, so only it has its pins: a
+  // neighbour's would hang in the dark beside it.
+  const inView = useMemo(() => {
+    if (!underground || !apart) return underground
+    const area = undergroundAreas(data).find((a) => a.id === around)
+    return area ? underground.filter((pin) => areaContains(area, pin.position, PIN_MARGIN)) : []
+  }, [underground, apart, around, data])
   useEffect(() => {
-    if (!cave || !game || !underground || !active) return
+    if (!cave || !game || !inView || !active) return
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
     const found = new Set(foundIds)
-    const shown = shownPins(underground, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog })
+    const shown = shownPins(inView, categories, { hiddenCategories, shownCategories }, found, { selected, tracked, showFound, hiddenByFog })
     const rank = pinRanks(game.categories)
     const markers: PinMarker[] = shown.map(({ pin, look }) => ({
       rank: rank(pin),
@@ -361,7 +368,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     return () => {
       cancelled = true
     }
-  }, [cave, game, underground, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
+  }, [cave, game, inView, foundIds, hiddenCategories, shownCategories, selected, tracked, showFound, hiddenByFog, active, revision, pinSize, focusSize, declutter])
 
   // Clicks, the right-click menu and the hover tip (positioned directly via DOM ref so
   // hovering never triggers React re-renders and stays clamped inside the viewport).
@@ -462,10 +469,28 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     // move this view.
     const handle: View3DHandle = {
       show: (position) => {
+        // Places apart from the land each sit on their own, with only the one in view loaded:
+        // a spot in another is shown by bringing that one into view, and a spot on the land
+        // by the land view.
+        if (data.underground?.apart) {
+          const view = useView3D.getState()
+          const place = undergroundAreas(data).find((a) => areaContains(a, position, PIN_MARGIN))
+          if (!place) {
+            const s = useStore.getState()
+            if (s.followPlayer) s.setFollowPlayer(false)
+            view.setPick({ underground: false, at: playerPlace(data, s.snapshot?.local) })
+            return false
+          }
+          if (place.id !== view.current) {
+            view.focusArea(place.id)
+            return true
+          }
+        }
         const target = cave.toScene(position)
         // Close enough to see where it is, never further than now.
         const now = cave.distance
         cave.lookAt(target, Math.min(now, SHOW_DISTANCE))
+        return true
       },
       zoom: (steps) => cave.zoomBy(steps),
       pan: (right, up) => cave.pan(right, up),
@@ -494,7 +519,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
       canvas.removeEventListener('contextmenu', onMenu)
       canvas.removeEventListener('pointerleave', hideTip)
     }
-  }, [cave, gameMap])
+  }, [cave, gameMap, data])
 
   // Back in view: draw what changed while hidden.
   useEffect(() => {

@@ -4154,6 +4154,7 @@
   "could not sample ground height here": "无法确定这里的地面高度",
   "error": "错误",
   "fast travel destinations are unavailable": "快速旅行目的地不可用",
+  "from {{items}}": "用{{items}}制作",
   "get off the raft or boat first": "请先离开木筏或船只",
   "get off the ship or seat first": "请先离船或离开座位",
   "icon is larger than 2 MB": "图标大小超过 2 MB",

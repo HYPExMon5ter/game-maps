@@ -15,6 +15,10 @@ export const fitMapHandle: { current: ((area?: WorldBounds) => void) | null } = 
 /** The zoom at which a play area fills the space the panels leave on the full map. */
 export const areaZoomHandle: { current: ((area: WorldBounds) => number) | null } = { current: null }
 
+/** Zoom steps closer than a whole region for the part of it outside a building, when the map
+ * comes out of one with no zoom of its own for the region. */
+export const OUTSIDE_STEPS = 2
+
 export function setMapHandle(map: MlMap | null) {
   if (mapHandle.current === map) return
   mapHandle.current = map
@@ -28,8 +32,10 @@ export function subscribeMapHandle(listener: MapListener): () => void {
 
 /** The underground 3D view while it's shown over the full map. */
 export interface View3DHandle {
-  /** Brings a world position into the middle of the view. */
-  show(position: Vec3): void
+  /** Brings a world position into the middle of the view. False where this view can't show it
+   * (a spot on the land, seen from a building lying apart from it): it has given way to the
+   * land view, for the map to show it. */
+  show(position: Vec3): boolean
   /** Zooms in (positive) or out by steps, as the map's zoom keys do. */
   zoom(steps: number): void
   /** Moves over the ground by screen pixels, right and up being positive. */

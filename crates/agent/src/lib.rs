@@ -6,6 +6,7 @@
 //! named pipe → on `Detach`, unhook and unload itself. The game folder is never modified.
 
 mod agent;
+mod background;
 mod controller;
 mod diff;
 mod engine;
@@ -289,6 +290,7 @@ fn start_unity(rt: Runtime, tx: Sender<Outgoing>) -> Option<&'static Shared> {
     }
     let (installed, errors) = hook::install(&rt, &targets);
     let input_guarded = focus::install_input_guard(&rt);
+    let keeps_running = background::install(&rt);
     // SAFETY: providers name a check of the shape `install_map_key_guard` takes.
     let map_key_guard = provider.as_ref().and_then(|p| p.map_key_check()).map(|code| unsafe { focus::install_map_key_guard(code) });
     let quit_hook = hook::install_quit_hook(&rt);
@@ -303,6 +305,7 @@ fn start_unity(rt: Runtime, tx: Sender<Outgoing>) -> Option<&'static Shared> {
         shared.log(LogLevel::Warn, format!("quit hook unavailable: {e}"));
     }
     shared.log(LogLevel::Info, format!("input guard: {input_guarded} Input functions"));
+    shared.log(LogLevel::Info, format!("keeps running behind the map: {keeps_running}"));
     match map_key_guard {
         Some(Ok(())) => shared.log(LogLevel::Info, "map key guard: on the game's own check"),
         Some(Err(e)) => shared.log(LogLevel::Warn, format!("map key guard unavailable: {e}")),

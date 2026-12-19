@@ -394,6 +394,15 @@
   height: max(22px, 8cqh);
   object-fit: contain;
 }
+/* Skills' and afflictions' white icons in the screen's ink, as on the journal's paper. */
+.tld-screen-mono {
+  filter: brightness(0.2);
+  opacity: 0.85;
+}
+:root[data-theme='dark'] .tld-screen-mono {
+  filter: none;
+  opacity: 1;
+}
 
 /* The console, on the same screen: a mono font, tabs and keys drawn in the screen's ink. */
 .tld-console {

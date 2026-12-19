@@ -38,7 +38,7 @@ import { IS_MAP_WINDOW } from '../lib/view'
 import { pinRanks, shownPins, type PinLook, type ShownPin } from '../lib/filters'
 import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPortrait, selectViewLayer, useStore } from '../state/store'
 import { badgeKey, ensureBadge, withBadges } from './badges'
-import { areaZoomHandle, fitMapHandle, mapHandle, setMapHandle } from './handle'
+import { areaZoomHandle, fitMapHandle, mapHandle, OUTSIDE_STEPS, setMapHandle } from './handle'
 import { chooseAt, featureAt, pointAt, tappedAt } from './hit'
 import { MapPeople } from './MapPeople'
 import { PlayerMarkers, type Portrait } from './players'
@@ -331,7 +331,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   useTrackLine(live, relief)
   useTrailLine(live)
   useBiomeLayer(map, active, relief)
-  useFollowing(map, active, variant, fitPaddingRef)
+  useFollowing(map, active, covered, variant, fitPaddingRef)
   useAreaNames(variant === 'full' ? map : null)
   useMiniPlayers(variant === 'mini' ? map : null, active)
   const project = useMemo(() => (relief && gameMap ? projectRaised(relief, gameMap.projection) : undefined), [relief, gameMap])
@@ -1145,7 +1145,7 @@ const MINI_AREA_PADDING = 12
  * also when that happened while it was out of sight; a building is shown whole, and the zoom
  * the region had comes back on the way out. The mini-map zooms in on a small building.
  */
-function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'mini', fitPadding: React.RefObject<Insets>) {
+function useFollowing(map: MlMap | null, active: boolean, covered: boolean, variant: 'full' | 'mini', fitPadding: React.RefObject<Insets>) {
   const gameMap = useStore((s) => s.map)
   const gameId = useStore((s) => s.game?.id)
   const matchGame = useGameSetting(gameId, 'gameOrientation')
@@ -1153,10 +1153,24 @@ function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'min
   const seen = useRef<{ map: MlMap; area: MapArea } | null>(null)
   // The full map's zoom in the region the player last left for a building.
   const outside = useRef<number | null>(null)
+  // Whether the 3D view of a cave or building lay over the map since it last looked. Where it
+  // stopped following the player there ("Outside" looks at the land from inside), where they
+  // are counts as seen, or the map would go along into the building at once. While it follows,
+  // it catches up as usual: into the building, or out of it to the land's zoom.
+  const coveredSince = useRef(false)
+  useEffect(() => {
+    if (covered) coveredSince.current = true
+  }, [covered])
   useEffect(() => {
     if (!map || !gameMap || !active) return
     const p = gameMap.projection
     const areas = gameMap.areas
+    if (coveredSince.current) {
+      coveredSince.current = false
+      const { snapshot, followPlayer } = useStore.getState()
+      const here = snapshot?.local ? areaAt(areas, p, snapshot.local.position) : undefined
+      if (here && !followPlayer) seen.current = { map, area: here }
+    }
     // Where the mini-map last moved to: a camera move on the same spot, with the map not
     // turning with the player, isn't worth a repaint.
     let view = ''
@@ -1197,7 +1211,7 @@ function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'min
           } else {
             const ll = toLngLat(p, local.position)
             // Out of a building the map was never outside of with this player: a part of the region.
-            const out = left?.parent ? (outside.current ?? Math.min(map.getZoom(), zoomToArea(map, gameMap, here, fitPadding.current) + 2)) : map.getZoom()
+            const out = left?.parent ? (outside.current ?? Math.min(map.getZoom(), zoomToArea(map, gameMap, here, fitPadding.current) + OUTSIDE_STEPS)) : map.getZoom()
             map.jumpTo({ center: [ll.lng, ll.lat], zoom: out })
           }
         }

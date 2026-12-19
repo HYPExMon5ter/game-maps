@@ -207,10 +207,10 @@ function Missing() {
 }
 
 /** A row of the list, as on the favorites screen. */
-function Row({ image, children, onClick, disabled, selected }: { image?: string | null; children: ReactNode; onClick: () => void; disabled?: boolean; selected?: boolean }) {
+function Row({ image, mono, children, onClick, disabled, selected }: { image?: string | null; mono?: boolean; children: ReactNode; onClick: () => void; disabled?: boolean; selected?: boolean }) {
   return (
     <button type="button" className="tld-screen-row" aria-pressed={selected} disabled={disabled} onClick={onClick}>
-      {image !== undefined && (image ? <img src={image} alt="" loading="lazy" draggable={false} /> : <span className="w-[max(22px,8cqh)] shrink-0" />)}
+      {image !== undefined && (image ? <img src={image} alt="" loading="lazy" draggable={false} className={mono ? 'tld-screen-mono' : undefined} /> : <span className="w-[max(22px,8cqh)] shrink-0" />)}
       <span className="min-w-0 flex-1 truncate">{children}</span>
     </button>
   )
@@ -279,7 +279,7 @@ function Skills({ guide, status, busy, run }: { guide: Guide; status: ConsoleSta
         const icon = skillIcon(guide, id)
         return (
           <div key={id} className="tld-console-line">
-            {icon ? <img src={icon} alt="" className="tld-console-icon" /> : <span className="tld-console-icon" />}
+            {icon ? <img src={icon} alt="" className="tld-console-icon tld-screen-mono" /> : <span className="tld-console-icon" />}
             <span className="min-w-0 flex-1 truncate">{skillName(guide, id)}</span>
             <span className="flex gap-1" role="group" aria-label={t('Level of {{skill}}', { skill: skillName(guide, id) })}>
               {Array.from({ length: max }, (_, i) => i + 1).map((level) => (
@@ -334,7 +334,7 @@ function Cures({ guide, cures, all, busy, run }: { guide: Guide; cures: string[]
         </button>
       )}
       {sorted.map((id) => (
-        <Row key={id} image={afflictionIcon(guide, id)} disabled={busy} onClick={() => void run({ action: 'cure', affliction: id })}>
+        <Row key={id} image={afflictionIcon(guide, id)} mono disabled={busy} onClick={() => void run({ action: 'cure', affliction: id })}>
           {afflictionName(guide, id)}
         </Row>
       ))}

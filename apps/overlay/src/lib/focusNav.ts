@@ -6,6 +6,8 @@
 // - `data-interface`: the interface over the map. Focus on anything else is the map's.
 // - `data-area="name"`: a part LB and RB jump between, in the order of `AREAS`. The D-pad and
 //   stick stay in it.
+// - `data-covering`: over the map and the areas under it, which LB and RB pass by while it's
+//   there. Areas in it aren't under it.
 // - `data-modal`: while it's there, focus stays in it. `data-menu` is one `useDismiss` closes.
 // - `data-columns`: lists side by side. Left and right go between them, not to what's above.
 // - `data-lines`: a list with one thing to a line. Up and down never pass a line.
@@ -16,7 +18,7 @@ import { useEffect, type RefObject } from 'react'
 import { controllerInUse, type Direction } from './controller'
 
 /** From the left of the screen to the right. `null` is the map. */
-const AREAS = ['sidebar', 'bar', null, 'people', 'notice', 'tools', 'card', 'requests', 'tracking'] as const
+const AREAS = ['sidebar', 'bar', 'guide', null, 'people', 'notice', 'tools', 'card', 'requests', 'tracking'] as const
 /** Where B goes back to the map and leaves what's open alone. */
 const LEFT_BY_BACK = ['sidebar', 'bar', 'people', 'notice', 'tools', 'requests', 'tracking']
 
@@ -183,17 +185,35 @@ export function scrollFocused(by: number) {
 
 const lastFocus = new WeakMap<HTMLElement, HTMLElement>()
 
+/** Whether an area, or the map (`null`), is hidden under something marked `data-covering`. */
+function covered(area: HTMLElement | null, covering: HTMLElement[]): boolean {
+  if (!area) return covering.length > 0
+  const box = area.getBoundingClientRect()
+  const x = box.left + box.width / 2
+  const y = box.top + box.height / 2
+  return covering.some((over) => {
+    if (over.contains(area)) return false
+    const r = over.getBoundingClientRect()
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+  })
+}
+
 /** To the next part of the screen, where it was left. */
 export function switchArea(by: 1 | -1) {
   if (modal()) return void intoModal()
   const from = focusedControl()
   const area = from?.closest<HTMLElement>('[data-area]')
   if (area && from) lastFocus.set(area, from)
+  const covering = all(document, '[data-covering]').filter(isShown)
   const start = Math.max(0, (AREAS as readonly (string | null)[]).indexOf(area?.dataset.area ?? null))
   for (let i = 1; i <= AREAS.length; i++) {
     const name = AREAS[(start + by * i + AREAS.length * i) % AREAS.length]
-    if (name === null) return from?.blur()
+    if (name === null) {
+      if (covered(null, covering)) continue
+      return from?.blur()
+    }
     for (const next of all(document, `[data-area="${name}"]`)) {
+      if (covered(next, covering)) continue
       const last = lastFocus.get(next)
       if (focusOn(last && next.contains(last) && canFocus(last) ? last : firstIn(next))) return
     }

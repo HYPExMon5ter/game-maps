@@ -8,7 +8,7 @@ import { HeartPulse } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { t } from '../../i18n'
 import type { AddonModule, GuideNav, GuidePageProps } from '../types'
-import { afflictionKind, entry, parseEntry, recipeName, searchGuide, type EntryKind } from './entries'
+import { afflictionKind, afflictionTitle, entry, parseEntry, recipeName, searchGuide, type EntryKind } from './entries'
 import { formatNumber, formatStat } from './format'
 import type { AfflictionKind, Guide, GuideAffliction, GuideFeat, GuideSkill } from './guide'
 import { Amounts, Book, Empty, EntryId, EntryLink, Fact, Facts, Heading, ItemLink, ItemLinks, OnePageBack, Page, roman, StarButton, Thumb, twoDigits, guideData } from './Journal'
@@ -35,9 +35,14 @@ function afflictionGroup(kind: AfflictionKind): string {
 
 type Listed = GuideAffliction | GuideSkill | GuideFeat
 
+/** What an affliction, skill or feat is called. */
+function listedName(guide: Guide, x: Listed): string {
+  return guide.afflictions.get(x.id) === x ? afflictionTitle(guide, x as GuideAffliction) : guide.text(x.name)
+}
+
 function listOf(guide: Guide, kind: Kind): Listed[] {
   const map = kind === 'affliction' ? guide.afflictions : kind === 'skill' ? guide.skills : guide.feats
-  return [...map.values()].sort((a, b) => guide.text(a.name).localeCompare(guide.text(b.name)))
+  return [...map.values()].sort((a, b) => listedName(guide, a).localeCompare(listedName(guide, b)))
 }
 
 function Survival({ game, data: guide, entry: open, on, nav }: GuidePageProps<Guide>) {
@@ -95,7 +100,7 @@ function EntryList({ guide, kinds, kind, onKind, open, nav }: { guide: Guide; ki
               <button key={x.id} type="button" className="tld-row" aria-current={key === open} onClick={() => nav.open(key)}>
                 <span className="tld-numeral">{twoDigits(++n)}</span>
                 {x.icon && <Thumb src={guide.image(x.icon)} size={40} mono={kind !== 'feat'} />}
-                <span className="min-w-0 flex-1 text-[17px] font-semibold">{guide.text(x.name)}</span>
+                <span className="min-w-0 flex-1 text-[17px] font-semibold">{listedName(guide, x)}</span>
               </button>
             )
           })}
@@ -143,7 +148,7 @@ function Mixed({ guide, keys, on, nav }: { guide: Guide; keys: string[]; on: Rea
 function AfflictionPage({ guide, affliction: a, gameId, on, nav }: { guide: Guide; affliction: GuideAffliction; gameId: string; on: ReadonlySet<string>; nav: GuideNav }) {
   const stats = a.stats ?? []
   return (
-    <Page title={guide.text(a.name)} foot={<Foot gameId={gameId} kind="affliction" id={a.id} nav={nav} />}>
+    <Page title={afflictionTitle(guide, a)} foot={<Foot gameId={gameId} kind="affliction" id={a.id} nav={nav} />}>
       <Intro guide={guide} icon={a.icon} description={a.description} label={afflictionKind(a.kind)} mono />
       {stats.length > 0 && (
         <dl className="mt-3 grid grid-cols-2 gap-x-6">

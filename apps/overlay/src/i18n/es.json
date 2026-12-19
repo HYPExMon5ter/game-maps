@@ -4154,6 +4154,7 @@
   "could not sample ground height here": "No se pudo determinar la altura del terreno",
   "error": "error",
   "fast travel destinations are unavailable": "Los destinos de viaje rápido no están disponibles",
+  "from {{items}}": "con {{items}}",
   "get off the raft or boat first": "Primero baja de la balsa o del barco",
   "get off the ship or seat first": "Primero baja del barco o levántate del asiento",
   "icon is larger than 2 MB": "El icono supera los 2 MB",

@@ -8,8 +8,8 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, SetForegroundWindow, SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
-    SWP_NOZORDER,
+    GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowPos, ShowWindow, SWP_NOACTIVATE,
+    SWP_NOOWNERZORDER, SWP_NOZORDER, SW_SHOWNOACTIVATE,
 };
 
 use crate::platform::{Rect, ScreenKind};
@@ -82,9 +82,21 @@ fn window_rect(hwnd: HWND) -> Option<Rect> {
 /// Tauri's `set_position`/`set_size` (and its own later style and first-show updates)
 /// adjust for a title bar this undecorated window doesn't draw, shifting it by the
 /// caption and border size (20 px left and down, 88 px short).
+///
+/// A minimized overlay (Win+D, Win+M) is brought back first, without the focus. Windows
+/// keeps a minimized window parked off screen whatever it's told, and each move it's
+/// asked for raises another move event, which places it again: the main thread would
+/// spin there for good, and every command with it. A hidden one is left as it is until
+/// it's shown, which places it again.
 pub fn place_overlay(win: &WebviewWindow, (x, y, w, h): Rect) {
     let Ok(hwnd) = win.hwnd() else { return };
     let hwnd = HWND(hwnd.0 as _);
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return;
+        }
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    }
     if window_rect(hwnd) == Some((x, y, w, h)) {
         return;
     }

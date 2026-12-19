@@ -6,7 +6,7 @@ import { AlertCircle, Check, X } from 'lucide-react'
 import { Activity, Children, lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { GuideHost } from '../addons/GuideHost'
-import { closeGuide, useGuide } from '../addons/state'
+import { closeGuide, useGuide, useGuideShown } from '../addons/state'
 import { t } from '../i18n'
 import type { Pin } from '../lib/game'
 import { fitRect, HANDLES, minMapPanel, moveRect, resizeRect, toFractions, toPixels, type Handle, type Rect, type Size } from '../lib/layout'
@@ -208,6 +208,7 @@ export function FullMap() {
   const data3d = useMap3D()
   const caves = mode3d === 'caves' && !!data3d
   use3DUpdateToast(shown && mode3d !== null)
+  const guideShown = useGuideShown(useStore((s) => s.game?.id))
 
   return (
     <div className="relative h-full w-full">
@@ -262,7 +263,8 @@ export function FullMap() {
                   <Toast />
                 </div>
                 <div className="max-w-full px-4 pb-2 empty:hidden">
-                  <ControllerHints turns={mode3d !== null} />
+                  {/* The guide shows them under itself. */}
+                  {!guideShown && <ControllerHints turns={mode3d !== null} />}
                 </div>
                 <EdgeDrawer edge="bottom">
                   <BottomBar room={room}>

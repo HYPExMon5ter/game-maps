@@ -153,7 +153,11 @@ fn run_callback(callback: &Callback, call: Call) {
 
 fn run_tick(s: &crate::agent::Shared) {
     let _inside = s.in_tick.enter();
-    if catch_unwind(AssertUnwindSafe(|| s.tick())).is_err() {
+    let ticked = catch_unwind(AssertUnwindSafe(|| {
+        crate::background::on_tick();
+        s.tick()
+    }));
+    if ticked.is_err() {
         // The game keeps running either way. Ticks go on, unless they keep failing.
         let panics = TICK_PANICS.fetch_add(1, Ordering::SeqCst) + 1;
         crate::filelog::write(&format!("agent tick panicked ({panics})"));
