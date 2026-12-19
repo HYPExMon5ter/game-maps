@@ -331,7 +331,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   useTrackLine(live, relief)
   useTrailLine(live)
   useBiomeLayer(map, active, relief)
-  useFollowing(map, active, variant, fitPaddingRef)
+  useFollowing(map, active, covered, variant, fitPaddingRef)
   useAreaNames(variant === 'full' ? map : null)
   useMiniPlayers(variant === 'mini' ? map : null, active)
   const project = useMemo(() => (relief && gameMap ? projectRaised(relief, gameMap.projection) : undefined), [relief, gameMap])
@@ -1145,7 +1145,7 @@ const MINI_AREA_PADDING = 12
  * also when that happened while it was out of sight; a building is shown whole, and the zoom
  * the region had comes back on the way out. The mini-map zooms in on a small building.
  */
-function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'mini', fitPadding: React.RefObject<Insets>) {
+function useFollowing(map: MlMap | null, active: boolean, covered: boolean, variant: 'full' | 'mini', fitPadding: React.RefObject<Insets>) {
   const gameMap = useStore((s) => s.map)
   const gameId = useStore((s) => s.game?.id)
   const matchGame = useGameSetting(gameId, 'gameOrientation')
@@ -1153,10 +1153,23 @@ function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'min
   const seen = useRef<{ map: MlMap; area: MapArea } | null>(null)
   // The full map's zoom in the region the player last left for a building.
   const outside = useRef<number | null>(null)
+  // Whether the 3D view of a cave or building lay over the map since it last looked. That view
+  // went along with the player: what it showed counts as seen, or looking outside from it
+  // ("Outside") would come back to a map that goes along into the building at once.
+  const coveredSince = useRef(false)
+  useEffect(() => {
+    if (covered) coveredSince.current = true
+  }, [covered])
   useEffect(() => {
     if (!map || !gameMap || !active) return
     const p = gameMap.projection
     const areas = gameMap.areas
+    if (coveredSince.current) {
+      coveredSince.current = false
+      const local = useStore.getState().snapshot?.local
+      const here = local ? areaAt(areas, p, local.position) : undefined
+      if (here) seen.current = { map, area: here }
+    }
     // Where the mini-map last moved to: a camera move on the same spot, with the map not
     // turning with the player, isn't worth a repaint.
     let view = ''
