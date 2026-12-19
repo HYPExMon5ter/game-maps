@@ -103,14 +103,18 @@ python -I tools/mapgen/tld_guide.py --game "D:\SteamLibrary\steamapps\common\The
   the script (`OURS`). The script lists any placeholder it couldn't fill.
 - Pictures are the game's: inventory art (512 px, cut down to 256), the HD UI atlas for
   skill and affliction icons (128 px), the skills' large art, the feats' badges and the
-  furnishing's inventory art, all as webp.
+  furnishing's inventory art, all as webp. A picture the same as another's (every book's
+  cover) is written once, and the entries share its path.
 
 What's in it:
 
 - **items**: every gear item a Survival game can have. An item is left out when every
   Survival difficulty (Pilgrim, Voyageur, Stalker, Interloper, Misery) switches it off, when
-  it's story only, a dummy, or has no name in the game's text. `notIn` lists the
-  difficulties that leave it out (most tools aren't in Interloper or Misery). Notes are
+  it's story only, a dummy, or has no name in the game's text. `GEAR_CattailPlant` is left
+  out too (`WRONG_NAMES`): it carries the Technical Backpack's name and description keys,
+  nothing makes it and no pin is of it (a cattail gives Cat Tail Stalk and Cat Tail Head).
+  `notIn` lists the difficulties that leave it out (most tools aren't in Interloper or
+  Misery), by the ids in `difficulties`, which carry the game's names for them. Notes are
   `notes`, not items. Items the game names the same are one card: the first by id has
   `variants`, the others `variantOf`.
 - `category` is the inventory filter (`food`, `clothing`, `material`, `tool`, `firstaid`,
@@ -123,6 +127,9 @@ What's in it:
   else can be done with it; `skill` is the skill a book trains.
 - `pinNames` are the names of the item's pins in `pins.json`, matched as
   `tools/pins/tld.py` names their pictures (`item-<prefab without GEAR_ and its number>`).
+  Loot and plant pins the map has no picture for (books, spray paint, cured hides, lichen)
+  carry only the item's English name: they go to the one card with that name, and the script
+  lists a name no card or several cards have.
 - **recipes**: `craft` (the blueprints), `furnish` (the furnishing blueprints, whose
   `output` is a `decoration`, listed in `decorations`) and `cook` (from the food's `Cookable`:
   what it becomes on a fire, `readyMinutes` before it burns). `tools` are alternatives: any
@@ -207,17 +214,26 @@ their own have neither, and show no list.
 
 The Field guide, Crafting & cooking, Survival reference and Notes reader are add-ons (see
 [Add-ons](../architecture.md#add-ons)) in `apps/overlay/src/addons/tld/`, all on the `guide`
-map pack part (`games/the-long-dark/guide/`, its shape in
-[the plan](../research/tld-companion-plan.md)).
-Recipes may also have `name`, `image` and `group` (a furnishing's group), which the plan
-doesn't list.
+map pack part (`games/the-long-dark/guide/`, as [The guide data](#the-guide-data) describes
+it).
 
 - `guide.ts` reads `guide.json` and the text of the app's language, falling back to English
-  key by key, and `entries.ts` makes the entries (`item:`, `recipe:`, `affliction:`, `skill:`,
-  `feat:`, `note:`) and searches them in both languages (MiniSearch).
+  key by key, and indexes it both ways (what an item is made from and used in, what it's
+  harvested from, repairs, cures from and treats, which books and recipes train a skill).
+  `entries.ts` makes the entries (`item:`, `recipe:`, `affliction:`, `skill:`, `feat:`,
+  `note:`) and searches them in both languages (MiniSearch). `format.ts` writes numbers,
+  units, ranges and lists the way the language does (`Intl`).
 - A loot pin's icon names its item: `game:item-Hatchet` is `GEAR_Hatchet`. That's how a pin
   card finds the item's entry and an entry finds its pins; a note pin finds its note the same
-  way.
+  way. Pins the map has no picture for (the app gives them a symbol, `builtin:book`) go by
+  their name, through the items' `pinNames`, where one card has that name.
+- Notes with the same title and text (the two train levers) are one entry with both items'
+  pins. In the list, notes that share a title are told apart by their opening words.
+- Variants are named alike in the game, so an item's page offers only those that look
+  different, by their pictures (the insulated flask's colours).
+- Where the game has no text (four afflictions have no description, most have no cause, the
+  furnishings have no description) the page says so or leaves the part out; nothing is made
+  up. Six entries have no picture in the game and show a plain box.
 - The look follows TLD Companion by XAHTEP (an open journal, a terminal for favorites), with
   its fonts (Golos Text, NeverSmile, Nozhik, DejaVu Sans Mono) and paper and screen textures in
   `tld/assets/`, and their licences in `tld/assets/licenses/`, shown under About in the panel.
