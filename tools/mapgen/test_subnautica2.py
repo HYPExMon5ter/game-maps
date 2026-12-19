@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mesh3d  # noqa: E402
 import subnautica2  # noqa: E402
 
 
@@ -130,7 +131,7 @@ class Seabed(unittest.TestCase):
         specks = np.random.default_rng(1).uniform(0, 200, (200, 200, 1)).repeat(3, axis=2).astype(np.float32)
         height = np.zeros((200, 200), np.float32)
         height[:, 100:] = -5.0 * np.arange(1, 101) * 0.2
-        picture = subnautica2.without_streaks(specks.copy(), height, 0.2)
+        picture = mesh3d.without_streaks(specks.copy(), height, 0.2, subnautica2.STEEP, subnautica2.STEEP_BLUR)
         np.testing.assert_array_equal(picture[:, :90], specks[:, :90])
         self.assertLess(picture[20:180, 120:180].std(), 0.15 * specks.std())
         self.assertAlmostEqual(float(picture[20:180, 120:180].mean()), 100.0, delta=5.0)
