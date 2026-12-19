@@ -3,8 +3,9 @@
 Two sources, both from the user's own game:
 
 - `data.json` from `tools/mapgen/grounded2-extract`: points of interest and landmark
-  actors placed in the level, harvestable foliage, what fixed chests and bodies hold,
-  names, and the game's own inventory icons, map symbols and creature cards.
+  actors placed in the level, harvestable foliage, what fixed chests, bodies and buried
+  things hold or may hold, names, and the game's own inventory icons, map symbols and
+  creature cards.
 - A world export from the overlay app (Settings -> Advanced -> Export world data) taken in
   a new game: Grounded 2 keeps every item, science pickup, cache and creature of the whole
   world as light "LOD actors" from the start, so one export lists them all.
@@ -95,6 +96,13 @@ CONTAINERS = [
 TREASURE = {"disk", "note", "key", "recipe", "orc", "unique", "egg"}
 # How far (meters) a body in the export may be from the spot it was placed at.
 BODY_REACH = 5.0
+# What the export calls a container it only knows the outside of: a container's own pin takes
+# its place.
+STAND_INS = {("cache", "Loot Bag"), ("dig", "Buried Item")}
+# How far (meters) a buried thing in the export may be from the spawn point it came from.
+BURIED_REACH = 1.0
+# A line of a pin's description that lists items, as the app reads it (`i18n/pins.ts`).
+ITEM_LIST = re.compile(r"^(Drops |Contains: |Also there: |Teaches: |May hold: )(.+)$")
 
 
 def to_agent(x: float, y: float, z: float) -> dict:
@@ -179,6 +187,12 @@ class Pins:
         self.ids.add(unique)
         self.pins.append({"id": unique, "category": category, "name": name, "position": pos, **extra})
 
+    def remove(self, pin: dict) -> None:
+        self.pins.remove(pin)
+        self.ids.discard(pin["id"])
+        pos = pin["position"]
+        self.grid[(pin["category"], pin["name"], int(pos["x"] // DUPLICATE_RADIUS), int(pos["z"] // DUPLICATE_RADIUS))].remove(pos)
+
 
 def item_icon(data: dict, row: str) -> dict:
     icon = data.get("icons", {}).get(row)
@@ -216,18 +230,26 @@ def add_item(pins: Pins, data: dict, row: str, pos: dict, *where: str) -> None:
 
 
 def contents(loot: dict[str, int], items: dict, label: str) -> list[str]:
-    """`Contains: Mint Glob ×2, Torch`, or nothing."""
+    """`Contains: Mint Glob ×2, Torch`, or nothing. With `May hold: `, the counts are the most
+    there can be."""
     named = [(name, count) for row, count in loot.items() if (name := (items.get(row) or {}).get("name"))]
     if not named:
         return []
     return [label + ", ".join(f"{name} ×{count}" if count > 1 else name for name, count in named)]
 
 
+def held(container: dict, items: dict) -> list[str]:
+    """What a container holds, and what it may hold besides."""
+    return contents(container["loot"], items, "Contains: ") + contents(container.get("chance", {}), items, "May hold: ")
+
+
 def add_containers(pins: Pins, data: dict) -> None:
     """What the fixed chests, bodies and buried chests hold: on their own pins, and as pins
-    for the finds worth one. Runs after the export, which has the bodies' pins."""
+    for the finds worth one. Runs after the export, which has the bodies' pins and the stand-ins
+    for the chests."""
     items = data["items"]
     bodies = [pin for pin in pins.pins if pin["category"] == "body"]
+    stand_ins = [pin for pin in pins.pins if (pin["category"], pin["name"]) in STAND_INS]
     for container in data.get("containers", []):
         kind = next((kind for kind in CONTAINERS if re.match(kind[0], container["template"])), None)
         if not kind:
@@ -235,7 +257,7 @@ def add_containers(pins: Pins, data: dict) -> None:
         _, own, where = kind
         loot = container["loot"]
         pos = to_agent(container["x"], container["y"], container["z"])
-        inside = contents(loot, items, "Contains: ")
+        inside = held(container, items)
         if own and own[0] == "body":
             body = min(bodies, key=lambda pin: distance(pin["position"], pos), default=None)
             if not body or distance(body["position"], pos) > BODY_REACH:
@@ -243,11 +265,27 @@ def add_containers(pins: Pins, data: dict) -> None:
             body["description"] = "\n".join(inside)
             pos = body["position"]
         elif own:
+            for pin in [pin for pin in stand_ins if pin["category"] == own[0] and distance(pin["position"], pos) <= BODY_REACH]:
+                pins.remove(pin)
+                stand_ins.remove(pin)
             pins.add(*own, pos, description="\n".join(inside))
         for row in loot:
             if item_category(row, items.get(row)) in TREASURE:
                 others = {other: count for other, count in loot.items() if other != row}
                 add_item(pins, data, row, pos, where, *contents(others, items, "Also there: "))
+
+
+def add_buried(pins: Pins, data: dict) -> None:
+    """What the buried things the export has hold or may hold, by the spawn point each came
+    from: the level spreads each kind over many more points than it fills."""
+    items = data["items"]
+    spots = [(kind, to_agent(*xyz)) for kind in data.get("buried", {}).values() for xyz in kind["points"]]
+    for pin in pins.pins:
+        if (pin["category"], pin["name"]) != ("dig", "Buried Item") or not spots:
+            continue
+        kind, at = min(spots, key=lambda spot: distance(spot[1], pin["position"]))
+        if distance(at, pin["position"]) <= BURIED_REACH and (lines := held(kind, items)):
+            pin["description"] = "\n".join(lines)
 
 
 def distance(a: dict, b: dict) -> float:
@@ -339,9 +377,21 @@ def pin_pack(pins: list[dict], data: dict) -> dict:
     return pack
 
 
-def copy_art(pack: dict, cards: dict[str, str], source: str, output: str) -> None:
+def listed_icons(pins: list[dict], data: dict) -> dict[str, str]:
+    """The inventory icon of each item the pins' descriptions list, by its name."""
+    by_name: dict[str, str] = {}
+    for row, item in data["items"].items():
+        if (name := (item or {}).get("name")) and (icon := data.get("icons", {}).get(row)):
+            by_name.setdefault(name, icon)
+    listed = {re.sub(r" ×\d+$", "", item) for pin in pins for line in pin.get("description", "").split("\n")
+              if (found := ITEM_LIST.match(line)) for item in found.group(2).split(", ")}
+    return {name: by_name[name] for name in sorted(listed) if name in by_name}
+
+
+def copy_art(pack: dict, cards: dict[str, str], source: str, output: str, items: dict[str, str] | None = None) -> None:
     """Keep the location photos out of the custom marker picker and icon atlas. `cards`: the
-    bestiary card of each creature by its name's id, for `icons/creatures.json`."""
+    bestiary card of each creature by its name's id, for `icons/creatures.json`; `items`: the
+    icon of each item the pins list, by its name, for `icons/items.json`."""
     pins = pack["pins"]
     photos = {p["photo"] for p in pins if p.get("photo")}
     icons = {p["icon"] for p in pins if p.get("icon")} | {*pack.get("categoryIcons", {}).values()}
@@ -359,7 +409,11 @@ def copy_art(pack: dict, cards: dict[str, str], source: str, output: str) -> Non
         os.makedirs(folder, exist_ok=True)
         for photo in sorted(photos):
             shutil.copyfile(os.path.join(source, "previews", photo + ".webp"), os.path.join(folder, photo + ".webp"))
-    copy_item_icons(pins, os.path.join(source, "icons"), output, brushes)
+    copy_item_icons(pins, os.path.join(source, "icons"), output, brushes, set((items or {}).values()))
+    if items:
+        with open(os.path.join(output, "icons", "items.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump({name: f"game:item-{icon}" for name, icon in items.items()}, f, indent=2, ensure_ascii=False)
+            f.write("\n")
     if cards:
         with open(os.path.join(output, "icons", "creatures.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump({name_id: f"game:{card}" for name_id, card in cards.items()}, f, indent=2)
@@ -389,9 +443,10 @@ def main() -> int:
     add_export(pins, data, entries)
     add_placements(pins, data)
     add_containers(pins, data)
+    add_buried(pins, data)
     result = sorted(pins.pins, key=lambda p: (p["category"], p["name"], p["id"]))
     pack = pin_pack(result, data)
-    copy_art(pack, data.get("creatureIcons", {}), os.path.dirname(args.data), args.out)
+    copy_art(pack, data.get("creatureIcons", {}), os.path.dirname(args.data), args.out, listed_icons(result, data))
     with open(os.path.join(args.out, "pins.json"), "w", encoding="utf-8") as f:
         json.dump(pack, f, indent=1, ensure_ascii=False)
         f.write("\n")

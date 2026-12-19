@@ -4,7 +4,7 @@
 import { Check, LocateFixed, Navigation, NotebookPen, Pencil, Send, Timer, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../i18n'
-import { pinDescription, pinName } from '../../i18n/pins'
+import { pinName } from '../../i18n/pins'
 import { findPin, flyToPin } from '../../lib/actions'
 import { formatDistance } from '../../lib/compass'
 import { depthText } from '../../lib/depth'
@@ -28,6 +28,7 @@ import { CardList } from './CardList'
 import { CardBody, CardHead, Coordinates, PingTile, Tile, Tiles } from './parts'
 import { useDistance, usePings } from './hooks'
 import type { Anchor } from './placeCard'
+import { PinText } from './PinText'
 import { PlacedCard } from './PlacedCard'
 
 /** Countdowns offered on a pin, in minutes. */
@@ -106,7 +107,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
       {head}
       <div ref={body} className="contents">
         <CardBody>
-          {(pin.description || pin.sharedBy) && <p className="leading-relaxed whitespace-pre-wrap text-ink-dim">{pinDescription(pin)}</p>}
+          {(pin.description || pin.sharedBy) && <PinText pin={pin} gameId={game.id} />}
           {portals && <PortalLink pin={pin} others={portals} />}
           <Tiles>
             <Tile icon={Navigation} label={tracked ? t('Tracking') : t('Track')} on={tracked} tone="route" onClick={() => setTracked(tracked ? null : { kind: 'pin', id: pin.id })} />

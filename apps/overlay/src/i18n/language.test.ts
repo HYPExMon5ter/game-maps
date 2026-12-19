@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { activeLocale, errorText, languageRevision, languageTemplate, MAX_LANGUAGE_BYTES, parseLanguageFile, readLanguagePack, selectGameTerms, selectLanguage, t } from '.'
 import { CHOOSE_LANGUAGE, detectLanguage, LANGUAGE_IDS } from './languages'
-import { pinDescription, pinName } from './pins'
+import { pinDescription, pinLines, pinName } from './pins'
 import { readSettings } from '../settings/model'
 import { searchPins } from '../lib/search'
 import type { Category, Pin } from '../lib/game'
@@ -128,4 +128,14 @@ it('searches in both languages across switches without translating player text o
   expect(pinName({ ...pin, category: 'portal' })).toBe('Target')
   expect(pinDescription({ ...pin, custom: true })).toBe('Level 5')
   expect(pin.name).toBe('Target')
+})
+
+it('takes the lines of a description that list items apart, and leaves the rest as text', () => {
+  const pin: Pin = { id: 'b', name: 'Chest', category: 'cache', position: { x: 0, y: 0, z: 0 }, description: 'Inside a chest\nContains: Gum Nugget ×2, Sap\nMay hold: Brittle Plating ×3' }
+  expect(pinLines(pin)).toEqual([
+    'Inside a chest',
+    { label: 'Contains', items: [{ name: 'Gum Nugget', count: 2 }, { name: 'Sap', count: 1 }], text: 'Contains: Gum Nugget ×2, Sap', upTo: false },
+    { label: 'May hold', items: [{ name: 'Brittle Plating', count: 3 }], text: 'May hold: Brittle Plating ×3', upTo: true },
+  ])
+  expect(pinLines({ ...pin, custom: true })).toEqual([pin.description])
 })

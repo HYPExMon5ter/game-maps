@@ -119,6 +119,8 @@ export interface AppState {
   worldIcons?: Record<string, string>
   /** Pictures of the game's creatures (see `loadCreatureIcons`). */
   creatureIcons?: Record<string, string>
+  /** Inventory pictures of the game's items, by English name (see `loadItemIcons`). */
+  itemIcons?: Record<string, string>
   /** Bumped when a generated world's map files change. */
   worldMapVersion: number
   /** How many teleports "teleport back" can undo. */
@@ -159,6 +161,7 @@ export interface AppState {
   setWorldMap(pins: Pin[], tiles: boolean): void
   setWorldIcons(gameId: string, icons: Record<string, string>): void
   setCreatureIcons(gameId: string, icons: Record<string, string>): void
+  setItemIcons(gameId: string, icons: Record<string, string>): void
   setWorldIndex(index: WorldIndex): void
   setBackSteps(steps: number): void
   setRoute(route: PathInfo | null): void
@@ -246,7 +249,7 @@ export const useStore = create<AppState>((set) => ({
     set({
       game, travelPrompt: null, map: game.maps[0] ?? null,
       gamePins: game.worldMaps ? withKindIcons(game.id, gamePins) : gamePins,
-      worldIcons: undefined, creatureIcons: undefined, worldMapReady,
+      worldIcons: undefined, creatureIcons: undefined, itemIcons: undefined, worldMapReady,
       user, world, worldIndex, route: null, ...NO_SELECTION, ...session,
     }),
   setWorld: (world, worldIndex, user, session, worldPins) =>
@@ -270,6 +273,7 @@ export const useStore = create<AppState>((set) => ({
     return { worldIcons, gamePins: withKindIcons(gameId, s.gamePins, worldIcons) }
   }),
   setCreatureIcons: (gameId, creatureIcons) => set((s) => (s.game?.id === gameId ? { creatureIcons } : s)),
+  setItemIcons: (gameId, itemIcons) => set((s) => (s.game?.id === gameId ? { itemIcons } : s)),
   setWorldIndex: (worldIndex) => set({ worldIndex }),
   setBackSteps: (backSteps) => set({ backSteps }),
   setRoute: (route) => set({ route }),
