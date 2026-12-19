@@ -22,7 +22,7 @@ describe('the registry', () => {
   })
 
   it("lists a game's add-ons, and those on in the registry's order", () => {
-    expect(addonsOf('the-long-dark').map((a) => a.id)).toEqual(['tld-field-guide', 'tld-crafting', 'tld-survival', 'tld-notes'])
+    expect(addonsOf('the-long-dark').map((a) => a.id)).toEqual(['tld-field-guide', 'tld-crafting', 'tld-survival', 'tld-notes', 'tld-console'])
     expect(addonsOf('valheim')).toEqual([])
     expect(addonsOf(null)).toEqual([])
     expect(addonsOn('the-long-dark', ['tld-notes', 'gone', 'tld-field-guide']).map((a) => a.id)).toEqual(['tld-field-guide', 'tld-notes'])

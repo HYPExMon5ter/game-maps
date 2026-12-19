@@ -25,6 +25,8 @@ export interface Capabilities {
   move_players?: 'nobody' | 'host' | 'anyone'
   /** A player who joined can bring everyone else to them, all at once. */
   gather_players?: boolean
+  /** Things can be done in the game the way its developer console does (`backend.console`). */
+  console?: boolean
 }
 
 export interface LocalPlayer {
@@ -212,6 +214,42 @@ export interface PlaceInfo {
   /** Percent scavenged; null if there's nothing to scavenge. */
   scavenged: number | null
   loot: PlaceLoot[]
+}
+
+/** Something to do in the game the way its developer console does (see `crates/protocol`).
+ * Items, skills, afflictions, weathers and animals are named as `ConsoleOffers` lists them. */
+export type ConsoleAction =
+  | { action: 'status' }
+  | { action: 'add_item'; item: string; count: number; condition: number | null }
+  | { action: 'set_skill'; skill: string; level: number }
+  | { action: 'set_stat'; stat: ConsoleStat; percent: number }
+  | { action: 'cure'; affliction: string | null }
+  | { action: 'set_time'; hour: number }
+  | { action: 'set_weather'; weather: string }
+  | { action: 'spawn'; animal: string }
+  | { action: 'reveal_map' }
+
+/** One of the player's bars, as the game shows them: full is good. */
+export type ConsoleStat = 'condition' | 'hunger' | 'thirst' | 'fatigue' | 'cold'
+
+/** What the console can do in the game as it is now. */
+export interface ConsoleOffers {
+  items: boolean
+  skills: string[]
+  stats: ConsoleStat[]
+  cures: string[]
+  cure_all: boolean
+  time: boolean
+  weathers: string[]
+  animals: string[]
+  reveal_map: boolean
+}
+
+/** The player after a console action. */
+export interface ConsoleStatus {
+  stats: { stat: ConsoleStat; percent: number }[]
+  skills: { skill: string; level: number; max: number }[]
+  offers: ConsoleOffers
 }
 
 export interface CompanionOrderOption {

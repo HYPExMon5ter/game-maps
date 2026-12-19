@@ -598,7 +598,7 @@ impl Provider for SonsOfTheForest {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, game_waypoint: false,
+        Capabilities { move_players: MovePlayers::Nobody, gather_players: false, console: false, game_waypoint: false,
             live_location: true,
             teleport: self.local.teleport.is_some(),
             other_players: self.remote.is_some(),

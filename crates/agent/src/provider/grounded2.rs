@@ -497,7 +497,7 @@ impl Provider<UnrealEngine> for Grounded2 {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { move_players: MovePlayers::Host, gather_players: self.m.gather_party.is_some(), game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.as_ref().is_some_and(MarkerMembers::can_ping), resource_survey: self.m.survey.is_some() }
+        Capabilities { move_players: MovePlayers::Host, gather_players: self.m.gather_party.is_some(), game_waypoint: false, live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: self.m.markers.as_ref().is_some_and(MarkerMembers::can_ping), resource_survey: self.m.survey.is_some(), console: false }
     }
 
     fn take_notes(&mut self) -> Vec<String> {

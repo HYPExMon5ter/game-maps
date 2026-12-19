@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{
-    PlaceInfo,
+    ConsoleAction, ConsoleStatus, PlaceInfo,
     decode_line, encode_line_into, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, MovePlayers, TeleportNote, TeleportTarget,
     GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
 };
@@ -56,6 +56,8 @@ const WORLD_MAP_TIMEOUT: Duration = Duration::from_secs(30);
 const ROUTE_SHARED_FOR: Duration = Duration::from_millis(1200);
 /// Route checks and ground probes take a frame or two in the game.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// A console action can make a hundred items, or change the weather.
+const CONSOLE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often the UI gets a snapshot while the map is hidden.
 const HIDDEN_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(500);
 /// Places remembered for "teleport back" (most recent last).
@@ -373,6 +375,7 @@ pub struct AgentLink {
     companion_orders: Pending<Vec<CompanionOrderOption>>,
     places: Pending<PlaceInfo>,
     companion_results: Pending<()>,
+    console: Pending<ConsoleStatus>,
     next_request: AtomicU32,
 }
 
@@ -436,6 +439,7 @@ impl AgentLink {
             companion_orders: Pending::default(),
             places: Pending::default(),
             companion_results: Pending::default(),
+            console: Pending::default(),
             next_request: AtomicU32::new(1),
         }
     }
@@ -819,6 +823,15 @@ impl AgentLink {
         self.request(&self.places, PROBE_TIMEOUT, |request_id| AppMessage::PlaceInfo { request_id, position }).await
     }
 
+    /// Does `action` in the game the way its developer console does, and how the player is
+    /// after it.
+    pub async fn console(&self, action: ConsoleAction) -> Result<ConsoleStatus, String> {
+        if !lock(&self.inner).status.capabilities.is_some_and(|c| c.console) {
+            return Err("this game has no console".into());
+        }
+        self.request(&self.console, CONSOLE_TIMEOUT, |request_id| AppMessage::Console { request_id, action }).await
+    }
+
     /// What `companion` can be told to do right now.
     pub async fn companion_orders(&self, companion: String) -> Result<Vec<CompanionOrderOption>, String> {
         self.request(&self.companion_orders, PROBE_TIMEOUT, |request_id| AppMessage::CompanionOrders { request_id, companion }).await
@@ -1191,6 +1204,7 @@ impl AgentLink {
         self.companion_orders.fail_all("connection closed");
         self.places.fail_all("connection closed");
         self.companion_results.fail_all("connection closed");
+        self.console.fail_all("connection closed");
         let _ = app.emit(SNAPSHOT_EVENT, WorldSnapshot::default());
         if end == SessionEnd::AgentReplaced {
             // Inject the new agent only once the old one has unhooked and unloaded: a copy
@@ -1307,6 +1321,7 @@ impl AgentLink {
             AgentMessage::MapActionResult { request_id, error } => self.map_actions.resolve(request_id, error.is_none().then_some(()), error, "map action failed"),
             AgentMessage::CompanionOrdersResult { request_id, orders, error } => self.companion_orders.resolve(request_id, orders, error, "no orders"),
             AgentMessage::CompanionOrderResult { request_id, ok, error } => self.companion_results.resolve(request_id, ok.then_some(()), error, "order failed"),
+            AgentMessage::ConsoleResult { request_id, status, error } => self.console.resolve(request_id, status, error, "the game did nothing"),
             AgentMessage::ExportResult { request_id, export, error } => self.exports.resolve(request_id, export, error, "export failed"),
             AgentMessage::ZonePins(zone) => {
                 if let Some(world) = self.world_id() {

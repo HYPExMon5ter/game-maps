@@ -143,6 +143,27 @@ impl Travel {
         method.is_some_and(|m| rt.invoke(m, if m.is_static { std::ptr::null_mut() } else { on }, &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(false))
     }
 
+    /// Whether the game is restoring a save or a scene.
+    unsafe fn restoring(&self, rt: &Runtime) -> bool {
+        self.restoring.iter().any(|m| rt.invoke(m, std::ptr::null_mut(), &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(false))
+    }
+
+    /// Why nothing should be done to the player now, if anything: they're dead, or the game
+    /// is loading or moving them.
+    ///
+    /// # Safety
+    /// Main thread only.
+    pub unsafe fn busy(&self, rt: &Runtime, unity: &Unity) -> Option<&'static str> {
+        if self.travelling() || self.restoring(rt) {
+            return Some("the game is loading");
+        }
+        let manager = self.player_manager(rt, unity)?;
+        if self.asks(rt, self.dead.as_ref(), manager) {
+            return Some("you're dead");
+        }
+        self.asks(rt, self.teleport_pending.as_ref(), manager).then_some("the game is moving you")
+    }
+
     /// Whether the game says the player is dead.
     ///
     /// # Safety
@@ -286,7 +307,7 @@ impl Travel {
             return None;
         }
         let (destination, snap, name) = (arrival.destination, arrival.snap, arrival.name.clone());
-        let restoring = self.restoring.iter().any(|m| rt.invoke(m, std::ptr::null_mut(), &mut []).and_then(|b| rt.unbox::<bool>(b)).unwrap_or(false));
+        let restoring = self.restoring(rt);
         let manager = self.player_manager(rt, unity);
         let pending = manager.is_some_and(|m| self.asks(rt, self.teleport_pending.as_ref(), m));
         if restoring || pending || manager.is_none() {

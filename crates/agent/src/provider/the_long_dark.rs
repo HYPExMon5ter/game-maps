@@ -4,7 +4,8 @@
 //! map the app shows, and every position is reported there.
 //!
 //! Members used (all looked up by name):
-//! - `GameManager`: `m_ActiveScene` (static), `GetPlayerTransform()`, `GetMainCamera()`
+//! - `GameManager`: `m_ActiveScene` (static), `GetPlayerTransform()`, `IsMainMenuActive()`
+//!   (the player outlives a game quit to the menu), `GetMainCamera()`
 //!   (`Camera.main` is none: the game's camera isn't tagged as it),
 //!   `GetPlayerManagerComponent()`, `GetTimeOfDayComponent()`, `GetWeatherComponent()`,
 //!   `GetWindComponent()`, `LoadSceneWithLoadingScreen(scene)` (only with
@@ -22,6 +23,7 @@
 mod arrival;
 mod atlas;
 mod calls;
+mod console;
 mod discovery;
 mod environment;
 mod pins;
@@ -32,13 +34,14 @@ mod wildlife;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{CameraView, Capabilities, Creature, Environment, GamePin, GameWorld, LocalPlayer, MovePlayers, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
+use game_maps_protocol::{CameraView, Capabilities, ConsoleAction, ConsoleStatus, Creature, Environment, GamePin, GameWorld, LocalPlayer, MovePlayers, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unity_runtime::{read_string, Field, ManagedObject, Method, Runtime};
 
 use super::{to_proto, to_unity, Cx, MapFrame, Provider};
 use crate::hook::{target, HookTarget, Shape};
 use arrival::Arrival;
 use atlas::{Atlas, Kind};
+use console::Console;
 use discovery::Discovery;
 use environment::EnvironmentMembers;
 use pins::{GameMapPins, RegionPin, NOT_READY};
@@ -66,6 +69,9 @@ pub struct TheLongDark {
     atlas: Option<&'static Atlas>,
     active_scene: Field,
     player_transform: Method,
+    /// `GameManager.IsMainMenuActive()`: once a game is quit to the menu, the player's
+    /// transform is still there.
+    main_menu: Option<Method>,
     main_camera: Option<Method>,
     /// `InterfaceManager.s_IsOverlayActive`: a panel (map, inventory, journal...) covers the
     /// world, so nothing is drawn over it.
@@ -77,6 +83,7 @@ pub struct TheLongDark {
     discovery: Option<Discovery>,
     travel: Option<Travel>,
     pins: Option<GameMapPins>,
+    console: Option<Console>,
     notes: Vec<String>,
 
     /// The scene loaded, as the game names it and in the atlas.
@@ -115,6 +122,7 @@ impl TheLongDark {
         rt.class("TLD.Scenes", "RegionSpecification").ok()?;
         let active_scene = rt.field_of(game_manager, "m_ActiveScene", "String").ok().filter(|f| f.is_static)?;
         let player_transform = rt.method(game_manager, "GetPlayerTransform", 0).ok().filter(|m| m.is_static)?;
+        let main_menu = rt.method(game_manager, "IsMainMenuActive", 0).ok().filter(|m| m.is_static);
         let main_camera = rt.method(game_manager, "GetMainCamera", 0).ok().filter(|m| m.is_static);
         let interface_manager = rt.class("", "InterfaceManager").ok();
         let overlay_active = interface_manager.and_then(|c| rt.field_of(c, "s_IsOverlayActive", "Boolean").ok()).filter(|f| f.is_static);
@@ -151,11 +159,14 @@ impl TheLongDark {
         optional("Teleport", travel.as_ref().map(|(_, n)| n.clone()).map_err(Clone::clone));
         let pins = GameMapPins::resolve(rt);
         optional("Game map pins", pins.as_ref().map(GameMapPins::describe).map_err(Clone::clone));
+        let console = Console::resolve(rt, game_manager);
+        optional("Console", console.as_ref().map(Console::describe).map_err(Clone::clone));
 
         Some(Self {
             atlas,
             active_scene,
             player_transform,
+            main_menu,
             main_camera,
             overlay_active,
             map_key_check,
@@ -165,6 +176,7 @@ impl TheLongDark {
             discovery: discovery.ok(),
             travel: travel.ok().map(|(t, _)| t),
             pins: pins.ok(),
+            console: console.ok(),
             notes,
             scene_name: None,
             scene: None,
@@ -191,6 +203,10 @@ impl TheLongDark {
 
     /// The player's transform; null in menus and while loading.
     unsafe fn player(&self, cx: &Cx) -> *mut ManagedObject {
+        let at_menu = self.main_menu.as_ref().is_some_and(|m| cx.rt.invoke(m, std::ptr::null_mut(), &mut []).and_then(|b| cx.rt.unbox::<bool>(b)).unwrap_or(false));
+        if at_menu {
+            return std::ptr::null_mut();
+        }
         cx.rt.invoke(&self.player_transform, std::ptr::null_mut(), &mut []).ok().filter(|t| cx.unity.is_alive(*t)).unwrap_or(std::ptr::null_mut())
     }
 
@@ -279,6 +295,7 @@ impl Provider for TheLongDark {
             game_waypoint: false,
             move_players: MovePlayers::Nobody,
             gather_players: false,
+            console: self.console.is_some(),
         }
     }
 
@@ -464,6 +481,25 @@ impl Provider for TheLongDark {
         // Put on the map from `every_frame`, once it's ready and for the region the player is in.
         self.wanted_pins = Some(pins);
         self.last_pin_try = None;
+    }
+
+    unsafe fn console(&mut self, cx: &Cx, action: &ConsoleAction) -> Result<ConsoleStatus, String> {
+        if self.console.is_none() {
+            return Err("the game's console isn't available".into());
+        }
+        // What the game offers can be read anywhere; the player only in a game.
+        let in_game = !self.player(cx).is_null();
+        let busy = self.travel.as_ref().and_then(|t| t.busy(cx.rt, cx.unity));
+        if *action != ConsoleAction::Status {
+            if !in_game {
+                return Err("not in a game".into());
+            }
+            if let Some(why) = busy {
+                return Err(why.into());
+            }
+        }
+        let console = self.console.as_mut().ok_or("the game's console isn't available")?;
+        console.act(cx.rt, action, in_game && busy.is_none())
     }
 
     fn map_frame(&self) -> Option<MapFrame> {

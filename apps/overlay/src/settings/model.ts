@@ -6,7 +6,7 @@ import { detectLanguage, isBuiltin, type Language } from '../i18n/languages'
 
 import type { Units } from '../lib/compass'
 import type { FractionRect } from '../lib/layout'
-import type { Corner, Hotkey } from '../lib/protocol'
+import type { ConsoleAction, Corner, Hotkey } from '../lib/protocol'
 
 export type MinimapShape = 'round' | 'square'
 
@@ -80,6 +80,8 @@ export interface GameSettings {
   guideFavorites: string[]
   /** Guide entries opened last, the latest first. */
   guideRecent: string[]
+  /** The Long Dark's console: what was run last, the latest first (see `addons/tld/console`). */
+  consoleRecent: ConsoleAction[]
 }
 
 /** Someone the player always accepts requests from: who their app says they are, and the
@@ -188,6 +190,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   addons: [],
   guideFavorites: [],
   guideRecent: [],
+  consoleRecent: [],
 }
 
 /** A map panel in the middle of the screen, `scale` of its size. */

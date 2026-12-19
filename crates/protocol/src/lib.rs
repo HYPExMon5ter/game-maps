@@ -89,6 +89,10 @@ pub struct Capabilities {
     /// A guest can bring everyone in the world to them (`AppMessage::GatherPlayers`).
     #[serde(default)]
     pub gather_players: bool,
+    /// Things can be done in the game the way its own developer console does them
+    /// (`AppMessage::Console`).
+    #[serde(default)]
+    pub console: bool,
 }
 
 /// Whose game can move another player, who needn't have the app.
@@ -400,6 +404,82 @@ pub struct PlaceInfo {
     pub loot: Vec<PlaceLoot>,
 }
 
+/// Something to do in the game the way its own developer console does it (see
+/// `Capabilities::console`). Items, skills, afflictions, weathers and animals are named
+/// as the game names them; what the game has is in `ConsoleStatus::offers`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ConsoleAction {
+    /// Changes nothing: how the player is, and what the game offers.
+    Status,
+    /// Puts `count` of an item in the player's inventory, at `condition` percent (the
+    /// game's own condition for it with `None`).
+    AddItem { item: String, count: u32, condition: Option<u8> },
+    /// Sets a skill to `level` (from 1).
+    SetSkill { skill: String, level: u8 },
+    /// Fills one of the player's bars to `percent`.
+    SetStat { stat: ConsoleStat, percent: f32 },
+    /// Cures `affliction`, or every affliction with `None`.
+    Cure { affliction: Option<String> },
+    /// Sets the time of day (hour 0 to 23).
+    SetTime { hour: u8 },
+    SetWeather { weather: String },
+    /// Brings an animal in, a little way from the player.
+    Spawn { animal: String },
+    /// Reveals the map of the region the player is in.
+    RevealMap,
+}
+
+/// One of the player's bars, as the game shows them: full is good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsoleStat {
+    Condition,
+    /// Calories.
+    Hunger,
+    Thirst,
+    /// Rest.
+    Fatigue,
+    /// Warmth.
+    Cold,
+}
+
+/// How full a bar is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ConsoleStatValue {
+    pub stat: ConsoleStat,
+    pub percent: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsoleSkill {
+    pub skill: String,
+    pub level: u8,
+    pub max: u8,
+}
+
+/// What the console can do in the game as it is now: the names each action takes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ConsoleOffers {
+    pub items: bool,
+    pub skills: Vec<String>,
+    pub stats: Vec<ConsoleStat>,
+    pub cures: Vec<String>,
+    pub cure_all: bool,
+    pub time: bool,
+    pub weathers: Vec<String>,
+    pub animals: Vec<String>,
+    pub reveal_map: bool,
+}
+
+/// The player after a console action.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ConsoleStatus {
+    pub stats: Vec<ConsoleStatValue>,
+    pub skills: Vec<ConsoleSkill>,
+    pub offers: ConsoleOffers,
+}
+
 /// Something a companion can be told to do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompanionOrderOption {
@@ -673,6 +753,7 @@ pub enum AgentMessage {
     /// guarantee delivery on other players' machines.
     MapActionResult { request_id: u32, error: Option<String> },
     PlaceInfoResult { request_id: u32, place: Option<PlaceInfo>, error: Option<String> },
+    ConsoleResult { request_id: u32, status: Option<ConsoleStatus>, error: Option<String> },
     WorldMapResult { request_id: u32, map: Option<WorldMap>, error: Option<String> },
     /// What's in an area of the world now, replacing what it had.
     ZonePins(ZonePins),
@@ -815,6 +896,9 @@ pub enum AppMessage {
     PlaceInfo { request_id: u32, position: Vec3 },
     /// Tells `companion` to do `order` (an id from `CompanionOrders`).
     CompanionOrder { request_id: u32, companion: String, order: String },
+    /// Does something in the game the way its developer console does (see
+    /// `Capabilities::console`). Answered with `AgentMessage::ConsoleResult`.
+    Console { request_id: u32, action: ConsoleAction },
     /// Reads the map of `world` (its `GameWorld::id`, as the agent reported it) into `dir`,
     /// if that's still the loaded world: where it's explored, always, and the terrain if
     /// `terrain` is set (it's the same every time, so it's read once).
@@ -870,7 +954,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 agent_version: "0.1.0".into(),
                 game: Some("sons-of-the-forest".into()),
-                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, resource_survey: false, game_waypoint: false, move_players: MovePlayers::Anyone, gather_players: false },
+                capabilities: Capabilities { live_location: true, teleport: true, other_players: true, hotkeys: true, game_map: false, game_pings: false, resource_survey: false, game_waypoint: false, move_players: MovePlayers::Anyone, gather_players: false, console: false },
                 module: Some("game_maps_agent-0123.dll".into()),
                 controller: true,
             },
@@ -931,6 +1015,16 @@ mod tests {
             },
             AgentMessage::MapActionResult { request_id: 12, error: Some("unavailable".into()) },
             AgentMessage::CompanionOrderResult { request_id: 9, ok: false, error: Some("Kelvin isn't around".into()) },
+            AgentMessage::ConsoleResult {
+                request_id: 10,
+                status: Some(ConsoleStatus {
+                    stats: vec![ConsoleStatValue { stat: ConsoleStat::Thirst, percent: 80.5 }],
+                    skills: vec![ConsoleSkill { skill: "Archery".into(), level: 3, max: 5 }],
+                    offers: ConsoleOffers { items: true, skills: vec!["Archery".into()], stats: vec![ConsoleStat::Cold], cure_all: true, ..Default::default() },
+                }),
+                error: None,
+            },
+            AgentMessage::ConsoleResult { request_id: 11, status: None, error: Some("not in a game".into()) },
             AgentMessage::HotkeyPressed { action: HotkeyAction::ZoomOut },
             AgentMessage::TeleportResult { request_id: 3, ok: false, error: Some("not in world".into()), note: None },
             AgentMessage::TeleportResult { request_id: 4, ok: true, error: None, note: Some(TeleportNote::NearestUnlocked { destination: "Ancient Spire".into(), meters: 123.5 }) },
@@ -1093,6 +1187,10 @@ mod tests {
             AppMessage::ExportWorld { request_id: 5 },
             AppMessage::CheckRoute { request_id: 6, points: vec![Vec3::new(1.0, 2.0, 3.0), Vec3::new(2.0, 2.0, 3.0)] },
             AppMessage::ProbeGround { request_id: 7, points: vec![Vec3::new(1.0, 2.0, 3.0)] },
+            AppMessage::Console { request_id: 8, action: ConsoleAction::AddItem { item: "GEAR_Hatchet".into(), count: 2, condition: Some(50) } },
+            AppMessage::Console { request_id: 9, action: ConsoleAction::SetStat { stat: ConsoleStat::Fatigue, percent: 100.0 } },
+            AppMessage::Console { request_id: 10, action: ConsoleAction::Cure { affliction: None } },
+            AppMessage::Console { request_id: 11, action: ConsoleAction::RevealMap },
             AppMessage::Detach,
         ];
         for msg in msgs {

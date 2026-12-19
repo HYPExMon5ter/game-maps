@@ -196,6 +196,9 @@ Members are all looked up by name; the list is at the top of the provider. Notes
   doesn't hide the map hotkey from the game. `InputManager.GetOpenMapPressed` is hooked
   instead (`focus::install_map_key_guard`, from `Provider::map_key_check`): it says no while
   the app's map hotkey is held or the app is in front.
+- **Menu.** Once a game is quit to the menu, `GameManager.GetPlayerTransform()` still gives
+  the player. `GameManager.IsMainMenuActive()` says it's the menu, and the provider then has
+  no player.
 - **Unity 6 icalls.** Injected icalls take a native pointer and are registered under their
   bare name; `unity-runtime` falls back to that name.
 - **Saves.** `SaveGameSystem.m_CurrentGameId` is the playthrough (`game-<id>`), the same
@@ -275,6 +278,98 @@ it).
   English and Russian text, which the dev server serves in place of a downloaded part (see
   [Development](../development.md#in-a-browser)). Item pictures fall back to the map's icons.
 
+## Console add-on
+
+The Console add-on (`addons/tld/console.tsx`, on the same `guide` part for its item list)
+does what the game's developer console does, without a mod. The agent runs the game's own
+console commands (`provider/the_long_dark/console.rs`); the page sends a `Command::Console`
+through the `console` backend command, which only the overlay and map windows may call.
+
+### How it runs a command
+
+The game registers every console command at `GameManager.Start`, whether or not the console's
+window is there: only the window is missing from the released game. So the agent runs a line
+of text through `uConsole.RunCommandSilent(line)`, the same path the window takes, and the
+game's own handler does the work: it finds the item, sets its condition, keeps a bar within
+what's allowed and adds a skill's points.
+
+This was chosen over calling the game's methods directly because it survives updates better.
+The command names are text in the game, kept for years and used by the Developer Console mod
+and TLD-Companion, while the methods behind them change. Each name is checked before it's
+offered, so a command the game drops disappears from the page instead of being misused.
+
+- **Checking a command.** `uConsole.CommandAlreadyRegistered(name)`: the name, lowercased, is a
+  key of the command table with a handler. Not `CommandIsRegistered`, which also says no when
+  another command starts with the name: `gear_add` because of `gear_add_type`, `spawn_wolf`,
+  `spawn_grey_wolf`, `spawn_bear` and the `skill_<x>` commands likewise.
+- **Items.** `gear_add <GEAR_name> 1 [condition]`, run once per item asked for (at most 100). The
+  count argument only fills stacks: three cans asked for in one line give one can. `gear_add`
+  says nothing about a name it doesn't know, so the agent looks it up first in
+  `ConsoleManager.m_SearchStringToGearNames` and refuses an unknown one.
+- **Skills.** `skill_<x>_level <n>`. Levels are read from `GameManager.GetSkillsManager()`:
+  `GetSkill(SkillType)`, `Skill.GetCurrentTierNumber()` and `m_TierPoints`. Shotgun and tool
+  repair have commands but no skill in a Survival game, so they aren't offered.
+- **Bars.** `set_<bar> <percent>` and `get_<bar>` for condition, hunger, thirst, fatigue and
+  cold (warmth), each the bar's fullness in percent.
+- **Afflictions.** `<affliction>_cure` for each of 23, and `afflictions_cure` for all.
+- **World.** `set_time <hour>` and `set_weather <stage>`.
+- **Animals.** `spawn_<animal>`, which puts it near the player: wolf, timberwolf, starving wolf,
+  bear, cougar, moose, stag, doe, rabbit, ptarmigan, and the aurora wolf, timberwolf, bear and
+  cougar.
+- **Map.** `map_reveal`, which draws the whole region's map.
+
+Run this way, a command writes nothing to the console's log, so the agent reads the game's state
+itself after each one. Nothing runs unless the page asks: the agent has no per-frame work for
+the console, and the page asks for the state once when it opens, not on a timer. Each request
+runs on the game's thread in the agent's tick and is logged with how long it took.
+
+A request is refused at a menu, while a scene loads, while the game is moving the player
+(`travel::busy`), and once the player is dead. At a menu the page still learns which commands
+the game has, from the same request.
+
+### What a command leaves in the save
+
+`PlayerManager.OnPlayerCheat`, which would set the saved `m_CheatsUsed`, isn't called anywhere
+in the game, so the console doesn't mark a save. What it does stays in the save, though, and
+two things count beyond it:
+
+- `map_reveal` runs `Panel_Map.RevealCurrentScene`, which surveys every place of the region
+  (`MapDetailManager.UnlockMapDetailObjectsNearPosition`) and so counts toward the Faithful
+  Cartographer achievement (`AchievementManager.MaybeUnlockFaithfulCartographer`). In the test
+  game, Surveyed Locations went from 0 to 22 of 215. The add-on's warning says so.
+- The profile's all-time statistics (in the journal) include the game's play, as any game
+  does.
+
+### Compared with TLD-Companion
+
+TLD-Companion lists console commands to copy into the Developer Console mod
+([the check](../research/tld-guide-check.md#console-commands)). The add-on has its items,
+skills, bars, cures, weather, the time, its animals and the map reveal. It leaves out:
+
+- giving afflictions, and the feats, which change a save's progress for good;
+- Steam achievements, badges and challenges;
+- the equipment kits (`bow`, `rifle`...), which `gear_add` covers item by item;
+- the story's animals (`spawn_bear_old`, `spawn_bear_challenge`) and the Darkwalker's toxic fog;
+- the wind, the fog scale, the time scale, passing time and the world's age;
+- scenes, saving and quitting, which the game's own menus do;
+- `survey`, `recipe_unlock_all`, `lamp_infinite`, `map_enablegps` and `spawn_travois`.
+
+### Tested
+
+In a throwaway Pilgrim game in Mystery Lake (Steam build 27218006): an item with a condition
+(a hatchet at 35%), stacks (five sticks), three cans of beans, cooked venison at 5%, an
+unknown item refused, three skill levels checked in the journal, the five bars read back and
+seen on the status screen, the time at 23:00 and noon, a blizzard and a clear sky, a stag and
+a rabbit seen near the player, and the map drawn with its places surveyed. Each tab was then
+used from the guide panel in a release build of the app, after its warning, and a command
+was run again from Recent. Refused while loading through a door, once dead, and at the menu
+after quitting a game. Not seen: a cure of an affliction the player had (none came), and
+the wolf, which the command placed out of view.
+
+A command takes 0.1 to 2 ms on the game's thread; spawning an animal or revealing the map
+about 40 ms, and 100 items about 230 ms, each a single hitch. With the add-on off, or on and
+not used, nothing of it runs.
+
 ## Testing
 
 - Saves are in `%LOCALAPPDATA%\Hinterland\TheLongDark` (and `TheLongDarkNoSync`). Back the
@@ -284,5 +379,11 @@ it).
 - The game takes synthetic clicks and keys on the main monitor. On 3440×1440: Survival
   (368, 788), Load (278, 893), Load Game (3050, 1352); in game, Quit (273, 995) and Confirm
   (1587, 853). **I** opens the inventory, whose **Map** tab is at (1940, 86).
-- The game minimizes when the dev app starts: bring it back before reading anything.
+- The game minimizes when the dev app starts, or when the launcher window takes the focus,
+  and a minimized game doesn't tick: bring it back before reading anything.
+- In Survival's menu, **New** is selected first and **Resume** loads the last save: press
+  **Enter** on New rather than clicking near it. The experience, survivor and name screens
+  take Enter too.
+- Run the game's own console commands for a test with the console add-on, not a mod. Dying
+  (condition 0) ends a Pilgrim game and deletes it.
 - `tools/mapgen/test_tld.py` and `tools/pins/test_tld.py` cover the generators.

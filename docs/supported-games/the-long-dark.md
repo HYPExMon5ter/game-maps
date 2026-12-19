@@ -23,7 +23,7 @@ pinned.**
 | **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
 | **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
 | **Progress** | What you've found, as the game's own map counts it, and a checklist of each region's vistas |
-| **Add-ons** | Field guide, Crafting & cooking, Survival reference and Notes reader |
+| **Add-ons** | Field guide, Crafting & cooking, Survival reference, Notes reader and Console |
 | **Graphics** | Direct3D 11 |
 
 ## One map of the island
@@ -86,6 +86,25 @@ language.
 
 Star the entries you need often: they're under **Favorites**, with what you've opened lately.
 A loot pin's card shows its item, and the map's search finds guide entries.
+
+## The console
+
+The **Console** add-on does what the game's developer console does, with no mod to install.
+It's a page of the guide, off until you turn it on. Turning it on warns you first: what it
+does stays in your save.
+
+- **Items**: search the field guide's items, pick how many (up to 100) and, for gear that
+  wears, its condition.
+- **Skills**: set a skill's level.
+- **Status**: set or fill condition, warmth, hunger, thirst and fatigue.
+- **Cures**: cure one affliction, or every one at once.
+- **World**: set the time of day and the weather.
+- **Wildlife**: bring a wolf, bear, cougar, moose, deer, rabbit or ptarmigan near you.
+- **Map**: draw the whole map of the region you're in. The places it marks count as
+  surveyed, which counts toward the Faithful Cartographer achievement.
+
+**Recent** keeps the last commands you ran, to run again. The console works while you play,
+not at a menu, while the game loads or after you die.
 
 ## While you play
 
