@@ -124,7 +124,9 @@ class SceneReader:
         e = {"kind": kind, "name": node.name, "position": position(h, tid), "active": h.active_in_hierarchy(tid), "path": h.path(tid)}
         props: dict = {}
         if kind == "door":
-            if not f.get("m_SceneToLoad"):
+            # A switched-off one is a prefab's leftover the game never uses (the farmhouse's
+            # basement hatch still has one to Mystery Lake): the trigger beside it is the way.
+            if not f.get("m_SceneToLoad") or not f.get("m_Enabled", 1):
                 return None
             props = {"target": f["m_SceneToLoad"], "arrival": f.get("m_ExitPointName", ""),
                      "label": loc(f.get("m_SceneLocationLocIDToShow")) if isinstance(f.get("m_SceneLocationLocIDToShow"), dict) else f.get("m_SceneLocationLocIDToShow", ""),

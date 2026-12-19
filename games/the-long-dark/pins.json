@@ -40308,17 +40308,6 @@
    "link": "building:LakeRegion:trailer-mystery-lake@1680,1255"
   },
   {
-   "id": "exit:FarmHouseA:exit-to-mystery-lake@2,0",
-   "category": "exit",
-   "name": "Exit to Mystery Lake",
-   "position": {
-    "x": 2329.83,
-    "y": 1.02,
-    "z": -2606.94
-   },
-   "layer": "surface"
-  },
-  {
    "id": "exit:LakeCabinA:exit-to-mystery-lake@-2,1",
    "category": "exit",
    "name": "Exit to Mystery Lake",

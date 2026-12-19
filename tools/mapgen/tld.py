@@ -130,13 +130,17 @@ def strings_used(scenes: dict, sets: dict[str, tld_game.SceneSet], strings: dict
     return {k: strings[k] for k in sorted(keys) if k in strings}
 
 
+# Goes up whenever the export reads something differently, so a kept one is made anew.
+WORLD_VERSION = 2
+
+
 def export_world(game: tld_game.Game, workers: int) -> dict:
     sets = tld_game.scene_sets(game)
     maps = tld_game.region_maps(game)
     scenes = tld_export.export_scenes(game, sets, sorted(maps), workers=workers, log=log)
     strings = tld_game.load_strings(game.root)
     return {
-        "version": 1,
+        "version": WORLD_VERSION,
         "scenes": {name: {"nameLoc": sets[name].name_loc, "outdoors": sets[name].outdoors, "parts": sets[name].scenes,
                           "entries": entries} for name, entries in scenes.items()},
         "regions": {name: {"center": list(m.center), "radius": m.radius, "angle": m.angle, "background": m.background,
@@ -573,7 +577,9 @@ def load_world(game: tld_game.Game, work: str, workers: int) -> dict:
     path = os.path.join(work, "world.json")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            world = json.load(f)
+        if world.get("version") == WORLD_VERSION:
+            return world
     world = export_world(game, workers)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(world, f, ensure_ascii=False)
