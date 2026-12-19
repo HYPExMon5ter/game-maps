@@ -576,20 +576,6 @@ def sheet_ends(height: np.ndarray, per_pixel: float) -> np.ndarray:
     return ndimage.distance_transform_edt(~ends) * per_pixel <= SHEET_GAP
 
 
-def without_streaks(picture: np.ndarray, height: np.ndarray, per_pixel: float) -> np.ndarray:
-    """The bare seabed's picture with steep slopes in one even colour."""
-    gy, gx = np.gradient(ndimage.uniform_filter(height, max(1, round(1.0 / per_pixel))), per_pixel)
-    steep = np.clip((np.hypot(gx, gy) - STEEP[0]) / (STEEP[1] - STEEP[0]), 0.0, 1.0).astype(np.float32)
-    if not steep.any():
-        return picture
-    reach = max(1, round(STEEP_BLUR / per_pixel))
-    weight = ndimage.uniform_filter(steep, reach) + 1e-6
-    for channel in range(3):
-        even = ndimage.uniform_filter(picture[..., channel] * steep, reach) / weight
-        picture[..., channel] += (even - picture[..., channel]) * steep
-    return picture
-
-
 def draw_chart(renderer: TopDownRenderer, playable: np.ndarray) -> Chart:
     """The whole chart at the size of `playable`, north up, drawn in blocks, and the seabed
     under it for the 3D view."""
@@ -615,7 +601,8 @@ def draw_chart(renderer: TopDownRenderer, playable: np.ndarray) -> Chart:
         chart.paste(shrunk(full, SUPERSAMPLE), (col, row))
         bare_color[~bare_color.any(axis=2)] = [round(c * 255) for c in CLASS_TINT["sand"][:3]]
         # Coloured past the edge too: the gaps say where it ends.
-        bare_picture = without_streaks(compose(bare_color, bare, bare_shade, np.ones_like(near), per_pixel), fill_gaps(bare, ~np.isnan(bare)), per_pixel)
+        bare_picture = mesh3d.without_streaks(compose(bare_color, bare, bare_shade, np.ones_like(near), per_pixel), fill_gaps(bare, ~np.isnan(bare)), per_pixel,
+                                              STEEP, STEEP_BLUR)
         solid = np.where(near & ~sheet_ends(bare, per_pixel), 255.0, 0.0)[..., None]
         for sheet, picture in ((ground, bare_picture), (overview, full)):
             sheet.paste(shrunk(np.concatenate([picture, solid], axis=2), SUPERSAMPLE * 2), (col // 2, row // 2))

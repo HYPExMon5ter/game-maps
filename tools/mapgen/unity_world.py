@@ -326,9 +326,13 @@ def lod_excluded_renderers(h: Hierarchy, tid: int, coarsest: bool = False) -> se
     return out
 
 
-def collect_renderers(h: Hierarchy, tid: int, root: np.ndarray | None = None, include_inactive: bool = False, coarsest: bool = False) -> list[Renderer]:
+SHADOWS_ONLY = 3  # MeshRenderer.m_CastShadows: casts a shadow, isn't seen
+
+
+def collect_renderers(h: Hierarchy, tid: int, root: np.ndarray | None = None, include_inactive: bool = False, coarsest: bool = False,
+                      shadow_casters: bool = True) -> list[Renderer]:
     """Enabled MeshRenderers (with MeshFilters) below `tid`, LOD 0 only (or the last LOD, with
-    `coarsest`)."""
+    `coarsest`); without `shadow_casters`, not those that only cast a shadow."""
     skip = lod_excluded_renderers(h, tid, coarsest)
     out = []
     for t in h.descendants(tid, active_only=not include_inactive):
@@ -338,7 +342,7 @@ def collect_renderers(h: Hierarchy, tid: int, root: np.ndarray | None = None, in
         if mr_id is None or mf is None or (h.key, mr_id) in skip:
             continue
         mr = h.assets.tt((h.key, mr_id))
-        if not mr.get("m_Enabled", 1):
+        if not mr.get("m_Enabled", 1) or (not shadow_casters and mr.get("m_CastShadows") == SHADOWS_ONLY):
             continue
         mesh = h.assets.resolve(h.key, mf["m_Mesh"])
         if not mesh:

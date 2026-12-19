@@ -36,6 +36,9 @@ SEE_THROUGH = ("Transparent", "Waterfall", "Particles", "Cloud", "Sky", "Liquid"
 # Shaders whose colour is in a texture of another name than `_MainTex`: the open sea's is
 # its dark water (the ice along the shore is the terrain's own).
 COLOUR_SLOTS = (("TLD_WaterOcean", "_Oceanwater"),)
+# Shaders of open water (the sea, rivers): drawn from above like the rest, but in the 3D view
+# as see-through surfaces at their height (`Collector.water`) rather than as models.
+WATER = ("TLD_WaterOcean", "TLD_FlowingWater", "TLD_StandardWater")
 CUT_OUT = ("Cutout", "Tree", "Waving", "Leaf", "Branch", "Foliage", "Grass")
 CLIP = 0.45
 # Materials by part of their name that aren't drawn: black cards that hide what's behind
@@ -91,6 +94,12 @@ def _rgb(c: dict) -> np.ndarray:
     return np.array([c["r"], c["g"], c["b"]], np.float32)
 
 
+def water_colour(rgba: np.ndarray | None, tint) -> tuple[float, float, float]:
+    """The colour (0..1) a water surface shows from afar: its texture's average, tinted."""
+    mean = rgba[..., :3].reshape(-1, 3).mean(axis=0) / 255.0 if rgba is not None else np.full(3, 0.5)
+    return tuple(float(v) for v in np.clip(mean * np.asarray(tint[:3], np.float64), 0, 1))
+
+
 class Textures:
     """The textures of every scene's models, for the 3D view: each scene has its own renderer,
     with its own texture layers, and the view one list of them."""
@@ -121,6 +130,8 @@ class Material:
         self.assets, self.r, self.models = assets, renderer, models
         self.known: dict = {}
         self.keys: dict[int, object] = {}  # each texture layer's key
+        # The looks of water: whether it's the sea or a river, and its colour (0..1).
+        self.water: dict[tuple, tuple[str, tuple[float, float, float]]] = {}
 
     def _layer(self, key, rgba: np.ndarray | None) -> int:
         layer = self.r.texture_layer(key, rgba)
@@ -166,6 +177,11 @@ class Material:
                 rgba, key = baked, ("baked", ref)
             layer = self._layer(key, rgba)
         look = (layer, m.color, clip, m.tiling, not m.two_sided)
+        if any(s in m.shader for s in WATER):
+            # The ocean shader colours its water with `_Waterlowercolour`; its `_Color` is white.
+            lower = colors.get("_Waterlowercolour")
+            tint = (*_rgb(lower), 1.0) if "WaterOcean" in m.shader and lower else m.color
+            self.water[look] = ("sea" if "WaterOcean" in m.shader else "river", water_colour(rgba if m.texture else None, tint))
         if "SnowShader" in m.shader and "_SnowTex" in textures:
             snow = self._texture(ref[0], textures["_SnowTex"])
             tint = colors.get("_SnowColor")
@@ -206,10 +222,12 @@ class Material:
 class Collector:
     """Puts a scene's meshes on the renderer, and those big enough to stand in the 3D view
     into `models` (their textures in `textures`), placed by `place` (scene to atlas): those
-    that stand `where` (atlas east, north) says, if it says."""
+    that stand where `where` says, if it says, asked with points across the model's
+    footprint (`footprint`). The water's surfaces go to `water` instead, on the atlas:
+    triangles [n, 3, 3] (east, up, north), "sea" or "river", and their colour."""
 
     def __init__(self, assets: Assets, renderer: TopDownRenderer, models: Models | None, place: np.ndarray, rect,
-                 textures: Textures | None = None, where: Callable[[float, float], bool] | None = None):
+                 textures: Textures | None = None, where: Callable[[np.ndarray], bool] | None = None):
         self.assets, self.r, self.models, self.place = assets, renderer, models, place
         self.textures, self.where = textures or Textures(), where
         self.material = Material(assets, renderer, models)
@@ -217,6 +235,7 @@ class Collector:
         self.meshes: dict = {}
         self.parts: dict = {}
         self.triangles = 0
+        self.water: list[tuple[np.ndarray, str, tuple[float, float, float]]] = []
 
     def add(self, renderers) -> None:
         x0, z0, x1, z1 = self.rect
@@ -247,14 +266,21 @@ class Collector:
                 continue
             pos, _ = rd.geometry(md)
             stands = self.models is not None and bool(self.models.standing(low, high, matrix[None, :3])[0])
-            for tri, (layer, tint, clip, (sx, sy, ox, oy), _) in parts:
+            water = self.material.water
+            for tri, look in parts:
+                layer, tint, clip, (sx, sy, ox, oy), _ = look
                 uv = md.uv * np.array([sx, sy], np.float32) + np.array([ox, oy], np.float32) if md.uv is not None else None
-                self.r.add(pos, uv, tri, layer, tint, clip, stands)
+                # The 3D view's ground is what's under the water.
+                self.r.add(pos, uv, tri, layer, tint, clip, stands or look in water)
                 self.triangles += len(tri)
-            if stands:
-                placed = (self.place @ matrix)[None, :3]
-                if self.where is None or self.where(float(placed[0, 0, 3]), float(placed[0, 2, 3])):
-                    self.models.add(key, placed, lambda md=md, parts=parts: (md.positions, md.uv, [(tri, self._model_material(mat)) for tri, mat in parts]))
+                if look in water and self.models is not None:
+                    on_atlas = pos.astype(np.float64) @ self.place[:3, :3].T + self.place[:3, 3]
+                    self.water.append((on_atlas[tri], *water[look]))
+            solid = [(tri, look) for tri, look in parts if look not in water]
+            if stands and solid:
+                placed = self.place @ matrix
+                if self.where is None or self.where(footprint(placed, low, high)):
+                    self.models.add(key, placed[None, :3], lambda md=md, solid=solid: (md.positions, md.uv, [(tri, self._model_material(mat)) for tri, mat in solid]))
 
     def _model_material(self, mat) -> int:
         layer = mat[0]
@@ -282,6 +308,18 @@ class Collector:
             parts.append((tri, mat))
         used = md.positions[np.unique(np.concatenate([tri.reshape(-1) for tri, _ in parts]))] if parts else np.zeros((1, 3))
         return parts, used.min(axis=0), used.max(axis=0)
+
+
+FOOTPRINT_STEPS = 5  # points across a model's footprint each way
+
+
+def footprint(matrix: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """Points evenly across a model's bounds (`low`, `high`, its own axes) at their middle
+    height, where `matrix` puts them: [n, 2] east (x) and north (z)."""
+    steps = np.linspace(0.0, 1.0, FOOTPRINT_STEPS)
+    x, z = np.meshgrid(low[0] + steps * (high[0] - low[0]), low[2] + steps * (high[2] - low[2]))
+    own = np.stack([x.ravel(), np.full(x.size, (low[1] + high[1]) / 2), z.ravel(), np.ones(x.size)], axis=1)
+    return (own @ np.asarray(matrix, np.float64).T)[:, [0, 2]]
 
 
 def _snow_side(matrix: np.ndarray, direction: tuple[float, float, float]) -> tuple[float, ...]:
@@ -357,7 +395,7 @@ def add_trees(assets: Assets, owner: str, td: dict, origin, collector: Collector
         if ref[0] not in hierarchies:
             hierarchies[ref[0]] = Hierarchy(assets, ref[0])
         h = hierarchies[ref[0]]
-        prototypes.append(collect_renderers(h, h.by_go[ref[1]], root=np.eye(4)))
+        prototypes.append(collect_renderers(h, h.by_go[ref[1]], root=np.eye(4), shadow_casters=False))
     for t in dd["m_TreeInstances"]:
         proto = prototypes[t["index"]] if t["index"] < len(prototypes) else None
         if not proto:
@@ -384,14 +422,16 @@ class Drawn:
     grounds: list[Ground]
     rect: tuple[float, float, float, float]  # local min x, min z, max x, max z of its terrain
     triangles: int
+    water: list[tuple[np.ndarray, str, tuple[float, float, float]]]  # `Collector.water`
 
 
 def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 0.0), models: Models | None = None,
           rect: tuple[float, float, float, float] | None = None, textures: Textures | None = None,
-          where: Callable[[float, float], bool] | None = None, log=print) -> Drawn:
+          where: Callable[[np.ndarray], bool] | None = None, log=print) -> Drawn:
     """A scene set's terrain and meshes on the GPU, lit for its `rotation` on the atlas. `rect`:
     what's drawn (local x, z), by default its terrains. With `models`, what stands in the 3D
-    view is added there too, placed on the atlas, where `where` says (see `Collector`)."""
+    view is added there too, placed on the atlas, where `where` says, and so is its water
+    (see `Collector`)."""
     scenes = [Hierarchy(assets, assets.asset(p)) for p in parts if not skipped(p)]
     found = terrains(assets, scenes)
     grounds = [ground_of(h, tid, td) for h, tid, _, td in found]
@@ -408,12 +448,14 @@ def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 
         weights, textures, tones, repeat = ground_textures(assets, td)
         renderer.add_ground(g.heights, g.origin, g.cell, weights, textures, tones, repeat)
         add_trees(assets, td["_ref"][0], td, h.world(tid)[:3, 3], collector)
+    # Not what only casts a shadow: copies inside what's seen, and black proxies of whole
+    # mountainsides (`TRN_CrashMountain_ShadowProxy`) that stand out of the ground in 3D.
     for h in scenes:
         for root in h.roots():
-            collector.add(collect_renderers(h, root))
+            collector.add(collect_renderers(h, root, shadow_casters=False))
     log(f"    {len(grounds)} terrains, {collector.triangles:,} triangles, {len(renderer.layers)} textures")
     renderer.build()
-    return Drawn(renderer, grounds, rect, collector.triangles)
+    return Drawn(renderer, grounds, rect, collector.triangles, collector.water)
 
 
 CHUNK = 2048
@@ -449,12 +491,19 @@ def render(drawn: Drawn, mpp: float, rect=None, bare: bool = False) -> tuple[np.
 GAMMA = 0.85
 SUN_SHARE, SKY_SHARE = 0.3, 0.4
 _LIFT = ((np.arange(256, dtype=np.float32) / 255.0) ** GAMMA * 255.0).astype(np.float32)
+# Outdoors, what the sun doesn't reach the blue sky still lights: how much of the shade its
+# red, green and blue take, measured on the game's snow in and out of shade by the dam.
+OUTDOOR_SHADE = (1.0, 0.92, 0.82)
 
 
-def lit(rgb: np.ndarray, shade: np.ndarray) -> np.ndarray:
-    """A render (uint8 [h, w, 3]) lit by its `shade`, as float32 0..255."""
+def lit(rgb: np.ndarray, shade: np.ndarray, tint: tuple[float, float, float] | None = None) -> np.ndarray:
+    """A render (uint8 [h, w, 3]) lit by its `shade`, as float32 0..255; with a `tint`, its
+    colours take that much of the shade each (`OUTDOOR_SHADE`)."""
     sun, sky = shade[..., 0:1] / np.float32(255), shade[..., 1:2] / np.float32(255)
-    return np.minimum(_LIFT[rgb] * ((1 - SUN_SHARE) + SUN_SHARE * sun) * ((1 - SKY_SHARE) + SKY_SHARE * sky), 255)
+    sun, sky = (1 - SUN_SHARE) + SUN_SHARE * sun, (1 - SKY_SHARE) + SKY_SHARE * sky
+    if tint is None:
+        return np.minimum(_LIFT[rgb] * sun * sky, 255)
+    return np.minimum(_LIFT[rgb] * (1 - (1 - sun * sky) * np.asarray(tint, np.float32)), 255)
 
 
 def look() -> dict:

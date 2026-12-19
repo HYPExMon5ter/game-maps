@@ -61,14 +61,18 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
   `_LeafColor` tints the texture rather than `_BarkColor`; the cars' `_TintMask` with
   `_TintColorR`, `G` and `B`; the snowy rocks' `Custom/SnowShader01_WithTex`, whose
   faces turn to `_SnowTex` where they face `_SnowDirection` by more than `_Snow` says; and
-  the open sea's `TLD_WaterOcean`, whose colour is its `_Oceanwater` texture. The
+  the open sea's `TLD_WaterOcean`, whose colour is its `_Oceanwater` texture (in 3D,
+  tinted by its `_Waterlowercolour`: see [The surface in 3D](#the-surface-in-3d)). The
   shaders' fine detail overlays and lighting boosts are left out: from above they're a faint
   grain at most. What's see-through or cut out is told by the shader's name, as the game's
   own shaders don't say it the way Unity's do.
 - Each region is drawn in its own coordinates at twice the map's sharpness, lit as from the
   atlas's north-west whichever way it's turned, then turned onto the island and shrunk.
-  Ground past where a player can go fades to grey, and the island's edge into the
-  background.
+  Its shade is bluish, as the game's is outdoors: measured on the snow by the dam, out of
+  the sun green darkens 0.92 and blue 0.82 as much as red (`tld_surface.OUTDOOR_SHADE`;
+  the floor plans' shade stays grey). Without it, snowy slopes facing away from the light
+  read as grey hills. On the 2D map, ground past where a player can go fades to grey, and the island's edge into
+  the background. The 3D view's pictures aren't faded.
 - An interior has no map art, so `tools/mapgen/tld_floorplan.py` draws it from above from
   its meshes, cut at the floor the doors are on, lit as the island is. Floors above are left
   out; their pins still show.
@@ -108,6 +112,57 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
 
 The regions of Tales from the Far Territory aren't in the pack: the install the pack was made
 from doesn't have them.
+
+## The surface in 3D
+
+`tld.py` writes it with the 2D map (`write_3d`). Compared with the game, by the dam, The
+Riken, Hibernia and the sea off Desolation Point:
+
+- **What stands where.** Every region's scene has its own copy of what's near its edges, so
+  a model is kept in one region only: the one with at least half its footprint
+  (`stands_in`, the model's bounds sampled 5 x 5), or, for a landmark 40 m or longer, any
+  region with a quarter of it. Going by where a model's pivot is lost the Carter Hydro
+  Dam's wall: its pivot is in the next region's part of the island. What only casts a
+  shadow in the game (`m_CastShadows` 3) isn't drawn: the `_Shadow` copies inside rocks
+  and trees, and the black `TRN_CrashMountain_ShadowProxy` meshes, which stood out of
+  Timberwolf Mountain's valleys as black blots once the landmark rule let them in.
+- **The sea** is one surface over the whole map square (`Water.sea`): each region with sea
+  at its own level (the median of its sea's heights), the rest of the square filled in
+  between them and evened out, so there's no step or edge where regions meet. It's drawn
+  over everything below it, so it ends at the coast. Its colour is the ocean shader's
+  `_Waterlowercolour` times its texture, a dark blue, and it hides 85 % of what's under it.
+  Rivers and lakes are each region's own, only on its part of the island, and hide 60 %.
+- **The ground's pictures aren't faded** past the playable land (the 2D map's are): faded,
+  the hills around the edges were grey.
+- **Steep slopes.** The view stretches the ground picture down a slope, so every speck on it
+  is a streak down the wall. From 1 m down a metre to 2.5 its colours run together over
+  32 m. Where two regions' grounds meet at different heights the wall runs straight but
+  their colours meet in the territory's 8 m steps, a cell to either side of it, which drew
+  stripes down the wall; the ground 8 m beside a slope runs together with it too
+  (`STEEP_SPREAD`).
+- **Trees.** The game's pines are a trunk and about fifty cut-out cards, 600 to 800
+  triangles. The packer's usual thinning (320 triangles of leaves at most) left grey poles,
+  so the pack keeps 900, 480, 240 and 120 at its four levels of detail (`LEAVES`).
+- **The light.** The pictures carry the light, as on the 2D map, with the bluish shade.
+- **What it costs**, measured on an RTX 2080 Ti at 3440x1440 (GPU time a frame): the whole
+  island 1.9 ms before these changes and 2.0 after, a tilted region 4.8 and 5.4, close up
+  4.3 and 6.3; at 1920x1080 close up 3.2 and 4.2. Sons of the Forest's views take 5.5 to
+  8.1 ms. The fuller trees are most of it: the pack has 2.65 million triangles, 2.49
+  before. The 3D pack (without interiors) grew from 43 to 45 MB, 1.2 MB of it water. It
+  loads as fast as before.
+
+Still off:
+
+- The bare rock peaks out past the playable land (`TRN_RockPeakA`, for one above the dam)
+  are white and black facets: their snow shader blends snow and rock per pixel along
+  smoothed normals, and the export splits them per face. The split matches the shader's
+  rule, but from afar the game's look mostly white.
+- The water's ripples, sky reflection and glints are the 3D view's own, the same in every
+  game; the game's sea has broken ice near the coast, which the view doesn't. The sea
+  ends square at the edge of the map.
+- The 2D map's sea is its texture's colour, (93, 104, 109): as bright as the game's but
+  greyer, as it has no sky in it.
+- The Blackrock mine's tunnels and Ice Cave A weren't compared with the game.
 
 ## Interiors in 3D
 

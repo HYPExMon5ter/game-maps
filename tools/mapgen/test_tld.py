@@ -4,6 +4,8 @@ import json
 import os
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 
@@ -12,6 +14,7 @@ import tld  # noqa: E402
 import tld_floorplan as floorplan  # noqa: E402
 import tld_island as island  # noqa: E402
 import tld_surface as surface  # noqa: E402
+from unity_world import SHADOWS_ONLY, collect_renderers  # noqa: E402
 
 ATLAS_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "games", "the-long-dark", "atlas.json")
 
@@ -220,6 +223,109 @@ class Plans(unittest.TestCase):
         up = floorplan.normals(pos, tri, False)[0, 1]
         self.assertGreater(up, 0.9)
         self.assertLess(floorplan.normals(pos, tri, True)[0, 1], -0.9)
+
+
+def territory(owner: np.ndarray, cell: float = 8.0) -> tld.Territory:
+    """A territory whose grid starts at (0, 0), `owner` row 0 at the north."""
+    grid = island.Grid(0.0, 0.0, cell, owner.shape[0])
+    blank = np.zeros(owner.shape, np.float32)
+    return tld.Territory(grid, ["A", "B"], owner.astype(np.int16), blank, blank)
+
+
+class Surface3D(unittest.TestCase):
+    def test_what_only_casts_a_shadow_can_be_left_out(self):
+        nodes = {1: SimpleNamespace(components=[("MeshRenderer", 11)], layer=0), 2: SimpleNamespace(components=[("MeshRenderer", 12)], layer=0)}
+        h = Mock(key="scene", nodes=nodes)
+        h.descendants.return_value = [1, 2]
+        h.component.side_effect = lambda _, name: {"m_Mesh": 5} if name == "MeshFilter" else None
+        h.assets.tt.side_effect = lambda ref: {"m_CastShadows": SHADOWS_ONLY if ref[1] == 12 else 1}
+        h.assets.resolve.side_effect = lambda key, ref: (key, ref) if ref else None
+        h.world.return_value = np.eye(4)
+        h.path.side_effect = lambda t: f"Rock/{'Rock_Shadow' if t == 2 else 'Rock_LOD0'}"
+        self.assertEqual(len(collect_renderers(h, 0)), 2)
+        self.assertEqual([r.path for r in collect_renderers(h, 0, shadow_casters=False)], ["Rock/Rock_LOD0"])
+
+    def test_outdoors_the_shade_is_blue_and_the_sunlit_ground_as_it_was(self):
+        snow = np.full((1, 2, 3), 200, np.uint8)
+        shade = np.array([[[255, 255, 0], [0, 128, 0]]], np.uint8)  # in the sun; in shade, half the sky
+        plain, outdoor = surface.lit(snow, shade), surface.lit(snow, shade, surface.OUTDOOR_SHADE)
+        np.testing.assert_allclose(outdoor[0, 0], plain[0, 0])
+        self.assertAlmostEqual(float(outdoor[0, 1, 0]), float(plain[0, 1, 0]), places=3)
+        self.assertTrue(plain[0, 1, 0] < outdoor[0, 1, 1] < outdoor[0, 1, 2] < plain[0, 0, 2])
+
+    def test_a_footprint_covers_the_models_bounds_where_it_stands(self):
+        points = surface.footprint(surface.place_matrix(90.0, (100.0, 0.0)), np.array([0.0, 0.0, 0.0]), np.array([10.0, 4.0, 2.0]))
+        self.assertEqual(points.shape, (surface.FOOTPRINT_STEPS**2, 2))
+        np.testing.assert_allclose(points.min(axis=0), [98.0, 0.0], atol=1e-6)
+        np.testing.assert_allclose(points.max(axis=0), [100.0, 10.0], atol=1e-6)
+
+    def test_a_model_stands_in_the_region_with_most_of_it_and_a_landmark_where_some_is(self):
+        owner = np.zeros((10, 10), int)
+        owner[:, 7:] = 1  # B east of 56 m
+        land = territory(owner)
+        a, b = land.owner == 0, land.owner == 1
+
+        def box(west, east):
+            x, z = np.meshgrid(np.linspace(west, east, 5), np.linspace(30, 32, 5))
+            return np.stack([x.ravel(), z.ravel()], 1)
+
+        self.assertTrue(tld.stands_in(a, land.grid, box(40, 60)))  # its pivot could be anywhere
+        self.assertFalse(tld.stands_in(b, land.grid, box(40, 60)))
+        self.assertTrue(tld.stands_in(b, land.grid, box(5, 75)))  # a landmark, a quarter in B
+        self.assertFalse(tld.stands_in(b, land.grid, box(36, 60)))  # too small for that
+
+    def test_a_river_is_its_regions_own(self):
+        owner = np.full((20, 20), -1)
+        owner[:, :8] = 0
+        owner[:, 8:14] = 1
+        water = tld.Water(territory(owner))
+        river = np.array([[[0, 15, 0], [160, 15, 0], [160, 15, 160]], [[0, 15, 0], [160, 15, 160], [0, 15, 160]]], np.float64)
+        water.add(0, river, "river", (0.2, 0.3, 0.4))
+        (key, pieces), = water.found.items()
+        self.assertEqual(key, ("river", 51, 76, 102))
+        positions, faces = pieces[0]
+        self.assertTrue(np.allclose(positions[:, 1], 15.0))
+        self.assertLessEqual(positions[:, 0].max(), 64.0)  # neither B's part nor past the coast
+        self.assertEqual(len(faces), 2 * 40)  # a rectangle in each 4 m row
+
+    def test_the_sea_is_each_regions_on_its_part_and_even_between_them(self):
+        cell = tld.SEA_CELL
+        owner = np.full((12, 12), -1)
+        owner[:, :4] = 0  # A, with its sea at 15 m
+        owner[:, 4:8] = 1  # B, without one
+        owner[4:8, 9:11] = 2  # C, at 45 m, with sea all round it
+        owner[1:3, 1:3] = -1  # a gap inside A, not out at sea
+        land = tld.Territory(island.Grid(0.0, 0.0, cell, 12), ["A", "B", "C"], owner.astype(np.int16), *(np.zeros((12, 12), np.float32),) * 2)
+        water = tld.Water(land)
+        for region, height in ((0, 15.0), (2, 45.0)):
+            water.add(region, np.full((1, 3, 3), height), "sea", (0.2, 0.3, 0.4))
+        positions, faces = water.sea(-2 * cell, -2 * cell, 16 * cell)
+        self.assertFalse(water.found)
+
+        def height(east, north):
+            near = np.hypot(positions[:, 0] - east, positions[:, 2] - north).argmin()
+            return float(positions[near, 1])
+
+        def wet(east, north):
+            middle = positions[faces].mean(axis=1)
+            return bool((np.hypot(middle[:, 0] - east, middle[:, 2] - north) < cell / 2).any())
+
+        self.assertAlmostEqual(height(1 * cell, 6 * cell), 15.0)
+        self.assertAlmostEqual(height(10 * cell, 6 * cell), 45.0)
+        self.assertTrue(15.0 < height(13 * cell, 6 * cell) < 45.0)  # out at sea, east of C
+        self.assertTrue(wet(1.5 * cell, 6.5 * cell) and wet(13.5 * cell, 0.5 * cell))
+        self.assertFalse(wet(5.5 * cell, 6.5 * cell))  # B has none
+        self.assertFalse(wet(1.5 * cell, 10.5 * cell))  # nor has the gap in A
+
+    def test_steep_slopes_of_the_ground_picture_are_even(self):
+        rng = np.random.default_rng(3)
+        picture = rng.integers(0, 255, (256, 256, 3)).astype(np.uint8)
+        heights = np.zeros((128, 128), np.float32)
+        heights[:, 64:] = np.arange(64) * 8.0  # 4 m down a metre: a cliff
+        before = picture.copy()
+        tld.even_slopes(picture, heights, 1.0)
+        np.testing.assert_array_equal(picture[:, :100], before[:, :100])
+        self.assertLess(picture[20:-20, 150:240].std(), 0.2 * before[20:-20, 150:240].std())
 
 
 class Pack(unittest.TestCase):

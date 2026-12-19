@@ -76,6 +76,26 @@ BACKGROUND = (33, 40, 47)  # the sea, and the mountains between regions no one w
 FADE_FROM, FADE_TO, FADED = 150.0, 450.0, 0.45
 COAST = 40.0  # metres over which the island's edge fades into the background
 DEM_SIZE = 4096  # samples a side of the 3D view's heights
+# A model stands in the 3D view in the region whose part of the island has this much of its
+# footprint; a landmark this long (metres), such as the dam's walls, with less. Each region's
+# scene has its own copies of what's by its edges, and that keeps one of them.
+STANDS_SHARE, LANDMARK, LANDMARK_SHARE = 0.5, 40.0, 0.25
+# The 3D view's ground picture is stretched down steep slopes: from the first slope (metres
+# down a metre) to the second, its colours run together over so many metres: as far as the
+# streaks are apart on the walls where two regions' grounds meet at different heights. Those
+# walls run straight while the regions' colours meet in the territory's steps, up to one of
+# its cells off the wall: the ground that far beside a slope runs together with it.
+STEEP, STEEP_BLUR, STEEP_SPREAD = (1.0, 2.5), 32.0, island.TERRITORY_CELL
+# What's left of a tree's cut-out leaves at each level of detail (`Models`): the game's pines
+# are a trunk and about fifty cards, 600 to 800 triangles, that the packer would thin to poles.
+LEAVES = (900, 480, 240, 120)
+STEEP_ROWS = 1024  # rows of the picture made even at once
+WATER_CELL = 4.0  # metres a side of the squares the 3D view's rivers are made of
+SEA_CELL = 64.0  # and of its sea's
+SEA_EVENING = 2000  # rounds of evening out the sea's height between the regions'
+# How much of what's under it the water hides, seen from straight above. The game's sea is
+# dark and deep; its rivers are shallow and clear.
+WATER_COVER = {"sea": 0.85, "river": 0.6}
 FIRST_REGION = "LakeRegion"
 
 # Scenes whose plan follows the floor where a player stands (`tld_floorplan.CAVE`): caves,
@@ -441,20 +461,26 @@ def inside(scenes: dict, framed: tuple[float, float, float, int]) -> bool:
 
 @dataclass
 class Canvas:
-    """The island's level and what the 3D view takes from it: the bare ground at half its
-    sharpness, the heights of its top (`terrain`) and of the ground (`ground`), row 0 north."""
+    """The island's level and what the 3D view takes from it: the bare ground and the island
+    with everything on it (`overview`, for the 3D view from afar) at half its sharpness, both
+    not faded past the playable land, and the heights of its top (`terrain`) and of the
+    ground (`ground`), row 0 north."""
 
     min_east: float
     min_north: float
     side: float
     image: np.ndarray
     bare: np.ndarray
+    overview: np.ndarray
     terrain: np.ndarray
     ground: np.ndarray
 
     @classmethod
     def blank(cls, min_east: float, min_north: float, side: float, px: int) -> Canvas:
-        return cls(min_east, min_north, side, np.full((px, px, 3), BACKGROUND, np.uint8), np.full((px // 2, px // 2, 3), BACKGROUND, np.uint8),
+        def picture(n: int) -> np.ndarray:
+            return np.full((n, n, 3), BACKGROUND, np.uint8)
+
+        return cls(min_east, min_north, side, picture(px), picture(px // 2), picture(px // 2),
                    np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32), np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32))
 
 
@@ -519,22 +545,23 @@ def warp(local: Local, slot: dict, canvas: Canvas, n: int, box) -> np.ndarray:
     return np.asarray(picture.reduce(RENDER_SCALE))
 
 
-def lay_down(target: np.ndarray, colour: np.ndarray, canvas: Canvas, box, land: Territory, soft: np.ndarray) -> None:
+def lay_down(target: np.ndarray, colour: np.ndarray, canvas: Canvas, box, land: Territory, soft: np.ndarray, faded: bool = True) -> None:
     """Puts a region's warped picture (with its alpha) on `target` where it's the region's
-    (`soft` above a half) and drawn, faded where it's past the playable land and at the
-    island's edge."""
+    (`soft` above a half) and drawn, `faded` where it's past the playable land, and faded
+    into the background at the island's edge."""
     u0, v0, u1, v1 = box
     east, north = _centres(canvas, target.shape[0], box)
     mine = (_sample(soft, land.grid, east, north) > 0.5) & (colour[..., 3] > 127)
     colour = colour[..., :3]
     if not mine.any():
         return
-    far = np.minimum(land.distance, 4 * FADE_TO)
-    distance = _sample(far, land.grid, east, north, outside=4 * FADE_TO)[mine]
     coast = _sample(land.coast, land.grid, east, north)[mine]
     c = colour[mine].astype(np.float32)
-    fade = (np.clip((distance - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1) * FADED)[:, None]
-    c = c * (1 - fade) + c.mean(axis=1, keepdims=True) * 0.85 * fade
+    if faded:
+        far = np.minimum(land.distance, 4 * FADE_TO)
+        distance = _sample(far, land.grid, east, north, outside=4 * FADE_TO)[mine]
+        fade = (np.clip((distance - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1) * FADED)[:, None]
+        c = c * (1 - fade) + c.mean(axis=1, keepdims=True) * 0.85 * fade
     edge = np.clip(coast / COAST, 0, 1)[:, None]
     c = np.asarray(BACKGROUND, np.float32) * (1 - edge) + c * edge
     target[v0:v1, u0:u1][mine] = np.clip(c, 0, 255).astype(np.uint8)
@@ -580,8 +607,19 @@ def _drawn(colour: np.ndarray, heights: np.ndarray) -> np.ndarray:
     return out
 
 
+def stands_in(owned: np.ndarray, grid: island.Grid, footprint: np.ndarray) -> bool:
+    """Whether a model whose footprint is these points (`tld_surface.footprint`) stands in
+    the region that `owned` (cells of `grid`) is: enough of it is (`STANDS_SHARE`,
+    `LANDMARK_SHARE`)."""
+    row, col = grid.cell_of(footprint[:, 0], footprint[:, 1])
+    inside = (row >= 0) & (row < grid.size) & (col >= 0) & (col < grid.size)
+    share = float(np.where(inside, owned[np.clip(row, 0, grid.size - 1), np.clip(col, 0, grid.size - 1)], False).mean())
+    longest = float(np.ptp(footprint, axis=0).max())
+    return share >= STANDS_SHARE or (longest >= LANDMARK and share >= LANDMARK_SHARE)
+
+
 def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float], land: Territory, canvas: Canvas,
-                models: Models, textures: surface.Textures) -> None:
+                models: Models, textures: surface.Textures, water: Water) -> None:
     """A region drawn from its scene, onto the canvas where it's the region's."""
     from scipy import ndimage
 
@@ -594,30 +632,32 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
     x, z = island.rotate(corners[:, 0] - slot["offset"][0], corners[:, 1] - slot["offset"][1], -slot["rotation"])
     rect = (max(float(x.min()), ground[0]), max(float(z.min()), ground[1]), min(float(x.max()), ground[2]), min(float(z.max()), ground[3]))
 
-    def standing_here(east: float, north: float) -> bool:
-        row, col = land.grid.cell_of(east, north)
-        return bool(0 <= row < land.grid.size and 0 <= col < land.grid.size and owned[row, col])
+    def standing_here(footprint: np.ndarray) -> bool:
+        return stands_in(owned, land.grid, footprint)
 
     parts = world["scenes"][region]["parts"]
     drawn = surface.build(assets, parts, slot["rotation"], tuple(slot["offset"]), models, rect, textures, standing_here, log=log)
+    for triangles, kind, colour in drawn.water:
+        water.add(index, triangles, kind, colour)
     try:
         mpp = canvas.side / canvas.image.shape[0]
         rgb, heights, light = surface.render(drawn, mpp / RENDER_SCALE, rect)
         north = rect[1] + rgb.shape[0] * mpp / RENDER_SCALE
-        colour = Local(_drawn(surface.lit(rgb, light), heights), rect[0], north, mpp / RENDER_SCALE)
+        colour = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, mpp / RENDER_SCALE)
         tops = Local(heights, rect[0], north, mpp / RENDER_SCALE)
         del rgb, light
         bare_mpp = 2 * mpp
         rgb, heights, light = surface.render(drawn, bare_mpp / RENDER_SCALE, rect, bare=True)
         north = rect[1] + rgb.shape[0] * bare_mpp / RENDER_SCALE
-        bare = Local(_drawn(surface.lit(rgb, light), heights), rect[0], north, bare_mpp / RENDER_SCALE)
+        bare = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, bare_mpp / RENDER_SCALE)
         floor = Local(heights, rect[0], north, bare_mpp / RENDER_SCALE)
         del rgb, light
     finally:
         drawn.renderer.release()
-    for target, picture in ((canvas.image, colour), (canvas.bare, bare)):
+    # The 3D view shows the ground as it is: faded, it'd be grey hills.
+    for target, picture, faded in ((canvas.image, colour, True), (canvas.bare, bare, False), (canvas.overview, colour, False)):
         box = _box(target, canvas, bounds)
-        lay_down(target, warp(picture, slot, canvas, target.shape[0], box), canvas, box, land, soft)
+        lay_down(target, warp(picture, slot, canvas, target.shape[0], box), canvas, box, land, soft, faded)
     lay_heights(canvas.terrain, tops, slot, canvas, land, index)
     lay_heights(canvas.ground, floor, slot, canvas, land, index)
 
@@ -739,15 +779,164 @@ def update_game_json(out: str, scenes: dict, plans: dict[str, dict], origin: tup
 # --- the 3D view --------------------------------------------------------------------------
 
 
-def write_3d(canvas: Canvas, base: Image.Image, out: str, levels: int, models: Models, textures: surface.Textures) -> None:
-    """The ground's heights and picture, the heights of what's on it, and the models that
-    stand on it. Only the keys this writes change in `3d/index.json`."""
+class Water:
+    """The 3D view's water.
+
+    Rivers are each region's own where the island is that region's, at their own height,
+    made of `WATER_CELL` squares, a row of them one rectangle: their edges are under the
+    ground around them.
+
+    The sea is one surface all over the map, of `SEA_CELL` squares: at each region's own
+    sea's height where the island is that region's (the regions' seas aren't at one height),
+    and evened out between them past the coast. Wherever the ground is higher it hides the
+    sea, which is how the sea gets its shore. There's none where a region without a sea is,
+    nor in the gaps between regions inside the island."""
+
+    def __init__(self, land: Territory):
+        self.land = land
+        self.split = max(1, round(land.grid.cell / WATER_CELL))
+        self.cell = land.grid.cell / self.split
+        self.size = land.grid.size * self.split
+        self.found: dict[tuple, list[tuple[np.ndarray, np.ndarray]]] = {}
+        self.seas: dict[int, list[np.ndarray]] = {}  # the heights of each region's sea's triangles
+        self.sea_colours: list[tuple[int, ...]] = []
+
+    def add(self, region: int, triangles: np.ndarray, kind: str, colour: tuple[float, float, float]) -> None:
+        """A region's water surfaces ([n, 3, 3] east, up, north), "sea" or "river"."""
+        from PIL import ImageDraw
+
+        key = (kind, *(int(round(c * 255)) for c in colour))
+        if kind == "sea":
+            self.seas.setdefault(region, []).append(triangles[..., 1].mean(axis=1))
+            self.sea_colours.append(key[1:])
+            return
+        g = self.land.grid
+        top = g.min_north + g.size * g.cell
+        cols = (triangles[..., 0] - g.min_east) / self.cell
+        rows = (top - triangles[..., 2]) / self.cell
+        c0, r0 = max(0, math.floor(cols.min())), max(0, math.floor(rows.min()))
+        c1, r1 = min(self.size, math.ceil(cols.max()) + 1), min(self.size, math.ceil(rows.max()) + 1)
+        if c1 <= c0 or r1 <= r0:
+            return
+        height = Image.new("F", (c1 - c0, r1 - r0), float("nan"))
+        draw = ImageDraw.Draw(height)
+        for tri, y in zip(np.stack([cols - c0, rows - r0], axis=-1), triangles[..., 1].mean(axis=1)):
+            draw.polygon([tuple(p) for p in tri.tolist()], fill=float(y))
+        heights = np.asarray(height)
+        owner = self.land.owner[np.arange(r0, r1)[:, None] // self.split, np.arange(c0, c1)[None] // self.split]
+        wet = np.isfinite(heights) & (owner == region)
+        heights = np.where(wet, np.round(heights, 1), np.nan)
+        self.found.setdefault(key, []).append(self._rectangles(heights, c0, r0))
+
+    def _rectangles(self, heights: np.ndarray, c0: int, r0: int) -> tuple[np.ndarray, np.ndarray]:
+        """Each row's runs of cells at one height as rectangles: positions and faces."""
+        g = self.land.grid
+        top = g.min_north + g.size * g.cell
+        same = np.isfinite(heights)
+        starts = same & ~np.pad(same[:, :-1] & (heights[:, :-1] == heights[:, 1:]), ((0, 0), (1, 0)))
+        row, first = np.nonzero(starts)
+        run = np.cumsum(starts.ravel())[same.ravel()] - 1  # the run each wet cell is in
+        last = np.zeros(len(row), np.int64)
+        np.maximum.at(last, run, np.nonzero(same.ravel())[0] % heights.shape[1])
+        y = heights[row, first]
+        west, east = g.min_east + (c0 + first) * self.cell, g.min_east + (c0 + last + 1) * self.cell
+        north, south = top - (r0 + row) * self.cell, top - (r0 + row + 1) * self.cell
+        positions = np.stack([np.stack([west, y, south], 1), np.stack([east, y, south], 1), np.stack([east, y, north], 1),
+                              np.stack([west, y, north], 1)], 1).reshape(-1, 3)
+        base = np.arange(len(row), dtype=np.uint32)[:, None] * 4
+        faces = (base + np.array([[0, 1, 2, 0, 2, 3]], np.uint32)).reshape(-1, 3)
+        return positions.astype(np.float32), faces
+
+    def sea(self, west: float, south: float, side: float) -> tuple[np.ndarray, np.ndarray] | None:
+        """The sea over the map's square (`west`, `south`, `side` metres): positions and faces,
+        or None if no region has one."""
+        from scipy import ndimage
+
+        if not self.seas:
+            return None
+        g, owner = self.land.grid, self.land.owner
+        n = math.ceil(side / SEA_CELL)
+        north = south + n * SEA_CELL
+
+        def owners(east: np.ndarray, north_: np.ndarray, outside: np.ndarray) -> np.ndarray:
+            """Each point's region; -1 in a gap inside the island, -2 out at sea."""
+            row, col = g.cell_of(east, north_)
+            on = (row >= 0) & (row < g.size) & (col >= 0) & (col < g.size)
+            r, c = np.clip(row, 0, g.size - 1), np.clip(col, 0, g.size - 1)
+            return np.where(on, np.where(outside[r, c], -2, owner[r, c]), -2)
+
+        # Past the coast: what's no region's and joined to the edge of the territory's grid.
+        parts, _ = ndimage.label(owner < 0)
+        edge = np.unique(np.concatenate([parts[0], parts[-1], parts[:, 0], parts[:, -1]]))
+        outside = np.isin(parts, edge[edge > 0])
+        level = {r: float(np.median(np.concatenate(h))) for r, h in self.seas.items()}
+        sea_of = np.full(len(self.land.names) + 2, np.nan)  # by owner + 2
+        for r, h in level.items():
+            sea_of[r + 2] = h
+
+        steps = np.arange(n + 1) * SEA_CELL
+        east, north_ = np.meshgrid(west + steps, north - steps)
+        at = owners(east, north_, outside)
+        heights = sea_of[at + 2]
+        known = np.isfinite(heights)
+        # The rest from the nearest known, then evened out: the sea slopes too gently to see.
+        _, (rows, cols) = ndimage.distance_transform_edt(~known, return_indices=True)
+        heights = heights[rows, cols]
+        for _ in range(SEA_EVENING):
+            padded = np.pad(heights, 1, mode="edge")
+            even = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
+            heights = np.where(known, heights, even)
+
+        middle = (steps[:-1] + steps[1:]) / 2
+        cell_owner = owners(*np.meshgrid(west + middle, north - middle), outside)
+        wet = (cell_owner == -2) | np.isfinite(sea_of[cell_owner + 2])
+        positions = np.stack([east, heights, north_], axis=-1).reshape(-1, 3).astype(np.float32)
+        row, col = np.nonzero(wet)
+        sw, se = (row + 1) * (n + 1) + col, (row + 1) * (n + 1) + col + 1
+        ne, nw = row * (n + 1) + col + 1, row * (n + 1) + col
+        faces = np.concatenate([np.stack([sw, se, ne], 1), np.stack([sw, ne, nw], 1)]).astype(np.uint32)
+        return positions, faces
+
+    def write(self, out: str, west: float, south: float, side: float) -> list[dict]:
+        """Writes the rivers and the sea over the map's square into `out`'s `3d` folder, one
+        file a kind and colour, and says how the app has to show them."""
+        found = dict(self.found)
+        if (sea := self.sea(west, south, side)) is not None:
+            colour = max(set(self.sea_colours), key=self.sea_colours.count)
+            found[("sea", *colour)] = found.get(("sea", *colour), []) + [sea]
+        listed = []
+        for i, ((kind, *colour), pieces) in enumerate(sorted(found.items())):
+            file = f"3d/water-{i}.bin"
+            mesh3d.write_mesh(os.path.join(out, file), *mesh3d.merge(pieces))
+            listed.append({"file": file, "color": colour, "cover": WATER_COVER[kind]})
+        return listed
+
+
+def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float) -> None:
+    """A picture of the 3D view's ground (uint8, changed in place, `mpp` metres a pixel) with
+    its steep slopes in even colours (`mesh3d.without_streaks`), a band of rows at a time.
+    `heights` are the ground's over the same square, at any size."""
+    fine = np.asarray(Image.fromarray(heights.astype(np.float32)).resize(picture.shape[1::-1], Image.BILINEAR))
+    margin = math.ceil((STEEP_BLUR + STEEP_SPREAD) / mpp) + 4
+    for top in range(0, picture.shape[0], STEEP_ROWS):
+        a, b = max(0, top - margin), min(picture.shape[0], top + STEEP_ROWS + margin)
+        part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine[a:b], mpp, STEEP, STEEP_BLUR, STEEP_SPREAD)
+        picture[top:top + STEEP_ROWS] = np.clip(part[top - a:top - a + STEEP_ROWS] + 0.5, 0, 255).astype(np.uint8)
+
+
+def write_3d(canvas: Canvas, out: str, levels: int, models: Models, textures: surface.Textures, water: Water) -> None:
+    """The ground's heights and pictures, the heights of what's on it, the models that stand
+    on it and the water. Only the keys this writes change in `3d/index.json`."""
     level = float(np.nanmin(canvas.ground))
     max_zoom = TILE_ZOOM + (DEM_SIZE // mesh3d.DEM_TILE).bit_length() - 1
-    write_ground(Image.fromarray(canvas.bare), base, canvas.ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+    known = np.where(np.isfinite(canvas.ground), canvas.ground, level)
+    for picture in (canvas.bare, canvas.overview):
+        even_slopes(picture, known, canvas.side / picture.shape[0])
+    write_ground(Image.fromarray(canvas.bare), Image.fromarray(canvas.overview), canvas.ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X,
+                 TILE_Y, max_zoom)
     mesh3d.fill_margins(canvas.terrain, canvas.side / DEM_SIZE, level)
     terrain = mesh3d.write_terrain(canvas.terrain, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
-    mesh3d.update_index(out, MAP_ID, terrain=terrain)
+    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side))
     models.write(textures.layers, out, MAP_ID, surface.look())
 
 
@@ -907,18 +1096,18 @@ def main() -> None:
     update_game_json(args.out, layout["scenes"], plans, (min_east, min_north), side, levels)
 
     canvas = Canvas.blank(min_east, min_north, side, tiles.TILE * 2**levels)
-    models, textures = Models(surface.SMALLEST_MODEL), surface.Textures()
+    models, textures, water = Models(surface.SMALLEST_MODEL, leaves=LEAVES), surface.Textures(), Water(land)
     for region in region_order(world):
         log(f"  {region}")
         # Each region loads its own bundles, so they are let go before the next one: kept for
         # the whole island they come to more memory than most machines have.
-        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, models, textures)
+        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, models, textures, water)
     log(f"island drawn ({time.time() - started:.0f} s)")
     base = Image.fromarray(canvas.image)
     canvas.image = None
     lay_plans(base, layout["scenes"], plans, plan_dir, (min_east, min_north), side)
     previews(base, args.out)
-    write_3d(canvas, base, args.out, levels, models, textures)
+    write_3d(canvas, args.out, levels, models, textures, water)
     log(f"3D view: ground, heights and models ({time.time() - started:.0f} s)")
     tiles_dir = os.path.join(args.out, "tiles")
     if os.path.isdir(tiles_dir):

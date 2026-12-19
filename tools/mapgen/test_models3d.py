@@ -140,6 +140,13 @@ class Writing(unittest.TestCase):
         self.assertEqual(sharp(None), 0)
         self.assertEqual(sharp(400.0), 2)
 
+    def test_only_a_game_that_asks_thins_leaves_its_own_way(self):
+        for leaves in (None, (900, 400, 200, 100)):
+            models = models3d.Models(0.5, 4, leaves=leaves)
+            models.add("square", STILL[None], lambda: (SQUARE, None, [(FACES, models.material(-1, (1, 1, 1), None))]))
+            self.write(models, [])
+            self.assertEqual(self.packed["objects.bin"].get("leaves"), list(leaves) if leaves else None)
+
     def test_only_what_glows_says_so(self):
         models = models3d.Models(0.5, 4)
         for key, glow in enumerate((0.0, 1.0)):

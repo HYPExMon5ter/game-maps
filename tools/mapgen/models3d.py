@@ -96,13 +96,17 @@ class Models:
     memory. `smallest`: what's shorter than this (metres) stays painted on the ground.
     `tile`: pixels a side of their textures. `far`: what's shorter than this is only there
     close to the camera. `closest`: pixels a metre the camera gets to at most, which says
-    which textures are worth a larger picture (default: where the map's zoom ends)."""
+    which textures are worth a larger picture (default: where the map's zoom ends).
+    `leaves`: triangles left of a model's cut-out leaves at each level of detail, for a game
+    whose trees are only a few dozen cards, which the packer's default would thin to poles."""
 
-    def __init__(self, smallest: float, tile: int = TEXTURE_TILE, far: float = 0.0, closest: float | None = None):
+    def __init__(self, smallest: float, tile: int = TEXTURE_TILE, far: float = 0.0, closest: float | None = None,
+                 leaves: tuple[int, int, int, int] | None = None):
         self.smallest = smallest
         self.tile = tile
         self.far = far
         self.closest = closest
+        self.leaves = leaves
         self.folder = tempfile.mkdtemp(prefix="game-maps-models-")
         self._file = open(os.path.join(self.folder, "models.bin"), "wb")
         self._models: dict[object, dict | None] = {}
@@ -200,7 +204,8 @@ class Models:
 
             def pack(some: list[dict], file: str, near: bool) -> None:
                 with open(os.path.join(self.folder, "models.json"), "w") as f:
-                    json.dump({**({"near": self.far} if near else {}), "materials": materials, "models": some}, f)
+                    json.dump({**({"near": self.far} if near else {}), **({"leaves": list(self.leaves)} if self.leaves else {}),
+                               "materials": materials, "models": some}, f)
                 subprocess.run(["bun", PACKER, self.folder, os.path.abspath(os.path.join(folder, prefix + file))], cwd=OVERLAY, check=True)
 
             def sheet(some: list[int], side: int, columns: int, file: str) -> dict:
