@@ -6,7 +6,7 @@ import { t } from '../../i18n'
 import { searchTerm } from '../../i18n/search'
 import type { Pin } from '../../lib/game'
 import type { GuideHit } from '../types'
-import { categoryName, itemName, pageItem, readable, type Guide, type GuideItem } from './guide'
+import { categoryName, itemName, pageItem, readable, type Guide, type GuideItem, type GuideNote, type GuideRecipe } from './guide'
 
 export type EntryKind = 'item' | 'recipe' | 'skill' | 'affliction' | 'feat' | 'note'
 
@@ -43,9 +43,7 @@ export function describe(guide: Guide, key: string): { title: string; kind: stri
     }
     case 'recipe': {
       const r = guide.recipes.get(e.id)
-      if (!r) return null
-      const out = guide.items.get(r.output.item)
-      return { title: recipeName(guide, r.id), kind: recipeKind(r.kind), image: guide.image(r.image ?? out?.image) }
+      return r ? { title: recipeName(guide, r.id), kind: recipeKind(r.kind), image: recipeImage(guide, r) } : null
     }
     case 'skill': {
       const s = guide.skills.get(e.id)
@@ -53,7 +51,7 @@ export function describe(guide: Guide, key: string): { title: string; kind: stri
     }
     case 'affliction': {
       const a = guide.afflictions.get(e.id)
-      return a ? { title: text(a.name), kind: t('Affliction'), image: guide.image(a.icon) } : null
+      return a ? { title: text(a.name), kind: afflictionKind(a.kind), image: guide.image(a.icon) } : null
     }
     case 'feat': {
       const f = guide.feats.get(e.id)
@@ -61,9 +59,29 @@ export function describe(guide: Guide, key: string): { title: string; kind: stri
     }
     case 'note': {
       const n = guide.notes.get(e.id)
-      return n ? { title: text(n.title), kind: t('Note'), image: guide.image(n.item ? guide.items.get(n.item)?.image : undefined) } : null
+      return n ? { title: text(n.title), kind: noteKind(n.type), image: guide.image(n.image) } : null
     }
   }
+}
+
+/** What a kind of affliction is called: one, a risk of one, or a benefit. */
+export function afflictionKind(kind: string | undefined): string {
+  if (kind === 'risk') return t('Risk')
+  if (kind === 'beneficial') return t('Benefit')
+  return t('Affliction')
+}
+
+/** What a kind of note is called. */
+export function noteKind(type: string | undefined): string {
+  if (type === 'postcard') return t('Postcard')
+  if (type === 'story') return t('Story item')
+  return t('Note')
+}
+
+/** The picture of what a recipe makes. */
+export function recipeImage(guide: Guide, r: GuideRecipe): string | null {
+  const made = r.output.item ? guide.items.get(r.output.item) : r.output.decoration ? guide.decorations.get(r.output.decoration) : undefined
+  return guide.image(made?.image)
 }
 
 /** What a kind of recipe is called. */
@@ -77,9 +95,8 @@ export function recipeKind(kind: string): string {
 /** What a recipe makes. */
 export function recipeName(guide: Guide, id: string): string {
   const r = guide.recipes.get(id)
-  if (!r) return readable(id)
-  if (r.name) return guide.hasText(r.name) ? guide.text(r.name) : readable(r.name)
-  return itemName(guide, r.output.item)
+  const made = r?.output.item ?? r?.output.decoration
+  return made ? itemName(guide, made) : readable(id)
 }
 
 // Search ------------------------------------------------------------------------------
@@ -112,7 +129,11 @@ function indexOf(guide: Guide): MiniSearch<Doc> {
   const docs: Doc[] = []
   const add = (kind: EntryKind, id: string, name: string) => docs.push({ id: entry(kind, id), title: guide.text(name), english: english(name), kind })
   for (const item of guide.items.values()) if (!guide.variantOf.has(item.id)) add('item', item.id, item.name)
-  for (const r of guide.recipes.values()) docs.push({ id: entry('recipe', r.id), title: recipeName(guide, r.id), english: r.name ? english(r.name) : english(guide.items.get(r.output.item)?.name ?? r.output.item), kind: 'recipe' })
+  for (const r of guide.recipes.values()) {
+    const made = r.output.item ?? r.output.decoration ?? r.id
+    const name = (guide.items.get(made) ?? guide.decorations.get(made))?.name
+    docs.push({ id: entry('recipe', r.id), title: recipeName(guide, r.id), english: name ? english(name) : made, kind: 'recipe' })
+  }
   for (const s of guide.skills.values()) add('skill', s.id, s.name)
   for (const a of guide.afflictions.values()) add('affliction', a.id, a.name)
   for (const f of guide.feats.values()) add('feat', f.id, f.name)
@@ -142,16 +163,35 @@ export function searchGuide(guide: Guide, query: string, on: ReadonlySet<string>
 
 const ITEM_ICON = 'game:item-'
 
-/** The item a loot pin is of (`icon: game:item-<name>`, the item `GEAR_<name>`), as its page has it. */
+/** The map's pin categories whose pins are of an item lying there; notes' pins are collectibles. */
+const ITEM_PINS = new Set(['gear', 'plant'])
+
+/** The item a loot pin is of, as its page has it: by its picture (`icon: game:item-<name>`, the
+ * item `GEAR_<name>`), or by its name where the map has no picture for it (the app gives those
+ * a symbol of its own, `builtin:book`). */
 export function itemOfPin(guide: Guide, pin: Pin): GuideItem | undefined {
-  if (!pin.icon?.startsWith(ITEM_ICON)) return undefined
-  return pageItem(guide, `GEAR_${pin.icon.slice(ITEM_ICON.length)}`)
+  if (pin.custom) return undefined
+  if (pin.icon?.startsWith(ITEM_ICON)) return pageItem(guide, `GEAR_${pin.icon.slice(ITEM_ICON.length)}`)
+  if (!ITEM_PINS.has(pin.category)) return undefined
+  const id = guide.pinNameItems.get(pin.name)
+  return id === undefined ? undefined : guide.items.get(id)
 }
 
 /** Whether a pin is of an item or one of its variants: by its picture, or by its name where
  * the guide lists the item's pin names. */
-export function pinOfItem(item: GuideItem): (pin: Pin) => boolean {
-  const icons = new Set([item.id, ...(item.variants ?? [])].map((id) => ITEM_ICON + id.replace(/^GEAR_/, '')))
-  const names = new Set(item.pinNames ?? [])
-  return (pin) => !pin.custom && ((!!pin.icon && icons.has(pin.icon)) || (names.size > 0 && names.has(pin.name) && (pin.category === 'gear' || pin.category === 'plant' || pin.category === 'collectible')))
+export function pinOfItem(guide: Guide, item: GuideItem): (pin: Pin) => boolean {
+  const ids = [item.id, ...(item.variants ?? []), ...[...guide.variantOf].filter(([, of]) => of === item.id).map(([v]) => v)]
+  const names = [item.pinNames ?? [], ...ids.map((id) => guide.items.get(id)?.pinNames ?? [])].flat()
+  return pinOf(ids, names)
+}
+
+/** Whether a pin is where a note lies: by its items' pictures or its pin names. */
+export function pinOfNote(guide: Guide, note: GuideNote): (pin: Pin) => boolean {
+  return pinOf(guide.noteItems.get(note.id) ?? (note.item ? [note.item] : []), note.pinNames ?? [])
+}
+
+function pinOf(ids: string[], pinNames: string[]): (pin: Pin) => boolean {
+  const icons = new Set(ids.map((id) => ITEM_ICON + id.replace(/^GEAR_/, '')))
+  const names = new Set(pinNames)
+  return (pin) => !pin.custom && ((!!pin.icon && icons.has(pin.icon)) || (names.size > 0 && names.has(pin.name) && (ITEM_PINS.has(pin.category) || pin.category === 'collectible')))
 }

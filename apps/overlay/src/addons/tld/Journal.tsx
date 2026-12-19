@@ -8,7 +8,8 @@ import { useGameSetting } from '../../settings/store'
 import { toggleFavorite } from '../state'
 import type { DataContext, GuideNav } from '../types'
 import { entry as entryKey, KINDS, type EntryKind } from './entries'
-import { itemName, loadGuide, type Guide } from './guide'
+import { formatAmount, listParts } from './format'
+import { itemName, loadGuide, type Amount, type Guide } from './guide'
 import './journal.css'
 
 /** The data every one of The Long Dark's guide add-ons has: the `guide` part. */
@@ -54,11 +55,11 @@ export function OnePageBack({ onBack }: { onBack: () => void }) {
   )
 }
 
-/** A picture from the guide, or a stand-in while there's none. */
-export function Thumb({ src, size = 52, alt = '' }: { src: string | null | undefined; size?: number; alt?: string }) {
+/** A picture from the guide, or a stand-in while there's none. `mono`: one of the game's white icons. */
+export function Thumb({ src, size = 52, alt = '', mono = false }: { src: string | null | undefined; size?: number; alt?: string; mono?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null)
   return (
-    <span className="tld-thumb" style={{ width: size, height: size }}>
+    <span className={mono ? 'tld-thumb tld-thumb-mono' : 'tld-thumb'} style={{ width: size, height: size }}>
       {src && failed !== src ? (
         <img src={src} alt={alt} loading="lazy" draggable={false} onError={() => setFailed(src)} />
       ) : (
@@ -102,6 +103,63 @@ export function ItemLink({ guide, id, on, nav }: { guide: Guide; id: string; on:
     <EntryLink kind="item" id={target} on={on} nav={nav}>
       {itemName(guide, id)}
     </EntryLink>
+  )
+}
+
+/** Items, each a link, joined as the language joins a list: "A, B or C" for tools any one of
+ * which does. */
+export function ItemLinks({ guide, ids, type = 'and', on, nav }: { guide: Guide; ids: string[]; type?: 'or' | 'and'; on: ReadonlySet<string>; nav: GuideNav }) {
+  return (
+    <>
+      {listParts(ids.length, type).map((part, i) => (typeof part === 'number' ? <ItemLink key={ids[part]} guide={guide} id={ids[part]} on={on} nav={nav} /> : <span key={`s${i}`}>{part}</span>))}
+    </>
+  )
+}
+
+/** Items and how much of each, a row apiece. */
+export function Amounts({ guide, amounts, on, nav }: { guide: Guide; amounts: Amount[]; on: ReadonlySet<string>; nav: GuideNav }) {
+  return (
+    <ul className="mt-1">
+      {amounts.map((a) => (
+        <li key={a.item} className="flex items-baseline justify-between gap-4 border-b border-[var(--j-rule)] py-1.5 text-[16px]">
+          <ItemLink guide={guide} id={a.item} on={on} nav={nav} />
+          <span className="shrink-0 font-semibold tabular-nums">{formatAmount(a)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Items and how much of each in a line, joined as the language joins a list: "Cloth ×2 and
+ * Leather ×1". */
+export function AmountList({ guide, amounts, on, nav }: { guide: Guide; amounts: Amount[]; on: ReadonlySet<string>; nav: GuideNav }) {
+  return (
+    <>
+      {listParts(amounts.length).map((part, i) =>
+        typeof part === 'number' ? (
+          <span key={amounts[part].item}>
+            <ItemLink guide={guide} id={amounts[part].item} on={on} nav={nav} /> <span className="font-semibold tabular-nums">{formatAmount(amounts[part])}</span>
+          </span>
+        ) : (
+          <span key={`s${i}`}>{part}</span>
+        ),
+      )}
+    </>
+  )
+}
+
+/** Labels and what goes with each, a row apiece (`Fact`s). Labels take one width on every page,
+ * so blocks of them line up. */
+export function Facts({ children }: { children: ReactNode }) {
+  return <dl className="mt-1 grid grid-cols-[minmax(9rem,auto)_1fr] gap-x-5 gap-y-1.5 text-[16px]">{children}</dl>
+}
+
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-[var(--j-ink-dim)]">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </>
   )
 }
 

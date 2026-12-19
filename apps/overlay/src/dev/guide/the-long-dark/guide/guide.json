@@ -1,160 +1,233 @@
 {
   "version": 1,
   "gameBuild": "fixture",
+  "gameVersion": "fixture",
   "categories": [
-    { "id": "tools", "name": "CAT_Tools" },
+    { "id": "food", "name": "CAT_Food" },
     { "id": "clothing", "name": "CAT_Clothing" },
-    { "id": "feet", "name": "CAT_Feet", "parent": "clothing" },
-    { "id": "provisions", "name": "CAT_Provisions" },
-    { "id": "meat", "name": "CAT_Meat", "parent": "provisions" },
-    { "id": "drinks", "name": "CAT_Drinks", "parent": "provisions" },
+    { "id": "material", "name": "CAT_Material" },
+    { "id": "tool", "name": "CAT_Tool" },
     { "id": "firstaid", "name": "CAT_FirstAid" },
-    { "id": "materials", "name": "CAT_Materials" },
-    { "id": "arsenal", "name": "CAT_Arsenal" },
-    { "id": "findings", "name": "CAT_Findings" },
-    { "id": "books", "name": "CAT_Books", "parent": "findings" },
-    { "id": "notes", "name": "CAT_Notes", "parent": "findings" }
+    { "id": "clothing.feet", "name": "CAT_Feet", "parent": "clothing" },
+    { "id": "clothing.head", "name": "CAT_Head", "parent": "clothing" },
+    { "id": "food.food-fish", "name": "guide.group.food-fish", "parent": "food" },
+    { "id": "tool.research", "name": "CAT_Books", "parent": "tool" }
+  ],
+  "difficulties": [
+    { "id": "Pilgrim", "name": "GAMEPLAY_Pilgrim" },
+    { "id": "Voyageur", "name": "GAMEPLAY_Voyageur" },
+    { "id": "Stalker", "name": "GAMEPLAY_Stalker" },
+    { "id": "Interloper", "name": "GAMEPLAY_Interloper" },
+    { "id": "Misery", "name": "GAMEPLAY_Misery" }
+  ],
+  "stations": [
+    { "id": "anywhere", "name": "GAMEPLAY_CraftLocationAnywhere" },
+    { "id": "workbench", "name": "guide.station.workbench" },
+    { "id": "fire", "name": "GAMEPLAY_Fire" },
+    { "id": "ammo_workbench", "name": "guide.station.ammo_workbench" }
   ],
   "items": [
     {
-      "id": "GEAR_Hatchet", "name": "GAMEPLAY_Hatchet", "description": "GAMEPLAY_HatchetDescription",
-      "category": "tools", "image": "images/items/GEAR_Hatchet.webp", "weightKg": 1,
-      "stats": [{ "label": "STAT_Condition", "value": 100, "unit": "%" }, { "label": "STAT_Damage", "value": 15 }],
-      "variants": ["GEAR_HatchetImprovised"], "pinNames": ["Hatchet", "Improvised Hatchet"], "foundIn": ["FOUND_Sheds", "FOUND_Workbenches"]
+      "id": "GEAR_Hatchet", "name": "GAMEPLAY_Hatchet", "description": "GAMEPLAY_HatchetDescription", "category": "tool",
+      "weightKg": 1.5, "image": "images/items/GEAR_Hatchet.webp", "pinNames": ["Hatchet"], "variants": ["GEAR_HatchetImprovised"],
+      "stats": [{ "id": "usesPerItem", "label": "guide.stat.usesPerItem", "value": 2, "unit": "%" }],
+      "notIn": ["Interloper", "Misery"],
+      "repair": { "minutes": 60, "inputs": [{ "item": "GEAR_ScrapMetal", "count": 1 }], "condition": 50, "tools": ["GEAR_Whetstone", "GEAR_SimpleTools"] }
     },
     {
-      "id": "GEAR_HatchetImprovised", "name": "GAMEPLAY_HatchetImprovised", "description": "GAMEPLAY_HatchetImprovisedDescription",
-      "category": "tools", "image": "images/items/GEAR_HatchetImprovised.webp", "weightKg": 1.2,
-      "stats": [{ "label": "STAT_Condition", "value": 100, "unit": "%" }, { "label": "STAT_Damage", "value": 12 }]
+      "id": "GEAR_HatchetImprovised", "name": "GAMEPLAY_Hatchet", "description": "GAMEPLAY_HatchetDescription", "category": "tool",
+      "weightKg": 1.2, "image": "images/items/GEAR_HatchetImprovised.webp", "variantOf": "GEAR_Hatchet"
     },
     {
-      "id": "GEAR_Knife", "name": "GAMEPLAY_Knife", "description": "GAMEPLAY_KnifeDescription",
-      "category": "tools", "image": "images/items/GEAR_Knife.webp", "weightKg": 0.25,
-      "stats": [{ "label": "STAT_Damage", "value": 30 }], "variants": ["GEAR_KnifeImprovised"], "pinNames": ["Hunting Knife", "Improvised Knife"]
+      "id": "GEAR_Knife", "name": "GAMEPLAY_Knife", "description": "GAMEPLAY_KnifeDescription", "category": "tool",
+      "weightKg": 0.25, "image": "images/items/GEAR_Knife.webp", "pinNames": ["Hunting Knife"],
+      "stats": [{ "id": "damage", "label": "guide.stat.damage", "value": 30, "unit": "hp" }]
     },
     {
-      "id": "GEAR_KnifeImprovised", "name": "GAMEPLAY_KnifeImprovised", "description": "GAMEPLAY_KnifeImprovisedDescription",
-      "category": "tools", "image": "images/items/GEAR_KnifeImprovised.webp", "weightKg": 0.25
+      "id": "GEAR_Whetstone", "name": "GAMEPLAY_Whetstone", "description": "GAMEPLAY_WhetstoneDescription", "category": "tool",
+      "weightKg": 0.2, "image": "images/items/GEAR_Whetstone.webp", "pinNames": ["Whetstone"]
     },
     {
-      "id": "GEAR_CookingPot", "name": "GAMEPLAY_CookingPot", "description": "GAMEPLAY_CookingPotDescription",
-      "category": "tools", "image": "images/items/GEAR_CookingPot.webp", "weightKg": 1, "pinNames": ["Cooking Pot"]
+      "id": "GEAR_SimpleTools", "name": "GAMEPLAY_SimpleTools", "description": "GAMEPLAY_SimpleToolsDescription", "category": "tool",
+      "weightKg": 1, "image": "images/items/GEAR_SimpleTools.webp", "pinNames": ["Simple Tools"]
     },
     {
-      "id": "GEAR_Rifle", "name": "GAMEPLAY_Rifle", "description": "GAMEPLAY_RifleDescription",
-      "category": "arsenal", "image": "images/items/GEAR_Rifle.webp", "weightKg": 3.5,
-      "stats": [{ "label": "STAT_Damage", "value": 100 }, { "label": "STAT_Rounds", "value": 5 }], "pinNames": ["Hunting Rifle"]
+      "id": "GEAR_BookArchery", "name": "GAMEPLAY_BookArchery", "description": "GAMEPLAY_BookArcheryDescription", "category": "tool",
+      "subcategory": "tool.research", "weightKg": 0.5, "image": "images/items/GEAR_BookArchery.webp", "skill": "Archery",
+      "stats": [
+        { "id": "researchHours", "label": "guide.stat.researchHours", "value": 5, "unit": "h" },
+        { "id": "skillPoints", "label": "guide.stat.skillPoints", "value": 10 }
+      ]
     },
     {
-      "id": "GEAR_WoolSocks", "name": "GAMEPLAY_WoolSocks", "description": "GAMEPLAY_WoolSocksDescription",
-      "category": "clothing", "subcategory": "feet", "image": "images/items/GEAR_WoolSocks.webp", "weightKg": 0.2,
-      "stats": [{ "label": "STAT_Warmth", "value": 1, "unit": "°C" }, { "label": "STAT_Windproof", "value": 0, "unit": "°C" }, { "label": "STAT_Waterproof", "value": 10, "unit": "%" }]
+      "id": "GEAR_WoolSocks", "name": "GAMEPLAY_WoolSocks", "description": "GAMEPLAY_WoolSocksDescription", "category": "clothing",
+      "subcategory": "clothing.feet", "weightKg": 0.2, "image": "images/items/GEAR_WoolSocks.webp", "pinNames": ["Wool Socks"],
+      "stats": [
+        { "id": "warmth", "label": "GAMEPLAY_Warmth", "value": 1, "unit": "C" },
+        { "id": "wornDecayIndoors", "label": "guide.stat.wornDecayIndoors", "value": 0.25, "unit": "%/day" }
+      ],
+      "harvest": { "minutes": 10, "yields": [{ "item": "GEAR_Cloth", "count": 1 }], "tools": [] },
+      "repair": { "minutes": 30, "inputs": [{ "item": "GEAR_Cloth", "count": 1 }], "condition": 75, "tools": ["GEAR_SewingKit"] }
     },
     {
-      "id": "GEAR_InsulatedBoots", "name": "GAMEPLAY_InsulatedBoots", "description": "GAMEPLAY_InsulatedBootsDescription",
-      "category": "clothing", "subcategory": "feet", "image": "images/items/GEAR_InsulatedBoots.webp", "weightKg": 1.5,
-      "stats": [{ "label": "STAT_Warmth", "value": 2, "unit": "°C" }, { "label": "STAT_Windproof", "value": 1, "unit": "°C" }, { "label": "STAT_Waterproof", "value": 75, "unit": "%" }, { "label": "STAT_Protection", "value": 5, "unit": "%" }]
+      "id": "GEAR_InsulatedBoots", "name": "GAMEPLAY_InsulatedBoots", "description": "GAMEPLAY_InsulatedBootsDescription", "category": "clothing",
+      "subcategory": "clothing.feet", "weightKg": 1.5, "image": "images/items/GEAR_InsulatedBoots.webp", "pinNames": ["Insulated Boots"],
+      "stats": [{ "id": "warmth", "label": "GAMEPLAY_Warmth", "value": 2.5, "unit": "C" }]
     },
     {
-      "id": "GEAR_RawMeatDeer", "name": "GAMEPLAY_RawMeatDeer", "description": "GAMEPLAY_RawMeatDeerDescription",
-      "category": "provisions", "subcategory": "meat", "image": "images/items/GEAR_RawMeatDeer.webp", "weightKg": 1,
-      "stats": [{ "label": "STAT_Calories", "value": 800, "unit": "kcal" }]
+      "id": "GEAR_Toque", "name": "GAMEPLAY_Toque", "description": "GAMEPLAY_ToqueDescription", "category": "clothing",
+      "subcategory": "clothing.head", "weightKg": 0.15, "image": "images/items/GEAR_Toque.webp", "pinNames": ["Toque"]
     },
     {
-      "id": "GEAR_CookedMeatDeer", "name": "GAMEPLAY_CookedMeatDeer", "description": "GAMEPLAY_CookedMeatDeerDescription",
-      "category": "provisions", "subcategory": "meat", "image": "images/items/GEAR_CookedMeatDeer.webp", "weightKg": 1,
-      "stats": [{ "label": "STAT_Calories", "value": 800, "unit": "kcal" }]
+      "id": "GEAR_SewingKit", "name": "GAMEPLAY_SewingKit", "description": "GAMEPLAY_SewingKitDescription", "category": "tool",
+      "weightKg": 0.2, "image": "images/items/GEAR_SewingKit.webp", "pinNames": ["Sewing Kit"]
     },
     {
-      "id": "GEAR_BirchbarkTea", "name": "GAMEPLAY_BirchbarkTea", "description": "GAMEPLAY_BirchbarkTeaDescription",
-      "category": "provisions", "subcategory": "drinks", "image": "images/items/GEAR_BirchbarkTea.webp", "weightKg": 0.25,
-      "stats": [{ "label": "STAT_Calories", "value": 100, "unit": "kcal" }]
+      "id": "GEAR_Cloth", "name": "GAMEPLAY_Cloth", "description": "GAMEPLAY_ClothDescription", "category": "material",
+      "weightKg": 0.1, "image": "images/items/GEAR_Cloth.webp", "pinNames": ["Cloth"]
     },
     {
-      "id": "GEAR_BirchSaplingDried", "name": "GAMEPLAY_BirchSaplingDried", "description": "GAMEPLAY_BirchSaplingDriedDescription",
-      "category": "materials", "image": "images/items/GEAR_BirchSaplingDried.webp", "weightKg": 0.5
+      "id": "GEAR_ScrapMetal", "name": "GAMEPLAY_ScrapMetal", "description": "GAMEPLAY_ScrapMetalDescription", "category": "material",
+      "weightKg": 0.3, "image": "images/items/GEAR_ScrapMetal.webp", "pinNames": ["Scrap Metal"]
     },
     {
-      "id": "GEAR_HeavyBandage", "name": "GAMEPLAY_HeavyBandage", "description": "GAMEPLAY_HeavyBandageDescription",
-      "category": "firstaid", "image": "images/items/GEAR_HeavyBandage.webp", "weightKg": 0.1
+      "id": "GEAR_GunpowderCan", "name": "GAMEPLAY_GunpowderCan", "description": "GAMEPLAY_GunpowderCanDescription", "category": "material",
+      "weightKg": 0.5, "image": "images/items/GEAR_GunpowderCan.webp"
     },
     {
-      "id": "GEAR_BottleAntibiotics", "name": "GAMEPLAY_BottleAntibiotics", "description": "GAMEPLAY_BottleAntibioticsDescription",
-      "category": "firstaid", "image": "images/items/GEAR_BottleAntibiotics.webp", "weightKg": 0.1
+      "id": "GEAR_Bullet", "name": "GAMEPLAY_Bullet", "description": "GAMEPLAY_BulletDescription", "category": "material",
+      "weightKg": 0.01, "image": "images/items/GEAR_Bullet.webp"
     },
     {
-      "id": "GEAR_Gut", "name": "GAMEPLAY_Gut", "description": "GAMEPLAY_GutDescription",
-      "category": "materials", "image": "images/items/GEAR_Gut.webp", "weightKg": 0.1
+      "id": "GEAR_BearHide", "name": "GAMEPLAY_BearHide", "description": "GAMEPLAY_BearHideDescription", "category": "material",
+      "weightKg": 1, "image": "images/items/GEAR_BearHide.webp",
+      "stats": [{ "id": "decay", "label": "guide.stat.decay", "value": 1, "unit": "%/day" }],
+      "becomes": { "item": "GEAR_BearHideDried", "days": 12, "indoors": true }
     },
     {
-      "id": "GEAR_ScrapMetal", "name": "GAMEPLAY_ScrapMetal", "description": "GAMEPLAY_ScrapMetalDescription",
-      "category": "materials", "image": "images/items/GEAR_ScrapMetal.webp", "weightKg": 0.5
+      "id": "GEAR_BearHideDried", "name": "GAMEPLAY_BearHideDried", "description": "GAMEPLAY_BearHideDriedDescription", "category": "material",
+      "weightKg": 1, "image": "images/items/GEAR_BearHideDried.webp"
     },
     {
-      "id": "GEAR_Softwood", "name": "GAMEPLAY_Softwood", "description": "GAMEPLAY_SoftwoodDescription",
-      "category": "materials", "image": "images/items/GEAR_Softwood.webp", "weightKg": 1.5
+      "id": "GEAR_RawMeatDeer", "name": "GAMEPLAY_RawMeatDeer", "description": "GAMEPLAY_RawMeatDeerDescription", "category": "food",
+      "weightKg": 1, "image": "images/items/GEAR_RawMeatDeer.webp",
+      "stats": [{ "id": "calories", "label": "GAMEPLAY_Calories", "value": 900, "unit": "cal" }]
     },
     {
-      "id": "GEAR_BookMending", "name": "GAMEPLAY_BookMending", "description": "GAMEPLAY_BookMendingDescription",
-      "category": "findings", "subcategory": "books", "image": "images/items/GEAR_BookMending.webp", "weightKg": 0.25
+      "id": "GEAR_CookedMeatDeer", "name": "GAMEPLAY_CookedMeatDeer", "description": "GAMEPLAY_CookedMeatDeerDescription", "category": "food",
+      "weightKg": 1, "image": "images/items/GEAR_CookedMeatDeer.webp",
+      "stats": [{ "id": "calories", "label": "GAMEPLAY_Calories", "value": 900, "unit": "cal" }]
     },
     {
-      "id": "GEAR_CanneryMemo", "name": "GAMEPLAY_CanneryMemo", "description": "GAMEPLAY_CanneryMemoDescription",
-      "category": "findings", "subcategory": "notes", "image": "images/items/GEAR_CanneryMemo.webp", "weightKg": 0.01
+      "id": "GEAR_CookedBurbot", "name": "GAMEPLAY_CookedBurbot", "description": "GAMEPLAY_CookedBurbotDescription", "category": "food",
+      "subcategory": "food.food-fish", "weightKg": [2.5, 4], "image": "images/items/GEAR_CookedBurbot.webp",
+      "stats": [{ "id": "caloriesPerKg", "label": "guide.stat.caloriesPerKg", "value": 488, "unit": "cal/kg" }]
+    },
+    {
+      "id": "GEAR_AcornGrounds", "name": "GAMEPLAY_AcornGrounds", "description": "GAMEPLAY_AcornGroundsDescription", "category": "food",
+      "weightKg": 0.1, "image": "images/items/GEAR_AcornGrounds.webp"
+    },
+    {
+      "id": "GEAR_AcornCoffeeCup", "name": "GAMEPLAY_AcornCoffeeCup", "description": "GAMEPLAY_AcornCoffeeCupDescription", "category": "food",
+      "weightKg": 0.25, "image": "images/items/GEAR_AcornCoffeeCup.webp"
+    },
+    {
+      "id": "GEAR_WaterSupplyPotable", "name": "GAMEPLAY_WaterSupplyPotable", "description": "GAMEPLAY_WaterSupplyPotableDescription", "category": "food",
+      "weightKg": 0, "image": "images/items/GEAR_WaterSupplyPotable.webp"
+    },
+    {
+      "id": "GEAR_HeavyBandage", "name": "GAMEPLAY_HeavyBandage", "description": "GAMEPLAY_HeavyBandageDescription", "category": "firstaid",
+      "weightKg": 0.1, "image": "images/items/GEAR_HeavyBandage.webp", "pinNames": ["Bandage"],
+      "stats": [
+        { "id": "bandage", "label": "guide.stat.bandage" },
+        { "id": "sprains", "label": "guide.stat.sprains" }
+      ]
+    },
+    {
+      "id": "GEAR_BottlePainKillers", "name": "GAMEPLAY_BottlePainKillers", "description": "GAMEPLAY_BottlePainKillersDescription", "category": "firstaid",
+      "weightKg": 0.1, "image": "images/items/GEAR_BottlePainKillers.webp",
+      "stats": [{ "id": "painkiller", "label": "guide.stat.painkiller" }]
+    },
+    {
+      "id": "GEAR_GoldNugget", "name": "GAMEPLAY_GoldNugget", "description": "GAMEPLAY_GoldNuggetDescription", "category": "material",
+      "weightKg": 0.05, "pinNames": ["Gold Nugget"]
     }
   ],
   "recipes": [
     {
-      "id": "craft:GEAR_HatchetImprovised", "kind": "craft", "output": { "item": "GEAR_HatchetImprovised", "count": 1 },
-      "inputs": [{ "item": "GEAR_ScrapMetal", "count": 1 }, { "item": "GEAR_Gut", "count": 1 }], "station": "forge", "minutes": 90
+      "id": "BLUEPRINT_GEAR_HatchetImprovised_A", "kind": "craft",
+      "inputs": [{ "item": "GEAR_ScrapMetal", "count": 2 }, { "item": "GEAR_Cloth", "count": 1 }],
+      "tools": ["GEAR_Hatchet", "GEAR_SimpleTools"], "station": "workbench", "minutes": 120,
+      "output": { "item": "GEAR_HatchetImprovised", "count": 1 }, "requires": { "light": true }
     },
     {
-      "id": "craft:GEAR_KnifeImprovised", "kind": "craft", "output": { "item": "GEAR_KnifeImprovised", "count": 1 },
-      "inputs": [{ "item": "GEAR_ScrapMetal", "count": 1 }], "station": "forge", "minutes": 60
+      "id": "BLUEPRINT_GEAR_Bullet_A", "kind": "craft",
+      "inputs": [{ "item": "GEAR_ScrapMetal", "count": 1 }, { "item": "GEAR_GunpowderCan", "kg": 0.1 }],
+      "tools": [], "station": "ammo_workbench", "minutes": 60, "output": { "item": "GEAR_Bullet", "count": 5 },
+      "requires": { "light": true, "unlock": true, "skill": "Gunsmithing" }, "improvesSkill": "Gunsmithing"
     },
     {
-      "id": "cook:GEAR_CookedMeatDeer", "kind": "cook", "output": { "item": "GEAR_CookedMeatDeer", "count": 1 },
-      "inputs": [{ "item": "GEAR_RawMeatDeer", "count": 1 }], "station": "fire", "minutes": 45, "requires": { "skill": "Cooking", "level": 1 }
+      "id": "cook:GEAR_RawMeatDeer", "kind": "cook", "inputs": [{ "item": "GEAR_RawMeatDeer", "count": 1 }],
+      "output": { "item": "GEAR_CookedMeatDeer", "count": 1 }, "tools": [], "station": "fire", "minutes": 56.25, "readyMinutes": 34
     },
     {
-      "id": "cook:GEAR_BirchbarkTea", "kind": "cook", "output": { "item": "GEAR_BirchbarkTea", "count": 1 },
-      "inputs": [{ "item": "GEAR_BirchSaplingDried", "count": 1 }], "tools": ["GEAR_CookingPot"], "station": "fire", "minutes": 10
+      "id": "cook:GEAR_AcornGrounds", "kind": "cook",
+      "inputs": [{ "item": "GEAR_AcornGrounds", "count": 1 }, { "item": "GEAR_WaterSupplyPotable", "liters": 0.25 }],
+      "output": { "item": "GEAR_AcornCoffeeCup", "count": 1 }, "tools": [], "station": "fire", "minutes": 12.5, "readyMinutes": 30
     },
     {
-      "id": "furnish:DECO_BearHideBed", "kind": "furnish", "output": { "item": "DECO_BearHideBed", "count": 1 },
-      "name": "DECO_BearHideBed", "group": "DECO_GroupBeds",
-      "inputs": [{ "item": "GEAR_Softwood", "count": 18 }, { "item": "GEAR_Gut", "count": 4 }, { "item": "GEAR_BearHideDried", "count": 1 }],
-      "tools": ["GEAR_Knife"], "station": "workbench", "minutes": 1440
+      "id": "BLUEPRINT_DECO_BearRug", "kind": "furnish", "inputs": [{ "item": "GEAR_BearHideDried", "count": 1 }],
+      "tools": ["GEAR_Knife"], "station": "workbench", "minutes": 480, "output": { "decoration": "OBJ_RugBear_A_Prefab", "count": 1 },
+      "requires": { "light": true }
     }
+  ],
+  "decorations": [
+    { "id": "OBJ_RugBear_A_Prefab", "name": "DECOR_BearRug", "category": "props", "weightKg": 12, "image": "images/decorations/OBJ_RugBear_A_Prefab.webp" }
   ],
   "skills": [
     {
-      "id": "Skill_Cooking", "name": "SKILL_Cooking", "description": "SKILL_CookingDescription",
+      "id": "Archery", "name": "GAMEPLAY_Archery", "icon": "images/skills/Archery.webp", "art": "images/skill-art/Archery.webp",
       "levels": [
-        { "level": 1, "benefits": ["SKILL_Cooking_1"] },
-        { "level": 2, "benefits": ["SKILL_Cooking_2"] },
-        { "level": 3, "benefits": ["SKILL_Cooking_3"] },
-        { "level": 4, "benefits": ["SKILL_Cooking_4"] },
-        { "level": 5, "benefits": ["SKILL_Cooking_5", "SKILL_Cooking_5b"] }
+        { "level": 1, "points": 0, "name": "GAMEPLAY_SkillBeginner", "benefits": ["GAMEPLAY_ArcheryBenefitsTier1"], "description": "GAMEPLAY_ArcheryDescriptionTier1" },
+        { "level": 2, "points": 10, "name": "GAMEPLAY_SkillNovice", "benefits": ["GAMEPLAY_ArcheryBenefitsTier2#Archery2"], "description": "GAMEPLAY_ArcheryDescriptionTier2" }
       ]
+    },
+    {
+      "id": "Gunsmithing", "name": "GAMEPLAY_Gunsmithing", "icon": "images/skills/Gunsmithing.webp",
+      "levels": [{ "level": 1, "points": 0, "name": "GAMEPLAY_SkillBeginner", "benefits": ["GAMEPLAY_GunsmithingBenefitsTier1"] }]
     }
   ],
   "afflictions": [
     {
-      "id": "Affliction_SprainedAnkle", "name": "AFF_SprainedAnkle", "description": "AFF_SprainedAnkleDescription",
-      "causes": ["AFF_SprainedAnkleCause"], "treatment": ["GEAR_HeavyBandage", "AFF_RestTreatment"]
+      "id": "Burns", "name": "GAMEPLAY_Burns", "kind": "affliction", "description": "GAMEPLAY_BurnsDescription", "icon": "images/afflictions/burns.webp",
+      "remedies": [{ "item": "GEAR_HeavyBandage", "count": 1 }, { "item": "GEAR_BottlePainKillers", "count": 2 }],
+      "alternateRemedies": [{ "item": "GEAR_HeavyBandage", "count": 1 }],
+      "stats": [{ "id": "duration", "label": "guide.affliction.duration", "value": [24, 48], "unit": "h" }]
     },
     {
-      "id": "Affliction_FoodPoisoning", "name": "AFF_FoodPoisoning", "description": "AFF_FoodPoisoningDescription",
-      "causes": ["AFF_FoodPoisoningCause"], "treatment": ["GEAR_BottleAntibiotics", "AFF_RestTreatment"]
-    }
+      "id": "Anxiety", "name": "GAMEPLAY_Anxiety", "kind": "affliction", "icon": "images/afflictions/anxiety.webp",
+      "causes": ["GAMEPLAY_AnxietyCause"], "treatment": ["GAMEPLAY_AnxietyTreatment"]
+    },
+    { "id": "HypothermiaRisk", "name": "GAMEPLAY_HypothermiaRisk", "kind": "risk", "description": "GAMEPLAY_HypothermiaRiskDescription", "icon": "images/afflictions/cold.webp" },
+    { "id": "WellFed", "name": "GAMEPLAY_WellFed", "kind": "beneficial", "description": "GAMEPLAY_WellFedDescription", "icon": "images/afflictions/fed.webp" }
   ],
   "feats": [
-    { "id": "Feat_EfficientMachine", "name": "FEAT_EfficientMachine", "description": "FEAT_EfficientMachineDescription", "requirement": "FEAT_EfficientMachineRequirement" }
+    {
+      "id": "BookSmarts", "name": "GAMEPLAY_FeatBookSmarts", "description": "GAMEPLAY_FeatBookSmartsDescription#BookSmarts",
+      "requirement": "GAMEPLAY_FeatBookSmartsRequirement", "benefit": "GAMEPLAY_FeatBookSmartsBenefit", "icon": "images/feats/BookSmarts.webp"
+    }
   ],
   "notes": [
-    { "id": "CanneryMemo", "title": "GAMEPLAY_CanneryMemo", "text": "NOTE_CanneryMemo", "item": "GEAR_CanneryMemo" },
-    { "id": "BackerNote1B", "title": "GAMEPLAY_BackerNote", "text": "NOTE_BackerNote1B", "item": "GEAR_BackerNote1B" },
-    { "id": "BackerNote2B", "title": "GAMEPLAY_BackerNote", "text": "NOTE_BackerNote2B", "item": "GEAR_BackerNote2B" }
+    {
+      "id": "GEAR_BackerNote1B", "title": "GAMEPLAY_BackerNote", "text": "GAMEPLAY_BackerNote1B_Narrative", "item": "GEAR_BackerNote1B",
+      "type": "note", "image": "images/items/GEAR_BackerNote1B.webp", "pinNames": ["A Note Left Behind"]
+    },
+    {
+      "id": "GEAR_BackerNote2B", "title": "GAMEPLAY_BackerNote", "text": "GAMEPLAY_BackerNote2B_Narrative", "item": "GEAR_BackerNote2B",
+      "type": "note", "image": "images/items/GEAR_BackerNote2B.webp"
+    },
+    { "id": "GEAR_PolaroidTower", "title": "GAMEPLAY_Polaroid", "text": "GAMEPLAY_PolaroidTower_Narrative", "item": "GEAR_PolaroidTower", "type": "postcard" },
+    { "id": "GEAR_TrainBrakeLever", "title": "GAMEPLAY_TrainLever", "text": "GAMEPLAY_TrainLeverDescription", "item": "GEAR_TrainBrakeLever", "type": "story" },
+    { "id": "GEAR_TrainThrottleLever", "title": "GAMEPLAY_TrainLever", "text": "GAMEPLAY_TrainLeverDescription", "item": "GEAR_TrainThrottleLever", "type": "story" }
   ]
 }

@@ -179,6 +179,30 @@ class Build(unittest.TestCase):
         self.guide = tld_guide.Guide(self.raw, self.texts, ENUMS, pins)
         self.items = {e["id"]: e for e in self.guide.build_items()}
 
+    def test_difficulties_have_the_games_names(self):
+        self.texts = texts(GAMEPLAY_Pilgrim="Pilgrim")
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        self.assertEqual(guide.difficulties()[0], {"id": "Pilgrim", "name": "GAMEPLAY_Pilgrim"})
+        self.assertEqual(guide.difficulties()[1], {"id": "Voyageur", "name": "Voyageur"})
+
+    def test_items_with_another_items_name_are_left_out(self):
+        self.raw["gear"]["GEAR_CattailPlant"] = gear("GEAR_CattailPlant", "Food", "Hat", {}, kind=1)
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        self.assertNotIn("GEAR_CattailPlant", {e["id"] for e in guide.build_items()})
+
+    def test_pins_without_a_picture_are_the_item_of_their_name(self):
+        pins = [{"name": "Stick", "category": "gear"}, {"name": "Toque", "category": "plant"},
+                {"name": "Hatchet", "category": "gear"}, {"name": "Steak", "category": "landmark"}, {"name": "Unknown", "category": "gear"}]
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, pins)
+        items = {e["id"]: e for e in guide.build_items()}
+        self.assertEqual(items["GEAR_Stick"]["pinNames"], ["Stick"])
+        self.assertEqual(items["GEAR_Toque"]["pinNames"], ["Toque"])
+        # The card, not its variant; a landmark's name is no item's.
+        self.assertEqual(items["GEAR_Hatchet"]["pinNames"], ["Hatchet"])
+        self.assertNotIn("pinNames", items["GEAR_Hatchet_2"])
+        self.assertNotIn("pinNames", items["GEAR_CookedMeatDeer"])
+        self.assertIn("pins named 'Unknown' are of 0 items", guide.warnings)
+
     def test_items_in_survival_only(self):
         self.assertNotIn("GEAR_StoryKnife", self.items)
         self.assertNotIn("GEAR_NoText", self.items)
@@ -233,6 +257,16 @@ class Build(unittest.TestCase):
         self.assertEqual(stats["calories"], 900)
         self.assertEqual(stats["foodPoisoning"], 75)
         self.assertNotIn("hydration", stats)
+
+
+class Pictures(unittest.TestCase):
+    def test_entries_with_the_same_picture_share_it(self):
+        guide = {"items": [{"id": "GEAR_BookA", "image": "images/items/GEAR_BookA.webp"},
+                           {"id": "GEAR_BookB", "image": "images/items/GEAR_BookB.webp", "variantOf": "GEAR_BookA"}],
+                 "skills": [{"id": "Archery", "icon": "images/skills/Archery.webp"}]}
+        tld_guide.share_images(guide, {"images/items/GEAR_BookB.webp": "images/items/GEAR_BookA.webp"})
+        self.assertEqual([e["image"] for e in guide["items"]], ["images/items/GEAR_BookA.webp"] * 2)
+        self.assertEqual(guide["skills"][0]["icon"], "images/skills/Archery.webp")
 
 
 if __name__ == "__main__":

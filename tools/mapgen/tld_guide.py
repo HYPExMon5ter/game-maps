@@ -24,6 +24,7 @@ read is said: the generator prints what it couldn't name or fill.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -50,6 +51,14 @@ CRAFTING_ICONS = "Assets/ArtAssets/UI/CraftingIcons/"
 ICON_DATA = "Assets/ScriptableObjects/Gear/IconData/"
 HD_ATLAS = "Assets/ArtAssets/UI/Atlas/Base/Base Atlas_hd.prefab"
 SKILL_IMAGES = "Assets/ArtAssets/UI/LogImages/"
+# Items whose name in the game's data is another item's, left out rather than shown wrong.
+# GEAR_CattailPlant (the cattail in the world) has the Technical Backpack's name and description;
+# nothing makes it, no pin is of it, and what the player picks from a cattail is Cat Tail Stalk and
+# Cat Tail Head.
+WRONG_NAMES = {"GEAR_CattailPlant"}
+
+# The map's pin categories whose pins are of an item lying there.
+PIN_ITEM_CATEGORIES = {"gear", "plant"}
 # Afflictions only the story has.
 STORY_AFFLICTIONS = {"Affliction_Diabetis", "Affliction_HypothermiaRefugee", "Affliction_Concussion", "Affliction_SprainedWristMajor"}
 # Afflictions that help rather than harm (risks end in `Risk`).
@@ -357,9 +366,14 @@ class Guide:
         self.images: dict[str, tuple[str, tuple[str, ...]]] = {}  # guide image path -> (kind, sources)
         self.warnings: list[str] = []
         pin_names: dict[str, set[str]] = defaultdict(set)
+        # Loot and plants the map has no picture for (books, spray paint, cured hides, lichen):
+        # their pins carry only the item's English name.
+        self.unpictured: set[str] = set()
         for pin in pins:
             if (icon := pin.get("icon") or "").startswith("game:item-"):
                 pin_names[icon.removeprefix("game:item-")].add(pin["name"])
+            elif not icon and pin.get("category") in PIN_ITEM_CATEGORIES:
+                self.unpictured.add(pin["name"])
         self.pin_names = pin_names
         self.items: dict[str, dict] = {}
         # The item that holds each powder and liquid (`POWDER_Gunpowder` -> the gunpowder can),
@@ -403,7 +417,7 @@ class Guide:
         out = {}
         for gid, item in sorted(self.gear.items()):
             data = item["data"]
-            if comp(item, "NarrativeCollectibleItem") or data.get("m_GearDummyType") or gid.startswith(story):
+            if comp(item, "NarrativeCollectibleItem") or data.get("m_GearDummyType") or gid.startswith(story) or gid in WRONG_NAMES:
                 continue
             in_survival, missing = survival_modes(item, modes)
             name = self.texts.key(data.get("m_LocalizedName"))
@@ -442,7 +456,22 @@ class Guide:
                 e.pop("subcategory", None)
         self.items = out
         self.group_variants()
+        self.name_unpictured_pins()
         return list(out.values())
+
+    def name_unpictured_pins(self) -> None:
+        """Pins without a picture are the item of their name, where one card has that name."""
+        by_name: dict[str, list[str]] = defaultdict(list)
+        for gid, e in self.items.items():
+            if "variantOf" not in e:
+                by_name[self.texts.used[e["name"]]["en"]].append(gid)
+        for name in sorted(self.unpictured):
+            ids = by_name.get(name, [])
+            if len(ids) == 1:
+                e = self.items[ids[0]]
+                e["pinNames"] = sorted({*e.get("pinNames", ()), name})
+            else:
+                self.warnings.append(f"pins named {name!r} are of {len(ids)} items")
 
     def subcategory(self, item: dict, category: str) -> str | None:
         """Clothing by where it's worn, as the game's clothing screen has it; the rest by the
@@ -521,6 +550,10 @@ class Guide:
     def station(self, location: int) -> str:
         name = self.enums["CraftingLocation"].get(location, "Anywhere")
         return STATIONS.get(name, ("anywhere", None))[0]
+
+    def difficulties(self) -> list[dict]:
+        """The Survival difficulties `notIn` names, with the game's names for them."""
+        return [{"id": m, "name": self.texts.key(f"GAMEPLAY_{m}") or m} for m in SURVIVAL_MODES]
 
     def stations(self) -> list[dict]:
         out = []
@@ -837,6 +870,7 @@ def build(raw: dict, texts: Texts, enums: dict[str, dict[int, str]], pins: list[
         "recipes": recipes,
         "decorations": decorations,
         "stations": g.stations(),
+        "difficulties": g.difficulties(),
         "skills": g.build_skills(sprites),
         "afflictions": g.build_afflictions(sprites),
         "feats": g.build_feats(),
@@ -890,9 +924,11 @@ def hd_sprites(game) -> tuple[dict[str, tuple[int, int, int, int]], object]:
     raise RuntimeError("no UI atlas in the game's files")
 
 
-def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str, log=print) -> tuple[int, list[str]]:
+def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str, log=print) -> tuple[int, list[str], dict[str, str]]:
     """Each picture from the first of its sources the game has: an asset path, `sprite:<name>`
-    (the HD UI atlas) or `icondata:<GearIcon_...>` (an item's icon as the game picks it)."""
+    (the HD UI atlas) or `icondata:<GearIcon_...>` (an item's icon as the game picks it).
+    A picture the same as one written already isn't written again: the third value maps its path
+    to that one's (every book's cover is the same)."""
     from PIL import Image
 
     rects, sheet = hd_sprites(game)
@@ -933,6 +969,8 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
         return assets.obj(obj(source)).read().image if source else None
 
     written, missing = 0, []
+    same: dict[str, str] = {}
+    first: dict[bytes, str] = {}  # a picture's pixels' digest -> the path it's written at
     for path, (kind, sources) in sorted(images.items()):
         image = next((p for p in map(picture, sources) if p is not None), None)
         if image is None:
@@ -943,13 +981,27 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
         size = IMAGE_SIZE[kind]
         if max(image.size) > size:
             image.thumbnail((size, size), Image.LANCZOS)
+        digest = hashlib.sha256(f"{image.mode}{image.size}".encode() + image.tobytes()).digest()
+        if digest in first:
+            same[path] = first[digest]
+            continue
+        first[digest] = path
         target = os.path.join(out, path)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         image.save(target, "WEBP", quality=WEBP_QUALITY)
         written += 1
         if written % 100 == 0:
             log(f"  {written}/{len(images)} pictures")
-    return written, missing
+    return written, missing, same
+
+
+def share_images(guide: dict, same: dict[str, str]) -> None:
+    """Entries whose picture is the same as another's point at that one."""
+    for section in ("items", "notes", "decorations", "skills", "afflictions", "feats"):
+        for e in guide.get(section, []):
+            for k in ("image", "icon", "art"):
+                if e.get(k) in same:
+                    e[k] = same[e[k]]
 
 
 def drop_missing_images(guide: dict, missing: set[str]) -> None:
@@ -1011,8 +1063,9 @@ def main() -> int:
     if os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(os.path.join(out, "text"))
-    written, missing = write_images(game, g.images, out)
+    written, missing, same = write_images(game, g.images, out)
     drop_missing_images(guide, {m.split(" ")[0] for m in missing})
+    share_images(guide, same)
     with open(os.path.join(out, "guide.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(guide, f, ensure_ascii=False, indent=1)
         f.write("\n")

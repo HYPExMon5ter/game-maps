@@ -4,63 +4,23 @@
 // An add-on module: its default export and pages are data, not components.
 // oxlint-disable react/only-export-components
 
-import { Clock, Hammer, MapPin } from 'lucide-react'
+import { Hammer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { t } from '../../i18n'
-import type { AddonModule, GuidePageProps } from '../types'
-import { entry, parseEntry, recipeKind, recipeName, searchGuide } from './entries'
-import { duration, readable, type Guide, type GuideRecipe, type RecipeKind } from './guide'
-import { Book, Empty, EntryId, Heading, ItemLink, OnePageBack, Page, StarButton, Thumb, twoDigits, guideData } from './Journal'
+import type { AddonModule, GuideNav, GuidePageProps } from '../types'
+import { entry, parseEntry, recipeImage, recipeKind, recipeName, searchGuide } from './entries'
+import { formatMinutes, formatNumber, formatWeight } from './format'
+import { readable, stationName, type Guide, type GuideRecipe, type RecipeKind } from './guide'
+import { Amounts, Book, Empty, EntryId, EntryLink, Fact, Facts, Heading, ItemLink, ItemLinks, OnePageBack, Page, StarButton, Thumb, twoDigits, guideData } from './Journal'
 import { About } from './About'
 import { starredPage } from './Starred'
 
 const KINDS: RecipeKind[] = ['craft', 'cook', 'furnish']
 
-/** Where a recipe is made: the game's station, by its id in the guide. */
-export function stationName(guide: Guide, station: string): string {
-  switch (station.toLowerCase().replace(/[\s_-]/g, '')) {
-    case 'workbench':
-      return t('Workbench')
-    case 'forge':
-      return t('Forge')
-    case 'fire':
-      return t('Fire')
-    case 'stove':
-      return t('Stove')
-    case 'ammoworkbench':
-    case 'ammunitionworkbench':
-      return t('Ammunition workbench')
-    case 'milling':
-    case 'millingmachine':
-      return t('Milling machine')
-    case 'inventory':
-    case 'anywhere':
-      return t('Anywhere')
-  }
-  return guide.hasText(station) ? guide.text(station) : readable(station)
-}
-
-/** "1 h 30 min" */
-export function formatMinutes(minutes: number): string {
-  const { hours, minutes: rest } = duration(minutes)
-  if (!hours) return t('{{minutes}} min', { minutes: rest })
-  return rest ? t('{{hours}} h {{minutes}} min', { hours, minutes: rest }) : t('{{hours}} h', { hours })
-}
-
-/** What a recipe asks of the player (a skill's level...), as lines. */
-export function requirements(guide: Guide, requires: GuideRecipe['requires']): string[] {
-  if (!requires) return []
-  const { skill, level, ...rest } = requires
-  const lines: string[] = []
-  if (typeof skill === 'string') {
-    const known = [...guide.skills.values()].find((s) => s.id === skill || guide.english(s.name) === skill || s.id === `Skill_${skill}`)
-    const name = known ? guide.text(known.name) : guide.hasText(skill) ? guide.text(skill) : readable(skill)
-    lines.push(typeof level === 'number' ? t('{{skill}} level {{level}}', { skill: name, level }) : name)
-  }
-  for (const [key, value] of Object.entries(rest)) {
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') lines.push(`${guide.hasText(key) ? guide.text(key) : readable(key)}: ${typeof value === 'string' && guide.hasText(value) ? guide.text(value) : String(value)}`)
-  }
-  return lines
+/** What a recipe asks for besides materials and tools, as lines. */
+export function requirements(recipe: GuideRecipe): string[] {
+  const r = recipe.requires ?? {}
+  return [r.light && t('Light to work by'), r.litFire && t('A lit fire'), r.unlock && t('Its blueprint, found in the world')].filter((x): x is string => !!x)
 }
 
 function Crafting({ game, data: guide, entry: open, on, nav }: GuidePageProps<Guide>) {
@@ -86,18 +46,15 @@ function Crafting({ game, data: guide, entry: open, on, nav }: GuidePageProps<Gu
   )
 }
 
-function RecipeList({ guide, kinds, kind, onKind, open, nav }: { guide: Guide; kinds: RecipeKind[]; kind: RecipeKind; onKind: (k: RecipeKind) => void; open: string | null; nav: GuidePageProps<Guide>['nav'] }) {
-  // Furnishings under their groups, the rest by name.
-  const groups = useMemo(() => {
-    const list = [...guide.recipes.values()].filter((r) => r.kind === kind).sort((a, b) => recipeName(guide, a.id).localeCompare(recipeName(guide, b.id)))
-    const by = new Map<string, GuideRecipe[]>()
-    for (const r of list) {
-      const group = kind === 'furnish' && r.group ? r.group : ''
-      by.set(group, [...(by.get(group) ?? []), r])
-    }
-    return [...by.entries()].sort(([a], [b]) => guide.text(a).localeCompare(guide.text(b)))
-  }, [guide, kind])
-  let n = 0
+function RecipeList({ guide, kinds, kind, onKind, open, nav }: { guide: Guide; kinds: RecipeKind[]; kind: RecipeKind; onKind: (k: RecipeKind) => void; open: string | null; nav: GuideNav }) {
+  const recipes = useMemo(
+    () =>
+      [...guide.recipes.values()]
+        .filter((r) => r.kind === kind)
+        .map((r) => ({ recipe: r, name: recipeName(guide, r.id) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [guide, kind],
+  )
   return (
     <Page title={t('Recipes')}>
       <div className="tld-tabs mb-2" role="tablist" aria-label={t('Recipes')}>
@@ -107,90 +64,91 @@ function RecipeList({ guide, kinds, kind, onKind, open, nav }: { guide: Guide; k
           </button>
         ))}
       </div>
-      {groups.length === 0 && <Empty>{t('No recipes yet.')}</Empty>}
-      {groups.map(([group, recipes]) => (
-        <div key={group}>
-          {group && <Heading>{guide.hasText(group) ? guide.text(group) : readable(group)}</Heading>}
-          {recipes.map((r) => (
-            <button key={r.id} type="button" className="tld-row" aria-current={r.id === open} onClick={() => nav.open(entry('recipe', r.id))}>
-              <span className="tld-numeral">{twoDigits(++n)}</span>
-              <Thumb src={guide.image(r.image ?? guide.items.get(r.output.item)?.image)} />
-              <span className="min-w-0 flex-1 text-[17px] font-semibold">{recipeName(guide, r.id)}</span>
-              {(r.output.count ?? 1) > 1 && <span className="tabular-nums text-[var(--j-ink-dim)]">×{r.output.count}</span>}
-            </button>
-          ))}
-        </div>
+      {recipes.length === 0 && <Empty>{t('No recipes yet.')}</Empty>}
+      {recipes.map(({ recipe: r, name }, i) => (
+        <button key={r.id} type="button" className="tld-row" aria-current={r.id === open} onClick={() => nav.open(entry('recipe', r.id))}>
+          <span className="tld-numeral">{twoDigits(i + 1)}</span>
+          <Thumb src={recipeImage(guide, r)} />
+          <span className="min-w-0 flex-1 text-[17px] font-semibold">{name}</span>
+          {(r.output.count ?? 1) > 1 && <span className="tabular-nums text-[var(--j-ink-dim)]">×{r.output.count}</span>}
+        </button>
       ))}
     </Page>
   )
 }
 
-function RecipePage({ gameId, guide, recipe, on, nav }: { gameId: string; guide: Guide; recipe: GuideRecipe; on: ReadonlySet<string>; nav: GuidePageProps<Guide>['nav'] }) {
-  const out = guide.items.get(recipe.output.item)
+/** A skill by its id: a link to its entry. */
+function SkillLink({ guide, id, on, nav }: { guide: Guide; id: string; on: ReadonlySet<string>; nav: GuideNav }) {
+  const skill = guide.skills.get(id)
+  return (
+    <EntryLink kind="skill" id={id} on={on} nav={nav}>
+      {skill ? guide.text(skill.name) : readable(id)}
+    </EntryLink>
+  )
+}
+
+function RecipePage({ gameId, guide, recipe, on, nav }: { gameId: string; guide: Guide; recipe: GuideRecipe; on: ReadonlySet<string>; nav: GuideNav }) {
+  const item = recipe.output.item ? guide.items.get(recipe.output.item) : undefined
+  const decoration = recipe.output.decoration ? guide.decorations.get(recipe.output.decoration) : undefined
   const name = recipeName(guide, recipe.id)
-  const needs = requirements(guide, recipe.requires)
+  const needs = requirements(recipe)
+  const tools = recipe.tools ?? []
+  const description = item?.description ?? decoration?.description
+  const linked = on.has('tld-field-guide') ? item : undefined
   return (
     <Page
       title={name}
       foot={
         <>
           <OnePageBack onBack={() => nav.back() || nav.page('crafting')} />
-          <EntryId id={recipe.output.item} />
+          <EntryId id={recipe.output.item ?? recipe.output.decoration ?? recipe.id} />
           <StarButton gameId={gameId} entry={entry('recipe', recipe.id)} />
         </>
       }
     >
-      <div className="tld-box mt-1 grid grid-cols-[minmax(110px,34%)_1fr] items-center gap-4 p-4">
-        <Thumb src={guide.image(recipe.image ?? out?.image)} size={130} alt={name} />
-        <div className="min-w-0 border-l-[1.5px] border-[var(--j-rule)] pl-4">
-          <p className="text-[16px] leading-relaxed">{out?.description ? guide.text(out.description) : recipe.group ? (guide.hasText(recipe.group) ? guide.text(recipe.group) : readable(recipe.group)) : recipeKind(recipe.kind)}</p>
-          {out && on.has('tld-field-guide') && (
-            <div className="mt-2">
-              <ItemLink guide={guide} id={out.id} on={on} nav={nav} />
-            </div>
-          )}
-        </div>
+      {/* Furnishings have no description in the game: their picture alone. */}
+      <div className={`tld-box mt-1 grid items-center gap-4 p-4 ${description || linked ? 'grid-cols-[minmax(110px,34%)_1fr]' : 'justify-items-center'}`}>
+        <Thumb src={recipeImage(guide, recipe)} size={130} alt={name} />
+        {(description || linked) && (
+          <div className="min-w-0 border-l-[1.5px] border-[var(--j-rule)] pl-4">
+            {description && <p className="text-[16px] leading-relaxed">{guide.text(description)}</p>}
+            {linked && (
+              <div className={description ? 'mt-2' : undefined}>
+                <ItemLink guide={guide} id={linked.id} on={on} nav={nav} />
+              </div>
+            )}
+          </div>
+        )}
       </div>
       <Heading>{recipeKind(recipe.kind)}</Heading>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-[var(--j-rule)] pb-2 text-[16px]">
-        {recipe.minutes !== undefined && (
-          <span className="flex items-center gap-1.5 tabular-nums">
-            <Clock className="size-4" aria-hidden="true" /> {formatMinutes(recipe.minutes)}
-          </span>
+      <Facts>
+        {recipe.minutes !== undefined && <Fact label={t('Takes')}>{formatMinutes(recipe.minutes)}</Fact>}
+        {recipe.readyMinutes !== undefined && <Fact label={t('Done, before it burns')}>{formatMinutes(recipe.readyMinutes)}</Fact>}
+        {recipe.station && <Fact label={t('Where')}>{stationName(guide, recipe.station)}</Fact>}
+        {(recipe.output.count ?? 1) > 1 && <Fact label={t('Makes')}>{formatNumber(recipe.output.count ?? 1)}</Fact>}
+        {decoration?.weightKg !== undefined && <Fact label={t('Weight')}>{formatWeight(decoration.weightKg)}</Fact>}
+        {tools.length > 0 && (
+          <Fact label={tools.length > 1 ? t('Tools (any one)') : t('Tool')}>
+            <ItemLinks guide={guide} ids={tools} type="or" on={on} nav={nav} />
+          </Fact>
         )}
-        {recipe.station && (
-          <span className="flex items-center gap-1.5">
-            <MapPin className="size-4" aria-hidden="true" /> {stationName(guide, recipe.station)}
-          </span>
+        {needs.length > 0 && <Fact label={t('Needs')}>{needs.join(' · ')}</Fact>}
+        {recipe.requires?.skill && (
+          <Fact label={t('Skill used')}>
+            <SkillLink guide={guide} id={recipe.requires.skill} on={on} nav={nav} />
+          </Fact>
         )}
-        {(recipe.output.count ?? 1) > 1 && <span className="tabular-nums">{t('Makes {{count}}', { count: recipe.output.count ?? 1 })}</span>}
-      </div>
+        {recipe.improvesSkill && (
+          <Fact label={t('Trains')}>
+            <SkillLink guide={guide} id={recipe.improvesSkill} on={on} nav={nav} />
+          </Fact>
+        )}
+      </Facts>
       {(recipe.inputs ?? []).length > 0 && (
-        <ul className="mt-1">
-          {recipe.inputs!.map((input) => (
-            <li key={input.item} className="flex items-baseline justify-between gap-4 border-b border-[var(--j-rule)] py-1.5 text-[16px]">
-              <ItemLink guide={guide} id={input.item} on={on} nav={nav} />
-              <span className="font-semibold tabular-nums">{input.count ?? 1}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(recipe.tools ?? []).length > 0 && (
-        <p className="mt-3 text-[16px]">
-          <span className="text-[var(--j-ink-dim)]">{t('Tools')}: </span>
-          {recipe.tools!.map((tool, i) => (
-            <span key={tool}>
-              {i > 0 && ', '}
-              <ItemLink guide={guide} id={tool} on={on} nav={nav} />
-            </span>
-          ))}
-        </p>
-      )}
-      {needs.length > 0 && (
-        <p className="mt-2 text-[16px]">
-          <span className="text-[var(--j-ink-dim)]">{t('Needs')}: </span>
-          {needs.join(' · ')}
-        </p>
+        <>
+          <Heading>{t('Materials')}</Heading>
+          <Amounts guide={guide} amounts={recipe.inputs!} on={on} nav={nav} />
+        </>
       )}
     </Page>
   )

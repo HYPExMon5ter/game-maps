@@ -5,31 +5,31 @@
 // An add-on module: its default export and pages are data, not components.
 // oxlint-disable react/only-export-components
 
-import { ArrowLeft, BookOpen, Crosshair, FileText, HeartPulse, Layers, MapPin, Package, Shirt, Utensils, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, BookOpen, Flame, HeartPulse, Layers, MapPin, Package, Shirt, Utensils, Wrench, type LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { t } from '../../i18n'
 import { useGameSetting } from '../../settings/store'
 import { useStore } from '../../state/store'
 import type { AddonModule, GuidePageProps, PinSectionProps } from '../types'
-import { describe, entry, parseEntry, pinOfItem, recipeName, itemOfPin, searchGuide } from './entries'
-import { categoryName, categoryTree, itemsIn, pageItem, type Guide, type GuideItem } from './guide'
-import { Book, Empty, EntryId, EntryLink, Heading, OnePageBack, Page, roman, StarButton, Thumb, twoDigits, guideData } from './Journal'
+import type { GuideNav } from '../types'
+import { describe, entry, parseEntry, pinOfItem, recipeKind, recipeName, itemOfPin, searchGuide } from './entries'
+import { formatAmount, formatList, formatMinutes, formatNumber, formatStat, formatValue, formatWeight, isFlag, listParts } from './format'
+import { categoryName, categoryTree, difficultyName, itemName, itemsIn, pageItem, readable, type Guide, type GuideItem, type GuideRecipe } from './guide'
+import { AmountList, Book, Empty, EntryId, EntryLink, Fact, Facts, Heading, ItemLink, ItemLinks, OnePageBack, Page, roman, StarButton, Thumb, twoDigits, guideData } from './Journal'
 import { About } from './About'
 import { starredPage } from './Starred'
 
-/** A picture for a category, by what its id says it holds. */
-function categoryIcon(id: string): LucideIcon {
-  const icons: [RegExp, LucideIcon][] = [
-    [/tool|gear|equip/i, Wrench],
-    [/cloth|wear|feet|hand|head|torso|leg/i, Shirt],
-    [/food|provision|meat|drink|cook/i, Utensils],
-    [/aid|medic|treat|heal/i, HeartPulse],
-    [/material|resource|component|fuel|hide/i, Layers],
-    [/arsenal|weapon|ammo|rifle|bow|gun/i, Crosshair],
-    [/finding|document|note|book|key|memento/i, FileText],
-  ]
-  return icons.find(([re]) => re.test(id))?.[1] ?? Package
+/** The game's inventory filters, each with a picture; others get a box. */
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  food: Utensils,
+  clothing: Shirt,
+  material: Layers,
+  tool: Wrench,
+  firstaid: HeartPulse,
+  firestarting: Flame,
 }
+
+const categoryIcon = (id: string): LucideIcon => CATEGORY_ICONS[id] ?? Package
 
 function Catalog({ game, data: guide, entry: open, on, nav }: GuidePageProps<Guide>) {
   const opened = parseEntry(open)
@@ -134,19 +134,51 @@ function RecentPage({ gameId, guide, nav, hint }: { gameId: string; guide: Guide
   )
 }
 
-function ItemPage({ gameId, guide, item, shown, on, nav }: { gameId: string; guide: Guide; item: GuideItem; shown: GuideItem; on: ReadonlySet<string>; nav: GuidePageProps<Guide>['nav'] }) {
+/** Where an item isn't, when some difficulties leave it out: "Not in Interloper or Misery". */
+export function notInText(guide: Guide, item: GuideItem): string | null {
+  if (!item.notIn?.length) return null
+  return t('Not in {{difficulties}}', { difficulties: formatList(item.notIn.map((d) => difficultyName(guide, d)), 'or') })
+}
+
+/** A recipe that makes an item, by what goes into it: "Crafting: Roasted Acorns ×4". */
+function MadeFrom({ guide, recipe, on, nav }: { guide: Guide; recipe: GuideRecipe; on: ReadonlySet<string>; nav: GuideNav }) {
+  const inputs = (recipe.inputs ?? []).map((i) => `${itemName(guide, i.item)} ${formatAmount(i)}`).join(', ')
+  return (
+    <EntryLink kind="recipe" id={recipe.id} on={on} nav={nav}>
+      {inputs ? `${recipeKind(recipe.kind)}: ${inputs}` : recipeKind(recipe.kind)}
+    </EntryLink>
+  )
+}
+
+function ItemPage({ gameId, guide, item, shown, on, nav }: { gameId: string; guide: Guide; item: GuideItem; shown: GuideItem; on: ReadonlySet<string>; nav: GuideNav }) {
   const { text } = guide
-  const variants = [item.id, ...(item.variants ?? []).filter((v) => guide.items.has(v))]
+  // The game names variants alike (a flask's colours): only those that look different are worth
+  // picking, by their picture.
+  const variants = useMemo(() => {
+    const seen = new Set<string>()
+    return [item.id, ...(item.variants ?? [])].filter((v) => {
+      const image = guide.items.get(v)?.image
+      if (!image || seen.has(image)) return false
+      seen.add(image)
+      return true
+    })
+  }, [guide, item])
   const gamePins = useStore((s) => s.gamePins)
-  const pinCount = useMemo(() => gamePins.filter(pinOfItem(item)).length, [gamePins, item])
-  const made = on.has('tld-crafting') ? (guide.recipesFor.get(shown.id) ?? []) : []
-  const usedIn = on.has('tld-crafting') ? (guide.recipesUsing.get(shown.id) ?? []) : []
+  const match = useMemo(() => pinOfItem(guide, item), [guide, item])
+  const pinCount = useMemo(() => gamePins.filter(match).length, [gamePins, match])
+  const crafting = on.has('tld-crafting')
+  const made = crafting ? (guide.recipesFor.get(shown.id) ?? []) : []
+  const usedIn = crafting ? (guide.recipesUsing.get(shown.id) ?? []) : []
   const note = on.has('tld-notes') ? guide.notesIn.get(shown.id) : undefined
-  const stats = [
-    ...(shown.weightKg !== undefined ? [{ label: t('Weight'), value: `${shown.weightKg.toLocaleString()} ${t('kg')}` }] : []),
-    ...(shown.stats ?? []).map((s) => ({ label: text(s.label), value: `${typeof s.value === 'number' ? s.value.toLocaleString() : text(s.value)}${s.unit ? (s.unit === '%' ? ' %' : ` ${s.unit}`) : ''}` })),
-  ]
-  const found = (shown.foundIn ?? item.foundIn ?? []).filter((f): f is string => typeof f === 'string')
+  const treats = on.has('tld-survival') ? (guide.treats.get(shown.id) ?? []) : []
+  const harvestedFrom = guide.harvestedFrom.get(shown.id) ?? []
+  const repairs = guide.repairs.get(shown.id) ?? []
+  const curedFrom = guide.curedFrom.get(shown.id) ?? []
+  const all = shown.stats ?? []
+  const stats = [...(shown.weightKg !== undefined ? [{ label: t('Weight'), value: formatWeight(shown.weightKg) }] : []), ...all.filter((s) => !isFlag(s)).map((s) => ({ label: text(s.label), value: formatStat(guide, s) }))]
+  const flags = all.filter(isFlag).map((s) => text(s.label))
+  const notIn = notInText(guide, shown)
+  const { harvest, repair, becomes, skill } = shown
   return (
     <Page
       title={text(shown.name)}
@@ -165,14 +197,18 @@ function ItemPage({ gameId, guide, item, shown, on, nav }: { gameId: string; gui
           <p className="text-[16px] leading-relaxed">{shown.description ? text(shown.description) : t('No description.')}</p>
         </div>
       </div>
+      {notIn && <p className="mt-3 text-[15px] font-semibold text-[var(--j-accent)]">{notIn}</p>}
       {variants.length > 1 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-[14px] text-[var(--j-ink-dim)]">{t('Variants')}</span>
-          {variants.map((v) => (
-            <button key={v} type="button" className="tld-button" aria-pressed={v === shown.id} onClick={() => nav.open(entry('item', v))}>
-              {text(guide.items.get(v)!.name)}
-            </button>
-          ))}
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[14px] text-[var(--j-ink-dim)]">{t('Variants')}</span>
+          {variants.map((v, i) => {
+            const label = t('Variant {{number}}', { number: i + 1 })
+            return (
+              <button key={v} type="button" className="tld-button tld-variant" aria-pressed={v === shown.id} aria-label={label} title={label} onClick={() => nav.open(entry('item', v))}>
+                <Thumb src={guide.image(guide.items.get(v)!.image)} size={36} />
+              </button>
+            )
+          })}
         </div>
       )}
       {stats.length > 0 && (
@@ -185,21 +221,116 @@ function ItemPage({ gameId, guide, item, shown, on, nav }: { gameId: string; gui
           ))}
         </dl>
       )}
+      {flags.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {flags.map((f) => (
+            <li key={f} className="tld-tag">
+              {f}
+            </li>
+          ))}
+        </ul>
+      )}
       <Heading>{t('Where to find it')}</Heading>
-      {found.length > 0 && <p className="mb-2 text-[16px]">{found.map((f) => text(f)).join(' · ')}</p>}
-      <button type="button" className="tld-button" disabled={pinCount === 0} onClick={() => nav.showOnMap(text(item.name), pinOfItem(item))}>
+      <button type="button" className="tld-button" disabled={pinCount === 0} onClick={() => nav.showOnMap(text(item.name), match)}>
         <MapPin className="size-4" aria-hidden="true" />
         {pinCount ? t('Show on the map ({{count}})', { count: pinCount }) : t('Not on the map')}
       </button>
+      {(harvestedFrom.length > 0 || curedFrom.length > 0) && (
+        <Facts>
+          {harvestedFrom.length > 0 && (
+            <Fact label={t('Harvested from')}>
+              <ItemLinks guide={guide} ids={harvestedFrom.map((i) => i.id)} on={on} nav={nav} />
+            </Fact>
+          )}
+          {curedFrom.length > 0 && (
+            <Fact label={t('Cured from')}>
+              <ItemLinks guide={guide} ids={curedFrom.map((i) => i.id)} on={on} nav={nav} />
+            </Fact>
+          )}
+        </Facts>
+      )}
+      {becomes && (
+        <>
+          <Heading>{t('Curing')}</Heading>
+          <Facts>
+            <Fact label={t('Cures into')}>
+              <ItemLink guide={guide} id={becomes.item} on={on} nav={nav} />
+            </Fact>
+            {becomes.days !== undefined && <Fact label={t('Takes')}>{t('{{count}} days', { count: formatNumber(becomes.days) })}</Fact>}
+            {becomes.indoors && <Fact label={t('Where')}>{t('Indoors')}</Fact>}
+          </Facts>
+        </>
+      )}
+      {skill && (
+        <>
+          <Heading>{t('Reading')}</Heading>
+          <Facts>
+            <Fact label={t('Trains')}>
+              <EntryLink kind="skill" id={skill} on={on} nav={nav}>
+                {guide.skills.has(skill) ? text(guide.skills.get(skill)!.name) : readable(skill)}
+              </EntryLink>
+            </Fact>
+          </Facts>
+        </>
+      )}
+      {harvest && (harvest.yields ?? []).length > 0 && (
+        <>
+          <Heading>{t('Harvest')}</Heading>
+          <Facts>
+            <Fact label={t('Gives')}>
+              <AmountList guide={guide} amounts={harvest.yields!} on={on} nav={nav} />
+            </Fact>
+            {harvest.minutes !== undefined && <Fact label={t('Takes')}>{formatMinutes(harvest.minutes)}</Fact>}
+            {(harvest.tools ?? []).length > 0 && (
+              <Fact label={harvest.tools!.length > 1 ? t('Tools (any one)') : t('Tool')}>
+                <ItemLinks guide={guide} ids={harvest.tools!} type="or" on={on} nav={nav} />
+              </Fact>
+            )}
+          </Facts>
+        </>
+      )}
+      {repair && (
+        <>
+          <Heading>{t('Repair')}</Heading>
+          <Facts>
+            {repair.minutes !== undefined && <Fact label={t('Takes')}>{formatMinutes(repair.minutes)}</Fact>}
+            {repair.condition !== undefined && <Fact label={t('Restores')}>{t('{{value}} condition', { value: formatValue(repair.condition, '%') })}</Fact>}
+            {(repair.tools ?? []).length > 0 && (
+              <Fact label={repair.tools!.length > 1 ? t('Tools (any one)') : t('Tool')}>
+                <ItemLinks guide={guide} ids={repair.tools!} type="or" on={on} nav={nav} />
+              </Fact>
+            )}
+            {(repair.inputs ?? []).length > 0 && (
+              <Fact label={t('Uses')}>
+                <AmountList guide={guide} amounts={repair.inputs!} on={on} nav={nav} />
+              </Fact>
+            )}
+          </Facts>
+        </>
+      )}
+      {treats.length > 0 && (
+        <>
+          <Heading>{t('Treats')}</Heading>
+          <p className="text-[16px]">
+            {listParts(treats.length).map((part, i) =>
+              typeof part === 'number' ? (
+                <EntryLink key={treats[part].id} kind="affliction" id={treats[part].id} on={on} nav={nav}>
+                  {text(treats[part].name)}
+                </EntryLink>
+              ) : (
+                <span key={`s${i}`}>{part}</span>
+              ),
+            )}
+          </p>
+        </>
+      )}
       {made.length > 0 && (
         <>
           <Heading>{t('Made from')}</Heading>
           <ul className="grid gap-1">
             {made.map((r) => (
               <li key={r.id}>
-                <EntryLink kind="recipe" id={r.id} on={on} nav={nav}>
-                  {recipeName(guide, r.id)}
-                </EntryLink>
+                <MadeFrom guide={guide} recipe={r} on={on} nav={nav} />
               </li>
             ))}
           </ul>
@@ -208,15 +339,24 @@ function ItemPage({ gameId, guide, item, shown, on, nav }: { gameId: string; gui
       {usedIn.length > 0 && (
         <>
           <Heading>{t('Used for')}</Heading>
-          <ul className="grid gap-1">
-            {usedIn.map((r) => (
-              <li key={r.id}>
+          <p className="text-[16px] leading-relaxed">
+            {usedIn.map((r, i) => (
+              <span key={r.id}>
+                {i > 0 && ' · '}
                 <EntryLink kind="recipe" id={r.id} on={on} nav={nav}>
                   {recipeName(guide, r.id)}
                 </EntryLink>
-              </li>
+              </span>
             ))}
-          </ul>
+          </p>
+        </>
+      )}
+      {repairs.length > 0 && (
+        <>
+          <Heading>{t('Repairs')}</Heading>
+          <p className="text-[16px] leading-relaxed">
+            <ItemLinks guide={guide} ids={repairs.map((i) => i.id)} on={on} nav={nav} />
+          </p>
         </>
       )}
       {note && (
@@ -235,8 +375,10 @@ function ItemPage({ gameId, guide, item, shown, on, nav }: { gameId: string; gui
 function ItemSection({ pin, data: guide, nav }: PinSectionProps<Guide>) {
   const item = itemOfPin(guide, pin)
   if (!item) return null
-  const shown = guide.items.get(`GEAR_${pin.icon!.slice('game:item-'.length)}`) ?? item
-  const stats = (shown.stats ?? []).slice(0, 3)
+  // The variant the pin is of, where its picture says which.
+  const shown = (pin.icon && guide.items.get(`GEAR_${pin.icon.slice('game:item-'.length)}`)) || item
+  const stats = (shown.stats ?? []).filter((s) => !isFlag(s)).slice(0, 3)
+  const notIn = notInText(guide, shown)
   return (
     <section className="grid gap-1.5 rounded-field bg-well px-3 py-2.5">
       <div className="flex items-center gap-2 text-small font-semibold text-ink-dim">
@@ -246,9 +388,10 @@ function ItemSection({ pin, data: guide, nav }: PinSectionProps<Guide>) {
       {shown.description && <p className="line-clamp-3">{guide.text(shown.description)}</p>}
       {(shown.weightKg !== undefined || stats.length > 0) && (
         <p className="text-small text-ink-dim tabular-nums">
-          {[shown.weightKg !== undefined ? `${t('Weight')} ${shown.weightKg.toLocaleString()} ${t('kg')}` : null, ...stats.map((s) => `${guide.text(s.label)} ${typeof s.value === 'number' ? s.value.toLocaleString() : guide.text(s.value)}${s.unit ?? ''}`)].filter(Boolean).join(' · ')}
+          {[shown.weightKg !== undefined ? `${t('Weight')} ${formatWeight(shown.weightKg)}` : null, ...stats.map((s) => `${guide.text(s.label)} ${formatStat(guide, s)}`)].filter(Boolean).join(' · ')}
         </p>
       )}
+      {notIn && <p className="text-small font-semibold">{notIn}</p>}
       <button type="button" className="w-max cursor-pointer font-semibold underline-offset-2 hover:underline" onClick={() => nav.open(entry('item', shown.id))}>
         {t('Open in the field guide')}
       </button>

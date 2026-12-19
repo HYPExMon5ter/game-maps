@@ -70,14 +70,19 @@ A building's card lists what's inside it, and **Show floor plan** takes the map 
 Four [add-ons](../map.md#add-ons), off until you turn them on, put a guide over the map,
 opened with **J** or the book button at the top:
 
-- **Field guide**: every item, with its picture, what it does, its weight and where to find
-  it. **Show on the map** shows only where it is.
+- **Field guide**: every item, with its picture, what it does, its numbers and where to find
+  it, which difficulties leave it out, how to harvest and repair it, what it cures into and
+  which skill a book trains. **Show on the map** shows only where it is.
 - **Crafting & cooking**: what you can craft, cook and build for your shelter, what each
-  needs and how long it takes. Click a material to see the item.
-- **Survival reference**: afflictions and how to treat them, what each skill level gives, and
-  how to earn each feat.
-- **Notes reader**: the notes and journals you can find, in full. A note's pin shows its text
-  too.
+  needs (any one of its tools does), where and how long it takes. Click a material to see the
+  item.
+- **Survival reference**: afflictions, risks and benefits and what treats them, what each
+  skill level gives and how to train it, and how to earn each feat.
+- **Notes reader**: the notes, postcards and journals you can find, in full. A note's pin
+  shows its text too.
+
+Everything in it comes from the game's own files and text, in the game's words for your
+language.
 
 Star the entries you need often: they're under **Favorites**, with what you've opened lately.
 A loot pin's card shows its item, and the map's search finds guide entries.
