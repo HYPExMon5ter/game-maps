@@ -4,6 +4,7 @@
 
 mod analytics;
 mod checks;
+mod console;
 mod files;
 mod fog;
 mod games;
@@ -803,6 +804,7 @@ pub fn run() {
             let handle = app.handle().clone();
             #[cfg(target_os = "linux")]
             handle.plugin(rtc::init())?;
+            handle.plugin(console::init())?;
             recovery::protect_save_files(&handle);
             let (paths, agent) = resolve_paths(&handle);
             log::info!("Game Maps {} - games: {}, agent: {}", env!("CARGO_PKG_VERSION"), paths.games.display(), agent.dll.display());

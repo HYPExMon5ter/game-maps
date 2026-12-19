@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { Pin } from './game'
-import type { AgentLog, CompanionOrderOption, ControllerState, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportNote, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
+import type { AgentLog, CompanionOrderOption, ConsoleAction, ConsoleStatus, ControllerState, GroundPoint, Hotkey, HotkeyAction, LinkStatus, OverlayMode, PathInfo, PinConfig, PlaceInfo, RouteCheck, SnapshotUpdate, TeleportNote, TeleportTarget, Vec3, WorldSnapshot } from './protocol'
 
 /** A supported game as bundled with the app (subset of `game.json`). */
 export interface GameEntry {
@@ -143,6 +143,9 @@ export const backend = {
   probeGround: (points: Vec3[]) => invoke<GroundPoint[]>('probe_ground', { points }),
   /** What the game says about the place at `position`. */
   placeInfo: (position: Vec3) => invoke<PlaceInfo>('place_info', { position }),
+  /** Does something in the game the way its developer console does (the overlay and the map
+   * window only), and how the player is after it. */
+  console: (action: ConsoleAction) => invoke<ConsoleStatus>('plugin:console|run', { action }),
   /** What a companion can be told to do right now. */
   companionOrders: (companion: string) => invoke<CompanionOrderOption[]>('companion_orders', { companion }),
   companionOrder: (companion: string, order: string) => invoke<void>('companion_order', { companion, order }),
