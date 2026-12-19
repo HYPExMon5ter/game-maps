@@ -11,19 +11,23 @@
 //! module writes have to match the game, and a command the game drops is no longer offered
 //! rather than misused.
 //!
-//! What a command says goes to `uConsoleLog` (`GetNumLines()`, `GetLine(index)`), read back
-//! after it. Bars are read with the console's own `get_<bar>` commands. Skills are read from
+//! Run this way, a command writes nothing to the console's log, and `gear_add` says nothing
+//! about a name it can't find: the item is looked up first. Bars are read with the console's
+//! own `get_<bar>` commands. Skills are read from
 //! `GameManager.GetSkillsManager()`: `GetSkill(SkillType)`,
 //! `Skill.GetCurrentTierNumber()` and `Skill.m_TierPoints` (one per level).
 //!
-//! Nothing here runs unless the app asks, and nothing per frame. Running a command marks
-//! nothing in the save: `PlayerManager.OnPlayerCheat`, which would set the saved
+//! Nothing here runs unless the app asks, and nothing per frame. Running a command doesn't
+//! mark the save as cheated: `PlayerManager.OnPlayerCheat`, which would set the saved
 //! `m_CheatsUsed`, isn't called anywhere in the game (checked in its code, build 2026-12).
+//! What a command does stays, though, and `map_reveal` goes through
+//! `Panel_Map.RevealCurrentScene`, which surveys the region's places and so counts toward the
+//! Faithful Cartographer achievement.
 
 use std::ffi::c_void;
 
 use game_maps_protocol::{ConsoleAction, ConsoleOffers, ConsoleSkill, ConsoleStat, ConsoleStatValue, ConsoleStatus};
-use unity_runtime::{read_string, read_value_array, Class, Field, ManagedObject, Method, Runtime};
+use unity_runtime::{read_value_array, Class, Field, ManagedObject, Method, Runtime};
 
 use super::calls::{kinds, Arg, Call};
 
@@ -112,15 +116,6 @@ const REVEAL_MAP: &str = "map_reveal";
 /// The most of one item added at once: each one that doesn't stack is an object of its own.
 pub const MAX_ITEMS: u32 = 100;
 
-/// What a command said is read back up to this many lines.
-const MAX_SAID: usize = 8;
-
-/// `uConsoleLog`.
-struct Log {
-    count: Method,
-    line: Method,
-}
-
 /// `SkillsManager` and `Skill`.
 struct Skills {
     manager: Method,
@@ -134,10 +129,9 @@ struct Skills {
 pub struct Console {
     run: Call,
     registered: Call,
-    log: Option<Log>,
     skills: Option<Skills>,
     /// `ConsoleManager.m_SearchStringToGearNames`: the items `gear_add` knows, by their
-    /// lowercase name. It says nothing about one it doesn't, so that's checked first.
+    /// lowercase name.
     gear_names: Option<Field>,
     /// Worked out on first use: the commands are registered once the game has started.
     offers: Option<ConsoleOffers>,
@@ -152,13 +146,6 @@ impl Console {
         if !run.method.is_static || !registered.method.is_static {
             return Err("uConsole's commands aren't static".into());
         }
-        let log = (|| {
-            let class = rt.class("", "uConsoleLog").ok()?;
-            Some(Log {
-                count: rt.method_with_params(class, "GetNumLines", &[]).ok().filter(|m| m.is_static)?,
-                line: rt.method_with_params(class, "GetLine", &["System.Int32"]).ok().filter(|m| m.is_static)?,
-            })
-        })();
         let skills = (|| {
             let manager = rt.class("", "SkillsManager").ok()?;
             let skill = rt.class("", "Skill").ok()?;
@@ -184,11 +171,11 @@ impl Console {
             .and_then(|c| rt.field_of(c, "m_SearchStringToGearNames", "Dictionary"))
             .ok()
             .filter(|f| f.is_static);
-        Ok(Self { run, registered, log, skills, gear_names, offers: None })
+        Ok(Self { run, registered, skills, gear_names, offers: None })
     }
 
     pub fn describe(&self) -> String {
-        format!("log={} skills={} items={}", self.log.is_some(), self.skills.as_ref().map_or(0, |s| s.types.len()), self.gear_names.is_some())
+        format!("skills={} items={}", self.skills.as_ref().map_or(0, |s| s.types.len()), self.gear_names.is_some())
     }
 
     /// Whether the game has the console command `name`.
@@ -211,25 +198,6 @@ impl Console {
     unsafe fn run(&self, rt: &Runtime, line: &str) -> Result<*mut ManagedObject, String> {
         let text = rt.new_string(line);
         self.run.call(rt, std::ptr::null_mut(), &[Arg::Text(text)]).map_err(|e| format!("the game failed to run it ({e})"))
-    }
-
-    unsafe fn log_lines(&self, rt: &Runtime) -> Option<i32> {
-        let log = self.log.as_ref()?;
-        rt.invoke(&log.count, std::ptr::null_mut(), &mut []).and_then(|b| rt.unbox::<i32>(b)).ok()
-    }
-
-    /// The console's lines from `from` on (at most the last few).
-    unsafe fn said_since(&self, rt: &Runtime, from: Option<i32>) -> Vec<String> {
-        let (Some(log), Some(from), Some(to)) = (self.log.as_ref(), from, self.log_lines(rt)) else { return Vec::new() };
-        // A full log drops its first lines: then what's new can't be told apart.
-        (from.max(to - MAX_SAID as i32)..to)
-            .filter_map(|mut i| {
-                let mut args = [&mut i as *mut i32 as *mut c_void];
-                read_string(rt.invoke(&log.line, std::ptr::null_mut(), &mut args).ok()?)
-            })
-            .map(|l| l.trim().to_owned())
-            .filter(|l| !l.is_empty())
-            .collect()
     }
 
     /// What the game has of what this module can do.
@@ -302,20 +270,18 @@ impl Console {
         }
         if let ConsoleAction::AddItem { item, .. } = action {
             if self.knows_item(rt, item) == Some(false) {
-                return Err(format!("the game has no item {item}"));
+                return Err("the game has no such item".into());
             }
         }
-        let said_from = self.log_lines(rt);
         if let Some((line, times)) = command(action, &offers)? {
             for _ in 0..times {
                 self.run(rt, &line)?;
             }
         }
-        let said = self.said_since(rt, said_from);
         if !player {
-            return Ok(ConsoleStatus { said, offers, ..Default::default() });
+            return Ok(ConsoleStatus { offers, ..Default::default() });
         }
-        Ok(ConsoleStatus { said, stats: self.stats(rt, &offers), skills: self.skills(rt, &offers), offers })
+        Ok(ConsoleStatus { stats: self.stats(rt, &offers), skills: self.skills(rt, &offers), offers })
     }
 }
 

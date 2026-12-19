@@ -515,12 +515,15 @@ impl<E: Engine> Ticker for Main<E> {
                     answer(reply, AgentMessage::PlaceInfoResult { request_id, place, error });
                 }
                 Command::Console { request_id, action } => {
+                    let started = Instant::now();
                     let result = match st.provider.as_mut() {
                         Some(p) => unsafe { p.console(&cx, &action) },
                         None => Err("this game has no console".into()),
                     };
-                    if let Err(e) = &result {
-                        s.log(LogLevel::Warn, format!("console {action:?} refused: {e}"));
+                    let ms = started.elapsed().as_secs_f32() * 1000.0;
+                    match &result {
+                        Err(e) => s.log(LogLevel::Warn, format!("console {action:?} refused: {e}")),
+                        Ok(_) => s.log(LogLevel::Info, format!("console {action:?} in {ms:.1} ms")),
                     }
                     let (status, error) = split(result);
                     answer(reply, AgentMessage::ConsoleResult { request_id, status, error });

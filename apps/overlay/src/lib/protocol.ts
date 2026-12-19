@@ -247,8 +247,6 @@ export interface ConsoleOffers {
 
 /** The player after a console action. */
 export interface ConsoleStatus {
-  /** What the game said about it. */
-  said: string[]
   stats: { stat: ConsoleStat; percent: number }[]
   skills: { skill: string; level: number; max: number }[]
   offers: ConsoleOffers

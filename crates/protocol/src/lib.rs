@@ -475,8 +475,6 @@ pub struct ConsoleOffers {
 /// The player after a console action.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ConsoleStatus {
-    /// What the game said about it, if anything.
-    pub said: Vec<String>,
     pub stats: Vec<ConsoleStatValue>,
     pub skills: Vec<ConsoleSkill>,
     pub offers: ConsoleOffers,
@@ -1020,7 +1018,6 @@ mod tests {
             AgentMessage::ConsoleResult {
                 request_id: 10,
                 status: Some(ConsoleStatus {
-                    said: vec!["Added 2 GEAR_Hatchet".into()],
                     stats: vec![ConsoleStatValue { stat: ConsoleStat::Thirst, percent: 80.5 }],
                     skills: vec![ConsoleSkill { skill: "Archery".into(), level: 3, max: 5 }],
                     offers: ConsoleOffers { items: true, skills: vec!["Archery".into()], stats: vec![ConsoleStat::Cold], cure_all: true, ..Default::default() },
