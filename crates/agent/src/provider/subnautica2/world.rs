@@ -1,4 +1,4 @@
-//! Which save is loaded, the multiplayer session around it, and the time of day.
+//! Which save is loaded, the multiplayer session around it, and the time of day and weather.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,6 +11,8 @@ use crate::unreal::UeCx;
 /// Time between searches for the save system, when the last one found nothing: a search
 /// goes through the game's objects.
 const SAVE_SYSTEM_RETRY: Duration = Duration::from_secs(10);
+/// The same for the weather, which only the sky actor has.
+const WEATHER_RETRY: Duration = Duration::from_secs(10);
 
 /// `FGuid`
 #[repr(C)]
@@ -49,6 +51,16 @@ pub struct WorldMembers {
     time_of_day: Option<Property>,
     get_time: Option<Arc<Function>>,
     get_day: Option<Arc<Function>>,
+    weather: Option<WeatherMembers>,
+}
+
+/// `UWEWeatherSyncComponent`, on the sky actor: the weather everyone in the world has.
+struct WeatherMembers {
+    class: Obj,
+    enabled: Arc<Function>,
+    current: Arc<Function>,
+    /// `UWEWeatherTypeBase.Name`.
+    name: Property,
 }
 
 impl WorldMembers {
@@ -69,6 +81,15 @@ impl WorldMembers {
             time_of_day: game_state.and_then(|s| ue.property_of(s, "TimeOfDayComponent", "Object<UWETimeOfDayComponent>").ok()),
             get_time: time.and_then(|t| ue.function(t, "GetTimeOfDay").ok()),
             get_day: time.and_then(|t| ue.function(t, "GetDayNumber").ok()),
+            weather: (|| {
+                let class = ue.find_struct("UWEWeatherSyncComponent").ok()?;
+                Some(WeatherMembers {
+                    class,
+                    enabled: ue.function(class, "GetIsWeatherEnabled").ok()?,
+                    current: ue.function(class, "GetCurrentWeather").ok()?,
+                    name: ue.property_of(ue.find_struct("UWEWeatherTypeBase").ok()?, "Name", "Name").ok()?,
+                })
+            })(),
         })
     }
 }
@@ -78,6 +99,8 @@ impl WorldMembers {
 pub struct World {
     save_system: Option<Obj>,
     searched: Option<Instant>,
+    weather: Option<Obj>,
+    weather_searched: Option<Instant>,
 }
 
 impl World {
@@ -125,11 +148,29 @@ impl World {
         (world, session)
     }
 
-    /// The game's clock.
+    /// The weather, in the app's words; none while it's turned off.
+    unsafe fn weather(&mut self, cx: &UeCx, m: &WorldMembers) -> Option<String> {
+        let w = m.weather.as_ref()?;
+        if self.weather.is_none_or(|o| !cx.ue.alive(o) || !cx.ue.is_a(o, w.class)) {
+            if self.weather_searched.is_some_and(|t| t.elapsed() < WEATHER_RETRY) {
+                return None;
+            }
+            self.weather_searched = Some(Instant::now());
+            self.weather = cx.ue.find_instance_from(w.class, 0, usize::MAX).0;
+        }
+        let component = self.weather?;
+        if !cx.call_bool(component, &w.enabled)? {
+            return None;
+        }
+        let kind: Obj = cx.call_get(component, &w.current).filter(|&k| k != 0 && cx.ue.alive(k))?;
+        weather_name(&cx.ue.fname(cx.ue.get(kind, &w.name)))
+    }
+
+    /// The game's clock and weather.
     ///
     /// # Safety
     /// Game thread only; `game_state` must be the world's `SN2GameState`.
-    pub unsafe fn environment(cx: &UeCx, m: &WorldMembers, game_state: Obj) -> Option<Environment> {
+    pub unsafe fn environment(&mut self, cx: &UeCx, m: &WorldMembers, game_state: Obj) -> Option<Environment> {
         let clock = cx.ue.get_obj(game_state, m.time_of_day.as_ref()?)?;
         let time: HourMinute = cx.call_get(clock, m.get_time.as_ref()?)?;
         let day: Option<i32> = m.get_day.as_ref().and_then(|f| cx.call_get(clock, f));
@@ -139,10 +180,34 @@ impl World {
             hour: time.hour.clamp(0, 23) as u8,
             minute: time.minute.clamp(0, 59) as u8,
             season: None,
-            weather: None,
+            weather: self.weather(cx, m),
             wind: None,
         })
     }
+}
+
+/// What the app calls a weather type (`/UWEWeather/WeatherTypes/DA_<Name>`). Variants of one
+/// (`CloudyA`, `StormQuick`) are one weather; one that's new is worded from its name.
+fn weather_name(name: &str) -> Option<String> {
+    Some(match name {
+        "" | "None" | "LobbyWeather" => return None,
+        "Clear" | "ClearGameStart" => "Clear".into(),
+        "SparseClouds" => "Partly cloudy".into(),
+        "CloudyA" | "CloudyB" => "Cloudy".into(),
+        "Misty" => "Light fog".into(),
+        "DistantStormy" => "Distant storm".into(),
+        "StormA" | "StormB" | "StormQuick" => "Storm".into(),
+        other => {
+            let mut words = String::new();
+            for (i, c) in other.chars().enumerate() {
+                if i > 0 && c.is_ascii_uppercase() {
+                    words.push(' ');
+                }
+                words.push(if i > 0 { c.to_ascii_lowercase() } else { c });
+            }
+            words
+        }
+    })
 }
 
 fn world_kind(server: bool, standalone: bool, players: usize) -> WorldKind {
@@ -156,6 +221,15 @@ fn world_kind(server: bool, standalone: bool, players: usize) -> WorldKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_the_weather_types() {
+        assert_eq!(weather_name("CloudyB").as_deref(), Some("Cloudy"));
+        assert_eq!(weather_name("StormQuick").as_deref(), Some("Storm"));
+        assert_eq!(weather_name("ClearGameStart").as_deref(), Some("Clear"));
+        assert_eq!(weather_name("LobbyWeather"), None);
+        assert_eq!(weather_name("HeavyRain").as_deref(), Some("Heavy rain"));
+    }
 
     #[test]
     fn tells_hosting_from_joining() {

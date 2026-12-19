@@ -348,7 +348,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
                     let players: Vec<Obj> = [pawn, character].into_iter().chain(self.other_pawns.iter().copied()).collect();
                     self.slow.creatures = self.creature_reader.nearby(cx, m, local.world, &players, here);
                 }
-                self.slow.environment = self.m.world.as_ref().and_then(|w| World::environment(cx, w, state));
+                self.slow.environment = self.m.world.as_ref().and_then(|w| self.world_reader.environment(cx, w, state));
             }
         }
         self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None });

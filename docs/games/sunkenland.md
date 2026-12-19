@@ -118,6 +118,7 @@ The agent's Mono backend (`crates/unity-runtime/src/mono.rs`) uses the embedding
 | App's marks | Keys start at `0x7A00_0000_0000_0000`, so they're left out of the marks read back, and removing a pin removes only its own |
 | Discovered places | `WorldScene.locationsList`, `Location.IsDiscovered`, every 10 s |
 | Day and time | `Mainframe.code.GlobalData`: `get_GameTime()` (the day, from 1), `get_GlobalHour()`, `get_GlobalMinute()`. The host keeps them up to date for everyone |
+| Weather | Enviro 3's `EnviroManager._instance` (not the `instance` getter, which searches the scene), `Weather.targetWeatherType`, by its asset name: `Clear Sky`, `Cloudy 1` to `3`, `Foggy`, `Rain`, `Snow`, `Storm`. The host's `GlobalData.RPC_ChangeWeather` sets it for everyone |
 | Wind | `WorldScene.Wind`, a transform: its forward is the direction. No speed exists |
 | Island details | `Location.InitLootInfo`, `ScavengedPercentageString`, `SpecialLoots`, `ScarceLootItemIDs`, `VegetationLootItemIDs`, `MineLootItemIDs`, names from `RM.TryGetItemByID`. Read when a pin opens |
 

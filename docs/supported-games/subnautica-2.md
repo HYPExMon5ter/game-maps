@@ -52,7 +52,7 @@ been to all of each.
 
 ## While you play
 
-- The mini-map with your depth and the in-game time, your trail, and a marker over the
+- The mini-map with your depth, the in-game time and the weather, your trail, and a marker over the
   game for whatever you track, with how far up or down it is.
 - The game's signals on the map with their own icons and names, and the ones you hide in
   your PDA stay hidden.

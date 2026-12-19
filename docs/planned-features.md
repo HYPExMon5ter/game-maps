@@ -147,7 +147,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Creature tracking | Built | Nearby enemies, enemy ships, sharks, animals and bosses on the map, with the danger alert. Enemies are named by their kind (Marauder, Pirate, Slaver). |
 | Playing together | Built | Sessions come from Photon Fusion; not tested with a second player yet. |
 | Boat and base markers | Built | Your boats, helicopters and flags on the map. |
-| Day and time | Built | On the mini-map and the map's top bar, as the game's HUD shows them. |
+| Day, time and weather | Built | On the mini-map and the map's top bar, as the game's HUD shows them, with the weather. |
 | Depth and oxygen | Deferred | Left out for little gain: the game already shows both while diving. |
 | Cleared areas | Built | A location's pin shows how much of it is scavenged, and "Cleared" at 100%, from the game's own figure. |
 | Fragment and research tracker | Built | The Progress tab counts the Research and Map Fragments pins. |
@@ -190,7 +190,7 @@ yet), **Deferred** (wanted, waiting on something).
 | Routes | Built | The game's navigation mesh. |
 | Chat | Built | Hotkeys pause while chat is open. Single player has no chat. |
 | Underground layer | 3D only | Anthills, burrows and labs are in the 3D view. On the 2D map they share the park's painting, as the game has no other. |
-| Time on the mini-map | Built | The game's clock and day. Weather isn't read yet. |
+| Time on the mini-map | Built | The game's clock and day. The game has no weather. |
 
 ## Enshrouded
 

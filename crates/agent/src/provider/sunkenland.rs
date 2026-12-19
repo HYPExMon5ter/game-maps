@@ -431,13 +431,14 @@ impl Sunkenland {
         let place_members = places::Places::resolve(rt);
         let discovered = rt.class("", "Location").ok().and_then(|c| rt.method(c, "get_IsDiscovered", 0).ok());
         notes.push(format!(
-            "Sunkenland extras: orders={} places={} game_marks={} discovered={} wind={} clock={}",
+            "Sunkenland extras: orders={} places={} game_marks={} discovered={} wind={} clock={} weather={}",
             companion_members.is_some(),
             place_members.is_some(),
             mark_members.as_ref().is_some_and(|m| m.can_write()),
             discovered.is_some(),
             world.as_ref().is_some_and(|w| w.wind.is_some()),
             clock.is_some(),
+            clock.as_ref().is_some_and(clock::Clock::has_weather),
         ));
         notes.push(format!("Sunkenland map marks: {} flags: {} networked: {}", mark_members.is_some(), flag_members.is_some(), networked.is_some()));
         notes.push(format!(
@@ -1029,7 +1030,7 @@ impl Provider for Sunkenland {
                 hour: self.time.map_or(0, |t| t.hour),
                 minute: self.time.map_or(0, |t| t.minute),
                 season: None,
-                weather: None,
+                weather: self.time.and_then(|t| t.weather).map(Into::into),
                 wind: self.wind,
             }),
             visited: self.visited.clone(),

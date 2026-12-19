@@ -52,7 +52,11 @@ everyone in the session shares. It's also the play-together session id
 `KismetSystemLibrary.IsServer` / `IsStandalone` and the number of players.
 
 The clock is `SN2GameState.TimeOfDayComponent` (`GetTimeOfDay`, an hour and a minute, and
-`GetDayNumber`).
+`GetDayNumber`). The weather is the sky actor's `UWEWeatherSyncComponent`
+(`GetIsWeatherEnabled`, `GetCurrentWeather`), a `UWEWeatherTypeBase` whose `Name` the agent
+words: the game has `Clear`, `ClearGameStart`, `SparseClouds`, `CloudyA`, `CloudyB`, `Misty`,
+`DistantStormy`, `StormA`, `StormB`, `StormQuick` and the menu's `LobbyWeather` (seen in
+0.2.0.2). The component is found by a search of the game's objects, at most every 10 s.
 
 ## Map
 

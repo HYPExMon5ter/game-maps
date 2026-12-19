@@ -32,7 +32,8 @@ it's both the world id and the play-together session id (`playthrough:<guid>`).
 `KismetSystemLibrary.IsServer` / `IsStandalone` and the number of players.
 
 The clock is `SurvivalGameState.CalendarComponent` (`GetHourFloat`, `GetMinute`, and
-`GetTotalGameHoursPassed` / `GetHoursPerDay` for the day).
+`GetTotalGameHoursPassed` / `GetHoursPerDay` for the day). The game has no weather to read:
+no class among the 18,611 loaded in a world names one (only the player's `RainTimer`).
 
 ## Map
 
