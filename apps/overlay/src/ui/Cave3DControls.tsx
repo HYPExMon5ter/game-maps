@@ -8,7 +8,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { undergroundAreas, type Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
 import { useStore } from '../state/store'
-import { clipHeight, isUnderground, useUnderground, useView3D, type Clip } from '../state/view3d'
+import { clipAbove, clipHeight, isUnderground, useUnderground, useView3D, type Clip } from '../state/view3d'
 import { Switch } from './controls'
 import { FlyHint, FlyKeys } from './FlyKeys'
 import { useDismiss } from './useDismiss'
@@ -33,6 +33,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
   const [, showUnderground] = useUnderground(data)
   const up = useStore((s) => s.map?.projection.up ?? 'y')
   const areas = undergroundAreas(data)
+  const apart = !!data.underground?.apart
   const area = areas.find((a) => a.id === current) ?? null
   const axis = { x: 0, y: 1, z: 2 }[up]
   const low = area ? Math.floor(area.min[axis]) : 0
@@ -52,7 +53,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
     const { snapshot, game } = useStore.getState()
     const local = snapshot?.local
     const player = local && isUnderground(data, local) ? local.position[up] : null
-    const from = (clip.mode === 'auto' ? clipHeight(clip, player, game?.unitsPerMeter ?? 1) : null) ?? (low + high) / 2
+    const from = (clip.mode === 'auto' ? clipHeight(clip, player, game?.unitsPerMeter ?? 1, clipAbove(data)) : null) ?? (low + high) / 2
     setClip({ mode: 'height', height: Math.round(Math.min(Math.max(from, low), high)) })
   }
 
@@ -75,8 +76,8 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       <FlyHint />
       {/* Elsewhere the map's own layers are what's switched (see the view tab). */}
       {data.underground && (
-        <button type="button" className={VIEW_BUTTON} title={t('Back above the ground')} onClick={() => showUnderground(false)}>
-          <Mountain className="size-3.5" /> {t('Surface')}
+        <button type="button" className={VIEW_BUTTON} title={apart ? t('Back to the land outside') : t('Back above the ground')} onClick={() => showUnderground(false)}>
+          <Mountain className="size-3.5" /> {apart ? t('Outside') : t('Surface')}
         </button>
       )}
 
@@ -129,10 +130,13 @@ export function Cave3DControls({ data }: { data: Map3D }) {
         )}
       </div>
 
-      <label className="flex cursor-pointer items-center gap-2">
-        <span className="text-ink-dim">{t('Ground')}</span>
-        <Switch checked={ground} onChange={setGround} label={t('Show the ground surface')} />
-      </label>
+      {/* Places apart from the land have no ground over them. */}
+      {!apart && (
+        <label className="flex cursor-pointer items-center gap-2">
+          <span className="text-ink-dim">{t('Ground')}</span>
+          <Switch checked={ground} onChange={setGround} label={t('Show the ground surface')} />
+        </label>
+      )}
 
       <div className="flex items-center gap-1 rounded-lg bg-well p-0.5">
         <button

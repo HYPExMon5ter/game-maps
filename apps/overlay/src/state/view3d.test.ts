@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PackStatus, RemotePack } from '../lib/backend'
 import type { Map3D } from '../lib/map3d'
 import type { LocalPlayer } from '../lib/protocol'
-import { download3d, isUnderground, turnBetween } from './view3d'
+import { AUTO_CLIP_ABOVE, clipAbove, clipHeight, download3d, isUnderground, playerPlace, turnBetween } from './view3d'
 
 const remote = (size: number, extras?: Record<string, RemotePack>): RemotePack => ({ version: '1', url: '', sha256: '', size, extras })
 
@@ -50,6 +50,38 @@ describe('isUnderground', () => {
     const data: Map3D = { meshes: [], underground: { areas: [area], objects: { file: '', look: { gain: 1, gamma: 1 } } } }
     expect(isUnderground(data, player(-30))).toBe(true)
     expect(isUnderground(data, player(0))).toBe(false)
+  })
+})
+
+describe('playerPlace', () => {
+  const player = (x: number, y: number): LocalPlayer => ({ position: { x, y, z: 5 }, forward: null, layer: 'surface' })
+  const place = (id: string, min: [number, number, number], max: [number, number, number]) => ({ id, name: id, min, max })
+  const data: Map3D = { meshes: [], underground: { apart: true, areas: [place('cave', [0, -50, 0], [100, 0, 100]), place('cellar', [0, -20, 0], [10, -10, 10]), place('barn', [500, 0, 0], [520, 9, 20])] } }
+
+  it('is the place a player is in, the smaller where they overlap', () => {
+    expect(playerPlace(data, player(510, 1))).toBe('barn')
+    expect(playerPlace(data, player(5, -15))).toBe('cellar')
+    expect(playerPlace(data, player(50, -30))).toBe('cave')
+    expect(isUnderground(data, player(510, 1))).toBe(true)
+  })
+
+  it('is none outside of them all, or without such places', () => {
+    expect(playerPlace(data, player(300, 1))).toBeNull()
+    expect(playerPlace(data, null)).toBeNull()
+    expect(playerPlace({ meshes: [] }, player(5, -15))).toBeNull()
+    expect(isUnderground(data, player(300, 1))).toBe(false)
+  })
+})
+
+describe('clipHeight', () => {
+  it('cuts above the player by the headroom the map gives, or the usual one', () => {
+    const interiors: Map3D = { meshes: [], underground: { areas: [], headroom: 2.4 } }
+    expect(clipAbove(interiors)).toBe(2.4)
+    expect(clipAbove({ meshes: [] })).toBe(AUTO_CLIP_ABOVE)
+    expect(clipHeight({ mode: 'auto' }, 4, 1, clipAbove(interiors))).toBe(6.4)
+    expect(clipHeight({ mode: 'auto' }, 4, 100)).toBe(4 + AUTO_CLIP_ABOVE * 100)
+    expect(clipHeight({ mode: 'auto' }, null, 1, 2.4)).toBeNull()
+    expect(clipHeight({ mode: 'height', height: 7 }, 4, 1, 2.4)).toBe(7)
   })
 })
 

@@ -567,11 +567,13 @@ export class Cave3D implements FlyCamera {
     return true
   }
 
-  /** Moves the camera to look at an area from above at an angle. */
-  frame({ min, max }: AreaInfo) {
+  /** Moves the camera to look at an area from above at an angle, at the floor its way in leads
+   * onto if it says which. */
+  frame({ min, max, floor }: AreaInfo) {
     const a = this.toScene({ x: min[0], y: min[1], z: min[2] })
     const b = this.toScene({ x: max[0], y: max[1], z: max[2] })
     const center = a.clone().add(b).multiplyScalar(0.5)
+    if (floor !== undefined) center.y = floor
     const d = frameDistance(a, b, FRAME_TILT, this.#controls.getAzimuthalAngle(), this.#view)
     this.lookAt(center, d, FRAME_TILT)
   }

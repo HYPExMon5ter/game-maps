@@ -20,7 +20,7 @@ import { steppedZoom } from '../lib/zoom'
 import { fitMapHandle, mapHandle, subscribeMapHandle, view3dHandle } from '../map/handle'
 import { mapHotkey, useSettings } from '../settings/store'
 import { selectViewLayer, useStore } from '../state/store'
-import { START_PITCH, turnBetween, turnView, use3DDownload, use3DMode, useMap3D, useStartBearing, useView3D } from '../state/view3d'
+import { openOnShownPlace, START_PITCH, turnBetween, turnView, use3DDownload, use3DMode, useMap3D, useStartBearing, useView3D } from '../state/view3d'
 import { Button, IconButton, Kbd, Slider, Toggle } from './controls'
 import { Popover } from './surfaces'
 import { useStatusLine } from './useStatusLine'
@@ -338,7 +338,7 @@ function use3DSwitch() {
   const setUi = useSettings((s) => s.setUi)
   const setOffer = useView3D((s) => s.setOffer)
   const withCaves = data ? data.meshes.length > 0 : !!gameMap?.layerTiles?.caves
-  const hasLayer = layer === 'caves' ? withCaves : layer === 'surface' && (!data || !!data.terrain)
+  const hasLayer = layer === 'caves' ? withCaves : layer === 'surface' && (!data || !!data.terrain || !!data.underground?.apart)
   const offered = hasLayer && (data !== null || download.state === 'available' || download.state === 'downloading')
   const pick = useCallback(
     (next: boolean) => {
@@ -347,6 +347,7 @@ function use3DSwitch() {
         return setOffer(gameId)
       }
       setOffer(null)
+      if (next) openOnShownPlace(data)
       setUi({ map3d: next })
     },
     [data, download.state, gameId, setOffer, setUi],

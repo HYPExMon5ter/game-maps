@@ -6,8 +6,9 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { t } from '../i18n'
 import type { PackStatus } from '../lib/backend'
-import { areaContains, load3d, undergroundAreas, type Map3D } from '../lib/map3d'
+import { areaContains, areaOnMap, load3d, undergroundAreas, type AreaInfo, type Map3D } from '../lib/map3d'
 import { mapBearing } from '../lib/minimap'
+import { toWorld } from '../lib/projection'
 import type { LocalPlayer, Vec3 } from '../lib/protocol'
 import { mapHandle } from '../map/handle'
 import { useGameSetting, useSettings } from '../settings/store'
@@ -36,8 +37,9 @@ interface View3DState {
   /** The game the player explicitly asked to download 3D for. */
   offer: string | null
   /** What's shown of a map whose underground is only in its 3D data, as picked by hand. It
-   * holds until the player, who was `below` at the time or wasn't, goes in or comes out. */
-  pick: { underground: boolean; below: boolean } | null
+   * holds until the player goes somewhere else than `at`, the place they were in at the time
+   * (see `playerPlace`). */
+  pick: { underground: boolean; at: string | null } | null
   /** Bumped when new 3D data was installed, to load it again. */
   dataVersion: number
   setCurrent(id: string | null): void
@@ -91,10 +93,13 @@ export const turnBetween = (a: number, b: number) => ((((b - a) % 360) + 540) % 
 /** Head room left above the player's feet by the automatic cut (meters). */
 export const AUTO_CLIP_ABOVE = 3.5
 
-/** The world height the underground view is cut at, or null for none. */
-export function clipHeight(clip: Clip, playerUp: number | null, unitsPerMeter: number): number | null {
+/** How far above the player's feet the automatic cut is on this map (metres). */
+export const clipAbove = (data: Map3D | null) => data?.underground?.headroom ?? AUTO_CLIP_ABOVE
+
+/** The world height the underground view is cut at, or null for none. `above`: as `clipAbove`. */
+export function clipHeight(clip: Clip, playerUp: number | null, unitsPerMeter: number, above = AUTO_CLIP_ABOVE): number | null {
   if (clip.mode === 'height') return clip.height
-  if (clip.mode === 'auto' && playerUp !== null) return playerUp + AUTO_CLIP_ABOVE * unitsPerMeter
+  if (clip.mode === 'auto' && playerUp !== null) return playerUp + above * unitsPerMeter
   return null
 }
 
@@ -124,25 +129,50 @@ export function useMap3D(): Map3D | null {
   return data?.key === key ? data.map : null
 }
 
-/** The last answer of `isUnderground`: each part of the map asks with every snapshot. */
-let asked: { data: Map3D; position: Vec3; below: boolean } | null = null
+/** The last answer of `playerPlace`: each part of the map asks with every snapshot. */
+let asked: { data: Map3D; position: Vec3; place: string | null } | null = null
+
+/** The place of the underground view a player is in (its id), or null. */
+export function playerPlace(data: Map3D | null, player: LocalPlayer | null | undefined): string | null {
+  if (!player || !data?.underground) return null
+  const { position } = player
+  if (asked?.data !== data || asked.position !== position) {
+    // Where places overlap (a bunker in a big cave's box), the smaller.
+    const volume = (a: AreaInfo) => (a.max[0] - a.min[0]) * (a.max[1] - a.min[1]) * (a.max[2] - a.min[2])
+    const place = undergroundAreas(data)
+      .filter((a) => areaContains(a, position))
+      .reduce<AreaInfo | null>((best, a) => (!best || volume(a) < volume(best) ? a : best), null)
+    asked = { data, position, place: place?.id ?? null }
+  }
+  return asked.place
+}
 
 /** Whether a player is under the ground, or in one of the places the underground view shows. */
 export function isUnderground(data: Map3D | null, player: LocalPlayer | null | undefined): boolean {
   if (!player) return false
   if (!data?.underground) return player.layer === 'caves'
-  const { position } = player
-  if (asked?.data !== data || asked.position !== position) asked = { data, position, below: undergroundAreas(data).some((a) => areaContains(a, position)) }
-  return asked.below
+  return playerPlace(data, player) !== null
 }
 
 /** Which of the two a map shows whose underground is only in its 3D data, and the switch. */
 export function useUnderground(data: Map3D | null): [boolean, (underground: boolean) => void] {
-  const below = useStore((s) => !!data?.underground && isUnderground(data, s.snapshot?.local))
+  const at = useStore((s) => playerPlace(data, s.snapshot?.local))
   const pick = useView3D((s) => s.pick)
   const setPick = useView3D((s) => s.setPick)
-  const shown = !!data?.underground && (pick?.below === below ? pick.underground : below)
-  return [shown, (underground) => setPick({ underground, below })]
+  const shown = !!data?.underground && (pick && pick.at === at ? pick.underground : at !== null)
+  return [shown, (underground) => setPick({ underground, at })]
+}
+
+/** As 3D is turned on: on a map whose places lie apart from its land, it shows the one the map
+ * shows, wherever the player is. */
+export function openOnShownPlace(data: Map3D | null) {
+  const { snapshot, map } = useStore.getState()
+  const center = mapHandle.current?.getCenter()
+  if (!data?.underground?.apart || !map || !center) return
+  const shown = areaOnMap(undergroundAreas(data), toWorld(map.projection, center), map.projection)
+  const at = playerPlace(data, snapshot?.local)
+  // The player's own place opens by itself.
+  if (shown && shown.id !== at) useView3D.getState().setPick({ underground: true, at })
 }
 
 /** What the full map shows in 3D right now: the tilted surface, the caves, or nothing. */
