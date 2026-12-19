@@ -3,7 +3,8 @@
 import { errorText, t } from '../i18n'
 import { useSettings } from '../settings/store'
 import { pinName } from '../i18n/pins'
-import { areaZoomHandle, mapHandle, view3dHandle } from '../map/handle'
+import type { Map as MlMap } from 'maplibre-gl'
+import { areaZoomHandle, mapHandle, OUTSIDE_STEPS, view3dHandle } from '../map/handle'
 import { areaAt } from './areas'
 import { isCategoryVisible, selectAllPins, selectCanTeleport, useStore } from '../state/store'
 import { pinFilter } from './filters'
@@ -275,12 +276,28 @@ function zoomFor(at: Vec3, least: number): number {
   return Math.max(least, whole ?? least)
 }
 
+/**
+ * The map's zoom, to keep going to `at`. Not a floor plan's on the way out of it: that's far
+ * closer than the land is drawn, so it's as close as walking out of the building goes.
+ */
+function keptZoom(map: MlMap, at: Vec3): number {
+  const zoom = map.getZoom()
+  const game = useStore.getState().map
+  if (!game) return zoom
+  const p = game.projection
+  const shown = areaAt(game.areas, p, toWorld(p, map.getCenter()))
+  const there = areaAt(game.areas, p, at)
+  if (!shown?.parent || shown === there || there?.parent) return zoom
+  const region = there && areaZoomHandle.current?.(there)
+  return region === undefined ? zoom : Math.min(zoom, region + OUTSIDE_STEPS)
+}
+
 export function flyToPin(pin: Pick<Pin, 'position'>) {
   if (view3dHandle.current?.show(pin.position)) return
   const map = mapHandle.current
   if (!map) return
   const ll = toLngLat(projection(), pin.position)
-  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(pin.position, Math.max(map.getZoom(), mapZoom(projection(), LABEL_ZOOM))), speed: 2 })
+  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(pin.position, Math.max(keptZoom(map, pin.position), mapZoom(projection(), LABEL_ZOOM))), speed: 2 })
 }
 
 export function centerOnPlayer() {
@@ -289,7 +306,7 @@ export function centerOnPlayer() {
   const map = mapHandle.current
   if (!map || !local) return
   const ll = toLngLat(projection(), local.position)
-  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(local.position, Math.max(map.getZoom(), 4)), speed: 2 })
+  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(local.position, Math.max(keptZoom(map, local.position), 4)), speed: 2 })
 }
 
 export function findPin(id: string): Pin | undefined {
