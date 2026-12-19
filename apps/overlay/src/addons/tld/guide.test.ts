@@ -125,6 +125,10 @@ describe('searchGuide', () => {
     expect(searchGuide(guide, 'rug', ALL).map((h) => h.entry)).toEqual(['recipe:BLUEPRINT_DECO_BearRug'])
   })
 
+  it('finds a name of two words typed as one', () => {
+    expect(searchGuide(guide, 'bearskin', ALL).map((h) => h.entry)).toEqual(['recipe:BLUEPRINT_DECO_BearRug'])
+  })
+
   it('leaves out the kinds of add-ons that are off', () => {
     const hits = searchGuide(guide, 'hatch', new Set(['tld-field-guide']))
     expect(hits.every((h) => h.entry.startsWith('item:'))).toBe(true)

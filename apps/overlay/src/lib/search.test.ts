@@ -52,6 +52,14 @@ describe('PinSearch', () => {
     expect(index.search('маи')).toEqual(['3'])
   })
 
+  it('finds a name of two words typed as one', () => {
+    const index = new PinSearch([pin('a', 'Cat Tail Stalk', 'tool'), pin('b', 'Catalogue', 'tool')], categories)
+    expect(index.search('cattail')).toEqual(['a'])
+    expect(index.search('cat tail')).toEqual(['a'])
+    expect(index.search('tailstalk')).toEqual(['a'])
+    expect(s.search('ropegun')).toEqual(['2'])
+  })
+
   it('requires every term to match', () => {
     expect(s.search('modern axe')).toEqual(['3'])
   })
