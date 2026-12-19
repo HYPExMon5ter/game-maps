@@ -14,7 +14,7 @@ import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../li
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
 import { mapBounds, mapCenter, toLngLat, toWorld, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
-import { areaAt, areaNear, followsIntoArea, interiors, regions } from '../lib/areas'
+import { apart, areaAt, areaNear, followsIntoArea, interiors, regions } from '../lib/areas'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
@@ -972,6 +972,9 @@ function useTrackLine(map: MlMap | null, relief: Relief | null) {
       if (last && last !== 'nothing' && last.route === route && near(last.from, from) && near(last.to, to)) return
       last = { from, to, route }
       drawnAt = Date.now()
+      const target: Feature = { type: 'Feature', geometry: { type: 'Point', coordinates: coords([to])[0] }, properties: { pin: tracked?.kind === 'pin', above: relief?.above(to) } }
+      // In another region or building: no line leads there, only the target is marked.
+      if (apart(gameMap.areas, gameMap.projection, from, to)) return setMarks(map, 'track', [target])
       const path = trackPath(from, to, route, game?.unitsPerMeter)
       const end = path.points.length - 1
       const features: Feature[] = []
@@ -984,7 +987,7 @@ function useTrackLine(map: MlMap | null, relief: Relief | null) {
         })
       if (path.walkable < end)
         features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords(path.points.slice(path.walkable)) }, properties: { walkable: false } })
-      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: coords([to])[0] }, properties: { pin: tracked?.kind === 'pin', above: relief?.above(to) } })
+      features.push(target)
       setMarks(map, 'track', features)
     }
     apply()

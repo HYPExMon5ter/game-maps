@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
+import { apart } from '../lib/areas'
 import { gather, type Crowd } from '../lib/crowd'
 import type { Size } from '../lib/layout'
 import { beyondFrame, CORNER, FRAME, framePieces, miniBearing, miniOffset, onFrame } from '../lib/minimap'
@@ -61,7 +62,10 @@ export function MiniMap({ size, shape, active }: { size: Size; shape: MinimapSha
     if (shape === 'round' && frame.current) frame.current.style.transform = `rotate(${-bearing}deg)`
     put(north.current, onFrame({ x: Math.sin(turn), y: -Math.cos(turn) }, size, shape))
     const target = s.tracked && resolveTracked(s.tracked, s.snapshot).position
-    const at = target ? offsetOf(s, target) : null
+    const local = s.snapshot?.local
+    // In another region or building it's in no direction from here.
+    const elsewhere = !!target && !!local && !!s.map && apart(s.map.areas, s.map.projection, local.position, target)
+    const at = target && !elsewhere ? offsetOf(s, target) : null
     put(goal.current, at && beyondFrame(at, size, shape) ? onFrame(at, size, shape) : null)
   })
 

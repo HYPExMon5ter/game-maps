@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { compassReading, formatDistance, formatHeight, type CompassReading, type Units } from '../lib/compass'
+import { apart, areaAt } from '../lib/areas'
 import { resolveTracked } from '../lib/tracking'
 import { findPin } from '../lib/actions'
 import { MOVE_COLORS, nextStep, pathLength, trackPath, type RouteStep } from '../lib/route'
@@ -34,11 +35,13 @@ function stepText(step: RouteStep, units: Units, unitsPerMeter: number): string 
 
 type State = ReturnType<typeof useStore.getState>
 
-/** The way to the tracked target and how far, or null with either end unknown. */
+/** The way to the tracked target and how far, or null with either end unknown or in another
+ * area than the other (see `apart`). */
 function readingTo({ tracked, snapshot, game, map }: State): CompassReading | null {
   const target = tracked && resolveTracked(tracked, snapshot).position
   const local = snapshot?.local
-  return local && target && map && game ? compassReading(map.projection, local, target, game.unitsPerMeter) : null
+  if (!local || !target || !map || !game || apart(map.areas, map.projection, local.position, target)) return null
+  return compassReading(map.projection, local, target, game.unitsPerMeter)
 }
 
 /**
@@ -50,6 +53,10 @@ function compassText(s: State, units: Units) {
   if (!tracked || !game || !map) return null
   const local = snapshot?.local ?? null
   const { name, position: target } = resolveTracked(tracked, snapshot)
+  // In another region or building: which one is all there is to say.
+  if (local && target && apart(map.areas, map.projection, local.position, target)) {
+    return { name, state: 'elsewhere' as const, area: areaAt(map.areas, map.projection, target)?.name }
+  }
   const reading = readingTo(s)
   if (!local || !target || !reading) return { name, state: local ? ('lost' as const) : ('waiting' as const) }
   // Right under or over it (a ledge up a rope, a cave below) isn't there yet.
@@ -109,7 +116,7 @@ export function Compass({ hud = false, named = true, active = true }: { hud?: bo
   })
 
   if (!text) return null
-  const { name, state, points, north, distance, walk, climb, up, step, move, short, viaEntrance } = text
+  const { name, state, points, north, distance, walk, climb, up, step, move, short, viaEntrance, area } = text
   const nearby = state === 'nearby'
   const small = hud ? 'text-small' : 'text-body'
 
@@ -134,6 +141,8 @@ export function Compass({ hud = false, named = true, active = true }: { hud?: bo
             t('Waiting for location…')
           ) : state === 'lost' ? (
             t('Target unavailable')
+          ) : state === 'elsewhere' ? (
+            area ? t('In {{place}}', { place: t(area) }) : t('Somewhere else')
           ) : nearby ? (
             <span className="font-semibold text-route-ink">{t('You are here')}</span>
           ) : (

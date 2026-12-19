@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { findPin } from '../lib/actions'
+import { apart } from '../lib/areas'
 import { backend } from '../lib/backend'
 import { formatDistance } from '../lib/compass'
 import { markerLook } from '../lib/markers'
@@ -40,10 +41,12 @@ export function Waypoint() {
   const name = useStore((s) => (s.tracked ? resolveTracked(s.tracked, s.snapshot).name : ''))
   const units = useSettings((s) => s.ui.units)
   if (!tracked) return null
-  const place = ({ snapshot, game }: ReturnType<typeof useStore.getState>): Placement | null => {
+  const place = ({ snapshot, game, map }: ReturnType<typeof useStore.getState>): Placement | null => {
     const local = snapshot?.local
     const t = resolveTracked(tracked, snapshot).position
     if (!local?.camera || !game || !t) return null
+    // In another region or building, where the map has it is nowhere in this one.
+    if (map && apart(map.areas, map.projection, local.position, t)) return null
     const p = local.position
     const meters = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) / game.unitsPerMeter
     return {

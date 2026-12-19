@@ -4,6 +4,7 @@ import { pinsReached, ReachInputs } from './lib/autoFound'
 import { resolveTracked } from './lib/tracking'
 import { travelNotice } from './lib/teleport'
 import { bagMoved, centerOnPlayer, clearDeathPin, findPin, markBag, markDeath, quickMark, refreshBackSteps, trackNearestUnfound } from './lib/actions'
+import { apart } from './lib/areas'
 import { caveAt, caveIndex, caveRoute } from './lib/caveNav'
 import { foundSet } from './lib/lookup'
 import { nearestEntrance, routeDestination } from './lib/route'
@@ -187,7 +188,14 @@ function useRoute() {
       const local = s.snapshot?.local
       const game = s.game
       if (!target || !local || !game) return
-      const moved = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) >= ROUTE_MOVED_METERS * game.unitsPerMeter
+      // In another region or building there's no walking route: the game only knows the one
+      // the player is in.
+      if (s.map && apart(s.map.areas, s.map.projection, local.position, target)) {
+        asked = null
+        setRoute(null)
+        return
+      }
+      const moved =(a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) >= ROUTE_MOVED_METERS * game.unitsPerMeter
       if (asked && (s.route || asked.none) && Date.now() - asked.at < ROUTE_MAX_AGE_MS && !moved(asked.from, local.position) && !moved(asked.to, target)) return
       const asking = { from: local.position, to: target, at: Date.now(), none: false }
       asked = asking
