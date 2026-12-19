@@ -35,9 +35,23 @@ function mapData(): Plugin {
   }
 }
 
+/**
+ * Vitest keeps transformed files between runs, and with them the files an `import.meta.glob`
+ * found: a game added since went unchecked by `packData.test.ts`. Files that glob are
+ * transformed afresh every run.
+ */
+function freshGlobs(): Plugin {
+  return {
+    name: 'fresh-globs',
+    configureVitest({ defineCacheKeyGenerator }) {
+      defineCacheKeyGenerator(({ sourceCode }) => (sourceCode.includes('import.meta.glob') ? false : undefined))
+    },
+  }
+}
+
 // Tauri expects a fixed dev port and handles the console itself.
 export default defineConfig({
-  plugins: [react(), tailwindcss(), mapData()],
+  plugins: [react(), tailwindcss(), mapData(), freshGlobs()],
   clearScreen: false,
   server: { port: 5173, strictPort: true },
   build: {
