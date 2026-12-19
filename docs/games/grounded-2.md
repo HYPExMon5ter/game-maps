@@ -101,6 +101,10 @@ Places under the park (anthills, burrows, labs) share the park's painting on the
 - A model belongs to a room with its middle in it, or within 8 m of it. Of the rooms under
   the ground, only what's under the ground there is kept, and the kits of floors and walls
   the rooms are built from. That leaves out the grass and stones around a way in.
+- Players are in the rooms. A model other than a kit's is kept only when at least half its
+  surface (as points 1.5 m apart) is within 8 m of a room. The rest, like the rock a tunnel
+  is dug into, a boulder beside one or a strip of ground hanging in the dark, only hides
+  them. The kits stay whole, so the square floors of the anthills and labs don't lose pieces.
 - A kit is a model (by name, since one mesh comes under several entries) with at least half
   of its copies in rooms, of at least three places. Tunnels run on past the zones: a kit's
   copies buried at least 2 m under the ground are kept as far as they touch what's kept.
