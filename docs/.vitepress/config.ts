@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { cpSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 
@@ -47,12 +47,10 @@ export default defineConfig({
     // The game covers and the app's font come from the app itself.
     server: { fs: { allow: [resolve(import.meta.dirname, '../..')] } },
   },
-  // The pictures at the top of `images/` also under a fixed address, for release notes and links
-  // from elsewhere. The pages have their own copies, hashed, in `assets/`.
+  // The pictures in `images/` also under a fixed address, for release notes and links from
+  // elsewhere. The pages have their own copies, hashed, in `assets/`.
   buildEnd(site) {
-    const [from, to] = [join(site.srcDir, 'images'), join(site.outDir, 'images')]
-    mkdirSync(to, { recursive: true })
-    for (const f of readdirSync(from, { withFileTypes: true })) if (f.isFile()) copyFileSync(join(from, f.name), join(to, f.name))
+    cpSync(join(site.srcDir, 'images'), join(site.outDir, 'images'), { recursive: true })
   },
   themeConfig: {
     logo: '/icon.svg',
