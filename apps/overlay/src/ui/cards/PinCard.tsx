@@ -1,6 +1,8 @@
-// A pin's card: its picture, what it is and how far, what's inside a building, the things done
-// most with a pin, the player's own note, and who to teleport there.
+// A pin's card: its picture, what it is and how far, what's inside a building, what the add-ons
+// that are on say about it, the things done most with a pin, the player's own note, and who to
+// teleport there.
 
+import { AddonPinSections } from '../../addons/PinSections'
 import { ArrowRight, Check, LocateFixed, Navigation, NotebookPen, Pencil, Send, Timer, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../i18n'
@@ -116,6 +118,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
           {pin.link && <LinkTo pin={pin} />}
           {portals && <PortalLink pin={pin} others={portals} />}
           {hasPlans && <InsideList pin={pin} />}
+          <AddonPinSections pin={pin} />
           <Tiles>
             <Tile icon={Navigation} label={tracked ? t('Tracking') : t('Track')} on={tracked} tone="route" onClick={() => setTracked(tracked ? null : { kind: 'pin', id: pin.id })} />
             {!pin.custom && <Tile icon={Check} label={t('Found')} on={found} tone="done" onClick={() => toggleFound(pin.id)} />}

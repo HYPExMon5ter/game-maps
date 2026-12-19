@@ -1,9 +1,11 @@
-// What reaches into the map from its edges: the world and its clock at the top, the mini-map,
-// settings and close in the corner, and how to look at the map under them on the right, clear of
-// the bar at the bottom and the 3D tab on it. The row of people at the bottom is in `people/Tray`.
+// What reaches into the map from its edges: the world and its clock at the top, the guide (with
+// add-ons on), mini-map, settings and close in the corner, and how to look at the map under them
+// on the right, clear of the bar at the bottom and the 3D tab on it. The row of people at the
+// bottom is in `people/Tray`.
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Crosshair, LocateFixed, Maximize2, Minus, Moon, Move, PictureInPicture2, Plus, Settings, Sun, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { GuideButton } from '../addons/GuideHost'
 import { t } from '../i18n'
 import { centerOnPlayer } from '../lib/actions'
 import { areaAt, areaNamed, areaNear, areasInside, areaTrail, hasInteriors, regionOf, regions } from '../lib/areas'
@@ -264,6 +266,7 @@ export function CornerTab({ settingsOpen, onSettings }: { settingsOpen: boolean;
   const hotkey = useSettings((s) => mapHotkey(s.app, game))
   return (
     <div ref={topTab} data-area="bar" data-side="top-right" className="map-tab pointer-events-auto z-20 flex items-center gap-0.5 pb-2 pl-2 has-[[data-menu]]:z-30">
+      <GuideButton />
       <MiniMapButton />
       <IconButton label={t('Settings')} active={settingsOpen} onClick={onSettings}>
         <Settings className="size-5" />

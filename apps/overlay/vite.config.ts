@@ -12,9 +12,13 @@ const TYPES: Record<string, string> = { '.json': 'application/json', '.png': 'im
  * serves it: from the repository, and what isn't there from `GAME_MAPS_DATA` (`games` folders,
  * separated as in PATH, the first that has a file wins). Maps of generated worlds come from
  * `GAME_MAPS_WORLDS`, a folder laid out as the app's own `worlds` (`<game>/<world>/…`).
+ *
+ * A game's guide data (`<game>/guide/`) comes from `src/dev/guide` where no folder has any: a
+ * small made-up guide, whose item pictures are the map pack's item icons.
  */
 function mapData(): Plugin {
-  const folders = [resolve(import.meta.dirname, '../../games'), ...(process.env.GAME_MAPS_DATA?.split(delimiter).filter(Boolean) ?? [])]
+  const data = [resolve(import.meta.dirname, '../../games'), ...(process.env.GAME_MAPS_DATA?.split(delimiter).filter(Boolean) ?? [])]
+  const folders = [...data, resolve(import.meta.dirname, 'src/dev/guide')]
   const worlds = process.env.GAME_MAPS_WORLDS ? [process.env.GAME_MAPS_WORLDS] : []
   const find = (path: string, from: string[]) =>
     from.map((folder) => join(folder, path)).find((file, i) => file.startsWith(resolve(from[i]) + sep) && statSync(file, { throwIfNoEntry: false })?.isFile())
@@ -25,7 +29,9 @@ function mapData(): Plugin {
     configureServer(server) {
       for (const [base, from] of Object.entries(served)) {
         server.middlewares.use(base, (req, res) => {
-          const file = find(decodeURIComponent((req.url ?? '').split('?')[0]), from)
+          const path = decodeURIComponent((req.url ?? '').split('?')[0])
+          const icon = base === '/games' ? /^\/([\w-]+)\/guide\/images\/items\/GEAR_(\w+)\.webp$/.exec(path) : null
+          const file = find(path, from) ?? (icon ? find(`/${icon[1]}/icons/game/item-${icon[2]}.png`, data) : undefined)
           if (!file) return res.writeHead(404).end()
           res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
           createReadStream(file).pipe(res)

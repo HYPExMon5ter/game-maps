@@ -11,6 +11,7 @@ apps/overlay/src-tauri/gen/
 games/*/tiles/
 games/*/nav/
 games/*/3d/
+games/*/guide/
 games/*/build/
 games/*/icons/game/
 games/*/icons/kinds.json

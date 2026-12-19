@@ -5,7 +5,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import app from '../../package.json'
 import { controllerUsed } from '../lib/controller'
-import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
+import type { AppSettings, ExtraStatus, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { areaAt, areaNamed, hasInteriors } from '../lib/areas'
 import { loadGame, type GameDefinition, type MapArea, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
@@ -254,7 +254,8 @@ function showBehind() {
 const saved = new Map<string, unknown>()
 const MB = 1024 * 1024
 const newest = (size: number) => ({ version: '2', url: '', sha256: '', size: size * MB })
-/** `packs=mixed`: one map is old, one missing, one on its way, one failed and one isn't made yet. */
+/** `packs=mixed`: one map is old, one missing, one on its way, one failed and one isn't made yet,
+ * and The Long Dark's guide data is still to download. */
 const MIXED: Record<string, Partial<PackStatus>> = {
   'sons-of-the-forest': { installed: '1', available: newest(42) },
   'subnautica-2': { installed: null, available: newest(310) },
@@ -266,17 +267,39 @@ const MIXED: Record<string, Partial<PackStatus>> = {
 const INSTALLED = '2026.12.17.041336'
 /** Downloaded while the page is open. */
 const downloads: Record<string, Partial<PackStatus>> = {}
+/** Optional parts downloaded while the page is open, by game and part. */
+const extraDownloads: Record<string, ExtraStatus> = {}
+const GUIDE_TO_GET = { available: { ...newest(1), extras: { guide: newest(24) } }, extras: { guide: { installed: null, downloading: null, error: null } } }
 const packs = (): PackStatus[] =>
-  GAME_IDS.map((game_id) => ({
-    game_id,
-    installed: INSTALLED,
-    available: null,
-    downloading: null,
-    error: null,
-    extras: { '3d': { installed: INSTALLED, downloading: null, error: null } },
-    ...(options.packs === 'mixed' && MIXED[game_id]),
-    ...downloads[game_id],
-  }))
+  GAME_IDS.map((game_id) => {
+    const pack: PackStatus = {
+      game_id,
+      installed: INSTALLED,
+      available: null,
+      downloading: null,
+      error: null,
+      extras: { '3d': { installed: INSTALLED, downloading: null, error: null }, guide: { installed: INSTALLED, downloading: null, error: null } },
+      ...(options.packs === 'mixed' && (game_id === 'the-long-dark' ? GUIDE_TO_GET : MIXED[game_id])),
+      ...downloads[game_id],
+    }
+    for (const [key, status] of Object.entries(extraDownloads)) {
+      const [id, part] = key.split('/')
+      if (id === game_id) pack.extras = { ...pack.extras, [part]: status }
+    }
+    return pack
+  })
+
+async function downloadExtra(gameId: string, part: string) {
+  const total = 24 * MB
+  for (let received = 0; received < total; received += 2 * MB) {
+    extraDownloads[`${gameId}/${part}`] = { installed: null, downloading: { received, total }, error: null }
+    tell('map-packs', packs())
+    await wait(150)
+  }
+  extraDownloads[`${gameId}/${part}`] = { installed: '2', downloading: null, error: null }
+  tell('map-packs', packs())
+  tell('map-extra-installed', { game_id: gameId, extra: part })
+}
 
 async function download(gameId: string) {
   const total = 80 * MB
@@ -328,6 +351,7 @@ const commands: Record<string, (args: any) => unknown> = {
   get_app_settings: () => appSettings,
   get_map_packs: packs,
   install_map_pack: ({ gameId }: { gameId: string }) => void download(gameId),
+  install_map_extra: ({ gameId, extra }: { gameId: string; extra: string }) => void downloadExtra(gameId, extra),
   get_setup_checks: setupChecks,
   get_update_state: updateState,
   get_autostart: () => false,

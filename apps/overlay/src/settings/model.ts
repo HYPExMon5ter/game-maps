@@ -74,6 +74,12 @@ export interface GameSettings {
   friendMarkers: boolean
   /** Drop a pin where the player last died. */
   deathMarker: boolean
+  /** The add-ons turned on for this game, by id (see `addons/registry`). */
+  addons: string[]
+  /** Guide entries the player starred (`<kind>:<id>`, see `addons/types`). */
+  guideFavorites: string[]
+  /** Guide entries opened last, the latest first. */
+  guideRecent: string[]
 }
 
 /** Someone the player always accepts requests from: who their app says they are, and the
@@ -179,6 +185,9 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   shareProgress: false,
   friendMarkers: true,
   deathMarker: true,
+  addons: [],
+  guideFavorites: [],
+  guideRecent: [],
 }
 
 /** A map panel in the middle of the screen, `scale` of its size. */

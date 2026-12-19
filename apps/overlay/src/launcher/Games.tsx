@@ -5,6 +5,7 @@
 
 import { Download, Eye, EyeOff, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
+import { AddonsMenu } from '../addons/AddonsMenu'
 import { t } from '../i18n'
 import { backend, type GameEntry, type PackStatus } from '../lib/backend'
 import { formatEnvironment } from '../lib/environment'
@@ -117,6 +118,7 @@ function Hero({ game, status, pack, onAction }: { game: GameEntry; status: LinkS
         </div>
         {connected && <Faces />}
         <div className="flex flex-wrap items-center gap-2">
+          <AddonsMenu gameId={game.id} gameName={game.name} />
           {view.canDisconnect && (
             <IconButton label={t('Disconnect')} onClick={() => onAction(backend.disconnectGame)}>
               <Unplug className="size-4" />
@@ -228,6 +230,7 @@ function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view
             {t('Play')}
           </Button>
         )}
+        <AddonsMenu gameId={game.id} gameName={game.name} className="text-ink-dim" />
         <IconButton label={hidden ? t('Show {{game}} again', { game: game.name }) : t('Hide {{game}}', { game: game.name })} className="text-ink-dim @xl:flex-none!" onClick={() => onHide(!hidden)}>
           {hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
         </IconButton>

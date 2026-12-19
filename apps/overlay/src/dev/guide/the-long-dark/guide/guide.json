@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "gameBuild": "fixture",
+  "categories": [
+    { "id": "tools", "name": "CAT_Tools" },
+    { "id": "clothing", "name": "CAT_Clothing" },
+    { "id": "feet", "name": "CAT_Feet", "parent": "clothing" },
+    { "id": "provisions", "name": "CAT_Provisions" },
+    { "id": "meat", "name": "CAT_Meat", "parent": "provisions" },
+    { "id": "drinks", "name": "CAT_Drinks", "parent": "provisions" },
+    { "id": "firstaid", "name": "CAT_FirstAid" },
+    { "id": "materials", "name": "CAT_Materials" },
+    { "id": "arsenal", "name": "CAT_Arsenal" },
+    { "id": "findings", "name": "CAT_Findings" },
+    { "id": "books", "name": "CAT_Books", "parent": "findings" },
+    { "id": "notes", "name": "CAT_Notes", "parent": "findings" }
+  ],
+  "items": [
+    {
+      "id": "GEAR_Hatchet", "name": "GAMEPLAY_Hatchet", "description": "GAMEPLAY_HatchetDescription",
+      "category": "tools", "image": "images/items/GEAR_Hatchet.webp", "weightKg": 1,
+      "stats": [{ "label": "STAT_Condition", "value": 100, "unit": "%" }, { "label": "STAT_Damage", "value": 15 }],
+      "variants": ["GEAR_HatchetImprovised"], "pinNames": ["Hatchet", "Improvised Hatchet"], "foundIn": ["FOUND_Sheds", "FOUND_Workbenches"]
+    },
+    {
+      "id": "GEAR_HatchetImprovised", "name": "GAMEPLAY_HatchetImprovised", "description": "GAMEPLAY_HatchetImprovisedDescription",
+      "category": "tools", "image": "images/items/GEAR_HatchetImprovised.webp", "weightKg": 1.2,
+      "stats": [{ "label": "STAT_Condition", "value": 100, "unit": "%" }, { "label": "STAT_Damage", "value": 12 }]
+    },
+    {
+      "id": "GEAR_Knife", "name": "GAMEPLAY_Knife", "description": "GAMEPLAY_KnifeDescription",
+      "category": "tools", "image": "images/items/GEAR_Knife.webp", "weightKg": 0.25,
+      "stats": [{ "label": "STAT_Damage", "value": 30 }], "variants": ["GEAR_KnifeImprovised"], "pinNames": ["Hunting Knife", "Improvised Knife"]
+    },
+    {
+      "id": "GEAR_KnifeImprovised", "name": "GAMEPLAY_KnifeImprovised", "description": "GAMEPLAY_KnifeImprovisedDescription",
+      "category": "tools", "image": "images/items/GEAR_KnifeImprovised.webp", "weightKg": 0.25
+    },
+    {
+      "id": "GEAR_CookingPot", "name": "GAMEPLAY_CookingPot", "description": "GAMEPLAY_CookingPotDescription",
+      "category": "tools", "image": "images/items/GEAR_CookingPot.webp", "weightKg": 1, "pinNames": ["Cooking Pot"]
+    },
+    {
+      "id": "GEAR_Rifle", "name": "GAMEPLAY_Rifle", "description": "GAMEPLAY_RifleDescription",
+      "category": "arsenal", "image": "images/items/GEAR_Rifle.webp", "weightKg": 3.5,
+      "stats": [{ "label": "STAT_Damage", "value": 100 }, { "label": "STAT_Rounds", "value": 5 }], "pinNames": ["Hunting Rifle"]
+    },
+    {
+      "id": "GEAR_WoolSocks", "name": "GAMEPLAY_WoolSocks", "description": "GAMEPLAY_WoolSocksDescription",
+      "category": "clothing", "subcategory": "feet", "image": "images/items/GEAR_WoolSocks.webp", "weightKg": 0.2,
+      "stats": [{ "label": "STAT_Warmth", "value": 1, "unit": "°C" }, { "label": "STAT_Windproof", "value": 0, "unit": "°C" }, { "label": "STAT_Waterproof", "value": 10, "unit": "%" }]
+    },
+    {
+      "id": "GEAR_InsulatedBoots", "name": "GAMEPLAY_InsulatedBoots", "description": "GAMEPLAY_InsulatedBootsDescription",
+      "category": "clothing", "subcategory": "feet", "image": "images/items/GEAR_InsulatedBoots.webp", "weightKg": 1.5,
+      "stats": [{ "label": "STAT_Warmth", "value": 2, "unit": "°C" }, { "label": "STAT_Windproof", "value": 1, "unit": "°C" }, { "label": "STAT_Waterproof", "value": 75, "unit": "%" }, { "label": "STAT_Protection", "value": 5, "unit": "%" }]
+    },
+    {
+      "id": "GEAR_RawMeatDeer", "name": "GAMEPLAY_RawMeatDeer", "description": "GAMEPLAY_RawMeatDeerDescription",
+      "category": "provisions", "subcategory": "meat", "image": "images/items/GEAR_RawMeatDeer.webp", "weightKg": 1,
+      "stats": [{ "label": "STAT_Calories", "value": 800, "unit": "kcal" }]
+    },
+    {
+      "id": "GEAR_CookedMeatDeer", "name": "GAMEPLAY_CookedMeatDeer", "description": "GAMEPLAY_CookedMeatDeerDescription",
+      "category": "provisions", "subcategory": "meat", "image": "images/items/GEAR_CookedMeatDeer.webp", "weightKg": 1,
+      "stats": [{ "label": "STAT_Calories", "value": 800, "unit": "kcal" }]
+    },
+    {
+      "id": "GEAR_BirchbarkTea", "name": "GAMEPLAY_BirchbarkTea", "description": "GAMEPLAY_BirchbarkTeaDescription",
+      "category": "provisions", "subcategory": "drinks", "image": "images/items/GEAR_BirchbarkTea.webp", "weightKg": 0.25,
+      "stats": [{ "label": "STAT_Calories", "value": 100, "unit": "kcal" }]
+    },
+    {
+      "id": "GEAR_BirchSaplingDried", "name": "GAMEPLAY_BirchSaplingDried", "description": "GAMEPLAY_BirchSaplingDriedDescription",
+      "category": "materials", "image": "images/items/GEAR_BirchSaplingDried.webp", "weightKg": 0.5
+    },
+    {
+      "id": "GEAR_HeavyBandage", "name": "GAMEPLAY_HeavyBandage", "description": "GAMEPLAY_HeavyBandageDescription",
+      "category": "firstaid", "image": "images/items/GEAR_HeavyBandage.webp", "weightKg": 0.1
+    },
+    {
+      "id": "GEAR_BottleAntibiotics", "name": "GAMEPLAY_BottleAntibiotics", "description": "GAMEPLAY_BottleAntibioticsDescription",
+      "category": "firstaid", "image": "images/items/GEAR_BottleAntibiotics.webp", "weightKg": 0.1
+    },
+    {
+      "id": "GEAR_Gut", "name": "GAMEPLAY_Gut", "description": "GAMEPLAY_GutDescription",
+      "category": "materials", "image": "images/items/GEAR_Gut.webp", "weightKg": 0.1
+    },
+    {
+      "id": "GEAR_ScrapMetal", "name": "GAMEPLAY_ScrapMetal", "description": "GAMEPLAY_ScrapMetalDescription",
+      "category": "materials", "image": "images/items/GEAR_ScrapMetal.webp", "weightKg": 0.5
+    },
+    {
+      "id": "GEAR_Softwood", "name": "GAMEPLAY_Softwood", "description": "GAMEPLAY_SoftwoodDescription",
+      "category": "materials", "image": "images/items/GEAR_Softwood.webp", "weightKg": 1.5
+    },
+    {
+      "id": "GEAR_BookMending", "name": "GAMEPLAY_BookMending", "description": "GAMEPLAY_BookMendingDescription",
+      "category": "findings", "subcategory": "books", "image": "images/items/GEAR_BookMending.webp", "weightKg": 0.25
+    },
+    {
+      "id": "GEAR_CanneryMemo", "name": "GAMEPLAY_CanneryMemo", "description": "GAMEPLAY_CanneryMemoDescription",
+      "category": "findings", "subcategory": "notes", "image": "images/items/GEAR_CanneryMemo.webp", "weightKg": 0.01
+    }
+  ],
+  "recipes": [
+    {
+      "id": "craft:GEAR_HatchetImprovised", "kind": "craft", "output": { "item": "GEAR_HatchetImprovised", "count": 1 },
+      "inputs": [{ "item": "GEAR_ScrapMetal", "count": 1 }, { "item": "GEAR_Gut", "count": 1 }], "station": "forge", "minutes": 90
+    },
+    {
+      "id": "craft:GEAR_KnifeImprovised", "kind": "craft", "output": { "item": "GEAR_KnifeImprovised", "count": 1 },
+      "inputs": [{ "item": "GEAR_ScrapMetal", "count": 1 }], "station": "forge", "minutes": 60
+    },
+    {
+      "id": "cook:GEAR_CookedMeatDeer", "kind": "cook", "output": { "item": "GEAR_CookedMeatDeer", "count": 1 },
+      "inputs": [{ "item": "GEAR_RawMeatDeer", "count": 1 }], "station": "fire", "minutes": 45, "requires": { "skill": "Cooking", "level": 1 }
+    },
+    {
+      "id": "cook:GEAR_BirchbarkTea", "kind": "cook", "output": { "item": "GEAR_BirchbarkTea", "count": 1 },
+      "inputs": [{ "item": "GEAR_BirchSaplingDried", "count": 1 }], "tools": ["GEAR_CookingPot"], "station": "fire", "minutes": 10
+    },
+    {
+      "id": "furnish:DECO_BearHideBed", "kind": "furnish", "output": { "item": "DECO_BearHideBed", "count": 1 },
+      "name": "DECO_BearHideBed", "group": "DECO_GroupBeds",
+      "inputs": [{ "item": "GEAR_Softwood", "count": 18 }, { "item": "GEAR_Gut", "count": 4 }, { "item": "GEAR_BearHideDried", "count": 1 }],
+      "tools": ["GEAR_Knife"], "station": "workbench", "minutes": 1440
+    }
+  ],
+  "skills": [
+    {
+      "id": "Skill_Cooking", "name": "SKILL_Cooking", "description": "SKILL_CookingDescription",
+      "levels": [
+        { "level": 1, "benefits": ["SKILL_Cooking_1"] },
+        { "level": 2, "benefits": ["SKILL_Cooking_2"] },
+        { "level": 3, "benefits": ["SKILL_Cooking_3"] },
+        { "level": 4, "benefits": ["SKILL_Cooking_4"] },
+        { "level": 5, "benefits": ["SKILL_Cooking_5", "SKILL_Cooking_5b"] }
+      ]
+    }
+  ],
+  "afflictions": [
+    {
+      "id": "Affliction_SprainedAnkle", "name": "AFF_SprainedAnkle", "description": "AFF_SprainedAnkleDescription",
+      "causes": ["AFF_SprainedAnkleCause"], "treatment": ["GEAR_HeavyBandage", "AFF_RestTreatment"]
+    },
+    {
+      "id": "Affliction_FoodPoisoning", "name": "AFF_FoodPoisoning", "description": "AFF_FoodPoisoningDescription",
+      "causes": ["AFF_FoodPoisoningCause"], "treatment": ["GEAR_BottleAntibiotics", "AFF_RestTreatment"]
+    }
+  ],
+  "feats": [
+    { "id": "Feat_EfficientMachine", "name": "FEAT_EfficientMachine", "description": "FEAT_EfficientMachineDescription", "requirement": "FEAT_EfficientMachineRequirement" }
+  ],
+  "notes": [
+    { "id": "CanneryMemo", "title": "GAMEPLAY_CanneryMemo", "text": "NOTE_CanneryMemo", "item": "GEAR_CanneryMemo" },
+    { "id": "BackerNote1B", "title": "GAMEPLAY_BackerNote", "text": "NOTE_BackerNote1B", "item": "GEAR_BackerNote1B" },
+    { "id": "BackerNote2B", "title": "GAMEPLAY_BackerNote", "text": "NOTE_BackerNote2B", "item": "GEAR_BackerNote2B" }
+  ]
+}
