@@ -79,7 +79,8 @@ In games with floor plans (The Long Dark), the card of a building, cave or mine 
 
 Some games have add-ons: extra parts of the map you can turn on. The Long Dark has a
 **Field guide** of its items, **Crafting & cooking**, a **Survival reference** (afflictions,
-skills and feats) and a **Notes reader**. Turn them on with the puzzle button next to the game
+skills and feats), a **Notes reader** and a **Console** that changes the game, as its
+developer console does. Turn them on with the puzzle button next to the game
 in the launcher, or under Settings, Map, Add-ons. The first one you turn on downloads the
 game's guide data. They're all off at first, and while they're off nothing of them loads.
 

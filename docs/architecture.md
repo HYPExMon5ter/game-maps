@@ -275,6 +275,24 @@ agent protocol, a capability the provider reports, and nothing while the add-on 
 one, put an `AddonDef` in the registry with a `warning` if it changes the game, give its
 module a page, and add its messages to the catalogs.
 
+The console is the one there is:
+
+- **Protocol.** `Command::Console { action }` asks; the agent replies with a `ConsoleStatus`
+  (what the game offers, the bars and skill levels) or a refusal. `Capabilities.console` says a
+  provider has one.
+- **Backend.** The `console` plugin's `run` command (`src-tauri/src/console.rs`) sends the
+  request and waits up to 5 seconds. Its capability (`capabilities/console.json`) lets only the
+  overlay and map windows call it.
+- **Agent.** The request waits for the game's thread, like a teleport, and runs in the agent's
+  tick (`Provider::console`). It's refused at a menu, while loading or moving the player, and
+  once the player is dead. There's no per-frame work: nothing runs until a request comes.
+- **Why commands.** The Long Dark's provider runs the game's own console commands by name,
+  each checked first, instead of calling the methods behind them: the names change less, and
+  the game's handlers keep what they set valid (see
+  [The Long Dark](games/the-long-dark.md#console-add-on)).
+- **Page.** It asks for the game's state when it opens and after each command, never on a
+  timer, and keeps the last commands in `GameSettings.consoleRecent`.
+
 ## Windows and Linux
 
 Everything the app needs from the operating system is in `src-tauri/src/platform/`:
