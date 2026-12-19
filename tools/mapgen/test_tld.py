@@ -222,6 +222,68 @@ class Plans(unittest.TestCase):
         self.assertLess(floorplan.normals(pos, tri, True)[0, 1], -0.9)
 
 
+def territory(owner: np.ndarray, cell: float = 8.0) -> tld.Territory:
+    """A territory whose grid starts at (0, 0), `owner` row 0 at the north."""
+    grid = island.Grid(0.0, 0.0, cell, owner.shape[0])
+    blank = np.zeros(owner.shape, np.float32)
+    return tld.Territory(grid, ["A", "B"], owner.astype(np.int16), blank, blank)
+
+
+class Surface3D(unittest.TestCase):
+    def test_a_footprint_covers_the_models_bounds_where_it_stands(self):
+        points = surface.footprint(surface.place_matrix(90.0, (100.0, 0.0)), np.array([0.0, 0.0, 0.0]), np.array([10.0, 4.0, 2.0]))
+        self.assertEqual(points.shape, (surface.FOOTPRINT_STEPS**2, 2))
+        np.testing.assert_allclose(points.min(axis=0), [98.0, 0.0], atol=1e-6)
+        np.testing.assert_allclose(points.max(axis=0), [100.0, 10.0], atol=1e-6)
+
+    def test_a_model_stands_in_the_region_with_most_of_it_and_a_landmark_where_some_is(self):
+        owner = np.zeros((10, 10), int)
+        owner[:, 7:] = 1  # B east of 56 m
+        land = territory(owner)
+        a, b = land.owner == 0, land.owner == 1
+
+        def box(west, east):
+            x, z = np.meshgrid(np.linspace(west, east, 5), np.linspace(30, 32, 5))
+            return np.stack([x.ravel(), z.ravel()], 1)
+
+        self.assertTrue(tld.stands_in(a, land.grid, box(40, 60)))  # its pivot could be anywhere
+        self.assertFalse(tld.stands_in(b, land.grid, box(40, 60)))
+        self.assertTrue(tld.stands_in(b, land.grid, box(5, 75)))  # a landmark, a quarter in B
+        self.assertFalse(tld.stands_in(b, land.grid, box(36, 60)))  # too small for that
+
+    def test_water_is_a_regions_own_and_goes_on_past_the_coast(self):
+        owner = np.full((20, 20), -1)
+        owner[:, :8] = 0
+        owner[:, 8:14] = 1
+        water = tld.Water(territory(owner))
+        # A's sea under all of the square: only where A is, and past the coast nearer A.
+        sea = np.array([[[0, 15, 0], [160, 15, 0], [160, 15, 160]], [[0, 15, 0], [160, 15, 160], [0, 15, 160]]], np.float64)
+        water.add(0, sea, "sea", (0.2, 0.3, 0.4))
+        (key, pieces), = water.found.items()
+        self.assertEqual(key, ("sea", 51, 76, 102))
+        positions, faces = pieces[0]
+        self.assertTrue(np.allclose(positions[:, 1], 15.0))
+        self.assertLessEqual(positions[:, 0].max(), 64.0)  # B's part has none
+        self.assertEqual(len(faces), 2 * 40)  # a rectangle in each 4 m row
+        b_sea = sea.copy()
+        b_sea[..., 1] = 25.0
+        water.add(1, b_sea, "sea", (0.2, 0.3, 0.4))
+        positions = water.found[key][1][0]
+        self.assertAlmostEqual(float(positions[:, 0].min()), 64.0)
+        self.assertAlmostEqual(float(positions[:, 0].max()), 160.0)  # past the coast, nearer B
+        self.assertTrue(np.allclose(positions[:, 1], 25.0))
+
+    def test_steep_slopes_of_the_ground_picture_are_even(self):
+        rng = np.random.default_rng(3)
+        picture = rng.integers(0, 255, (256, 256, 3)).astype(np.uint8)
+        heights = np.zeros((128, 128), np.float32)
+        heights[:, 64:] = np.arange(64) * 8.0  # 4 m down a metre: a cliff
+        before = picture.copy()
+        tld.even_slopes(picture, heights, 1.0)
+        np.testing.assert_array_equal(picture[:, :100], before[:, :100])
+        self.assertLess(picture[20:-20, 150:240].std(), 0.2 * before[20:-20, 150:240].std())
+
+
 class Pack(unittest.TestCase):
     """The atlas in the repository, as the agent and the app read it."""
 
