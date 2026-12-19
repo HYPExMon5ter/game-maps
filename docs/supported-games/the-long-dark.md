@@ -2,8 +2,8 @@
 
 # Game Maps for The Long Dark
 
-**Every region of Great Bear Island on one map, from the game's own map art, with a floor
-plan of each building, cave and mine. Beds, stoves, workbenches, gear and wildlife are all
+**All of Great Bear Island as one map, drawn from the game's own world, with a floor plan
+of each building, cave and mine. Beds, stoves, workbenches, gear and wildlife are all
 pinned.**
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
@@ -18,7 +18,7 @@ pinned.**
 
 | | |
 |---|---|
-| **Map** | Download: all 17 regions, each with floor plans of its buildings, caves and mines |
+| **Map** | Download: all 17 regions as one island, with optional 3D terrain, and floor plans of the buildings, caves and mines |
 | **Pins** | Landmarks, buildings, caves, region exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, ice fishing huts, notes, cairns, gear, containers, bodies, plants, wildlife areas, bear dens and carcasses |
 | **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
 | **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
@@ -27,9 +27,18 @@ pinned.**
 
 ## One map of the island
 
-The map is the game's own: each region is the hand-drawn map you fill in as you explore,
-laid out where it sits on Great Bear Island. Pick a region from the list at the top of the
-map.
+The map is the island seen from above, drawn from the game's own world: its snow, ice,
+forests, roads, rocks and buildings, in the game's own colours. Each region joins the ones
+next to it where its roads and paths lead into them, so you see the whole island at once.
+Ground the game doesn't let you reach is greyed. Pick a region from the list at the top of
+the map to go to it.
+
+The regions were made one at a time, so they don't fit together exactly: where two meet,
+the land can jump a little, and an exit is up to about 90 m from where the next region
+starts on the map. A way through a cave or mine is shorter or longer on the map than it is
+in the game.
+
+Choose **3D** to see the island's hills, trees and buildings from the side.
 
 The map follows you. Walk into the farmhouse and it shows the farmhouse; go through a region
 exit and it shows the region you've come to.
