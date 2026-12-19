@@ -3,11 +3,14 @@ import itertools
 import json
 import os
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
+from PIL import Image
+from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tld  # noqa: E402
@@ -317,15 +320,59 @@ class Surface3D(unittest.TestCase):
         self.assertFalse(wet(5.5 * cell, 6.5 * cell))  # B has none
         self.assertFalse(wet(1.5 * cell, 10.5 * cell))  # nor has the gap in A
 
-    def test_steep_slopes_of_the_ground_picture_are_even(self):
+    def test_walls_of_the_ground_picture_are_rock_and_steep_snow_is_even(self):
         rng = np.random.default_rng(3)
-        picture = rng.integers(0, 255, (256, 256, 3)).astype(np.uint8)
-        heights = np.zeros((128, 128), np.float32)
-        heights[:, 64:] = np.arange(64) * 8.0  # 4 m down a metre: a cliff
+        picture = rng.integers(100, 255, (1100, 256, 3)).astype(np.uint8)  # two bands of rows
+        heights = np.zeros((550, 128), np.float32)
+        heights[:, 64:] = np.arange(64) * 8.0  # 4 m down a metre: a wall
         before = picture.copy()
         tld.even_slopes(picture, heights, 1.0)
         np.testing.assert_array_equal(picture[:, :100], before[:, :100])
-        self.assertLess(picture[20:-20, 150:240].std(), 0.2 * before[20:-20, 150:240].std())
+        np.testing.assert_allclose(picture[20:-20, 150:240].reshape(-1, 3).mean(0), tld.ROCK, atol=1)
+        self.assertLess(picture[20:-20, 150:240].reshape(-1, 3).std(0).max(), 1.0)
+        snow = rng.integers(200, 255, (256, 256, 3)).astype(np.uint8)
+        specks = snow[20:-20, 150:240].std()
+        heights[:, 64:] = np.arange(64) * 4.0  # 2 m down a metre: a snowy slope
+        tld.even_slopes(snow, heights[:128], 1.0)
+        self.assertGreater(snow[20:-20, 150:240].min(), 199)  # not rock
+        self.assertLess(snow[20:-20, 150:240].std(), 0.5 * specks)
+
+    def test_a_walls_rock_goes_on_far_past_its_foot_and_little_past_its_top(self):
+        heights = np.zeros((40, 100), np.float32)
+        heights[:, 50:] = 40.0
+        heights[:, 46:54] = np.linspace(0, 40, 8)  # 5 m up a metre, from 46 m to 54 m
+        heights[:, 54:] += np.arange(46) * 0.5  # and the ground on top rises on
+        share = tld.rock(heights, 1.0)[20]
+        self.assertEqual(share[50], 1.0)
+        self.assertGreater(share[41], 0.9)  # 5 m past the foot
+        self.assertGreater(share[54], 0.9)  # just past the top
+        self.assertEqual(share[58], 0.0)  # 4 m back from it
+
+    def test_the_detail_lightens_and_darkens_snow_by_its_grain_and_leaves_it_as_bright(self):
+        grain = np.array([[-0.1, 0.0, 0.05, 0.05]], np.float32)
+        rgba = tld.detail_rgba(grain, 200.0).astype(np.float32) / 255
+        over = 200 * (1 - rgba[..., 3:]) + 255 * rgba[..., :3] * rgba[..., 3:]  # MapLibre's blend
+        np.testing.assert_allclose(over[0, :, 0], 200 * (1 + grain[0]), atol=0.6)
+        self.assertAlmostEqual(float(over.mean()), 200.0, delta=0.3)
+
+    def test_detail_is_a_picture_a_zoom_of_whole_repeats_closer_and_finer(self):
+        rng = np.random.default_rng(5)
+        snow = (190 + 12 * ndimage.gaussian_filter(rng.standard_normal((1024, 1024)), 2, mode="wrap")).astype(np.float32)
+        with tempfile.TemporaryDirectory() as out:
+            detail = tld.write_detail(snow, out, 16384.0, 8, 150.0)
+            # from where the ground's closest pictures (z8, 512 pixels) are drawn twice their size
+            self.assertEqual(detail, {"url": "3d/ground-detail/{z}.webp", "tileSize": 1024, "minNativeZoom": 8, "maxNativeZoom": 10})
+            pictures = [np.asarray(Image.open(os.path.join(out, detail["url"].format(z=z)))) for z in range(8, 11)]
+        coarse, middle, fine = pictures
+        self.assertEqual({p.shape for p in pictures}, {(1024, 1024, 4)})
+        np.testing.assert_array_equal(coarse[:32, :32], coarse[992:, 32:64])  # 512 m: 32 repeats of 16 m
+        np.testing.assert_array_equal(middle[:64, :64], middle[64:128, 960:])  # 256 m: 16
+        np.testing.assert_array_equal(fine[:128, :128], fine[128:256, 896:])  # 128 m: 8
+        self.assertFalse(np.array_equal(fine[:128, :128], fine[:128, 64:192]))
+        for picture in pictures:  # see-through on the whole, white as much as black
+            self.assertLess(picture[..., 3].mean(), 0.1 * 255)
+            self.assertGreater((picture[..., 0] == 255).mean(), 0.3)
+            self.assertGreater((picture[..., 0] == 0).mean(), 0.3)
 
 
 class Pack(unittest.TestCase):

@@ -140,16 +140,45 @@ Riken, Hibernia and the sea off Desolation Point:
   their colours meet in the territory's 8 m steps, a cell to either side of it, which drew
   stripes down the wall; the ground 8 m beside a slope runs together with it too
   (`STEEP_SPREAD`).
+- **Walls are rock.** The tallest walls are such seams: below the dam, the Dam River
+  transition zone lies up to 100 m below Pleasant Valley's and Mystery Lake's ground where
+  they meet, and the game, whose regions are separate scenes, has no wall there at all.
+  Seen from above, the ground picture there is the snow on top, and stretched down the wall
+  it was tall white sheets. Ground steeper than 2.5 m down a metre turns to the rock colour
+  of the game's cliffs, (45, 58, 80) as measured in the dam's gorge, fully from 4
+  (`ROCK`, `ROCK_STEEP`). The rock goes on 8 m past a wall's foot, so however coarsely
+  the view draws the wall's face all of it is rock, and 2 m past its top, so the snow up
+  there isn't edged with a dark rim (`ROCK_SPREAD`; which side is which goes by the wall's
+  middle height).
+- **Up close** the ground's picture is 1 m a pixel (zoom 8), rendered from the game's own
+  ground textures as the 2D map is; it was 2 m. Closer still it's a smear where the game has
+  the grain of its snow, so the grain of its two commonest snows (`TRN_Snow_Ground_A_Noise`
+  and `_B_Noise`, as Mystery Lake has them, mixed half and half) lightens and darkens the
+  ground there: `ground.detail` in the 3D index, one picture a zoom (8 to 10, 0.5 m to
+  12.5 cm a pixel, repeating every 16 m) that every tile of that zoom shows. The view
+  draws them only where it would draw tiles that close, from where the 1 m picture is shown
+  twice its size. They're white and black, as see-through as makes the ground lighter or
+  darker by the grain's share, made for the land's middle brightness (151 in 255). The grain
+  is the snow's light and shade only: its blue patches are already in the picture.
 - **Trees.** The game's pines are a trunk and about fifty cut-out cards, 600 to 800
   triangles. The packer's usual thinning (320 triangles of leaves at most) left grey poles,
   so the pack keeps 900, 480, 240 and 120 at its four levels of detail (`LEAVES`).
 - **The light.** The pictures carry the light, as on the 2D map, with the bluish shade.
 - **What it costs**, measured on an RTX 2080 Ti at 3440x1440 (GPU time a frame): the whole
-  island 1.9 ms before these changes and 2.0 after, a tilted region 4.8 and 5.4, close up
-  4.3 and 6.3; at 1920x1080 close up 3.2 and 4.2. Sons of the Forest's views take 5.5 to
-  8.1 ms. The fuller trees are most of it: the pack has 2.65 million triangles, 2.49
-  before. The 3D pack (without interiors) grew from 43 to 45 MB, 1.2 MB of it water. It
-  loads as fast as before.
+  island 1.9 ms before the first round of these changes and 2.0 after, a tilted region 4.8
+  and 5.4, close up 4.3 and 6.3; at 1920x1080 close up 3.2 and 4.2. Sons of the Forest's
+  views take 5.5 to 8.1 ms. The fuller trees are most of it: the pack has 2.65 million
+  triangles, 2.49 before. The 3D pack (without interiors) grew from 43 to 45 MB, 1.2 MB of
+  it water.
+- The rock, the 1 m pictures and the grain cost no GPU time a frame that can be told from
+  the noise (close up 6.5 ms at 3440x1440 before and 6.6 after, 5.4 and 5.2 at
+  1920x1080). They cost the browser's own work a frame, flying close up: 5.7 to 6.6 ms
+  close up and 7.4 to 8.9 among the trees at 3440x1440, about what Grounded 2's mid view
+  takes (10.5); 0.4 ms of that is the 1 m pictures. The grain's pictures take graphics
+  memory: 533 to 900 MB at 3440x1440 after a flight round the island, 355 to 575 MB at
+  1920x1080. Twice as many tiles half the size (`DETAIL_TILE` 512) would take 210 MB
+  rather than 370, but about 2 ms more a frame. The 3D pack grew from 45 to 50 MB, the
+  1 m pictures; the grain is 19 KB. It loads as fast as before.
 
 Still off:
 
@@ -163,6 +192,14 @@ Still off:
 - The 2D map's sea is its texture's colour, (93, 104, 109): as bright as the game's but
   greyer, as it has no sky in it.
 - The Blackrock mine's tunnels and Ice Cave A weren't compared with the game.
+- The seam walls are rock where the game has none: the regions' grounds still meet at
+  different heights. Evening the heights out across a seam would leave the models by it
+  floating or buried. From above, the 2 m of rock past a wall's top is a thin dark line,
+  and beside the dam's waterfall, where the ground's steepness comes and goes, short
+  streaks of snow still run down between patches of rock.
+- The grain is the same snow everywhere, on rock, ice and roads too, and it repeats every
+  16 m, as the game's own snow does. The game's snow also sparkles and has normal maps,
+  which a picture can't have. Closer than 12.5 cm a pixel it's drawn larger.
 
 ## Interiors in 3D
 
