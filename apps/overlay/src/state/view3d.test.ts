@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PackStatus, RemotePack } from '../lib/backend'
 import type { Map3D } from '../lib/map3d'
 import type { LocalPlayer } from '../lib/protocol'
-import { download3d, isUnderground } from './view3d'
+import { download3d, isUnderground, turnBetween } from './view3d'
 
 const remote = (size: number, extras?: Record<string, RemotePack>): RemotePack => ({ version: '1', url: '', sha256: '', size, extras })
 
@@ -50,5 +50,15 @@ describe('isUnderground', () => {
     const data: Map3D = { meshes: [], underground: { areas: [area], objects: { file: '', look: { gain: 1, gamma: 1 } } } }
     expect(isUnderground(data, player(-30))).toBe(true)
     expect(isUnderground(data, player(0))).toBe(false)
+  })
+})
+
+describe('turnBetween', () => {
+  it('takes the short way round, either way', () => {
+    expect(turnBetween(0, 180)).toBe(-180)
+    expect(turnBetween(-179, 180)).toBe(-1)
+    expect(turnBetween(170, -170)).toBe(20)
+    expect(turnBetween(10, 350)).toBe(-20)
+    expect(turnBetween(90, 90)).toBe(0)
   })
 })

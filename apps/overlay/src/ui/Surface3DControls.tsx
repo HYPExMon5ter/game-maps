@@ -6,8 +6,7 @@ import { Info, Pickaxe, RotateCcw } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
-import { mapHandle } from '../map/handle'
-import { START_PITCH, useUnderground } from '../state/view3d'
+import { turnView, useStartBearing, useUnderground } from '../state/view3d'
 import { FlyHint, FlyKeys } from './FlyKeys'
 import { useDismiss } from './useDismiss'
 
@@ -28,6 +27,7 @@ const BUTTON = 'flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 to
 
 export function Surface3DControls({ data }: { data: Map3D }) {
   const [, showUnderground] = useUnderground(data)
+  const start = useStartBearing()
   const touch = useTouch()
   const help = touch ? SURFACE_TOUCH_HELP : SURFACE_HELP
   const [helpOpen, setHelpOpen] = useState(false)
@@ -41,8 +41,8 @@ export function Surface3DControls({ data }: { data: Map3D }) {
       <button
         type="button"
         className={BUTTON}
-        title={t('North up, at the starting tilt')}
-        onClick={() => mapHandle.current?.easeTo({ bearing: 0, pitch: START_PITCH, duration: 400 })}
+        title={t('Back to how the map faced and tilted at the start')}
+        onClick={() => turnView(start)}
       >
         <RotateCcw className="size-3.5" /> {t('Reset view')}
       </button>

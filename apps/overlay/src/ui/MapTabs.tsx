@@ -18,7 +18,7 @@ import { steppedZoom } from '../lib/zoom'
 import { fitMapHandle, mapHandle, subscribeMapHandle, view3dHandle } from '../map/handle'
 import { mapHotkey, useSettings } from '../settings/store'
 import { selectViewLayer, useStore } from '../state/store'
-import { START_PITCH, use3DDownload, use3DMode, useMap3D, useView3D } from '../state/view3d'
+import { START_PITCH, turnBetween, turnView, use3DDownload, use3DMode, useMap3D, useStartBearing, useView3D } from '../state/view3d'
 import { Button, IconButton, Kbd, Slider, Toggle } from './controls'
 import { Popover } from './surfaces'
 import { useStatusLine } from './useStatusLine'
@@ -299,26 +299,36 @@ function playerIsCentered(): boolean {
   return Math.hypot(at.x - clientWidth / 2, at.y - clientHeight / 2) < 30
 }
 
-/** The compass of the tilted map: shows north, and turns it back up. */
+/** The compass of the tilted map: shows north. It turns the map back to how it started, and from
+ * there, on a map that doesn't start north up, to north up and back. */
 function Dial() {
-  const [bearing, setBearing] = useState(0)
+  const [view, setView] = useState({ bearing: 0, pitch: START_PITCH })
+  const start = useStartBearing()
   useEffect(() => {
     const map = mapHandle.current
     if (!map) return
-    const look = () => setBearing(Math.round(map.getBearing()))
+    const look = () => setView({ bearing: Math.round(map.getBearing()), pitch: Math.round(map.getPitch()) })
     look()
     map.on('rotate', look)
-    return () => void map.off('rotate', look)
+    map.on('pitch', look)
+    return () => {
+      map.off('rotate', look)
+      map.off('pitch', look)
+    }
   }, [])
+  const near = (a: number, b: number) => Math.abs(turnBetween(a, b)) < 2
+  const atStart = near(view.bearing, start) && Math.abs(view.pitch - START_PITCH) < 2
+  const northNext = atStart && !near(start, 0)
+  const label = northNext ? t('North up') : t('Reset view')
   return (
     <button
       type="button"
-      title={t('North up, at the starting tilt')}
-      aria-label={t('Reset view')}
+      title={northNext ? t('North up') : t('Back to how the map faced and tilted at the start')}
+      aria-label={label}
       className="mb-1 grid size-11 cursor-pointer place-items-center rounded-full inset-ring-[1.5px] inset-ring-line-strong hover:bg-well"
-      onClick={() => mapHandle.current?.easeTo({ bearing: 0, pitch: START_PITCH, duration: 400 })}
+      onClick={() => turnView(northNext ? 0 : start)}
     >
-      <span className="grid justify-items-center gap-0.5" style={{ rotate: `${-bearing}deg` } as CSSProperties}>
+      <span className="grid justify-items-center gap-0.5" style={{ rotate: `${-view.bearing}deg` } as CSSProperties}>
         <b className="text-small leading-none font-bold">{t('N')}</b>
         <i className="h-0 w-0 border-x-[5px] border-b-[12px] border-x-transparent border-b-route" />
       </span>
