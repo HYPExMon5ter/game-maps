@@ -15,6 +15,7 @@ games/*/build/
 games/*/icons/game/
 games/*/icons/kinds.json
 games/*/icons/creatures.json
+games/*/icons/items.json
 games/*/preview*.png
 games/*/previews/
 games/*/biomes.bin
