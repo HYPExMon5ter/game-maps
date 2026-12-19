@@ -1,0 +1,1891 @@
+{
+ "scenes": {
+  "LakeRegion": {
+   "name": "Mystery Lake",
+   "kind": "region",
+   "offset": [
+    -2337,
+    166
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2659.0,
+    -249.0,
+    -339.0,
+    2071.0
+   ]
+  },
+  "AshCanyonRegion": {
+   "name": "Ash Canyon",
+   "kind": "region",
+   "offset": [
+    5910,
+    5847
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5010.0,
+    4927.0,
+    6810.0,
+    6727.0
+   ]
+  },
+  "BlackrockRegion": {
+   "name": "Blackrock",
+   "kind": "region",
+   "offset": [
+    431,
+    4614
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -634.0,
+    3561.0,
+    1516.0,
+    5711.0
+   ]
+  },
+  "CanneryRegion": {
+   "name": "Bleak Inlet",
+   "kind": "region",
+   "offset": [
+    -995,
+    -3582
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2495.0,
+    -4772.0,
+    5.0,
+    -2272.0
+   ]
+  },
+  "TracksRegion": {
+   "name": "Broken Railroad",
+   "kind": "region",
+   "offset": [
+    -7785,
+    -503
+   ],
+   "rotation": -90.0,
+   "bounds": [
+    -7915.5,
+    -2194.3,
+    -5779.9,
+    -58.7
+   ]
+  },
+  "CoastalRegion": {
+   "name": "Coastal Highway",
+   "kind": "region",
+   "offset": [
+    2054,
+    -4743
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    407.2,
+    -6264.5,
+    3470.4,
+    -3201.3
+   ]
+  },
+  "HighwayTransitionZone": {
+   "name": "Crumbling Highway",
+   "kind": "region",
+   "offset": [
+    3976,
+    -3981
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    3871.8,
+    -4293.6,
+    4963.6,
+    -3201.8
+   ]
+  },
+  "WhalingStationRegion": {
+   "name": "Desolation Point",
+   "kind": "region",
+   "offset": [
+    5792,
+    -4700
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5617.8,
+    -4900.9,
+    7980.6,
+    -2538.1
+   ]
+  },
+  "MarshRegion": {
+   "name": "Forlorn Muskeg",
+   "kind": "region",
+   "offset": [
+    -5043,
+    -1851
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5378.9,
+    -2270.1,
+    -3059.7,
+    49.1
+   ]
+  },
+  "RiverValleyRegion": {
+   "name": "Hushed River Valley",
+   "kind": "region",
+   "offset": [
+    -5607,
+    3849
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5757.1,
+    3804.5,
+    -3692.1,
+    5869.5
+   ]
+  },
+  "BlackrockTransitionZone": {
+   "name": "Keeper's Pass North",
+   "kind": "region",
+   "offset": [
+    3444,
+    3907
+   ],
+   "rotation": 180.0,
+   "bounds": [
+    2384.0,
+    3314.0,
+    3384.0,
+    4314.0
+   ]
+  },
+  "CanyonRoadTransitionZone": {
+   "name": "Keeper's Pass South",
+   "kind": "region",
+   "offset": [
+    2819,
+    2554
+   ],
+   "rotation": 180.0,
+   "bounds": [
+    1918.0,
+    1672.0,
+    2918.0,
+    2672.0
+   ]
+  },
+  "MountainTownRegion": {
+   "name": "Mountain Town",
+   "kind": "region",
+   "offset": [
+    -5282,
+    722
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5430.3,
+    715.9,
+    -3060.5,
+    3085.7
+   ]
+  },
+  "RuralRegion": {
+   "name": "Pleasant Valley",
+   "kind": "region",
+   "offset": [
+    1984,
+    778
+   ],
+   "rotation": -90.0,
+   "bounds": [
+    1758.6,
+    -2468.3,
+    5217.4,
+    990.5
+   ]
+  },
+  "RavineTransitionZone": {
+   "name": "Ravine",
+   "kind": "region",
+   "offset": [
+    141,
+    -1308
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1231.1,
+    -1871.9,
+    625.9,
+    -943.4
+   ]
+  },
+  "CrashMountainRegion": {
+   "name": "Timberwolf Mountain",
+   "kind": "region",
+   "offset": [
+    3926,
+    1967
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    3785.1,
+    1818.4,
+    6058.7,
+    4092.0
+   ]
+  },
+  "DamRiverTransitionZoneB": {
+   "name": "Winding River",
+   "kind": "region",
+   "offset": [
+    102,
+    560
+   ],
+   "rotation": -15.0,
+   "bounds": [
+    62.7,
+    252.8,
+    1357.9,
+    1548.0
+   ]
+  },
+  "AshCabinD": {
+   "name": "Ash Cabin D",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5881.1,
+    4794.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5876.7,
+    4789.8,
+    5885.5,
+    4799.0
+   ]
+  },
+  "AshCabinF": {
+   "name": "Ash Cabin F",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5945.5,
+    4794.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5941.5,
+    4789.8,
+    5949.7,
+    4799.0
+   ]
+  },
+  "AshCaveA": {
+   "name": "Cave (Ash Canyon – Timberwolf Mountain)",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5555.1,
+    4726.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5464.0,
+    4688.3,
+    5689.3,
+    4799.0
+   ]
+  },
+  "AshCaveB": {
+   "name": "Cave (Ash Canyon)",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5090.8,
+    4589.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5018.0,
+    4500.6,
+    5149.2,
+    4799.0
+   ]
+  },
+  "AshMine": {
+   "name": "Gold Mine",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5498.9,
+    4495.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5205.1,
+    4649.5,
+    5408.0,
+    4799.0
+   ]
+  },
+  "AshWoodCabinA": {
+   "name": "Ash Wood Cabin A",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5816.5,
+    4793.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5812.2,
+    4788.5,
+    5820.7,
+    4799.0
+   ]
+  },
+  "BankA": {
+   "name": "Milton Credit Union",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -5136.7,
+    580.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5145.7,
+    572.4,
+    -5126.9,
+    587.9
+   ]
+  },
+  "BarnHouseA": {
+   "name": "Barn A",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2103.4,
+    -2613.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2094.2,
+    -2622.0,
+    2112.4,
+    -2596.3
+   ]
+  },
+  "BarnHouseB": {
+   "name": "Barn B",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2552.8,
+    -2614.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2538.1,
+    -2611.3,
+    2563.5,
+    -2596.3
+   ]
+  },
+  "BlackRockTrailerB": {
+   "name": "Trailer (Blackrock)",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    1162.0,
+    2816.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1153.8,
+    2813.0,
+    1169.6,
+    2820.1
+   ]
+  },
+  "BlackrockCaveA": {
+   "name": "Cave (Blackrock – Timberwolf Mountain)",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    472.1,
+    2673.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    393.0,
+    2634.2,
+    610.0,
+    2820.1
+   ]
+  },
+  "BlackrockInteriorASurvival": {
+   "name": "Blackrock Prison",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    688.0,
+    2800.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    666.0,
+    2774.2,
+    746.9,
+    2820.1
+   ]
+  },
+  "BlackrockMineA": {
+   "name": "Abandoned Mine (Blackrock)",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    708.8,
+    2877.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -626.0,
+    2876.1,
+    710.6,
+    3433.0
+   ]
+  },
+  "BlackrockPowerplantA": {
+   "name": "Power Plant",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    808.5,
+    2808.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    802.8,
+    2790.7,
+    827.1,
+    2820.2
+   ]
+  },
+  "BlackrockPrisonSurvivalZone": {
+   "name": "Blackrock Prison Buildings",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    244.0,
+    2484.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -626.0,
+    2479.9,
+    172.5,
+    2820.1
+   ]
+  },
+  "BlackrockSteamTunnelsASurvival": {
+   "name": "Steam Tunnels",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    290.0,
+    2695.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    228.5,
+    2582.2,
+    337.0,
+    2820.1
+   ]
+  },
+  "CampOffice": {
+   "name": "Camp Office",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -2229.7,
+    -383.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2237.3,
+    -390.9,
+    -2220.8,
+    -377.0
+   ]
+  },
+  "CanneryMarshTransitionCave": {
+   "name": "Cave (Bleak Inlet – Forlorn Muskeg)",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -2344.1,
+    -4921.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2487.0,
+    -4998.5,
+    -2238.9,
+    -4900.0
+   ]
+  },
+  "CanneryTrailerA": {
+   "name": "Washed Out Trailers",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -1813.4,
+    -4903.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1821.7,
+    -4907.1,
+    -1805.5,
+    -4900.0
+   ]
+  },
+  "CanyonRoadCave": {
+   "name": "Cave (Keeper's Pass North – Keeper's Pass South)",
+   "kind": "interior",
+   "region": "BlackrockTransitionZone",
+   "offset": [
+    2412.4,
+    3133.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2392.0,
+    3081.5,
+    2600.0,
+    3186.0
+   ]
+  },
+  "CaveB": {
+   "name": "Cave (Pleasant Valley)",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2012.2,
+    -2655.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1916.7,
+    -2660.7,
+    2038.2,
+    -2596.3
+   ]
+  },
+  "CaveC": {
+   "name": "Cave (Desolation Point)",
+   "kind": "interior",
+   "region": "WhalingStationRegion",
+   "offset": [
+    5851.3,
+    -5054.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5799.7,
+    -5107.1,
+    5891.7,
+    -5028.9
+   ]
+  },
+  "CaveD": {
+   "name": "Cave (Forlorn Muskeg)",
+   "kind": "interior",
+   "region": "MarshRegion",
+   "offset": [
+    -5314.5,
+    -2541.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5370.9,
+    -2533.1,
+    -5208.4,
+    -2398.1
+   ]
+  },
+  "ChurchB": {
+   "name": "St. Christopher's Church",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4708.8,
+    582.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4718.6,
+    574.2,
+    -4697.9,
+    587.9
+   ]
+  },
+  "ChurchC": {
+   "name": "Pleasant Valley Church",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2693.6,
+    -2601.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2687.5,
+    -2606.3,
+    2700.1,
+    -2596.3
+   ]
+  },
+  "CoastalHouseA": {
+   "name": "Coastal House A",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1207.6,
+    -6398.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1200.8,
+    -6403.3,
+    1214.8,
+    -6392.5
+   ]
+  },
+  "CoastalHouseB": {
+   "name": "Coastal House B",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    850.0,
+    -6403.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    842.6,
+    -6408.3,
+    857.3,
+    -6392.5
+   ]
+  },
+  "CoastalHouseC": {
+   "name": "Coastal House C",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    924.1,
+    -6398.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    913.3,
+    -6406.6,
+    931.5,
+    -6392.5
+   ]
+  },
+  "CoastalHouseD": {
+   "name": "Coastal House D",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    999.4,
+    -6398.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    987.4,
+    -6404.6,
+    1006.8,
+    -6392.5
+   ]
+  },
+  "CoastalHouseE": {
+   "name": "Coastal House E",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1277.3,
+    -6397.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1270.8,
+    -6402.8,
+    1284.7,
+    -6392.5
+   ]
+  },
+  "CoastalHouseF": {
+   "name": "Coastal House F",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1069.5,
+    -6398.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1062.8,
+    -6403.9,
+    1076.6,
+    -6392.5
+   ]
+  },
+  "CoastalHouseH": {
+   "name": "Coastal House H",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1140.1,
+    -6398.5
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1132.6,
+    -6403.7,
+    1144.8,
+    -6392.5
+   ]
+  },
+  "CommunityHallA": {
+   "name": "Community Hall",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2180.3,
+    -2606.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2168.5,
+    -2615.6,
+    2192.7,
+    -2596.3
+   ]
+  },
+  "ConvenienceStoreA": {
+   "name": "Convenience Store",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -5280.3,
+    576.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5288.3,
+    564.2,
+    -5274.7,
+    587.9
+   ]
+  },
+  "Dam": {
+   "name": "Upper Dam",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -2319.2,
+    -381.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2349.0,
+    -433.5,
+    -2293.3,
+    -377.0
+   ]
+  },
+  "DamCaveTransitionZone": {
+   "name": "Cave System",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    1878.3,
+    -2741.5
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1766.6,
+    -2792.8,
+    1860.7,
+    -2596.3
+   ]
+  },
+  "DamTrailerB": {
+   "name": "Trailer (Mystery Lake)",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -1698.8,
+    -380.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1707.0,
+    -384.1,
+    -1691.2,
+    -377.0
+   ]
+  },
+  "DamTransitionZone": {
+   "name": "Lower Dam",
+   "kind": "interior",
+   "region": "DamRiverTransitionZoneB",
+   "offset": [
+    164.2,
+    110.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    70.7,
+    85.6,
+    170.7,
+    124.7
+   ]
+  },
+  "FarmHouseA": {
+   "name": "Farmhouse",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2328.3,
+    -2607.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2315.7,
+    -2615.0,
+    2339.4,
+    -2596.3
+   ]
+  },
+  "FarmHouseABasement": {
+   "name": "Farmhouse Basement",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2405.1,
+    -2603.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2395.4,
+    -2613.7,
+    2417.7,
+    -2596.3
+   ]
+  },
+  "FarmHouseB": {
+   "name": "Paradise Meadows Farm",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -5212.3,
+    580.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5218.6,
+    571.7,
+    -5201.6,
+    587.9
+   ]
+  },
+  "FishingCabinA": {
+   "name": "Fishing Cabin (Coastal Highway – Pleasant Valley)",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1344.7,
+    -6397.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1340.7,
+    -6401.8,
+    1348.9,
+    -6392.5
+   ]
+  },
+  "FishingCabinC": {
+   "name": "Fishing Cabin C",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1537.5,
+    -6397.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1533.5,
+    -6401.6,
+    1541.7,
+    -6392.5
+   ]
+  },
+  "FishingCabinD": {
+   "name": "Fishing Cabin D",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1409.0,
+    -6397.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1405.0,
+    -6401.7,
+    1413.2,
+    -6392.5
+   ]
+  },
+  "GreyMothersHouseA": {
+   "name": "Milton House A",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4784.7,
+    578.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4793.6,
+    573.9,
+    -4774.5,
+    587.9
+   ]
+  },
+  "HighwayMineTransitionZone": {
+   "name": "No. 3 Coal Mine",
+   "kind": "interior",
+   "region": "HighwayTransitionZone",
+   "offset": [
+    4004.2,
+    -4424.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    3879.8,
+    -4465.5,
+    4013.7,
+    -4421.6
+   ]
+  },
+  "HouseBasementC": {
+   "name": "Basement C",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1613.8,
+    -6396.5
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1597.7,
+    -6400.2,
+    1620.9,
+    -6392.5
+   ]
+  },
+  "HouseBasementPV": {
+   "name": "Basement (Pleasant Valley)",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2772.2,
+    -2600.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2756.1,
+    -2604.0,
+    2779.3,
+    -2596.3
+   ]
+  },
+  "HuntingLodgeA": {
+   "name": "Hunting Lodge",
+   "kind": "interior",
+   "region": "TracksRegion",
+   "offset": [
+    -7810.0,
+    -2332.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -7824.2,
+    -2342.9,
+    -7796.0,
+    -2322.3
+   ]
+  },
+  "IceCaveA": {
+   "name": "Ice Cave A",
+   "kind": "interior",
+   "region": "RiverValleyRegion",
+   "offset": [
+    -5422.7,
+    3604.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5447.0,
+    3569.1,
+    -5200.7,
+    3676.5
+   ]
+  },
+  "IceCaveB": {
+   "name": "Ice Cave B",
+   "kind": "interior",
+   "region": "RiverValleyRegion",
+   "offset": [
+    -5685.2,
+    3546.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5749.1,
+    3495.8,
+    -5503.0,
+    3676.5
+   ]
+  },
+  "LakeCabinA": {
+   "name": "Cabin (Mystery Lake)",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -1967.7,
+    -381.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1971.7,
+    -386.2,
+    -1963.5,
+    -377.0
+   ]
+  },
+  "LakeCabinB": {
+   "name": "Lake Cabin B",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -2096.2,
+    -381.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2100.2,
+    -386.4,
+    -2092.0,
+    -377.0
+   ]
+  },
+  "LakeCabinC": {
+   "name": "Lake Cabin C",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1473.2,
+    -6397.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1469.2,
+    -6401.8,
+    1477.4,
+    -6392.5
+   ]
+  },
+  "LakeCabinD": {
+   "name": "Lake Cabin D",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -1903.5,
+    -381.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1907.5,
+    -386.3,
+    -1899.3,
+    -377.0
+   ]
+  },
+  "LakeCabinE": {
+   "name": "Cabin E",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -1839.2,
+    -381.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1843.2,
+    -386.3,
+    -1835.0,
+    -377.0
+   ]
+  },
+  "LakeCabinF": {
+   "name": "Lake Cabin F",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -2032.0,
+    -381.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2036.0,
+    -386.4,
+    -2027.8,
+    -377.0
+   ]
+  },
+  "LighthouseA": {
+   "name": "Lonely Lighthouse",
+   "kind": "interior",
+   "region": "WhalingStationRegion",
+   "offset": [
+    6133.6,
+    -5035.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    6130.7,
+    -5039.1,
+    6140.6,
+    -5028.9
+   ]
+  },
+  "MaintenanceShedA": {
+   "name": "Maintenance Shed",
+   "kind": "interior",
+   "region": "TracksRegion",
+   "offset": [
+    -7893.6,
+    -2333.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -7907.5,
+    -2362.3,
+    -7880.1,
+    -2322.3
+   ]
+  },
+  "MaintenanceShedB": {
+   "name": "Workshop",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -2090.7,
+    -4911.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2104.8,
+    -4940.1,
+    -2077.5,
+    -4900.0
+   ]
+  },
+  "MiltonHouseA": {
+   "name": "Milton House (Mountain Town – Pleasant Valley)",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4559.0,
+    582.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4565.8,
+    576.2,
+    -4551.8,
+    587.9
+   ]
+  },
+  "MiltonHouseC": {
+   "name": "Milton House C",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4857.0,
+    582.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4867.8,
+    573.8,
+    -4849.6,
+    587.9
+   ]
+  },
+  "MiltonHouseD": {
+   "name": "Milton House D",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4629.3,
+    582.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4641.9,
+    575.8,
+    -4621.8,
+    587.9
+   ]
+  },
+  "MiltonHouseF1": {
+   "name": "Milton House F1",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4420.9,
+    581.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4427.6,
+    576.5,
+    -4413.8,
+    587.9
+   ]
+  },
+  "MiltonHouseF2": {
+   "name": "Milton House F2",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4351.1,
+    581.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4357.8,
+    576.5,
+    -4344.0,
+    587.9
+   ]
+  },
+  "MiltonHouseF3": {
+   "name": "Milton House F3",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4281.4,
+    581.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4288.1,
+    576.5,
+    -4274.3,
+    587.9
+   ]
+  },
+  "MiltonHouseH1": {
+   "name": "Milton House H1",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4210.8,
+    581.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4218.3,
+    576.7,
+    -4206.1,
+    587.9
+   ]
+  },
+  "MiltonHouseH2": {
+   "name": "Milton House H2",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4488.3,
+    581.8
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4495.8,
+    576.3,
+    -4483.6,
+    587.9
+   ]
+  },
+  "MiltonHouseH3": {
+   "name": "Milton House H3",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4143.6,
+    582.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4150.1,
+    576.8,
+    -4139.7,
+    587.9
+   ]
+  },
+  "MiltonTrailerB": {
+   "name": "Trailer (Mountain Town)",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4075.4,
+    584.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4083.7,
+    580.8,
+    -4067.8,
+    587.9
+   ]
+  },
+  "MineTransitionZone": {
+   "name": "Abandoned Mine (Coastal Highway – Pleasant Valley)",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    658.4,
+    -6728.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    415.2,
+    -6799.5,
+    710.3,
+    -6392.5
+   ]
+  },
+  "MountainCaveA": {
+   "name": "Cave A",
+   "kind": "interior",
+   "region": "CrashMountainRegion",
+   "offset": [
+    3849.5,
+    1515.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    3793.1,
+    1400.0,
+    3853.1,
+    1690.4
+   ]
+  },
+  "MountainCaveB": {
+   "name": "Cave B",
+   "kind": "interior",
+   "region": "CrashMountainRegion",
+   "offset": [
+    4024.2,
+    1606.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    3909.1,
+    1576.7,
+    4156.2,
+    1690.4
+   ]
+  },
+  "MountainTownCaveA": {
+   "name": "Cave (Mountain Town)",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -5289.5,
+    577.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5422.3,
+    457.4,
+    -5344.3,
+    587.9
+   ]
+  },
+  "MountainTownCaveB": {
+   "name": "Cave (Mystery Lake – Mountain Town)",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -2530.0,
+    -510.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2651.0,
+    -533.7,
+    -2405.0,
+    -377.0
+   ]
+  },
+  "PostOfficeA": {
+   "name": "Post Office",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4933.0,
+    580.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -4936.8,
+    573.5,
+    -4923.8,
+    587.9
+   ]
+  },
+  "PrepperCacheA": {
+   "name": "Prepper Cache A",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    1230.8,
+    2816.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1225.7,
+    2813.1,
+    1236.7,
+    2820.1
+   ]
+  },
+  "PrepperCacheB": {
+   "name": "Prepper Cache B",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    1091.5,
+    2816.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1081.4,
+    2813.0,
+    1097.8,
+    2820.1
+   ]
+  },
+  "PrepperCacheC": {
+   "name": "Prepper Cache C",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -5065.8,
+    584.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5070.9,
+    573.1,
+    -5059.9,
+    587.9
+   ]
+  },
+  "PrepperCacheD": {
+   "name": "Prepper Cache D",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    951.5,
+    2816.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    946.1,
+    2808.4,
+    957.4,
+    2820.1
+   ]
+  },
+  "PrepperCacheE": {
+   "name": "Prepper Cache E",
+   "kind": "interior",
+   "region": "MountainTownRegion",
+   "offset": [
+    -4998.7,
+    584.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5003.9,
+    573.3,
+    -4992.8,
+    587.9
+   ]
+  },
+  "PrepperCacheEmpty": {
+   "name": "Prepper's Abandoned Cache",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2253.9,
+    -2604.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2248.8,
+    -2615.3,
+    2259.8,
+    -2596.3
+   ]
+  },
+  "PrepperCacheF": {
+   "name": "Prepper Cache F",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    886.6,
+    2815.0
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    883.1,
+    2804.0,
+    890.1,
+    2820.2
+   ]
+  },
+  "QuonsetGasStation": {
+   "name": "Quonset Garage",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    772.5,
+    -6402.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    766.3,
+    -6412.0,
+    786.6,
+    -6392.5
+   ]
+  },
+  "RadioControlHut": {
+   "name": "Radio Control Hut (Pleasant Valley)",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2625.9,
+    -2601.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2619.4,
+    -2606.5,
+    2631.4,
+    -2596.3
+   ]
+  },
+  "RadioControlHutB": {
+   "name": "Radio Control Hut (Bleak Inlet)",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -1883.2,
+    -4905.1
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1889.7,
+    -4910.2,
+    -1877.7,
+    -4900.0
+   ]
+  },
+  "RadioControlHutC": {
+   "name": "Old Substation",
+   "kind": "interior",
+   "region": "BlackrockRegion",
+   "offset": [
+    1019.9,
+    2814.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1013.4,
+    2810.0,
+    1025.4,
+    2820.1
+   ]
+  },
+  "RiverValleyTransitionCave": {
+   "name": "Cave (Hushed River Valley – Mountain Town)",
+   "kind": "interior",
+   "region": "RiverValleyRegion",
+   "offset": [
+    -5070.5,
+    3574.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -5144.8,
+    3569.1,
+    -5042.4,
+    3676.5
+   ]
+  },
+  "RuralStoreA": {
+   "name": "Rural Store",
+   "kind": "interior",
+   "region": "RuralRegion",
+   "offset": [
+    2477.9,
+    -2602.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    2473.7,
+    -2611.6,
+    2482.1,
+    -2596.3
+   ]
+  },
+  "SafeHouseA": {
+   "name": "Trapper's Cabin",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -2157.1,
+    -387.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2164.7,
+    -390.1,
+    -2156.2,
+    -377.0
+   ]
+  },
+  "TrailerA": {
+   "name": "Trailer (Mystery Lake – Coastal Highway)",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1685.2,
+    -6396.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1677.0,
+    -6399.6,
+    1692.8,
+    -6392.5
+   ]
+  },
+  "TrailerB": {
+   "name": "Trailer B",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -1626.9,
+    -380.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1635.1,
+    -384.1,
+    -1619.3,
+    -377.0
+   ]
+  },
+  "TrailerC": {
+   "name": "Trailer C",
+   "kind": "interior",
+   "region": "CoastalRegion",
+   "offset": [
+    1757.1,
+    -6396.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1748.9,
+    -6399.6,
+    1764.7,
+    -6392.5
+   ]
+  },
+  "TrailerD": {
+   "name": "Trailer D",
+   "kind": "interior",
+   "region": "LakeRegion",
+   "offset": [
+    -1770.7,
+    -380.7
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1779.0,
+    -384.1,
+    -1763.0,
+    -377.0
+   ]
+  },
+  "TrailerE": {
+   "name": "Trailer (Keeper's Pass South)",
+   "kind": "interior",
+   "region": "CanyonRoadTransitionZone",
+   "offset": [
+    1934.3,
+    1540.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    1926.0,
+    1535.8,
+    1942.0,
+    1544.0
+   ]
+  },
+  "TrailerSShape": {
+   "name": "Trailer (Desolation Point)",
+   "kind": "interior",
+   "region": "WhalingStationRegion",
+   "offset": [
+    6060.5,
+    -5038.3
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    6045.0,
+    -5049.7,
+    6074.7,
+    -5028.9
+   ]
+  },
+  "WhalingMine": {
+   "name": "Abandoned Mine No.5",
+   "kind": "interior",
+   "region": "WhalingStationRegion",
+   "offset": [
+    5686.2,
+    -5095.4
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5625.8,
+    -5128.1,
+    5743.7,
+    -5028.9
+   ]
+  },
+  "WhalingShipA": {
+   "name": "The Riken",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -2170.7,
+    -4918.5
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2182.9,
+    -4943.1,
+    -2160.9,
+    -4900.0
+   ]
+  },
+  "WhalingWarehouseA": {
+   "name": "Whale Processing",
+   "kind": "interior",
+   "region": "WhalingStationRegion",
+   "offset": [
+    5968.6,
+    -5058.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5947.7,
+    -5088.3,
+    5988.9,
+    -5028.9
+   ]
+  },
+  "WoodCabinA": {
+   "name": "Wood Cabin A",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -1949.9,
+    -4905.2
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -1954.2,
+    -4910.5,
+    -1945.7,
+    -4900.0
+   ]
+  },
+  "WoodCabinB": {
+   "name": "Wood Cabin B",
+   "kind": "interior",
+   "region": "AshCanyonRegion",
+   "offset": [
+    5748.9,
+    4793.6
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    5745.3,
+    4787.8,
+    5756.3,
+    4799.0
+   ]
+  },
+  "WoodCabinC": {
+   "name": "Wood Cabin C",
+   "kind": "interior",
+   "region": "CanneryRegion",
+   "offset": [
+    -2014.2,
+    -4905.9
+   ],
+   "rotation": 0.0,
+   "bounds": [
+    -2021.5,
+    -4911.0,
+    -2010.1,
+    -4900.0
+   ]
+  }
+ }
+}

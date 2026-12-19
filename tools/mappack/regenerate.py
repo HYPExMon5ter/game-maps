@@ -82,6 +82,13 @@ RECIPES: dict[str, list[tuple[str, list[str]]]] = {
         ("map", ["{python}", "-I", "tools/mapgen/subnautica2.py", "--data", "{data}", "--out", "{out}"]),
         ("pins", ["{python}", "-I", "tools/pins/subnautica2.py", "--out", "{out}", "{data}/world.json"]),
     ],
+    # The layout stays the agent's (atlas.json) and the app's (game.json's projection): a
+    # game update that adds a scene stops the map step until both are released anew.
+    "the-long-dark": [
+        ("world export", ["{python}", "-I", "tools/mapgen/tld.py", "--game", "{install}", "--work", "{data}/build", "--export-world", "{data}/world.json"]),
+        ("map", ["{python}", "-I", "tools/mapgen/tld.py", "--game", "{install}", "--work", "{data}/build", "--out", "{out}", "--layout", "games/the-long-dark/atlas.json"]),
+        ("pins", ["{python}", "-I", "tools/pins/tld.py", "--out", "{out}", "{data}/world.json"]),
+    ],
 }
 
 
