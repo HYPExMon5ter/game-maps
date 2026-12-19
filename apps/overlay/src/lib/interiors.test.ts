@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MapArea, Pin } from './game'
-import { interiorOf, sceneOf, tally } from './interiors'
+import { doorOutside, interiorOf, sceneOf, tally } from './interiors'
 
 const p = { east: 'x', north: 'z' } as const
 const at = (x: number, z: number) => ({ x, y: 0, z })
@@ -66,6 +66,27 @@ describe('interiorOf', () => {
     expect(interiorOf(exit, pins, areas, p)).toBeNull()
     expect(interiorOf(door, pins, undefined, p)).toBeNull()
     expect(interiorOf(outside, pins, areas, p)).toBeNull()
+  })
+})
+
+describe('doorOutside', () => {
+  // A second house with the same floor plan, and a cave between two places apart from the land.
+  const twin = pin('building:LakeRegion:camp-office@900,900', 900, 900, { name: 'Camp Office', link: exit.id })
+  const tunnel = pin('exit:LakeCave:to-camp-office@3,3', -500, -500, { link: exit.id })
+  const all = [...pins, twin, tunnel]
+
+  it('finds the door on the land into a place', () => {
+    expect(doorOutside('CampOffice', pins, new Set(), null, p)).toBe(door)
+  })
+
+  it('takes the door nearest where the player last was outside', () => {
+    expect(doorOutside('CampOffice', all, new Set(['LakeCave']), at(850, 850), p)).toBe(twin)
+    expect(doorOutside('CampOffice', all, new Set(['LakeCave']), at(400, 400), p)).toBe(door)
+  })
+
+  it('leaves out ways in from other places apart from the land, and has none for a place without', () => {
+    expect(doorOutside('CampOffice', [exit, tunnel], new Set(['LakeCave']), null, p)).toBeUndefined()
+    expect(doorOutside('Nowhere', pins, new Set(), null, p)).toBeUndefined()
   })
 })
 

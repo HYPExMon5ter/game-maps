@@ -7,6 +7,7 @@ import { Box, Info, Mountain, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { undergroundAreas, type Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
+import { lookOutside } from '../state/outside'
 import { useStore } from '../state/store'
 import { clipAbove, clipHeight, isUnderground, useUnderground, useView3D, type Clip } from '../state/view3d'
 import { Switch } from './controls'
@@ -64,6 +65,11 @@ export function Cave3DControls({ data }: { data: Map3D }) {
     if (clip.mode === 'height' && id !== current && top !== undefined) setClip({ mode: 'height', height: Math.ceil(top) })
   }
 
+  const goOutside = () => {
+    showUnderground(false)
+    if (apart && area) lookOutside(data, area)
+  }
+
   const activeTilt = tilt?.view ?? 'angled'
   const cutAway = CUT_AWAY.find((o) => o.id === clip.mode)!
 
@@ -76,7 +82,7 @@ export function Cave3DControls({ data }: { data: Map3D }) {
       <FlyHint />
       {/* Elsewhere the map's own layers are what's switched (see the view tab). */}
       {data.underground && (
-        <button type="button" className={VIEW_BUTTON} title={apart ? t('Back to the land outside') : t('Back above the ground')} onClick={() => showUnderground(false)}>
+        <button type="button" className={VIEW_BUTTON} title={apart ? t('Back to the land outside') : t('Back above the ground')} onClick={goOutside}>
           <Mountain className="size-3.5" /> {apart ? t('Outside') : t('Surface')}
         </button>
       )}

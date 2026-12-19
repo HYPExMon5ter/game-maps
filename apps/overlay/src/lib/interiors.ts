@@ -10,6 +10,7 @@
 import { areaAt, areaNamed, regionOf } from './areas'
 import type { MapArea, Pin } from './game'
 import type { Axis, Projection } from './projection'
+import type { Vec3 } from './protocol'
 
 type Axes = Pick<Projection, 'east' | 'north'>
 
@@ -53,6 +54,22 @@ export function interiorOf(pin: Pin, pins: readonly Pin[], areas: readonly MapAr
   if (!inside.length) inside = pins.filter((x) => !x.custom && holds(area, p, x))
   // The ways out (exits, doors) link elsewhere: they aren't what's inside.
   return { area, pins: inside.filter((x) => !x.link && x.id !== pin.id) }
+}
+
+/**
+ * The door on the land into the building or cave of `scene`: a pin linking to one in it, from
+ * a scene not in `apart` (the other places lying apart from the land, whose ways in aren't on
+ * it). One floor plan can serve several houses: the door nearest `near`, else the first.
+ */
+export function doorOutside(scene: string, pins: readonly Pin[], apart: ReadonlySet<string>, near: Vec3 | null, p: Axes): Pin | undefined {
+  const inside = new Set(pins.filter((x) => sceneOf(x.id) === scene).map((x) => x.id))
+  const doors = pins.filter((x) => {
+    const from = sceneOf(x.id)
+    return !!x.link && inside.has(x.link) && from !== null && from !== scene && !apart.has(from)
+  })
+  if (!near) return doors[0]
+  const far = (x: Pin) => Math.hypot(x.position[p.east] - near[p.east], x.position[p.north] - near[p.north])
+  return doors.reduce<Pin | undefined>((best, x) => (!best || far(x) < far(best) ? x : best), undefined)
 }
 
 /** Pins by what they are, for a list: each name once, with how many there are. */
