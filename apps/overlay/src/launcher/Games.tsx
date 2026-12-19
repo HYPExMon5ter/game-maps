@@ -211,9 +211,13 @@ function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view
           <b className="p-1 text-center font-display text-small leading-tight break-words @xl:text-title">{game.name}</b>
         )}
       </button>
-      <div className="min-w-0 flex-1 @xl:pt-2.5">
-        <h3 className="text-name leading-tight font-semibold break-words">{game.name}</h3>
-        <DataLine view={view} onInstall={() => onAction(install(game))} />
+      {/* The add-ons' button goes by the name: the actions below fill a cover's width. */}
+      <div className="flex min-w-0 flex-1 items-start gap-1.5 @xl:pt-2.5">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-name leading-tight font-semibold break-words">{game.name}</h3>
+          <DataLine view={view} onInstall={() => onAction(install(game))} />
+        </div>
+        <AddonsMenu gameId={game.id} gameName={game.name} className="text-ink-dim" />
       </div>
       <div className="flex shrink-0 gap-1.5 whitespace-nowrap @xl:flex-wrap @xl:pt-2.5 @xl:[&>*]:flex-1">
         {view.missing && view.action ? (
@@ -230,7 +234,6 @@ function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view
             {t('Play')}
           </Button>
         )}
-        <AddonsMenu gameId={game.id} gameName={game.name} className="text-ink-dim" />
         <IconButton label={hidden ? t('Show {{game}} again', { game: game.name }) : t('Hide {{game}}', { game: game.name })} className="text-ink-dim @xl:flex-none!" onClick={() => onHide(!hidden)}>
           {hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
         </IconButton>

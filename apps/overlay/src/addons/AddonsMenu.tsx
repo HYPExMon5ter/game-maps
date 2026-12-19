@@ -11,6 +11,9 @@ import { useAddonIds } from './state'
 
 export function AddonsMenu({ gameId, gameName, className = '' }: { gameId: string; gameName: string; className?: string }) {
   const [open, setOpen] = useState(false)
+  // A game on the shelf can be anywhere in the window: the menu goes where it fits, under the
+  // button, its right edge with the button's if there's room.
+  const [place, setPlace] = useState({ left: 0, width: 400 })
   const close = useCallback(() => setOpen(false), [])
   const addons = addonsOf(gameId)
   const on = useAddonIds(gameId).filter((id) => addons.some((a) => a.id === id)).length
@@ -21,9 +24,26 @@ export function AddonsMenu({ gameId, gameName, className = '' }: { gameId: strin
       open={open}
       onClose={close}
       label={label}
-      className="top-full right-0 mt-2 w-[min(400px,90vw)] p-4!"
+      rootClassName="shrink-0"
+      // Where it sits, the buttons around it may keep their text on one line; this wraps.
+      className="top-full mt-2 p-4! whitespace-normal"
+      style={place}
       trigger={
-        <IconButton label={label} active={open} aria-expanded={open} className={`relative ${className}`} onClick={() => setOpen(!open)}>
+        <IconButton
+          label={label}
+          active={open}
+          aria-expanded={open}
+          className={`relative ${className}`}
+          onClick={(e) => {
+            // In the window's pixels, then in the launcher's, which can be zoomed.
+            const button = e.currentTarget.getBoundingClientRect()
+            const zoom = button.width / e.currentTarget.offsetWidth || 1
+            const width = Math.min(400 * zoom, window.innerWidth * 0.9)
+            const x = Math.max(8, Math.min(button.right - width, window.innerWidth - width - 8))
+            setPlace({ left: (x - button.left) / zoom, width: width / zoom })
+            setOpen(!open)
+          }}
+        >
           <Puzzle className="size-4" />
           {on > 0 && !open && <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-accent text-[10px] font-bold text-accent-ink tabular-nums">{on}</span>}
         </IconButton>
