@@ -35,6 +35,8 @@ interface Material {
   tiling: [number, number, number, number]
   share: number
   solid: boolean
+  /** How much of its colour shows whatever the light: 1 glows. Left out when it doesn't. */
+  glow?: number
 }
 
 interface Model {
@@ -398,7 +400,7 @@ const header: ObjectsHeader = {
   version: 1,
   near,
   square: COPY_SQUARE,
-  materials: materials.map((m) => [m.layer, ...m.tint, m.clip, m.share, m.solid ? 1 : 0]),
+  materials: materials.map((m) => [m.layer, ...m.tint, m.clip, m.share, m.solid ? 1 : 0, ...(m.glow ? [m.glow] : [])]),
   models: [],
   copies: [0, 0, 0],
   merged: [],

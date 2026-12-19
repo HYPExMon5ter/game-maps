@@ -95,12 +95,14 @@ class Models:
     """Collects models on disk as they're read: all of a game's at full detail don't fit in
     memory. `smallest`: what's shorter than this (metres) stays painted on the ground.
     `tile`: pixels a side of their textures. `far`: what's shorter than this is only there
-    close to the camera."""
+    close to the camera. `closest`: pixels a metre the camera gets to at most, which says
+    which textures are worth a larger picture (default: where the map's zoom ends)."""
 
-    def __init__(self, smallest: float, tile: int = TEXTURE_TILE, far: float = 0.0):
+    def __init__(self, smallest: float, tile: int = TEXTURE_TILE, far: float = 0.0, closest: float | None = None):
         self.smallest = smallest
         self.tile = tile
         self.far = far
+        self.closest = closest
         self.folder = tempfile.mkdtemp(prefix="game-maps-models-")
         self._file = open(os.path.join(self.folder, "models.bin"), "wb")
         self._models: dict[object, dict | None] = {}
@@ -111,12 +113,15 @@ class Models:
         """Which copies of a model are big enough to stand, rather than be painted."""
         return sizes(low, high, matrices) >= self.smallest
 
-    def material(self, layer: int, tint, clip: float | None, tiling=NO_TILING, solid: bool = False, share: float = 1.0) -> int:
+    def material(self, layer: int, tint, clip: float | None, tiling=NO_TILING, solid: bool = False, share: float = 1.0,
+                 glow: float = 0.0) -> int:
         """A material by its texture (-1: none), colour and the alpha below which it's a gap.
         `share` is how much of it shows over the colour of its depth (`look`'s `ramp`).
         `solid`: the game doesn't draw its back, so the app doesn't either. The front is where
-        a triangle's (b - a) x (c - a) points, as in Unity; Unreal's are the other way round."""
-        key = (int(layer), *(round(float(c), 3) for c in tint[:3]), round(float(clip or 0), 3), *(float(t) for t in tiling), float(share), bool(solid))
+        a triangle's (b - a) x (c - a) points, as in Unity; Unreal's are the other way round.
+        `glow`: how much of its colour shows whatever the light (1: it glows)."""
+        key = (int(layer), *(round(float(c), 3) for c in tint[:3]), round(float(clip or 0), 3), *(float(t) for t in tiling), float(share), bool(solid),
+               round(float(glow), 3))
         return self._materials.setdefault(key, len(self._materials))
 
     def add(self, key: object, matrices: np.ndarray, geometry: Callable[[], Geometry]) -> None:
@@ -156,7 +161,7 @@ class Models:
         for model in models:
             squares = (np.linalg.norm(model["copies"][:, :3, :3], axis=1).max(axis=1).astype(np.float64) ** 2).sum()
             for part in model["parts"]:
-                layer, *_, su, sv, _, _, _, _ = materials[part["material"]]
+                layer, *_, su, sv, _, _, _, _, _ = materials[part["material"]]
                 if layer >= 0:
                     repeats = part["pictured"] * abs(su * sv) * len(model["copies"])
                     covered[layer] = covered.get(layer, np.zeros(2)) + (part["area"] * squares, repeats)
@@ -180,17 +185,18 @@ class Models:
                     copies = np.concatenate(self._copies[key])
                     models.append({**model, "copies": copies.reshape(-1, 3, 4)})
             # The ones there's a larger picture of first, and only those that something still uses.
-            sharp = self._sharpest(models, pixels_per_metre(out, map_id))
+            sharp = self._sharpest(models, self.closest or pixels_per_metre(out, map_id))
             kept = {layer: slot for slot, layer in enumerate(sharp)}
             materials, cut = [], {}
-            for layer, r, g, b, clip, su, sv, ou, ov, share, solid in self._materials:
+            for layer, r, g, b, clip, su, sv, ou, ov, share, solid, glow in self._materials:
                 # Many a shader that can cut things out has nothing to cut.
                 if clip and (layer < 0 or layers[layer][..., 3].min() >= clip * 255):
                     clip = 0.0
                 if layer >= 0:
                     cut[layer] = max(cut.get(layer, 0.0), clip)
                     layer = kept.setdefault(layer, len(kept))
-                materials.append({"layer": layer, "tint": [r, g, b], "clip": clip, "tiling": [su, sv, ou, ov], "share": share, "solid": solid})
+                materials.append({"layer": layer, "tint": [r, g, b], "clip": clip, "tiling": [su, sv, ou, ov], "share": share, "solid": solid,
+                                  **({"glow": glow} if glow else {})})
 
             def pack(some: list[dict], file: str, near: bool) -> None:
                 with open(os.path.join(self.folder, "models.json"), "w") as f:
