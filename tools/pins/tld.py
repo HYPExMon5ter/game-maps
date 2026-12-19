@@ -23,10 +23,13 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mapgen"))
+from tld_island import nearest_inside  # noqa: E402
+
 
 def to_atlas(scene: dict, x: float, z: float) -> tuple[float, float]:
     """A scene's (x, z) on the atlas: turned counter-clockwise by its `rotation` (seen from
-    above, x east, z north), then moved by its `offset`. As `tools/mapgen/tld_atlas.py` and
+    above, x east, z north), then moved by its `offset`. As `tools/mapgen/tld_island.py` and
     the agent's `MapFrame` have it."""
     t = math.radians(scene.get("rotation", 0.0))
     c, s = math.cos(t), math.sin(t)
@@ -107,11 +110,15 @@ class Pins:
         pin_id = f"{category}:{scene}:{slug(name)}@{round(x)},{round(z)}"
         if pin_id in self.pins:
             return pin_id
-        east, north = to_atlas(self.scenes[scene], x, z)
-        # A few things are just past the edge of the region's map (a cave mouth, firewood by
-        # it): they go on the edge, where the app shows them when only that region is.
-        low_east, low_north, high_east, high_north = self.scenes[scene]["bounds"]
-        east, north = min(max(east, low_east), high_east), min(max(north, low_north), high_north)
+        entry = self.scenes[scene]
+        east, north = to_atlas(entry, x, z)
+        # A few things are just past the edge of the scene's part of the map (a cave mouth,
+        # firewood by it): they go on the edge, so they're in the scene there too.
+        if entry.get("outline"):
+            east, north = nearest_inside(entry["outline"], east, north)
+        else:
+            low_east, low_north, high_east, high_north = entry["bounds"]
+            east, north = min(max(east, low_east), high_east), min(max(north, low_north), high_north)
         pin = {"id": pin_id, "category": category, "name": name, "position": {"x": round(east, 2), "y": round(y, 2), "z": round(north, 2)},
                "layer": "surface"}
         pin.update({k: v for k, v in extra.items() if v})
