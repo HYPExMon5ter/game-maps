@@ -124,6 +124,30 @@ class Writing(unittest.TestCase):
         with Image.open(os.path.join(self.out, info["sharp"]["file"])) as sheet:
             self.assertAlmostEqual(sheet.convert("RGB").getpixel((4, 4))[0], 90, delta=3)
 
+    def test_a_closer_view_makes_more_textures_sharp(self):
+        uv = SQUARE[:, [0, 2]]
+        layers = [np.full((8, 8, 4), (value, 0, 0, 255), np.uint8) for value in (10, 90)]
+
+        def sharp(closest):
+            models = models3d.Models(0.5, 4, closest=closest)
+            for layer in (0, 1):
+                material = models.material(layer, (1, 1, 1), None)
+                models.add(layer, STILL[None], lambda m=material: (SQUARE, uv, [(FACES, m)]))
+            with mock.patch.object(models3d, "SHARP_TILE", 8):
+                return self.write(models, layers)["textures"].get("sharp", {}).get("count", 0)
+
+        # The map gets to 4 pixels a metre, where a 4-pixel texture a metre across is as sharp as it shows.
+        self.assertEqual(sharp(None), 0)
+        self.assertEqual(sharp(400.0), 2)
+
+    def test_only_what_glows_says_so(self):
+        models = models3d.Models(0.5, 4)
+        for key, glow in enumerate((0.0, 1.0)):
+            material = models.material(-1, (1, 1, 1), None, glow=glow)
+            models.add(key, STILL[None], lambda m=material: (SQUARE, None, [(FACES, m)]))
+        self.write(models, [])
+        self.assertEqual([m.get("glow") for m in self.packed["objects.bin"]["materials"]], [None, 1.0])
+
     def test_what_has_nothing_to_cut_out_is_solid(self):
         whole, holed = np.full((2, 4, 4, 4), 255, np.uint8)
         holed[0, 0, 3] = 0

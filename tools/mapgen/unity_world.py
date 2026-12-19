@@ -493,6 +493,8 @@ class MaterialInfo:
     two_sided: bool
     # A picture of its own that says what's cut out; None: the texture's alpha does.
     cutout: tuple[str, int] | None = None
+    # Its float properties by name, for what a game's own shaders read.
+    floats: dict = field(default_factory=dict)
 
 
 def _props(lst) -> dict:
@@ -540,7 +542,7 @@ def read_material(assets: Assets, ref: tuple[str, int]) -> MaterialInfo:
         # These keep something else in the texture's alpha. Without the picture nothing is cut out.
         cutout = assets.resolve(ref[0], texs[CUTOUT_TEXTURE]["m_Texture"])
         alpha_clip = alpha_clip if cutout else None
-    return MaterialInfo(m.get("m_Name", ""), shader, color, texture, tiling, transparent, alpha_clip, two_sided, cutout)
+    return MaterialInfo(m.get("m_Name", ""), shader, color, texture, tiling, transparent, alpha_clip, two_sided, cutout, floats)
 
 
 def read_texture_rgba(assets: Assets, ref: tuple[str, int], size: int) -> np.ndarray | None:

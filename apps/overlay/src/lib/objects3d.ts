@@ -69,7 +69,8 @@ export interface ObjectsHeader {
   /** Side of the squares `groups` are made of (world units). */
   square: number
   /** Texture (-1: none), colour, the alpha below which it's a gap (0: there are none), share,
-   * and whether only its front is drawn (1) or its back too (0). */
+   * whether only its front is drawn (1) or its back too (0), and how much of it glows: shows
+   * its colour whatever the light (left out: none). */
   materials: number[][]
   /** Models with many copies, finest level first. */
   models: {

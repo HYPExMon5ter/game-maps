@@ -260,7 +260,7 @@ region and may move to another engine version: the map data is regenerated after
 | Guide add-ons | Built | Field guide, Crafting & cooking, Survival reference and Notes reader, off until turned on, from the `guide` data part. Tried in a browser with made-up data; the real data, its download and the app's windows are still to try. |
 | Console add-on | Planned | Spawn items and change the game's state from the guide panel, after a warning. |
 | Routes through doors | Idea | Routes stop at a scene's edge; a route could lead to the door that goes towards the target. |
-| Interiors in 3D | Built | Every building, cave and mine Survival reaches, with every floor, from the game's models (`tld_interiors.py`). Each is its own file, loaded when shown. Needs an app release that knows `underground.apart` before the 3D pack is published. Not checked in the game yet. |
+| Interiors in 3D | Built | Every building, cave and mine Survival reaches, with every floor, from the game's models (`tld_interiors.py`). Each is its own file, loaded when shown. Needs an app release that knows `underground.apart` before the 3D pack is published. Caves are cut along their floors (`floors`) and the ice caves' fungus glows (`glow`); an older app ignores both and still shows them. Not checked in the game yet: the colours most of all. |
 | Upper floors | Idea | Floor plans show the floor the doors are on; pins upstairs show on it. A floor picker would need each floor's height. The 3D view shows every floor. |
 | Cougar and ptarmigan pictures | Idea | The other animals' pictures are drawn from their models; these two have none yet. |
 | Tales from the Far Territory | Deferred | The expansion's regions weren't in the install the pack was made from. |

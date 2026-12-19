@@ -31,7 +31,10 @@ An area can have `objects` of its own instead, loaded only while it's shown, and
 the height the view looks at first. `apart` says the areas are places beside the land
 rather than under it (The Long Dark's interiors, `tld_interiors.py`): the app shows them
 without the ground around them and only one at a time. `headroom` is how far above the
-player's feet the view cuts away what's over them (3.5 m when not given).
+player's feet the view cuts away what's over them (3.5 m when not given). An area's `floors`
+is a grid of its floor heights, for a cave the view cuts along its floor instead: `file`,
+int16 little-endian decimetres, row 0 south, -32768 where there's none; `west` and `south`
+where it starts, `cell` a square's side, `columns` and `rows`.
 
 Paths are relative to the game folder. Positions are game world units (Unity: x east,
 y up, z north).
