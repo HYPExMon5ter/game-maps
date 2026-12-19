@@ -350,8 +350,10 @@ and biomes the map step prints into `game.json` if they changed.
 ### The Long Dark
 
 Everything comes from the game's files. The world export is what's in each scene; the map
-step draws the regions and floor plans and keeps the layout of `atlas.json` (see
-[One map of many scenes](games/the-long-dark.md#one-map-of-many-scenes)).
+step draws the island and the floor plans, and the 3D view's data, and keeps the layout of
+`atlas.json` (see [One map of many scenes](games/the-long-dark.md#one-map-of-many-scenes)).
+It draws one region at a time on the graphics card, about a minute each, and needs about
+10 GB of memory.
 
 ```sh
 .venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --export-world <data dir>/world.json

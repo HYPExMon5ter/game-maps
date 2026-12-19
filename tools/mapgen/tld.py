@@ -1,12 +1,14 @@
-"""The Long Dark's map pack from the game's own files: one map of every region with its
-buildings, caves and mines beside it as floor plans.
+"""The Long Dark's map pack from the game's own files: Great Bear Island as one island,
+drawn from above from its scenes, with its buildings, caves and mines beside it as floor
+plans.
 
-Each region and transition zone is the game's own hand-drawn map (`map_bg_*` with
-`map_details_*` on top), placed by the game's transform from world to map. Every interior
-Survival can reach is drawn top-down from its meshes (`tld_floorplan.py`). `tld_atlas.py`
-lays them all out on one plane, roughly where the game's world map has the regions, with
-each region's interiors in a band below it, and `games/the-long-dark/atlas.json` says where
-each scene went: the agent places the player with it, `tools/pins/tld.py` the pins.
+Each region and transition zone is drawn from its own scene (`tld_surface.py`): its
+terrain with the game's ground textures, and every mesh on it with its own textures. They
+don't fit together as they are: `tld_island.py` turns and moves each one so its exits meet
+the places they lead to, and splits the island between them where their ground overlaps.
+Every interior Survival can reach is drawn top-down from its meshes (`tld_floorplan.py`) in
+rows below the island. `games/the-long-dark/atlas.json` says where each scene went: the
+agent places the player with it, `tools/pins/tld.py` the pins.
 
 Usage:
     python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" \
@@ -24,15 +26,14 @@ containers, gear, plants, wildlife...) in its own coordinates, with the English 
 names, for `tools/pins/tld.py`. Steps whose input hasn't changed are kept in `--work`
 (default `<out>/build`), by the game's catalog version.
 
-Tiles: the atlas is a square on Web Mercator tile (3, 3, 3). Regions are drawn at about a
-metre a pixel (`MAX_BASE_MPP` at most: the game's map art has 0.9 to 1.7 m a pixel);
-interiors get `PLAN_ZOOMS` more zoom levels, tiles only where they are (the app enlarges
-the level above elsewhere).
+Tiles: the atlas is a square on Web Mercator tile (3, 3, 3), its side chosen so the
+island's level is `REGION_MPP` metres a pixel; interiors get `PLAN_ZOOMS` more zoom levels,
+tiles only where they are (the app enlarges the level above elsewhere). The 3D view gets
+the ground's heights, the bare ground's picture and the models that stand on it.
 """
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
 import math
 import os
@@ -42,54 +43,40 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mesh3d  # noqa: E402
 import tiles  # noqa: E402
-import tld_atlas as atlas  # noqa: E402
 import tld_export  # noqa: E402
 import tld_floorplan as floorplan  # noqa: E402
 import tld_game  # noqa: E402
+import tld_island as island  # noqa: E402
+import tld_surface as surface  # noqa: E402
 from icons import trim_icon, write_creature_icons, write_icon_index  # noqa: E402
+from models3d import Models, write_ground  # noqa: E402
 from portraits import WHOLE, View, portrait  # noqa: E402
 from unity_world import Hierarchy  # noqa: E402
 
 MAP_ID = "great-bear"
 MAP_NAME = "Great Bear Island"
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
-MAX_BASE_MPP = 1.25  # metres a pixel of the regions' level, at most
+REGION_MPP = 1.0  # metres a pixel of the island's level
+RENDER_SCALE = 2  # regions are drawn this many times sharper, then shrunk: no jagged edges
 PLAN_ZOOMS = 3  # levels past it, for the floor plans
 PLAN_MPP = 0.125  # metres a pixel plans are drawn at (resampled to their level's)
 EXTRA_ZOOM = 2  # how far the app may enlarge the closest level
 MARGIN = 300.0  # metres of background around everything
-BACKGROUND = (38, 34, 30)  # the dark behind the game's paper maps
+BACKGROUND = (33, 40, 47)  # the sea, and the mountains between regions no one walks
+# Ground past where a player can go fades: from this far past the region's playable land
+# (metres), to `FADED` of the way to grey this far.
+FADE_FROM, FADE_TO, FADED = 150.0, 450.0, 0.45
+COAST = 40.0  # metres over which the island's edge fades into the background
+DEM_SIZE = 4096  # samples a side of the 3D view's heights
 FIRST_REGION = "LakeRegion"
-
-# Where the game's world map (`SelectRegionItem` prefabs, their "Highlight" positions; y
-# north) has each region, and transition zones between the regions they join. Metres apart
-# on the atlas: `WORLD_MAP_SCALE` a unit; the layout then moves whatever overlaps.
-WORLD_MAP_SCALE = 15.0
-ANCHORS = {
-    "AshCanyonRegion": (394, 302),
-    "BlackrockRegion": (125, 260),
-    "CanneryRegion": (-78, -191),
-    "TracksRegion": (-404, -62),
-    "CoastalRegion": (182, -204),
-    "WhalingStationRegion": (383, -248),
-    "MarshRegion": (-251, -36),
-    "MountainTownRegion": (-275, 112),
-    "LakeRegion": (-88, 20),
-    "RuralRegion": (134, 47),
-    "RiverValleyRegion": (-315, 286),
-    "CrashMountainRegion": (328, 187),
-    "RavineTransitionZone": (20, -90),
-    "DamRiverTransitionZoneB": (20, 60),
-    "HighwayTransitionZone": (290, -230),
-    "CanyonRoadTransitionZone": (130, 120),
-    "BlackrockTransitionZone": (128, 190),
-}
 
 # Scenes whose plan follows the floor where a player stands (`tld_floorplan.CAVE`): caves,
 # mines and tunnels. Buildings show the storey their doors lead onto, however many they have.
@@ -266,6 +253,10 @@ def _render_plan(job) -> tuple[str, list[float] | None, int, str]:
     return scene, list(plan.bounds), plan.triangles, mode
 
 
+# Goes up whenever plans are drawn differently, so kept ones are drawn anew.
+PLANS_VERSION = 2
+
+
 def render_plans(game: tld_game.Game, world: dict, folder: str, workers: int) -> dict[str, dict]:
     """Every interior's plan (`<folder>/<scene>.png`), and where it is in its scene:
     {scene: {"bounds", "mode"}}. Plans already drawn are kept."""
@@ -274,7 +265,9 @@ def render_plans(game: tld_game.Game, world: dict, folder: str, workers: int) ->
     done = {}
     if os.path.exists(index_path):
         with open(index_path, encoding="utf-8") as f:
-            done = json.load(f)
+            kept = json.load(f)
+        if kept.get("version") == PLANS_VERSION:
+            done = kept["plans"]
     jobs = []
     for scene, data in world["scenes"].items():
         if scene in world["regions"] or (scene in done and os.path.exists(os.path.join(folder, f"{scene}.png"))):
@@ -287,74 +280,140 @@ def render_plans(game: tld_game.Game, world: dict, folder: str, workers: int) ->
                 log(f"  plan {scene}: {mode}, {triangles:,} triangles" if bounds else f"  plan {scene}: nothing to draw")
                 done[scene] = {"bounds": bounds, "mode": mode}
                 with open(index_path, "w", encoding="utf-8") as f:
-                    json.dump(done, f, indent=1)
+                    json.dump({"version": PLANS_VERSION, "plans": done}, f, indent=1)
     return done
 
 
 # --- the atlas ----------------------------------------------------------------------------
 
 
-def art_size(world: dict, region: str, art: Image.Image) -> tuple[float, float]:
-    """Metres a region's map art covers: its width spans twice the radius, at one scale."""
-    width = 2 * world["regions"][region]["radius"]
-    return width, width * art.height / art.width
+def region_grounds(game: tld_game.Game, world: dict, work: str) -> dict[str, list[float]]:
+    """What each region's terrain covers in its own coordinates (min x, min z, max x, max z):
+    no region's ground shows past it. Kept in `work`."""
+    path = os.path.join(work, "grounds.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+        if set(kept) == set(world["regions"]):
+            return kept
+    assets = game.assets()
+    out = {}
+    for region in sorted(world["regions"]):
+        scenes = [Hierarchy(assets, assets.asset(p)) for p in world["scenes"][region]["parts"] if not surface.skipped(p)]
+        rects = np.array([surface.ground_of(h, tid, td).rect for h, tid, _, td in surface.terrains(assets, scenes)])
+        if len(rects):
+            out[region] = [float(rects[:, 0].min()), float(rects[:, 1].min()), float(rects[:, 2].max()), float(rects[:, 3].max())]
+        else:  # a zone with no terrain: as far as its land reaches
+            pts = island.land(world, region)
+            lo, hi = pts.min(axis=0) - island.ISLAND_REACH, pts.max(axis=0) + island.ISLAND_REACH
+            out[region] = [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=1)
+    return out
 
 
-def plan_bounds(plans: dict[str, dict], scene: str, world: dict) -> atlas.Rect:
-    """The rectangle of an interior's slot, in its own coordinates: its plan, or where a
-    player stands in it when there's nothing to draw."""
+def plan_bounds(plans: dict[str, dict], scene: str, world: dict) -> tuple[float, float, float, float]:
+    """What an interior's slot covers, in its own coordinates: its plan, or where a player
+    stands in it when there's nothing to draw."""
     bounds = plans.get(scene, {}).get("bounds")
     if bounds:
-        return atlas.Rect(*bounds)
+        return tuple(bounds)
     points = np.array([e["position"] for e in world["scenes"][scene]["entries"]])
-    return atlas.Rect(float(points[:, 0].min()) - 5, float(points[:, 2].min()) - 5, float(points[:, 0].max()) + 5, float(points[:, 2].max()) + 5)
+    return float(points[:, 0].min()) - 5, float(points[:, 2].min()) - 5, float(points[:, 0].max()) + 5, float(points[:, 2].max()) + 5
 
 
 class LayoutChanged(Exception):
     """The scenes no longer fit the layout kept from before."""
 
 
-def build_atlas(world: dict, arts: dict[str, Image.Image], plans: dict[str, dict], regions_of: dict[str, str], names: dict[str, str],
-                keep: dict | None = None) -> dict:
-    """Where every scene goes. `keep`: an atlas whose slots (offset and rotation) are kept, so
-    what's on the map stays where the agent (which has the atlas built in) and the app's
-    game.json have it; only the areas follow the plans. Raises `LayoutChanged` when a scene
-    is new or the kept slots now overlap."""
-    regions = [atlas.Region(r, tuple(world["regions"][r]["center"]), art_size(world, r, arts[r]), world["regions"][r]["angle"],
-                            (ANCHORS[r][0] * WORLD_MAP_SCALE, ANCHORS[r][1] * WORLD_MAP_SCALE)) for r in region_order(world)]
-    interiors = [atlas.Interior(s, regions_of[s], plan_bounds(plans, s, world)) for s in world["scenes"] if s not in world["regions"]]
-    if keep is None:
-        slots = atlas.layout(regions, interiors)
-    else:
+@dataclass
+class Territory:
+    """Which region the island shows where (`tld_island.territories`)."""
+
+    grid: island.Grid
+    names: list[str]  # regions, as `owner` numbers them
+    owner: np.ndarray
+    distance: np.ndarray  # metres to the owner's playable land
+    coast: np.ndarray  # metres to the island's edge
+
+
+def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float]]) -> Territory:
+    from scipy import ndimage
+
+    lands = {r: island.land(world, r) for r in slots}
+    placed = np.concatenate([np.stack(island.to_atlas(slots[r], p[:, 0], p[:, 1]), -1) for r, p in lands.items()])
+    reach = island.ISLAND_REACH + 4 * island.TERRITORY_CELL
+    lo, hi = placed.min(axis=0) - reach, placed.max(axis=0) + reach
+    grid = island.Grid(float(lo[0]), float(lo[1]), island.TERRITORY_CELL, int(math.ceil(float((hi - lo).max()) / island.TERRITORY_CELL)))
+    owner, distance = island.territories(slots, lands, {r: tuple(g) for r, g in grounds.items()}, grid)
+    coast = ndimage.distance_transform_edt(owner >= 0).astype(np.float32) * grid.cell
+    return Territory(grid, sorted(slots), owner, distance, coast)
+
+
+def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str], names: dict[str, str], grounds: dict[str, list[float]],
+                keep: dict | None = None) -> tuple[dict, Territory]:
+    """Where every scene goes, and which region shows where. `keep`: an atlas whose slots
+    (offset and rotation) and outlines are kept, so what's on the map stays where the agent
+    (which has the atlas built in) and the app's game.json have it; only the interiors'
+    areas follow their plans. Raises `LayoutChanged` when a scene is new or the kept slots
+    now overlap."""
+    regions = region_order(world)
+    if keep is not None:
         new = sorted(set(world["scenes"]) - set(keep["scenes"]))
         if new:
             raise LayoutChanged(f"not on the kept atlas: {', '.join(new)}")
+        if any("outline" not in keep["scenes"][r] for r in regions):
+            raise LayoutChanged("the kept atlas isn't laid out as an island")
         slots = {s: {"offset": keep["scenes"][s]["offset"], "rotation": keep["scenes"][s]["rotation"]} for s in world["scenes"]}
+        land = territory(world, {r: slots[r] for r in regions}, grounds)
+        outlines = {r: keep["scenes"][r]["outline"] for r in regions}
+    else:
+        model = [island.Region(r, tuple(world["regions"][r]["center"]), world["regions"][r]["angle"]) for r in regions]
+        links = island.joins(world, set(regions))
+        slots = island.solve(model, links, {r: island.land(world, r) for r in regions})
+        errors = [e for _, e in island.join_errors(slots, links)]
+        log(f"  {len(links)} joins, {np.median(errors):.0f} m apart at the median, {max(errors):.0f} m at most")
+        land = territory(world, slots, grounds)
+        outlines = {r: island.outline(land.owner == land.names.index(r), land.grid) for r in regions}
     scenes = {}
     for region in regions:
-        entry = {"name": names[region.scene], "kind": "region", **slots[region.scene]}
-        r = atlas.region_rect(region, entry["offset"])
-        scenes[region.scene] = {**entry, "bounds": [round(v, 1) for v in (r.min_east, r.min_north, r.max_east, r.max_north)]}
-    for item in sorted(interiors, key=lambda i: i.scene):
-        entry = {"name": names[item.scene], "kind": "interior", "region": item.region, **slots[item.scene]}
-        r = atlas.scene_rect(entry, item.bounds)
-        scenes[item.scene] = {**entry, "bounds": [round(v, 1) for v in (r.min_east, r.min_north, r.max_east, r.max_north)]}
+        poly = np.array(outlines[region])
+        bounds = [*poly.min(axis=0).round(1).tolist(), *poly.max(axis=0).round(1).tolist()]
+        scenes[region] = {"name": names[region], "kind": "region", **slots[region], "bounds": bounds, "outline": outlines[region]}
+    interiors = sorted((s for s in world["scenes"] if s not in world["regions"]),
+                       key=lambda s: (regions.index(regions_of[s]), names[s]))
+    rects = {s: plan_bounds(plans, s, world) for s in interiors}
+    if keep is None:
+        boxes = np.array([scenes[r]["bounds"] for r in regions])
+        west, south, east = float(boxes[:, 0].min()), float(boxes[:, 1].min()), float(boxes[:, 2].max())
+        slots.update(island.place_interiors(rects, interiors, west, south - island.BAND_GAP, east - west))
+    for scene in interiors:
+        x0, z0, x1, z1 = rects[scene]
+        e0, n0 = island.to_atlas(slots[scene], x0, z0)
+        e1, n1 = island.to_atlas(slots[scene], x1, z1)
+        bounds = [round(min(e0, e1), 1), round(min(n0, n1), 1), round(max(e0, e1), 1), round(max(n0, n1), 1)]
+        scenes[scene] = {"name": names[scene], "kind": "interior", "region": regions_of[scene], **slots[scene], "bounds": bounds}
     if keep is not None:
-        boxes = {s: atlas.Rect(*e["bounds"]) for s, e in scenes.items()}
-        for a, b in itertools.combinations(sorted(boxes), 2):
-            if boxes[a].overlaps(boxes[b]):
-                raise LayoutChanged(f"{a} and {b} now overlap")
-    return {"scenes": scenes}
+        boxes = {s: scenes[s]["bounds"] for s in interiors}
+        island_box = np.array([scenes[r]["bounds"] for r in regions])
+        top = float(island_box[:, 1].min())
+        for i, a in enumerate(interiors):
+            if boxes[a][3] > top:
+                raise LayoutChanged(f"{a} now reaches the island")
+            for b in interiors[i + 1:]:
+                if boxes[a][0] < boxes[b][2] and boxes[b][0] < boxes[a][2] and boxes[a][1] < boxes[b][3] and boxes[b][1] < boxes[a][3]:
+                    raise LayoutChanged(f"{a} and {b} now overlap")
+    return {"scenes": scenes}, land
 
 
 def frame(scenes: dict) -> tuple[float, float, float, int]:
     """The square the map covers (min east, min north, side, in whole metres) and its levels
-    past the first: the regions' level is `TILE_ZOOM` + that, at `side` / 2^levels / 256
-    metres a pixel, no more than `MAX_BASE_MPP`."""
+    past the first: the island's level is `TILE_ZOOM` + that, at `REGION_MPP` metres a
+    pixel. The side is whatever that makes it: tiles with nothing on them aren't written."""
     boxes = np.array([s["bounds"] for s in scenes.values()])
     lo, hi = boxes[:, :2].min(axis=0) - MARGIN, boxes[:, 2:].max(axis=0) + MARGIN
-    side = float(math.ceil(max(hi - lo)))
-    levels = math.ceil(math.log2(side / (tiles.TILE * MAX_BASE_MPP)))
+    levels = math.ceil(math.log2(float(max(hi - lo)) / (tiles.TILE * REGION_MPP)))
+    side = tiles.TILE * 2**levels * REGION_MPP
     centre = (lo + hi) / 2
     return round(float(centre[0] - side / 2)), round(float(centre[1] - side / 2)), side, levels
 
@@ -377,21 +436,190 @@ def inside(scenes: dict, framed: tuple[float, float, float, int]) -> bool:
                for b in (s["bounds"] for s in scenes.values()))
 
 
-# --- pictures -------------------------------------------------------------------------------
+# --- the island's pictures ------------------------------------------------------------------
 
 
-def region_art(game: tld_game.Game, world: dict) -> dict[str, Image.Image]:
-    """Each region's map: its background with the details on top, where the game puts them."""
-    assets = game.assets()
-    out = {}
-    for name, r in world["regions"].items():
-        art = tld_game.map_texture(assets, r["background"]).convert("RGBA")
-        details = tld_game.map_texture(assets, r["details"]).convert("RGBA")
-        w, h = round(art.width * r["detailsShare"][0]), round(art.height * r["detailsShare"][1])
-        details = details.resize((w, h), Image.LANCZOS)
-        art.alpha_composite(details, ((art.width - w) // 2, (art.height - h) // 2))
-        out[name] = art
+@dataclass
+class Canvas:
+    """The island's level and what the 3D view takes from it: the bare ground at half its
+    sharpness, the heights of its top (`terrain`) and of the ground (`ground`), row 0 north."""
+
+    min_east: float
+    min_north: float
+    side: float
+    image: np.ndarray
+    bare: np.ndarray
+    terrain: np.ndarray
+    ground: np.ndarray
+
+    @classmethod
+    def blank(cls, min_east: float, min_north: float, side: float, px: int) -> Canvas:
+        return cls(min_east, min_north, side, np.full((px, px, 3), BACKGROUND, np.uint8), np.full((px // 2, px // 2, 3), BACKGROUND, np.uint8),
+                   np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32), np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32))
+
+
+@dataclass
+class Local:
+    """A picture of a scene in its own coordinates: west and north edges, metres a pixel.
+    A colour picture has an alpha: none where nothing was drawn."""
+
+    picture: np.ndarray
+    west: float
+    north: float
+    mpp: float
+
+
+def _box(target: np.ndarray, canvas: Canvas, bounds) -> tuple[int, int, int, int]:
+    """The pixels of `target` (covering the canvas's square) that `bounds` (west, south,
+    east, north) covers: columns u0..u1, rows v0..v1."""
+    n = target.shape[0]
+    mpp = canvas.side / n
+    top = canvas.min_north + canvas.side
+    u0, u1 = max(0, math.floor((bounds[0] - canvas.min_east) / mpp)), min(n, math.ceil((bounds[2] - canvas.min_east) / mpp))
+    v0, v1 = max(0, math.floor((top - bounds[3]) / mpp)), min(n, math.ceil((top - bounds[1]) / mpp))
+    return u0, v0, u1, v1
+
+
+def _centres(canvas: Canvas, n: int, box) -> tuple[np.ndarray, np.ndarray]:
+    """East and north of the centres of pixels `box` of an n-pixel picture of the canvas."""
+    mpp = canvas.side / n
+    u0, v0, u1, v1 = box
+    east = (canvas.min_east + (np.arange(u0, u1, dtype=np.float64) + 0.5) * mpp).astype(np.float32)
+    north = (canvas.min_north + canvas.side - (np.arange(v0, v1, dtype=np.float64) + 0.5) * mpp).astype(np.float32)
+    return np.meshgrid(east, north)
+
+
+def _sample(field: np.ndarray, grid: island.Grid, east, north, order: int = 1, outside: float = 0.0) -> np.ndarray:
+    from scipy import ndimage
+
+    rows = (grid.min_north + grid.size * grid.cell - north) / grid.cell - 0.5
+    cols = (east - grid.min_east) / grid.cell - 0.5
+    return ndimage.map_coordinates(field, [rows, cols], order=order, mode="constant", cval=outside)
+
+
+def warp(local: Local, slot: dict, canvas: Canvas, n: int, box) -> np.ndarray:
+    """A scene's picture turned and moved onto pixels `box` of an n-pixel picture of the
+    canvas, drawn `RENDER_SCALE` times sharper and shrunk."""
+    u0, v0, u1, v1 = box
+    mpp = canvas.side / n
+    fine = mpp / RENDER_SCALE
+    west = canvas.min_east + u0 * mpp
+    north = canvas.min_north + canvas.side - v0 * mpp
+    t = math.radians(slot["rotation"])
+    c, s = math.cos(t), math.sin(t)
+    oe, on = slot["offset"]
+    m = local.mpp
+    # Output pixel (u, v), from the box's corner, is at east = west + u * fine, north =
+    # north - v * fine; in the scene, x = c (e - oe) + s (n - on), z = -s (e - oe) + c (n - on).
+    coefficients = (c * fine / m, -s * fine / m, (c * (west - oe) + s * (north - on) - local.west) / m,
+                    s * fine / m, c * fine / m, (local.north + s * (west - oe) - c * (north - on)) / m)
+    size = ((u1 - u0) * RENDER_SCALE, (v1 - v0) * RENDER_SCALE)
+    fill = BACKGROUND + (0,) if local.picture.ndim == 3 and local.picture.shape[2] == 4 else BACKGROUND
+    picture = Image.fromarray(local.picture).transform(size, Image.AFFINE, coefficients, resample=Image.BICUBIC, fillcolor=fill)
+    return np.asarray(picture.reduce(RENDER_SCALE))
+
+
+def lay_down(target: np.ndarray, colour: np.ndarray, canvas: Canvas, box, land: Territory, soft: np.ndarray) -> None:
+    """Puts a region's warped picture (with its alpha) on `target` where it's the region's
+    (`soft` above a half) and drawn, faded where it's past the playable land and at the
+    island's edge."""
+    u0, v0, u1, v1 = box
+    east, north = _centres(canvas, target.shape[0], box)
+    mine = (_sample(soft, land.grid, east, north) > 0.5) & (colour[..., 3] > 127)
+    colour = colour[..., :3]
+    if not mine.any():
+        return
+    far = np.minimum(land.distance, 4 * FADE_TO)
+    distance = _sample(far, land.grid, east, north, outside=4 * FADE_TO)[mine]
+    coast = _sample(land.coast, land.grid, east, north)[mine]
+    c = colour[mine].astype(np.float32)
+    fade = (np.clip((distance - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1) * FADED)[:, None]
+    c = c * (1 - fade) + c.mean(axis=1, keepdims=True) * 0.85 * fade
+    edge = np.clip(coast / COAST, 0, 1)[:, None]
+    c = np.asarray(BACKGROUND, np.float32) * (1 - edge) + c * edge
+    target[v0:v1, u0:u1][mine] = np.clip(c, 0, 255).astype(np.uint8)
+
+
+def block_heights(heights: np.ndarray, k: int) -> np.ndarray:
+    """Heights averaged over k x k blocks (what's known of each), row 0 north."""
+    if k <= 1:
+        return heights
+    h, w = heights.shape[0] // k * k, heights.shape[1] // k * k
+    cells = heights[:h, :w].reshape(h // k, k, w // k, k)
+    known = np.isfinite(cells)
+    count = known.sum(axis=(1, 3))
+    return np.divide(np.where(known, cells, 0).sum(axis=(1, 3)), count, out=np.full(count.shape, np.nan, np.float32), where=count > 0).astype(np.float32)
+
+
+def lay_heights(target: np.ndarray, local: Local, slot: dict, canvas: Canvas, land: Territory, index: int) -> None:
+    """A region's heights onto a height grid of the canvas, where it's the region's."""
+    from scipy import ndimage
+
+    k = max(1, round(canvas.side / target.shape[0] / local.mpp))
+    heights = block_heights(local.picture, k)
+    mpp = local.mpp * k
+    bounds = np.array(island.outline_box(land.owner == index, land.grid))
+    box = _box(target, canvas, bounds)
+    east, north = _centres(canvas, target.shape[0], box)
+    mine = _sample((land.owner == index).astype(np.float32), land.grid, east, north, order=0) > 0.5
+    x, z = island.rotate(east - slot["offset"][0], north - slot["offset"][1], -slot["rotation"])
+    found = ndimage.map_coordinates(heights, [(local.north - z) / mpp - 0.5, (x - local.west) / mpp - 0.5], order=0, mode="constant", cval=np.nan)
+    u0, v0, u1, v1 = box
+    here = target[v0:v1, u0:u1]
+    keep = mine & np.isfinite(found)
+    here[keep] = found[keep]
+
+
+def _drawn(colour: np.ndarray, heights: np.ndarray) -> np.ndarray:
+    """A render's colour with an alpha that leaves out where nothing was drawn, there the
+    background's colour so none of the black seeps in when it's warped."""
+    drawn = np.isfinite(heights)
+    out = np.empty(colour.shape[:2] + (4,), np.uint8)
+    out[..., :3] = np.where(drawn[..., None], colour, np.asarray(BACKGROUND, np.float32)).astype(np.uint8)
+    out[..., 3] = drawn * np.uint8(255)
     return out
+
+
+def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float], land: Territory, canvas: Canvas,
+                models: Models, textures: surface.Textures) -> None:
+    """A region drawn from its scene, onto the canvas where it's the region's."""
+    from scipy import ndimage
+
+    index = land.names.index(region)
+    owned = land.owner == index
+    soft = ndimage.gaussian_filter(owned.astype(np.float32), 1.0)
+    bounds = island.outline_box(owned, land.grid)
+    # What that is in the scene's own coordinates, within its ground.
+    corners = np.array([[bounds[0], bounds[1]], [bounds[2], bounds[1]], [bounds[0], bounds[3]], [bounds[2], bounds[3]]])
+    x, z = island.rotate(corners[:, 0] - slot["offset"][0], corners[:, 1] - slot["offset"][1], -slot["rotation"])
+    rect = (max(float(x.min()), ground[0]), max(float(z.min()), ground[1]), min(float(x.max()), ground[2]), min(float(z.max()), ground[3]))
+
+    def standing_here(east: float, north: float) -> bool:
+        row, col = land.grid.cell_of(east, north)
+        return bool(0 <= row < land.grid.size and 0 <= col < land.grid.size and owned[row, col])
+
+    parts = world["scenes"][region]["parts"]
+    drawn = surface.build(assets, parts, slot["rotation"], tuple(slot["offset"]), models, rect, textures, standing_here, log=log)
+    try:
+        mpp = canvas.side / canvas.image.shape[0]
+        rgb, heights, light = surface.render(drawn, mpp / RENDER_SCALE, rect)
+        north = rect[1] + rgb.shape[0] * mpp / RENDER_SCALE
+        colour = Local(_drawn(surface.lit(rgb, light), heights), rect[0], north, mpp / RENDER_SCALE)
+        tops = Local(heights, rect[0], north, mpp / RENDER_SCALE)
+        del rgb, light
+        bare_mpp = 2 * mpp
+        rgb, heights, light = surface.render(drawn, bare_mpp / RENDER_SCALE, rect, bare=True)
+        north = rect[1] + rgb.shape[0] * bare_mpp / RENDER_SCALE
+        bare = Local(_drawn(surface.lit(rgb, light), heights), rect[0], north, bare_mpp / RENDER_SCALE)
+        floor = Local(heights, rect[0], north, bare_mpp / RENDER_SCALE)
+        del rgb, light
+    finally:
+        drawn.renderer.release()
+    for target, picture in ((canvas.image, colour), (canvas.bare, bare)):
+        box = _box(target, canvas, bounds)
+        lay_down(target, warp(picture, slot, canvas, target.shape[0], box), canvas, box, land, soft)
+    lay_heights(canvas.terrain, tops, slot, canvas, land, index)
+    lay_heights(canvas.ground, floor, slot, canvas, land, index)
 
 
 def scaled(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -401,34 +629,25 @@ def scaled(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
     return picture.convert("RGBa").resize(size, Image.LANCZOS).convert("RGBA")
 
 
-def compose(scenes: dict, arts: dict[str, Image.Image], plans: dict[str, dict], plan_dir: str, origin: tuple[float, float], side: float,
-            levels: int) -> Image.Image:
-    """The regions' level: every region's art and every plan."""
-    px = tiles.TILE * 2**levels
-    mpp = side / px
-    img = Image.new("RGB", (px, px), BACKGROUND)
+def lay_plans(base: Image.Image, scenes: dict, plans: dict[str, dict], plan_dir: str, origin: tuple[float, float], side: float) -> None:
+    """Every interior's plan on the island's level."""
+    mpp = side / base.width
     top = origin[1] + side
-
-    def paste(picture: Image.Image, bounds) -> None:
-        w, h = round((bounds[2] - bounds[0]) / mpp), round((bounds[3] - bounds[1]) / mpp)
-        if w < 1 or h < 1:
-            return
-        x, y = round((bounds[0] - origin[0]) / mpp), round((top - bounds[3]) / mpp)
-        picture = scaled(picture, (w, h))
-        img.paste(picture, (x, y), picture)
-
     for scene, entry in scenes.items():
-        if entry["kind"] == "region":
-            paste(arts[scene], entry["bounds"])
-        elif plans.get(scene, {}).get("bounds"):
-            with Image.open(os.path.join(plan_dir, f"{scene}.png")) as plan:
-                paste(plan.convert("RGBA"), entry["bounds"])
-    return img
+        if entry["kind"] != "interior" or not plans.get(scene, {}).get("bounds"):
+            continue
+        b = entry["bounds"]
+        w, h = round((b[2] - b[0]) / mpp), round((b[3] - b[1]) / mpp)
+        if w < 1 or h < 1:
+            continue
+        with Image.open(os.path.join(plan_dir, f"{scene}.png")) as plan:
+            picture = scaled(plan.convert("RGBA"), (w, h))
+        base.paste(picture, (round((b[0] - origin[0]) / mpp), round((top - b[3]) / mpp)), picture)
 
 
 def write_plan_tiles(base: Image.Image, scenes: dict, plans: dict[str, dict], plan_dir: str, out: str, origin: tuple[float, float],
                      side: float, levels: int) -> int:
-    """The floor plans' levels: tiles only where an interior is, each the regions' level
+    """The floor plans' levels: tiles only where an interior is, each the island's level
     enlarged with the plans drawn sharp on top."""
     top = origin[1] + side
     pictures = {}
@@ -470,8 +689,8 @@ def write_plan_tiles(base: Image.Image, scenes: dict, plans: dict[str, dict], pl
 
 
 def update_game_json(out: str, scenes: dict, origin: tuple[float, float], side: float, levels: int) -> None:
-    """The map in game.json: its areas (regions first, then interiors under their region),
-    tiles and projection. Categories and groups are written by hand."""
+    """The map in game.json: its areas (regions first, with their outlines, then interiors
+    under their region), tiles and projection. Categories and groups are written by hand."""
     path = os.path.join(out, "game.json")
     with open(path, encoding="utf-8") as f:
         game = json.load(f)
@@ -479,7 +698,8 @@ def update_game_json(out: str, scenes: dict, origin: tuple[float, float], side: 
     areas = []
     for scene in order:
         b = scenes[scene]["bounds"]
-        areas.append({"name": scenes[scene]["name"], "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3]})
+        areas.append({"name": scenes[scene]["name"], "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3],
+                      "outline": scenes[scene]["outline"]})
     for region in order:
         for scene, e in sorted(scenes.items(), key=lambda kv: kv[1]["name"]):
             if e["kind"] == "interior" and e["region"] == region:
@@ -499,6 +719,21 @@ def update_game_json(out: str, scenes: dict, origin: tuple[float, float], side: 
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(game, f, indent=1, ensure_ascii=False)
         f.write("\n")
+
+
+# --- the 3D view --------------------------------------------------------------------------
+
+
+def write_3d(canvas: Canvas, base: Image.Image, out: str, levels: int, models: Models, textures: surface.Textures) -> None:
+    """The ground's heights and picture, the heights of what's on it, and the models that
+    stand on it. Only the keys this writes change in `3d/index.json`."""
+    level = float(np.nanmin(canvas.ground))
+    max_zoom = TILE_ZOOM + (DEM_SIZE // mesh3d.DEM_TILE).bit_length() - 1
+    write_ground(Image.fromarray(canvas.bare), base, canvas.ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+    mesh3d.fill_margins(canvas.terrain, canvas.side / DEM_SIZE, level)
+    terrain = mesh3d.write_terrain(canvas.terrain, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+    mesh3d.update_index(out, MAP_ID, terrain=terrain)
+    models.write(textures.layers, out, MAP_ID, surface.look())
 
 
 # --- icons ----------------------------------------------------------------------------------
@@ -635,7 +870,7 @@ def main() -> None:
     failed = sorted(s for s, p in plans.items() if not p.get("bounds"))
     log(f"plans: {len(plans) - len(failed)} drawn, {len(failed)} with nothing to draw {failed} ({time.time() - started:.0f} s)")
 
-    arts = region_art(game, world)
+    grounds = region_grounds(game, world, work)
     keep, kept_frame = None, None
     layout_path = args.layout or os.path.join(args.out, "atlas.json")
     if not args.new_layout and os.path.exists(layout_path):
@@ -643,7 +878,7 @@ def main() -> None:
             keep = json.load(f)
         kept_frame = projection_frame(os.path.join(args.out, "game.json"))
     try:
-        layout = build_atlas(world, arts, plans, regions_of, names, keep)
+        layout, land = build_atlas(world, plans, regions_of, names, grounds, keep)
         if kept_frame and not inside(layout["scenes"], kept_frame):
             raise LayoutChanged("the scenes reach past the map's projection")
     except LayoutChanged as e:
@@ -653,10 +888,23 @@ def main() -> None:
         f.write("\n")
     min_east, min_north, side, levels = kept_frame or frame(layout["scenes"])
     log(f"atlas: {len(layout['scenes'])} scenes ({'kept' if keep else 'laid out anew'}) on {side / 1000:.1f} km square, "
-        f"regions at zoom {TILE_ZOOM + levels}, {side / (tiles.TILE * 2**levels):.2f} m a pixel")
+        f"the island at zoom {TILE_ZOOM + levels}, {side / (tiles.TILE * 2**levels):.2f} m a pixel ({time.time() - started:.0f} s)")
+    update_game_json(args.out, layout["scenes"], (min_east, min_north), side, levels)
 
-    base = compose(layout["scenes"], arts, plans, plan_dir, (min_east, min_north), side, levels)
+    canvas = Canvas.blank(min_east, min_north, side, tiles.TILE * 2**levels)
+    models, textures = Models(surface.SMALLEST_MODEL), surface.Textures()
+    for region in region_order(world):
+        log(f"  {region}")
+        # Each region loads its own bundles, so they are let go before the next one: kept for
+        # the whole island they come to more memory than most machines have.
+        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, models, textures)
+    log(f"island drawn ({time.time() - started:.0f} s)")
+    base = Image.fromarray(canvas.image)
+    canvas.image = None
+    lay_plans(base, layout["scenes"], plans, plan_dir, (min_east, min_north), side)
     previews(base, args.out)
+    write_3d(canvas, base, args.out, levels, models, textures)
+    log(f"3D view: ground, heights and models ({time.time() - started:.0f} s)")
     tiles_dir = os.path.join(args.out, "tiles")
     if os.path.isdir(tiles_dir):
         shutil.rmtree(tiles_dir)
@@ -665,7 +913,6 @@ def main() -> None:
     count = write_plan_tiles(reference, layout["scenes"], plans, plan_dir, args.out, (min_east, min_north), side, levels)
     tiles.write_tiles_meta(args.out, {"surface": (lo, hi + PLAN_ZOOMS)}, TILE_ZOOM, TILE_X, TILE_Y)
     log(f"tiles: z{lo}..{hi}, and {count} floor plan tiles to z{hi + PLAN_ZOOMS} ({time.time() - started:.0f} s)")
-    update_game_json(args.out, layout["scenes"], (min_east, min_north), side, levels)
     sprites_n, gear_n, creature_n = export_icons(game, world, args.out)
     log(f"icons: {sprites_n} map sprites, {gear_n} gear pictures, {creature_n} creatures ({time.time() - started:.0f} s)")
 
