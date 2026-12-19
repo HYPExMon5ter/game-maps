@@ -89,7 +89,18 @@ fn get_last_snapshot(link: State<'_, Arc<AgentLink>>) -> Option<Arc<WorldSnapsho
 
 #[tauri::command]
 async fn teleport(app: AppHandle, link: State<'_, Arc<AgentLink>>, target: TeleportTarget) -> Result<Option<TeleportNote>, String> {
-    link.inner().clone().teleport(&app, target).await
+    let note = link.inner().clone().teleport(&app, target).await;
+    make_way_for_loading(&app, &note);
+    note
+}
+
+/// A teleport into another area goes on through the game's loading screen, which The Long
+/// Dark only gets through while it's in front: it holds the load as long as the map has the
+/// focus, then carries it out whenever it gets the focus back. So the map makes way.
+fn make_way_for_loading(app: &AppHandle, note: &Result<Option<TeleportNote>, String>) {
+    if let Ok(Some(TeleportNote::LoadingArea { .. })) = note {
+        overlay::hand_focus_to_game(app);
+    }
 }
 
 /// Moves another player to `to`, or to the player without it, where the game lets us.
@@ -153,8 +164,10 @@ async fn companion_order(link: State<'_, Arc<AgentLink>>, companion: String, ord
 
 /// Returns the player to where they were before their last teleport.
 #[tauri::command]
-async fn teleport_back(link: State<'_, Arc<AgentLink>>) -> Result<Option<TeleportNote>, String> {
-    link.inner().clone().teleport_back().await
+async fn teleport_back(app: AppHandle, link: State<'_, Arc<AgentLink>>) -> Result<Option<TeleportNote>, String> {
+    let note = link.inner().clone().teleport_back().await;
+    make_way_for_loading(&app, &note);
+    note
 }
 
 /// How many teleports "teleport back" can undo.

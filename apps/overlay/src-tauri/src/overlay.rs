@@ -411,6 +411,16 @@ pub fn close(app: &AppHandle) {
     apply(app, current_resting_mode(app));
 }
 
+/// Puts the game in front: the full map over it closes, and from the map's own window the
+/// game is brought forward.
+pub fn hand_focus_to_game(app: &AppHandle) {
+    if mode(app) == OverlayMode::Open {
+        close(app);
+    } else {
+        focus_game(app);
+    }
+}
+
 pub fn toggle(app: &AppHandle) {
     if mode(app) == OverlayMode::Open {
         close(app)

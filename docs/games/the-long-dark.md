@@ -271,6 +271,11 @@ saves the scene left and loads the next with its loading screen, and the player 
 the target once it's loaded. A door switched off (`Behaviour.enabled` false) doesn't count.
 A scene no door here leads to is refused with a message: one hop at a time.
 
+The game holds such a load while it isn't in front (the map has the focus) and carries it out
+whenever it gets the focus back, long after the agent has given up on it. So after a teleport
+into another scene the app hands the game the focus: the full map closes for the loading
+screen, and from the map's own window the game is brought forward.
+
 `GameManager.LoadSceneWithLoadingScreen(scene)` loads any scene, but skips what a door sets
 up: where the player comes out and what's saved of the scene left. It's behind
 `travel::DIRECT_SCENE_LOADS`, off.
