@@ -22,8 +22,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(REPO, "tools", "mapgen"))
-import tld_game  # noqa: E402
 
 # The app's languages, as the game's localization names them.
 LANGUAGES = {"es": "Spanish (Spain)", "pt-BR": "Portuguese (Brazil)", "ru": "Russian", "zh-CN": "Simplified Chinese"}
@@ -120,6 +118,10 @@ def main() -> int:
     ap.add_argument("--pack", default=os.path.join(REPO, "games", "the-long-dark"))
     ap.add_argument("--out", required=True, help="messages to add, for `bun run messages`")
     args = ap.parse_args()
+
+    # Reading the game needs UnityPy; translating doesn't, so the tests run without it.
+    sys.path.insert(0, os.path.join(REPO, "tools", "mapgen"))
+    import tld_game
 
     tables = {"en": tld_game.load_strings(args.game), **{lang: tld_game.load_strings(args.game, name) for lang, name in LANGUAGES.items()}}
     with open(os.path.join(REPO, "apps", "overlay", "src", "i18n", "es.json"), encoding="utf-8") as f:
