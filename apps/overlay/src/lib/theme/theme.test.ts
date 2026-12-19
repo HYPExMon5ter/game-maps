@@ -9,7 +9,8 @@ const TEXT: [keyof Colors, (keyof Colors)[]][] = [
   ['panel', ['ink', 'ink-dim', 'accent', 'route-ink', 'live', 'danger']],
   ['well', ['ink', 'ink-dim', 'accent', 'danger']],
   ['well-strong', ['ink', 'ink-dim']],
-  ['raised', ['ink', 'ink-dim']],
+  ['raised', ['ink', 'ink-dim', 'accent']],
+  ['hover', ['ink', 'ink-dim']],
   ['accent', ['accent-ink']],
   ['accent-strong', ['accent-ink']],
   ['route-wash', ['route-ink']],
@@ -57,6 +58,14 @@ describe('colors', () => {
   it("keep a game's own colors where they can be read", () => {
     const colors = themeColors(true, { accent: '#e8b04a', surface: '#1b1410', ink: '#f2e6d0' })
     expect(colors).toMatchObject({ accent: '#e8b04a', panel: '#1b1410', ink: '#f2e6d0' })
+  })
+
+  it("show a game's accent under the mouse and on focus too", () => {
+    const colors = themeColors(true, { accent: '#2f6bff', surface: '#3a2a12' })
+    expect(colors.hover).not.toBe(colors.well)
+    expect(contrast(colors.focus, colors.panel)).toBeGreaterThanOrEqual(3)
+    expect(colors.focus).not.toBe(DARK.focus)
+    expect(themeColors(true, null).hover).toBe(DARK.well)
   })
 })
 

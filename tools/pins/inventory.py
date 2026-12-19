@@ -7,8 +7,9 @@ import re
 import shutil
 
 
-def copy_item_icons(pins: list[dict], source: str, output: str, brushes: set[str] | None = None) -> None:
-    icons = {p["icon"].removeprefix("game:item-") for p in pins if p.get("icon", "").startswith("game:item-")}
+def copy_item_icons(pins: list[dict], source: str, output: str, brushes: set[str] | None = None, items: set[str] | None = None) -> None:
+    """`items`: inventory icons the pins don't use themselves but name, such as what a chest holds."""
+    icons = {p["icon"].removeprefix("game:item-") for p in pins if p.get("icon", "").startswith("game:item-")} | (items or set())
     files = {f"item-{icon}": icon for icon in icons}
     files.update({name: name for name in brushes or ()})
     if not files:

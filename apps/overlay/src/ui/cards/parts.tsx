@@ -79,7 +79,7 @@ export function Coordinates({ position, height = true }: { position: Vec3; heigh
     <button
       type="button"
       title={t('Copy coordinates')}
-      className="flex w-max cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-small text-ink-dim transition-colors hover:bg-well hover:text-ink touch:py-2"
+      className="flex w-max cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-small text-ink-dim transition-colors hover:bg-hover hover:text-ink touch:py-2"
       onClick={() => {
         void navigator.clipboard.writeText(`${position.x.toFixed(1)}, ${position.z.toFixed(1)}`)
         useStore.getState().notify(t('Coordinates copied'))

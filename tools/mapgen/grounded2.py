@@ -110,6 +110,11 @@ TOUCHING = 0.5
 LOOKED_FROM = [(0.0, -1.0, 0.0), *((np.cos(a), 0.0, np.sin(a)) for a in np.arange(8) * np.pi / 4)]
 SEEN = 0.25
 SEEN_SPACING, SEEN_CELL = 1.0, 2.0
+# Players are in the rooms. What's mostly farther from them than WALLS, like the rock a tunnel
+# is dug into or a boulder beside one, only hides them: a model other than a kit's shows when at
+# least REACHED of its surface is that close, as points this far apart (metres).
+REACHED = 0.5
+REACH_SPACING = 1.5
 # Spots looked for in all rooms in one go.
 AT_ONCE = 4096
 # The squares (metres) water under the ground is cut into, to leave out what's in the rock.
@@ -478,8 +483,23 @@ class Rooms:
         return (self.middles - reach).min(axis=0), (self.middles + reach).max(axis=0)
 
     def contain(self, points: np.ndarray, margin: float = 0.0) -> np.ndarray:
-        """Which points are in one of them, or this close to one."""
-        return self.holding(points, margin) >= 0
+        """Which points are in one of them, or this close to one. Each room only looks at the
+        points in the box around it, found among the points sorted east to west."""
+        out = np.zeros(len(points), dtype=bool)
+        order = np.argsort(points[:, 0])
+        east = points[order, 0]
+        reach = np.abs(self.sides).sum(axis=1) + margin * np.abs(self.sides / self.half[..., None]).sum(axis=1)
+        starts = np.searchsorted(east, self.middles[:, 0] - reach[:, 0], "left")
+        ends = np.searchsorted(east, self.middles[:, 0] + reach[:, 0], "right")
+        for room, (start, end) in enumerate(zip(starts, ends)):
+            some = order[start:end]
+            some = some[~out[some]]
+            away = points[some] - self.middles[room]
+            boxed = (np.abs(away[:, 1:]) <= reach[room, 1:]).all(axis=1)
+            some, away = some[boxed], away[boxed]
+            along = np.abs(away @ self.sides[room].T)
+            out[some[(along <= self.half[room] * (self.half[room] + margin)).all(axis=1)]] = True
+        return out
 
     def holding(self, points: np.ndarray, margin: float = 0.0) -> np.ndarray:
         """The first of them each point is in, or this close to, or -1."""
@@ -631,14 +651,14 @@ def seen_from_outside(points: np.ndarray, owners: np.ndarray, count: int) -> np.
     return np.bincount(owners, seen, count) / np.maximum(np.bincount(owners, minlength=count), 1)
 
 
-def surfaces(level: Level, picked: dict[int, tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
-    """Points all over some copies, and whose each one is. `picked`: for a model (by its
-    number), which of its copies, and what to call each."""
+def surfaces(level: Level, picked: dict[int, tuple[np.ndarray, np.ndarray]], spacing: float = SEEN_SPACING) -> tuple[np.ndarray, np.ndarray]:
+    """Points all over some copies, this far apart, and whose each one is. `picked`: for a
+    model (by its number), which of its copies, and what to call each."""
     points, owners = [], []
     for mesh in level.meshes():
         if mesh.index in picked:
             which, names = picked[mesh.index]
-            some = scattered(mesh.vertices[:, :3], mesh.solid, mesh.matrices[which], SEEN_SPACING)
+            some = scattered(mesh.vertices[:, :3], mesh.solid, mesh.matrices[which], spacing)
             points.append(some.reshape(-1, 3))
             owners.append(np.repeat(names, some.shape[1]))
     return np.concatenate(points), np.concatenate(owners)
@@ -670,6 +690,14 @@ def lab_walls(level: Level, maybe: np.ndarray, meshes: np.ndarray, copies: np.nd
     return walls
 
 
+def reached(level: Level, which: np.ndarray, meshes: np.ndarray, copies: np.ndarray, rooms: Rooms) -> np.ndarray:
+    """Which of some copies (`which`) players get close to: at least REACHED of their surface
+    is within WALLS of one of the `rooms`."""
+    points, owners = surfaces(level, by_model(meshes, copies, which), REACH_SPACING)
+    near = np.bincount(owners, rooms.contain(points, WALLS), len(which))
+    return which & (near >= REACHED * np.bincount(owners, minlength=len(which)))
+
+
 def write_underground(level: Level, data: dict, place: Place, out: str, map_id: str) -> None:
     """The rooms under the ground, with the game's own models."""
     rooms, names, indoors = underground_rooms(data["zones"], place)
@@ -689,6 +717,7 @@ def write_underground(level: Level, data: dict, place: Place, out: str, map_id: 
     _, kinds = np.unique([level.listed[i]["name"] for i in meshes], return_inverse=True)
     kept, kit = room_copies(kinds, low, high, rooms, names, indoors, place)
     kept &= ~lab_walls(level, kept & ~kit, meshes, copies, low, high, rooms[indoors], [n for n, i in zip(names, indoors) if i])
+    kept &= kit | reached(level, kept & ~kit, meshes, copies, rooms)
     chosen = by_model(meshes, copies, kept)
     for mesh in level.meshes():
         if mesh.index in chosen:

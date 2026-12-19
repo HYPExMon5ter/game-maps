@@ -2,8 +2,8 @@
 //
 //   map.png    the in-game map's painting (4096 x 4096)
 //   data.json  the map's world bounds, points of interest with their names, the
-//              landmarks, resource nodes, the level's named zones, what fixed chests and bodies
-//              hold, item and creature names
+//              landmarks, resource nodes, the level's named zones, what fixed chests, bodies
+//              and buried things hold or may hold, item and creature names
 //   icons/     inventory and map symbols for the pin builder
 //   previews/  the inspection photos of the places in the level
 //   terrain/   raw landscape height grids for the optional 3D map
@@ -247,35 +247,53 @@ void ReadMolar(string spawn, JsonElement at)
     positions.Add([at.GetProperty("X").GetDouble(), at.GetProperty("Y").GetDouble(), at.GetProperty("Z").GetDouble()]);
 }
 
-// What's in the chests, on the bodies and under the ground that the level places once. Each
-// is followed from its spawn template to what it's sure to hold: never chance loot, and never
-// a template that picks one of several blueprints.
+// What's in the chests, on the bodies and under the ground. Each is followed from its spawn
+// template to what it holds: `loot`, what it's sure to hold, and `chance`, what it may hold
+// besides: chance loot, loot that depends on how far the game is, and, where the template picks
+// one of several blueprints, what only some of them hold. Each with the most there can be.
+// The level places some once (`containers`). Buried things are spread over the spawn points of
+// their group (`buried`, by template), and only some of the points get one.
 const string FixedSpawns = "SG_Augusta_Once";
+const string BuriedSpawns = "SG_Augusta_Buried";
 var containers = new List<object>();
+var buried = new SortedDictionary<string, (SortedDictionary<string, int> loot, SortedDictionary<string, int> chance, List<double[]> points)>(StringComparer.Ordinal);
 JsonElement Package(string path) => Json(provider.LoadPackage("Augusta/Content/" + path["/Game/".Length..].Split('.')[0]).GetExports());
-var templateLoot = new Dictionary<string, SortedDictionary<string, int>>();
-SortedDictionary<string, int> TemplateLoot(string template)
+var templateLoot = new Dictionary<string, (SortedDictionary<string, int>, SortedDictionary<string, int>)>();
+(SortedDictionary<string, int> loot, SortedDictionary<string, int> chance) TemplateLoot(string template)
 {
     if (templateLoot.TryGetValue(template, out var known)) return known;
-    var loot = templateLoot[template] = new(StringComparer.Ordinal);
     var settings = Package(template).EnumerateArray().Single(e => e.GetProperty("Name").GetString()!.StartsWith("Default__")).GetProperty("Properties");
-    if (settings.TryGetProperty("BlueprintPool", out var pool) && pool.GetArrayLength() == 1)
-        AddLoot(pool[0].GetProperty("AssetPathName").GetString()!, 1, loot, []);
-    return loot;
+    var options = (settings.TryGetProperty("BlueprintPool", out var pool) ? pool.EnumerateArray() : [])
+        .Select(blueprint =>
+        {
+            var (sure, maybe) = (new Dictionary<string, int>(), new Dictionary<string, int>());
+            AddLoot(blueprint.GetProperty("AssetPathName").GetString()!, 1, true, sure, maybe, []);
+            return (sure, maybe);
+        }).ToList();
+    var loot = new SortedDictionary<string, int>(StringComparer.Ordinal);
+    var chance = new SortedDictionary<string, int>(StringComparer.Ordinal);
+    if (options.Count > 0)
+        foreach (var (row, count) in options[0].sure)
+            if (options.All(o => o.sure.ContainsKey(row))) loot[row] = options.Min(o => o.sure[row]);
+    foreach (var (sure, maybe) in options)
+        foreach (var row in sure.Keys.Union(maybe.Keys).Where(row => !loot.ContainsKey(row)))
+            chance[row] = Math.Max(chance.GetValueOrDefault(row), sure.GetValueOrDefault(row) + maybe.GetValueOrDefault(row));
+    return templateLoot[template] = (loot, chance);
 }
-void AddLoot(string blueprint, int times, SortedDictionary<string, int> loot, HashSet<string> above)
+void AddLoot(string blueprint, int times, bool certain, Dictionary<string, int> sure, Dictionary<string, int> maybe, HashSet<string> above)
 {
     if (!blueprint.StartsWith("/Game/", StringComparison.Ordinal) || !above.Add(blueprint)) return;
     foreach (var item in BlueprintLoot(blueprint))
     {
         var count = item.GetProperty("Count").GetInt32() * times;
-        if (item.GetProperty("DropChance").GetDouble() != 1 || count <= 0 || item.GetProperty("RequiredNewGamePlusTier").GetInt32() != 0
-            || item.GetProperty("bCheckConditionals").GetBoolean()) continue;
+        var odds = item.GetProperty("DropChance").GetDouble();
+        if (odds <= 0 || count <= 0 || item.GetProperty("RequiredNewGamePlusTier").GetInt32() != 0) continue;
+        var always = certain && odds >= 1 && !item.GetProperty("bCheckConditionals").GetBoolean();
         // Digging up a buried chest spawns the chest, which has loot of its own.
         if (item.GetProperty("Type").GetString() == "ELootType::Actor")
-            AddLoot(item.GetProperty("ActorToSpawn").GetProperty("AssetPathName").GetString()!, count, loot, above);
+            AddLoot(item.GetProperty("ActorToSpawn").GetProperty("AssetPathName").GetString()!, count, always, sure, maybe, above);
         else if (item.GetProperty("ItemData").GetProperty("RowName").GetString() is { } row && row != "None")
-            loot[row] = loot.GetValueOrDefault(row) + count;
+            (always ? sure : maybe)[row] = (always ? sure : maybe).GetValueOrDefault(row) + count;
     }
     above.Remove(blueprint);
 }
@@ -303,9 +321,22 @@ void ReadSpawns(UObject spawner)
         var path = data.GetProperty("ObjectPath").GetString()!;
         var at = point.GetProperty("SpawnTransform").GetProperty("Translation");
         ReadMolar(path, at);
-        if (!group.GetProperty("Key").GetString()!.Contains($"/{FixedSpawns}.", StringComparison.Ordinal) || TemplateLoot(path) is not { Count: > 0 } loot) continue;
+        var key = group.GetProperty("Key").GetString()!;
         var template = Path.GetFileName(path).Split('.')[0]["SD_Augusta_".Length..];
-        containers.Add(new { template, loot, x = at.GetProperty("X"), y = at.GetProperty("Y"), z = at.GetProperty("Z") });
+        if (key.Contains($"/{FixedSpawns}.", StringComparison.Ordinal))
+        {
+            var (loot, chance) = TemplateLoot(path);
+            if (loot.Count + chance.Count > 0) containers.Add(new { template, loot, chance, x = at.GetProperty("X"), y = at.GetProperty("Y"), z = at.GetProperty("Z") });
+        }
+        else if (key.Contains($"/{BuriedSpawns}", StringComparison.Ordinal))
+        {
+            if (!buried.TryGetValue(template, out var spots))
+            {
+                var (loot, chance) = TemplateLoot(path);
+                buried[template] = spots = (loot, chance, []);
+            }
+            spots.points.Add([at.GetProperty("X").GetDouble(), at.GetProperty("Y").GetDouble(), at.GetProperty("Z").GetDouble()]);
+        }
     }
 }
 
@@ -537,8 +568,8 @@ var markerArt = new { flags, palette, frame };
 
 var characters = strings.TryGetValue("game/characters", out var chars) ? chars : new();
 
-File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, zones, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, containers, icons, itemSymbols, names }, new JsonSerializerOptions { WriteIndented = true }));
-Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {containers.Count} containers, {molars.Values.Sum(m => m.Count)} Milk Molars, {creatureIcons.Count} creature cards");
+File.WriteAllText(Path.Combine(outDir, "data.json"), JsonSerializer.Serialize(new { mapBounds, abyssBounds, terrain, zones, pois, places, markerArt, legend, landmarks, items, characters, creatureIcons, resources, molars, molarIcons, containers, buried = buried.ToDictionary(b => b.Key, b => new { b.Value.loot, b.Value.chance, b.Value.points }), icons, itemSymbols, names }, new JsonSerializerOptions { WriteIndented = true }));
+Console.Error.WriteLine($"{pois.Count} points of interest, {places.Count} photo records, {landmarks.Count} landmarks, {items.Count} items, {resources.Values.Sum(nodes => nodes.Count)} harvest nodes, {containers.Count} containers, {buried.Values.Sum(b => b.points.Count)} buried spots, {molars.Values.Sum(m => m.Count)} Milk Molars, {creatureIcons.Count} creature cards");
 return 0;
 
 // --- helpers ----------------------------------------------------------------------------

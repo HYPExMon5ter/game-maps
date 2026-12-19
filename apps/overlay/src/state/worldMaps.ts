@@ -14,7 +14,7 @@ import { resolveTracked } from '../lib/tracking'
 import { unlisten } from '../lib/unlisten'
 import { mirrorWaypoint, type MirrorInput, type MirrorState } from '../lib/gameWaypoint'
 import { useInstalledPack } from './backendState'
-import { loadCreatureIcons, loadWorldIcons, loadWorldPins, worldMapBase, type Pin } from '../lib/game'
+import { loadCreatureIcons, loadItemIcons, loadWorldIcons, loadWorldPins, worldMapBase, type Pin } from '../lib/game'
 import { gameSettings } from '../settings/model'
 import { useGameHud, useGameSetting, useSettings } from '../settings/store'
 import { mergeGameExplored, useFogStore } from './fog'
@@ -102,7 +102,7 @@ export function useWorldMaps(record: boolean) {
   }, [record])
 }
 
-/** The map pack's pictures of creatures and, for generated worlds, of discoveries. A
+/** The map pack's pictures of creatures and items and, for generated worlds, of discoveries. A
  * download can finish before, during or after a world switch. Replace only the symbols,
  * without restarting the map or disturbing its current selection. */
 function usePackArt() {
@@ -113,9 +113,10 @@ function usePackArt() {
     if (!gameId || !installed) return
     let current = true
     const show = async () => {
-      const [creatures, discoveries] = await Promise.all([loadCreatureIcons(gameId), worldMaps ? loadWorldIcons(gameId) : null])
+      const [creatures, items, discoveries] = await Promise.all([loadCreatureIcons(gameId), loadItemIcons(gameId), worldMaps ? loadWorldIcons(gameId) : null])
       if (!current) return
       useStore.getState().setCreatureIcons(gameId, creatures)
+      useStore.getState().setItemIcons(gameId, items)
       if (discoveries) useStore.getState().setWorldIcons(gameId, discoveries)
     }
     show().catch((e: unknown) => logUiError(`could not read the map's pictures: ${String(e)}`))

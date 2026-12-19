@@ -7,8 +7,10 @@ import { create } from 'zustand'
 import { t } from '../i18n'
 import type { PackStatus } from '../lib/backend'
 import { areaContains, load3d, undergroundAreas, type Map3D } from '../lib/map3d'
+import { mapBearing } from '../lib/minimap'
 import type { LocalPlayer, Vec3 } from '../lib/protocol'
-import { useSettings } from '../settings/store'
+import { mapHandle } from '../map/handle'
+import { useGameSetting, useSettings } from '../settings/store'
 import { useInstalledExtra, useMapPacks } from './backendState'
 import { selectViewLayer, useStore } from './store'
 
@@ -69,6 +71,22 @@ export const useView3D = create<View3DState>((set, get) => ({
 
 /** Tilt the 3D surface view starts at (degrees from looking straight down). */
 export const START_PITCH = 55
+
+/** The way the map faces when it opens: as the game's own map, unless the player chose north
+ * up (see `mapBearing`). */
+export function useStartBearing(): number {
+  const map = useStore((s) => s.map)
+  const matchGame = useGameSetting(useStore((s) => s.game?.id), 'gameOrientation')
+  return map ? mapBearing(map, matchGame) : 0
+}
+
+/** Turns the 3D view to `bearing`, at the tilt it starts at. */
+export function turnView(bearing: number) {
+  mapHandle.current?.easeTo({ bearing, pitch: START_PITCH, duration: 400 })
+}
+
+/** Degrees from bearing `a` to bearing `b`, either way round: -180 to 180. */
+export const turnBetween = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180
 
 /** Head room left above the player's feet by the automatic cut (meters). */
 export const AUTO_CLIP_ABOVE = 3.5

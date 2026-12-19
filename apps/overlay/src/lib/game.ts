@@ -175,6 +175,10 @@ export const loadWorldIcons = (id: string) => iconFile(id, 'kinds')
  * Packs from before 0.11 have none. */
 export const loadCreatureIcons = (id: string) => iconFile(id, 'creatures')
 
+/** Inventory pictures of a game's items by their English name, for the items a pin lists
+ * (see `i18n/pins` `ITEM_LIST`). Packs from before 0.14 have none. */
+export const loadItemIcons = (id: string) => iconFile(id, 'items')
+
 async function iconFile(id: string, file: string): Promise<Record<string, string>> {
   const response = await fetch(`${ASSET_BASE}/games/${encodeURIComponent(id)}/icons/${file}.json`)
   if (!response.ok) return {}

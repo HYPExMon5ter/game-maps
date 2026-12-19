@@ -39,7 +39,9 @@ picture still has its marker and details. Close the picture with **Esc**.
 
 The map includes ranger outposts, labs, MIX.Rs, teleporters, BURG.L stations,
 resource analyzers, optical and aquatic discs, chips, recipes, the Stranger's
-gear, milk nuggets, buried items, raw science, loot and named creatures.
+gear, milk nuggets, buried items, raw science, loot and named creatures. Chests, buried
+items and dead scientists show what they hold as the game's item icons, and for loot left to
+chance, what they may hold; hover an icon for its name.
 **Progress** lists what you have left, with a checklist of the key items: the access
 passes, ZIP.R, the robot body and the two keys. A pin marks a known location even if
 you've picked the item up or harvested the node.

@@ -102,6 +102,10 @@ Places under the park (anthills, burrows, labs) share the park's painting on the
 - A model belongs to a room with its middle in it, or within 8 m of it. Of the rooms under
   the ground, only what's under the ground there is kept, and the kits of floors and walls
   the rooms are built from. That leaves out the grass and stones around a way in.
+- Players are in the rooms. A model other than a kit's is kept only when at least half its
+  surface (as points 1.5 m apart) is within 8 m of a room. The rest, like the rock a tunnel
+  is dug into, a boulder beside one or a strip of ground hanging in the dark, only hides
+  them. The kits stay whole, so the square floors of the anthills and labs don't lose pieces.
 - A kit is a model (by name, since one mesh comes under several entries) with at least half
   of its copies in rooms, of at least three places. Tunnels run on past the zones: a kit's
   copies buried at least 2 m under the ground are kept as far as they touch what's kept.
@@ -163,12 +167,22 @@ Some keys, disks, notes and gear are never lying around: they're on a dead scien
 Ominent chest, in a chest you dig up or in a chunk of gum, and the export only knows the
 container. The level places those once (`SG_Augusta_Once` in `BP_ItemSpawnManager`), each
 with a spawn template (`SD_Augusta_*`) that names its blueprint. The extractor follows that
-blueprint's `LootComponent`, through the chest that digging spawns, and keeps what's sure to
-be there: a drop chance of 1 in a template with one blueprint. `tools/pins/grounded2.py`
-writes it on the container's pin ("Contains: …") and gives each find its own pin that says
-where it is and what else is there. What's left to chance, like the other buried chests,
-is never shown as certain. Chests and buried chests that the level places aren't in the
-export, so their pins come from here.
+blueprint's `LootComponent`, through the chest that digging spawns. What's sure to be there
+(a drop chance of 1, no condition, and in every blueprint the template may pick) is `loot`;
+the rest is `chance`, with the most there can be of each. `tools/pins/grounded2.py` writes
+them on the container's pin ("Contains: …", "May hold: …") and gives each sure find its own
+pin that says where it is and what else is there. Chance loot never gets a pin of its own.
+The export has the outside of the Ominent chests as loot bags and of the buried chests as
+buried items, at the same spots: the chest's own pin takes their place.
+
+The other buried items come from spawn groups whose names start with `SG_Augusta_Buried`.
+Each group spreads one template over many more points than it fills, so the extractor lists
+the points by template (`buried`), and each buried item the export has gets what its point's
+template may hold. Seeds and buried science have no loot of their own there, so their pins
+say nothing.
+
+The app shows those lines as rows of the items' inventory icons. The pack names the icon of
+each item a pin lists, by its English name, in `icons/items.json`.
 
 Follow each point of interest's reward into the matching inspection picture and
 marker brush. Pack photos in `previews/` and small game icons in `icons/game/`.

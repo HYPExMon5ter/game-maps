@@ -4,7 +4,7 @@
 import { ArrowRight, Check, LocateFixed, Navigation, NotebookPen, Pencil, Send, Timer, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../i18n'
-import { pinDescription, pinName } from '../../i18n/pins'
+import { pinName } from '../../i18n/pins'
 import { findPin, flyToPin } from '../../lib/actions'
 import { areaAt, areaTrail, linkedArea } from '../../lib/areas'
 import { formatDistance } from '../../lib/compass'
@@ -29,6 +29,7 @@ import { CardList } from './CardList'
 import { CardBody, CardHead, Coordinates, PingTile, Tile, Tiles } from './parts'
 import { useDistance, usePings } from './hooks'
 import type { Anchor } from './placeCard'
+import { PinText } from './PinText'
 import { PlacedCard } from './PlacedCard'
 
 /** Countdowns offered on a pin, in minutes. */
@@ -109,7 +110,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
       {head}
       <div ref={body} className="contents">
         <CardBody>
-          {(pin.description || pin.sharedBy) && <p className="leading-relaxed whitespace-pre-wrap text-ink-dim">{pinDescription(pin)}</p>}
+          {(pin.description || pin.sharedBy) && <PinText pin={pin} gameId={game.id} />}
           {pin.link && <LinkTo pin={pin} />}
           {portals && <PortalLink pin={pin} others={portals} />}
           <Tiles>

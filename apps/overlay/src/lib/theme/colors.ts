@@ -10,6 +10,7 @@ export interface Colors {
   panel: string
   well: string
   'well-strong': string
+  hover: string
   raised: string
   line: string
   'line-strong': string
@@ -32,6 +33,7 @@ export const DARK: Colors = {
   panel: '#18211e',
   well: '#0f1614',
   'well-strong': '#26322d',
+  hover: '#0f1614',
   raised: '#25312c',
   line: 'rgb(238 243 236 / 0.13)',
   'line-strong': 'rgb(238 243 236 / 0.36)',
@@ -53,6 +55,7 @@ export const LIGHT: Colors = {
   panel: '#f5f7f2',
   well: '#e7ebe3',
   'well-strong': '#dbe1d7',
+  hover: '#e7ebe3',
   raised: '#ffffff',
   line: 'rgb(22 35 29 / 0.13)',
   'line-strong': 'rgb(22 35 29 / 0.34)',
@@ -83,6 +86,9 @@ const MAX_DARK = 0.05
 const MIN_LIGHT = 0.7
 /** From here on black reads better than white. */
 const MIDDLE = 0.179
+
+/** Whether `hex` is a colour this can read (`#rrggbb`). */
+export const isColor = (hex: string) => rgb(hex) !== null
 
 function rgb(hex: string): Rgb | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
@@ -156,6 +162,7 @@ function fromSurface(surface: string, ink: string | undefined, dark: boolean): C
     panel,
     well,
     'well-strong': strong,
+    hover: well,
     raised,
     line: alpha(text, 0.14),
     'line-strong': alpha(text, 0.36),
@@ -172,8 +179,9 @@ function fromSurface(surface: string, ink: string | undefined, dark: boolean): C
 }
 
 /**
- * The colours to show. With a game's palette, its accent marks what's switched on and the
- * main action; its background and text colour, where it has them, replace paper and ink.
+ * The colours to show. With a game's palette, its accent marks what's switched on, chosen or
+ * under the mouse, the main action and keyboard focus; its background and text colour, where it
+ * has them, replace paper and ink.
  */
 export function themeColors(dark: boolean, palette: Palette | null): Colors {
   const base = dark ? DARK : LIGHT
@@ -181,7 +189,24 @@ export function themeColors(dark: boolean, palette: Palette | null): Colors {
   const colors = palette.surface && rgb(palette.surface) ? fromSurface(palette.surface, palette.ink, dark) : base
   if (!rgb(palette.accent)) return { ...colors, accent: colors.ink, 'accent-strong': mix(colors.ink, colors.panel, 0.14), 'accent-ink': colors.panel }
   // It's also used for text, so it has to read like text.
-  const accent = readable(palette.accent, [colors.panel, colors.well], dark, AA)
+  const accent = readable(palette.accent, [colors.panel, colors.well, colors.raised], dark, AA)
   const on = contrast(accent, WHITE) >= contrast(accent, BLACK) ? WHITE : BLACK
-  return { ...colors, accent, 'accent-strong': mix(accent, on === WHITE ? BLACK : WHITE, 0.14), 'accent-ink': on }
+  return {
+    ...colors,
+    accent,
+    'accent-strong': mix(accent, on === WHITE ? BLACK : WHITE, 0.14),
+    'accent-ink': on,
+    hover: hoverOf(colors, palette.accent),
+    focus: readable(palette.accent, [colors.panel, colors.well], dark, RING),
+  }
+}
+
+/** A row under the mouse: sunk into the paper, tinted with the accent as far as text on it still
+ * reads. */
+function hoverOf(colors: Colors, accent: string): string {
+  for (const share of [0.22, 0.16, 0.1, 0.05]) {
+    const hover = mix(colors.well, accent, share)
+    if (contrast(colors.ink, hover) >= AAA && contrast(colors['ink-dim'], hover) >= AA) return hover
+  }
+  return colors.well
 }

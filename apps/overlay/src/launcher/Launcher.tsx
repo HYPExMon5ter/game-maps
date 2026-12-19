@@ -16,7 +16,7 @@ import { unlisten } from '../lib/unlisten'
 import { useSettings } from '../settings/store'
 import { startSettings } from '../settings/sync'
 import { useBackendState, useMapPacks } from '../state/backendState'
-import { Button, IconButton } from '../ui/controls'
+import { Button, IconButton, SearchField } from '../ui/controls'
 import { AnalyticsChoice, StarPrompt, Welcome } from '../ui/Onboarding'
 import { Games } from './Games'
 import { ErrorNotice, SetupNotices, UpdateNotice, useSetupChecks, type RunAction } from './Notices'
@@ -64,6 +64,7 @@ export function Launcher() {
   useRunningWorld(status)
 
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [query, setQuery] = useState('')
   // Commands reject with a message for the player.
   const [error, setError] = useState<string | null>(null)
   const run = useCallback<RunAction>((action) => {
@@ -95,7 +96,8 @@ export function Launcher() {
               {version}
               {ON_LINUX && ` · ${t('Linux beta')}`}
             </span>
-            <IconButton label={t('Settings')} className="-mr-1.5 ml-auto" onClick={() => setSettingsOpen(true)}>
+            <SearchField label={t('Find a game')} value={query} onChange={setQuery} className="ml-auto h-8.5! w-56 max-w-[40%] touch:h-10!" />
+            <IconButton label={t('Settings')} className="-mr-1.5" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal className="size-4.5" />
             </IconButton>
           </>
@@ -122,7 +124,7 @@ export function Launcher() {
               <UpdateNotice update={update} autoUpdate={autoUpdate} onAction={run} />
               <SetupNotices games={games} runningId={runningId} checks={checks} onAction={run} />
             </div>
-            <Games games={games} status={status} packs={packs} onAction={run} />
+            <Games games={games} query={query} status={status} packs={packs} onAction={run} />
             <p className="pt-4 text-center text-small text-ink-dim">
               {ON_LINUX ? t('Closing this window keeps Game Maps running.') : t('Closing this window keeps Game Maps running in the tray.')}
               {/* Not every Linux desktop has a tray to quit from. */}

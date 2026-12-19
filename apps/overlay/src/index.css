@@ -49,6 +49,8 @@
   /* Sunk into it: buttons, tracks, a row under the mouse. `well-strong` is one step further. */
   --color-well: #0f1614;
   --color-well-strong: #26322d;
+  /* A row or button under the mouse: the well, or the game's accent in it. */
+  --color-hover: #0f1614;
   /* On top of it: the chosen part of a row, a key. */
   --color-raised: #25312c;
   --color-line: rgb(238 243 236 / 0.13);
@@ -81,6 +83,7 @@ html[data-theme='light'] {
   --color-panel: #f5f7f2;
   --color-well: #e7ebe3;
   --color-well-strong: #dbe1d7;
+  --color-hover: #e7ebe3;
   --color-raised: #ffffff;
   --color-line: rgb(22 35 29 / 0.13);
   --color-line-strong: rgb(22 35 29 / 0.34);
@@ -236,7 +239,7 @@ input[type='range'] {
 input[type='range']::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 999px;
-  background: linear-gradient(to right, var(--color-ink) var(--fill, 0%), var(--color-well-strong) var(--fill, 0%));
+  background: linear-gradient(to right, var(--color-accent) var(--fill, 0%), var(--color-well-strong) var(--fill, 0%));
 }
 
 input[type='range']::-webkit-slider-thumb {
@@ -247,7 +250,7 @@ input[type='range']::-webkit-slider-thumb {
   height: 20px;
   border-radius: 999px;
   background: var(--color-panel);
-  border: 5px solid var(--color-ink);
+  border: 5px solid var(--color-accent);
 }
 
 /* Thumbs a finger can hold. */

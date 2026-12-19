@@ -180,6 +180,14 @@ class Underground(unittest.TestCase):
         self.assertEqual(rooms.contain(points).tolist(), [True, False, True, False])
         self.assertEqual(rooms.contain(points, 1.0).tolist(), [True, False, True, True])
 
+    def test_rooms_hold_the_points_any_one_of_them_holds(self):
+        random = np.random.default_rng(3)
+        turns = np.linalg.qr(random.normal(size=(40, 3, 3)))[0]
+        rooms = grounded2.Rooms(random.uniform(-100, 100, (40, 3)), turns * random.uniform(1, 20, (40, 3, 1)))
+        points = random.uniform(-120, 120, (5000, 3))
+        for margin in (0.0, 8.0):
+            self.assertEqual(rooms.contain(points, margin).tolist(), (rooms.holding(points, margin) >= 0).tolist())
+
     def test_places_are_listed_once_with_all_their_rooms(self):
         rooms = grounded2.Rooms(np.array([[0.0, 0, 0], [100, -10, 0], [5, 5, 5]]), np.tile(np.eye(3) * 10, (3, 1, 1)))
         den, lab = grounded2.areas(rooms, ["O.G.R.R. Lab", "O.G.R.R. Lab", "Den"])

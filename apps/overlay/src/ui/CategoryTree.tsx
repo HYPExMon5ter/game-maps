@@ -71,7 +71,7 @@ function Line({ row, gameId, indent, visible, partly, open, onClick, onToggle }:
   const toggle = t(visible ? 'Hide {{name}}' : 'Show {{name}}', { name })
   const heading = open !== undefined
   return (
-    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-well ${visible ? '' : HIDDEN_ROW}`}>
+    <div className={`group/item flex items-center rounded-lg pr-2 transition-colors hover:bg-hover ${visible ? '' : HIDDEN_ROW}`}>
       <button
         type="button"
         className={`flex min-w-0 flex-1 cursor-pointer items-center py-1.5 touch:py-2.5 text-left ${heading ? 'gap-1.5' : 'gap-2'} ${indent}`}
@@ -174,7 +174,7 @@ export function GameMarkerRows({ query = '', empty = false }: { query?: string; 
           <li key={marker.id}>
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 touch:py-2.5 pl-[30px] pr-2 text-left hover:bg-well"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 touch:py-2.5 pl-[30px] pr-2 text-left hover:bg-hover"
               onClick={() => openGameMarker(marker.id)}
               title={name}
             >
@@ -196,7 +196,7 @@ function Group({ group, gameId }: { group: FilterGroup; gameId: string }) {
   const partly = shown > 0 && shown < group.items.length
   return (
     <li>
-      <div className={`flex items-center rounded-lg pr-2 transition-colors hover:bg-well ${shown > 0 ? '' : HIDDEN_ROW}`}>
+      <div className={`flex items-center rounded-lg pr-2 transition-colors hover:bg-hover ${shown > 0 ? '' : HIDDEN_ROW}`}>
         <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 touch:py-2.5 pl-1.5 text-left" onClick={() => toggleGroupOpen(group.id)} aria-expanded={open}>
           <ChevronRight className={`size-3.5 shrink-0 text-ink-dim transition-transform ${open ? 'rotate-90' : ''}`} />
           <CategoryIcon gameId={gameId} category={group.categories[0]} />
@@ -278,7 +278,7 @@ export function CategoryMatches({ pins, gameMarkers, query }: { pins: Pin[]; gam
         <li key={item.key}>
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 touch:py-2 text-left transition-colors hover:bg-well"
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 touch:py-2 text-left transition-colors hover:bg-hover"
             onClick={() => {
               showOnly(item)
               setQuery('')

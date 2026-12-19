@@ -371,7 +371,7 @@ function Said({ text, className }: { text: string | null; className: string }) {
   )
 }
 
-const FOLD_BUTTON = 'grid shrink-0 cursor-pointer justify-items-center content-center gap-1 border-l border-line pb-1.5 hover:bg-well aria-expanded:bg-well'
+const FOLD_BUTTON = 'grid shrink-0 cursor-pointer justify-items-center content-center gap-1 border-l border-line pb-1.5 hover:bg-hover aria-expanded:bg-well'
 
 /** Those who don't fit, as a few faces that unfold into the list of everyone. */
 function PeopleFold({ people, open }: { people: Person[]; open: boolean }) {
@@ -424,7 +424,7 @@ function BringAll({ players, list, short, extra }: { players: Person[]; list: bo
       type="button"
       disabled={!canTeleport}
       title={asked ? t('Teleports everyone to where you are. Players with Game Maps are asked first.') : t('Teleports everyone to where you are, right away')}
-      className={`flex shrink-0 cursor-pointer items-center justify-center rounded-tr-card border-l border-line pb-1.5 leading-tight font-semibold hover:bg-well disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${short ? 'flex-col gap-1' : 'gap-2.5 px-3'}`}
+      className={`flex shrink-0 cursor-pointer items-center justify-center rounded-tr-card border-l border-line pb-1.5 leading-tight font-semibold hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${short ? 'flex-col gap-1' : 'gap-2.5 px-3'}`}
       style={{ width }}
       onClick={() => (goesAt ? stopTrip() : movePeople(players.map((p) => p.id), null))}
     >

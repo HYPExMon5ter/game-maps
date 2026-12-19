@@ -239,6 +239,36 @@ class Containers(unittest.TestCase):
         self.assertEqual((chest["category"], chest["name"]), ("dig", "Buried Chest"))
         self.assertEqual((disk["icon"], disk["description"]), ("game:T_UI_BChip_D", "Inside a buried chest"))
 
+    def test_chance_loot_is_what_a_container_may_hold(self):
+        chest = self.build(("Ominent_Chest_V_Burrow", 1, {"Web": 1}))[0]
+        self.assertEqual(chest["description"], "Contains: Spider Web")
+        pins = grounded2.Pins()
+        grounded2.add_containers(pins, {"items": ITEMS, "containers": [{"template": "Ominent_Chest_V", "loot": {}, "chance": {"UpgradeWeapon1": 3}, "x": 0, "y": 0, "z": 0}]})
+        self.assertEqual(pins.pins[0]["description"], "May hold: Brittle Quartzite Shard ×3")
+
+    def test_a_chest_takes_the_place_of_the_loot_bag_the_export_has_there(self):
+        pins = grounded2.Pins()
+        data = {"items": ITEMS, "characters": {}, "containers": [{"template": "Ominent_Chest_V_Burrow", "loot": {"Web": 1}, "x": 0, "y": 100, "z": 0}]}
+        grounded2.add_export(pins, data, [lod("LootBagLODActor", x=1, lite="LD_LootBag"), lod("LootBagLODActor", x=40, lite="LD_LootBag")])
+        grounded2.add_containers(pins, data)
+        self.assertEqual(sorted((p["name"], p["position"]["x"]) for p in pins.pins), [("Loot Bag", 40), ("Ominent Chest", 1)])
+
+    def test_a_buried_thing_may_hold_what_its_spawn_point_gives(self):
+        pins = grounded2.Pins()
+        data = {"items": ITEMS, "characters": {}, "buried": {
+            "Buried_Random": {"loot": {"Web": 5}, "chance": {"SlimeMold": 4}, "points": [[0, 200, 0]]},
+            "Buried_Chest": {"loot": {}, "chance": {"UpgradeWeapon1": 3}, "points": [[0, 500, 0]]},
+        }}
+        grounded2.add_export(pins, data, [lod("HarvestNodeLODActor", x=x, lite="LD_World_BASE_Buried_Item") for x in (2, 5.5, 30)])
+        grounded2.add_buried(pins, data)
+        self.assertEqual([p.get("description") for p in sorted(pins.pins, key=lambda p: p["position"]["x"])],
+                         ["Contains: Spider Web ×5\nMay hold: Slime Mold Stalk ×4", "May hold: Brittle Quartzite Shard ×3", None])
+
+    def test_the_items_pins_list_have_their_inventory_icons_by_name(self):
+        pins = [{"description": "Contains: Spider Web ×2, Mystery\nMay hold: Quartzite ×3"}, {"description": "Drops Spider Web"}]
+        data = {"items": ITEMS, "icons": {"Web": "ICO_Web", "QuartzShard": "ICO_Quartz", "SlimeMold": "ICO_Slime"}}
+        self.assertEqual(grounded2.listed_icons(pins, data), {"Quartzite": "ICO_Quartz", "Spider Web": "ICO_Web"})
+
     def test_gum_is_no_pin_of_its_own_and_other_spawns_are_left_to_the_export(self):
         pins = self.build(("Gum_Node_Weapon", 1, {"WarhammerSpicyUnique": 1}), ("Spiderweb_Sticky_Base", 5, {"Web": 1}),
                           ("World_Key", 9, {"KeyIceCart": 1}))

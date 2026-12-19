@@ -45,7 +45,7 @@ import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
-import { applyPinDisplay, AREA_FOG, AREA_NAMES, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
+import { applyPinDisplay, AREA_FOG, AREA_NAMES, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
@@ -56,6 +56,7 @@ import { TOUCH_SLOP } from '../lib/longPress'
 import { controllerInUse } from '../lib/controller'
 import { isTouch } from '../lib/touch'
 import { useUiScale } from '../lib/uiScale'
+import { useTheme } from '../lib/theme/theme'
 import { useGameSetting, useSettings } from '../settings/store'
 
 interface Props {
@@ -319,6 +320,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   usePinsLayer(map, active, relief)
   useSelectedPinLayer(live, relief)
   usePinDisplay(map, relief)
+  useFocusColor(map)
   useLiveMarkers(live, relief)
   useCreatures(live, relief)
   useFogLayer(map, active, variant, relief)
@@ -564,6 +566,15 @@ function usePinDisplay(map: MlMap | null, relief: Relief | null) {
   useEffect(() => {
     if (map && gameMap) applyPinDisplay(map, gameMap, { size, declutter, focusSize, labels, raised })
   }, [map, gameMap, size, declutter, focusSize, labels, raised])
+}
+
+/** Rings the open pin in the game's own accent while its colours are used. */
+function useFocusColor(map: MlMap | null) {
+  const accent = useTheme((s) => s.gameAccent)
+  const gameMap = useStore((s) => s.map)
+  useEffect(() => {
+    if (map && gameMap) paintFocus(map, accent ?? '#ffffff')
+  }, [map, gameMap, accent])
 }
 
 /** Draws the game's live GPS markers that the static pins don't already cover. */

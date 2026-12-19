@@ -25,8 +25,14 @@ Game Maps is connected, the time in the game and the faces of who's playing with
   date.
 - **Play:** starts the game through Steam. **Connect** attaches to a game that's running when
   Game Maps doesn't connect by itself.
+- **Hide** (the crossed-out eye): leaves out a game you don't play. **Show hidden games**
+  under the games brings them back to show again. A hidden game still shows while it's
+  running.
 
 Updates, setup problems and errors show above the games, each with what to do about it.
+
+**Find a game** at the top narrows the games to those whose name matches what you type, hidden
+games included. Initials work too, such as `sotf` for Sons of the Forest.
 
 The button at the top right opens the [settings](settings.md), the same as on the map.
 Choose a game under **For** to see the settings kept for each game, such as how Game Maps

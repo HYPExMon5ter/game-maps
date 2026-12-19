@@ -20,7 +20,7 @@ import { steppedZoom } from '../lib/zoom'
 import { fitMapHandle, mapHandle, subscribeMapHandle, view3dHandle } from '../map/handle'
 import { mapHotkey, useSettings } from '../settings/store'
 import { selectViewLayer, useStore } from '../state/store'
-import { START_PITCH, use3DDownload, use3DMode, useMap3D, useView3D } from '../state/view3d'
+import { START_PITCH, turnBetween, turnView, use3DDownload, use3DMode, useMap3D, useStartBearing, useView3D } from '../state/view3d'
 import { Button, IconButton, Kbd, Slider, Toggle } from './controls'
 import { Popover } from './surfaces'
 import { useStatusLine } from './useStatusLine'
@@ -39,7 +39,7 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
       ref={topTab}
       data-area="bar"
       data-side="top"
-      className={`map-tab pointer-events-auto left-1/2 z-20 flex max-w-[calc(100%-300px)] -translate-x-1/2 items-center gap-2.5 px-3 pb-2 whitespace-nowrap has-[[data-menu]]:z-30 ${onMove ? 'cursor-move touch-none' : ''}`}
+      className={`map-tab pointer-events-auto relative! flex max-w-[calc(100%-300px)] items-center gap-2.5 px-3 pb-2 whitespace-nowrap ${onMove ? 'cursor-move touch-none' : ''}`}
       onPointerDown={onMove}
       onDoubleClick={onToggleFill}
     >
@@ -57,7 +57,7 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
 }
 
 const SEGMENT = 'flex h-7.5 touch:h-10 min-w-12 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 font-medium transition-colors'
-const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
+const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-accent shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
 
 /** How many other players are in each region of the map (with the buildings in it), as one
  * string: it hardly ever changes. */
@@ -273,7 +273,7 @@ export function CornerTab({ settingsOpen, onSettings }: { settingsOpen: boolean;
           type="button"
           title={t('Close')}
           aria-label={t('Close')}
-          className="flex h-8.5 touch:h-10 cursor-pointer items-center gap-1.5 rounded-control pr-1.5 pl-2 hover:bg-well"
+          className="flex h-8.5 touch:h-10 cursor-pointer items-center gap-1.5 rounded-control pr-1.5 pl-2 hover:bg-hover"
           onClick={() => void backend.closeOverlay()}
         >
           <X className="size-5" aria-hidden="true" />
@@ -376,7 +376,7 @@ export function ViewTab() {
     else centerOnPlayer()
   }
   return (
-    <div ref={rightTab} data-area="tools" data-side="right" className="map-tab pointer-events-auto top-16 z-20 grid justify-items-center gap-0.5 py-2 pr-1 pl-2 touch:top-18" role="group" aria-label={t('Map view')}>
+    <div ref={rightTab} data-area="tools" data-side="right" className="map-tab pointer-events-auto relative! grid justify-items-center gap-0.5 py-2 pr-1 pl-2" role="group" aria-label={t('Map view')}>
       {mode === 'surface' && <Dial />}
       <IconButton label={follow ? t('Stop following me (F)') : t('Center on me (C). Click again to follow me (F)')} active={follow} disabled={!hasLocation} onClick={center}>
         {follow ? <Crosshair className="size-5" /> : <LocateFixed className="size-5" />}
@@ -418,26 +418,36 @@ function playerIsCentered(): boolean {
   return Math.hypot(at.x - clientWidth / 2, at.y - clientHeight / 2) < 30
 }
 
-/** The compass of the tilted map: shows north, and turns it back up. */
+/** The compass of the tilted map: shows north. It turns the map back to how it started, and from
+ * there, on a map that doesn't start north up, to north up and back. */
 function Dial() {
-  const [bearing, setBearing] = useState(0)
+  const [view, setView] = useState({ bearing: 0, pitch: START_PITCH })
+  const start = useStartBearing()
   useEffect(() => {
     const map = mapHandle.current
     if (!map) return
-    const look = () => setBearing(Math.round(map.getBearing()))
+    const look = () => setView({ bearing: Math.round(map.getBearing()), pitch: Math.round(map.getPitch()) })
     look()
     map.on('rotate', look)
-    return () => void map.off('rotate', look)
+    map.on('pitch', look)
+    return () => {
+      map.off('rotate', look)
+      map.off('pitch', look)
+    }
   }, [])
+  const near = (a: number, b: number) => Math.abs(turnBetween(a, b)) < 2
+  const atStart = near(view.bearing, start) && Math.abs(view.pitch - START_PITCH) < 2
+  const northNext = atStart && !near(start, 0)
+  const label = northNext ? t('North up') : t('Reset view')
   return (
     <button
       type="button"
-      title={t('North up, at the starting tilt')}
-      aria-label={t('Reset view')}
-      className="mb-1 grid size-11 cursor-pointer place-items-center rounded-full inset-ring-[1.5px] inset-ring-line-strong hover:bg-well"
-      onClick={() => mapHandle.current?.easeTo({ bearing: 0, pitch: START_PITCH, duration: 400 })}
+      title={northNext ? t('North up') : t('Back to how the map faced and tilted at the start')}
+      aria-label={label}
+      className="mb-1 grid size-11 cursor-pointer place-items-center rounded-full inset-ring-[1.5px] inset-ring-line-strong hover:bg-hover"
+      onClick={() => turnView(northNext ? 0 : start)}
     >
-      <span className="grid justify-items-center gap-0.5" style={{ rotate: `${-bearing}deg` } as CSSProperties}>
+      <span className="grid justify-items-center gap-0.5" style={{ rotate: `${-view.bearing}deg` } as CSSProperties}>
         <b className="text-small leading-none font-bold">{t('N')}</b>
         <i className="h-0 w-0 border-x-[5px] border-b-[12px] border-x-transparent border-b-route" />
       </span>
