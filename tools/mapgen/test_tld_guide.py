@@ -179,6 +179,17 @@ class Build(unittest.TestCase):
         self.guide = tld_guide.Guide(self.raw, self.texts, ENUMS, pins)
         self.items = {e["id"]: e for e in self.guide.build_items()}
 
+    def test_difficulties_have_the_games_names(self):
+        self.texts = texts(GAMEPLAY_Pilgrim="Pilgrim")
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        self.assertEqual(guide.difficulties()[0], {"id": "Pilgrim", "name": "GAMEPLAY_Pilgrim"})
+        self.assertEqual(guide.difficulties()[1], {"id": "Voyageur", "name": "Voyageur"})
+
+    def test_items_with_another_items_name_are_left_out(self):
+        self.raw["gear"]["GEAR_CattailPlant"] = gear("GEAR_CattailPlant", "Food", "Hat", {}, kind=1)
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        self.assertNotIn("GEAR_CattailPlant", {e["id"] for e in guide.build_items()})
+
     def test_items_in_survival_only(self):
         self.assertNotIn("GEAR_StoryKnife", self.items)
         self.assertNotIn("GEAR_NoText", self.items)

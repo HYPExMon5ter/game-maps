@@ -50,6 +50,11 @@ CRAFTING_ICONS = "Assets/ArtAssets/UI/CraftingIcons/"
 ICON_DATA = "Assets/ScriptableObjects/Gear/IconData/"
 HD_ATLAS = "Assets/ArtAssets/UI/Atlas/Base/Base Atlas_hd.prefab"
 SKILL_IMAGES = "Assets/ArtAssets/UI/LogImages/"
+# Items whose name in the game's data is another item's, left out rather than shown wrong.
+# GEAR_CattailPlant (the cattail in the world) has the Technical Backpack's name and description;
+# nothing makes it, no pin is of it, and what the player picks from a cattail is Cat Tail Stalk and
+# Cat Tail Head.
+WRONG_NAMES = {"GEAR_CattailPlant"}
 # Afflictions only the story has.
 STORY_AFFLICTIONS = {"Affliction_Diabetis", "Affliction_HypothermiaRefugee", "Affliction_Concussion", "Affliction_SprainedWristMajor"}
 # Afflictions that help rather than harm (risks end in `Risk`).
@@ -403,7 +408,7 @@ class Guide:
         out = {}
         for gid, item in sorted(self.gear.items()):
             data = item["data"]
-            if comp(item, "NarrativeCollectibleItem") or data.get("m_GearDummyType") or gid.startswith(story):
+            if comp(item, "NarrativeCollectibleItem") or data.get("m_GearDummyType") or gid.startswith(story) or gid in WRONG_NAMES:
                 continue
             in_survival, missing = survival_modes(item, modes)
             name = self.texts.key(data.get("m_LocalizedName"))
@@ -521,6 +526,10 @@ class Guide:
     def station(self, location: int) -> str:
         name = self.enums["CraftingLocation"].get(location, "Anywhere")
         return STATIONS.get(name, ("anywhere", None))[0]
+
+    def difficulties(self) -> list[dict]:
+        """The Survival difficulties `notIn` names, with the game's names for them."""
+        return [{"id": m, "name": self.texts.key(f"GAMEPLAY_{m}") or m} for m in SURVIVAL_MODES]
 
     def stations(self) -> list[dict]:
         out = []
@@ -837,6 +846,7 @@ def build(raw: dict, texts: Texts, enums: dict[str, dict[int, str]], pins: list[
         "recipes": recipes,
         "decorations": decorations,
         "stations": g.stations(),
+        "difficulties": g.difficulties(),
         "skills": g.build_skills(sprites),
         "afflictions": g.build_afflictions(sprites),
         "feats": g.build_feats(),
