@@ -243,7 +243,7 @@ function Items({ guide, busy, run }: { guide: Guide; busy: boolean; run: Run }) 
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      <div className="max-h-[38cqh] overflow-y-auto [scrollbar-width:thin]">
+      <div className="max-h-[32cqh] overflow-y-auto [scrollbar-width:thin]">
         {found.length === 0 && <Note>{t('No item by that name.')}</Note>}
         {found.map((item) => (
           <Row key={item.id} image={guide.image(item.image)} selected={picked?.id === item.id} onClick={() => setPicked(item)}>
@@ -251,19 +251,22 @@ function Items({ guide, busy, run }: { guide: Guide; busy: boolean; run: Run }) 
           </Row>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-[2cqw]">
-        <span className="min-w-0 flex-1 truncate">{picked ? itemName(guide, picked.id) : t('Pick an item.')}</span>
-        <label className="flex items-center gap-1">
-          {t('How many')}
-          <input type="number" className="tld-console-input w-[9ch]" min={1} max={MAX_ITEMS} value={count} onChange={(e) => setCount(Math.round(Number(e.target.value)))} />
-        </label>
-        <label className="flex items-center gap-1" title={t("Leave it empty for the game's own")}>
-          {t('Condition %')}
-          <input type="number" className="tld-console-input w-[7ch]" min={1} max={100} placeholder="—" value={condition} onChange={(e) => setCondition(e.target.value)} />
-        </label>
-        <button type="button" className="tld-key" disabled={!valid || busy} onClick={() => picked && void run({ action: 'add_item', item: picked.id, count, condition: percent })}>
-          {t('Add')}
-        </button>
+      {/* What's picked on a line of its own, and how to add it under it, apart from the list. */}
+      <div className="grid gap-[1.2cqh] border-t border-dashed border-current/40 pt-[1.5cqh]">
+        <p className={picked ? 'truncate' : 'truncate opacity-60'}>{picked ? itemName(guide, picked.id) : t('Pick an item.')}</p>
+        <div className="flex flex-wrap items-center gap-x-[5cqw] gap-y-[1.2cqh]">
+          <label className="flex items-center gap-[1.5cqw]">
+            {t('How many')}
+            <input type="number" className="tld-console-input w-[7ch]" min={1} max={MAX_ITEMS} value={count} onChange={(e) => setCount(Math.round(Number(e.target.value)))} />
+          </label>
+          <label className="flex items-center gap-[1.5cqw]" title={t("Leave it empty for the game's own")}>
+            {t('Condition %')}
+            <input type="number" className="tld-console-input w-[6ch]" min={1} max={100} placeholder="—" value={condition} onChange={(e) => setCondition(e.target.value)} />
+          </label>
+          <button type="button" className="tld-key ml-auto" disabled={!valid || busy} onClick={() => picked && void run({ action: 'add_item', item: picked.id, count, condition: percent })}>
+            {t('Add')}
+          </button>
+        </div>
       </div>
     </div>
   )
