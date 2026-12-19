@@ -6,7 +6,7 @@ import { t } from '../../i18n'
 import { searchTerm } from '../../i18n/search'
 import type { Pin } from '../../lib/game'
 import type { GuideHit } from '../types'
-import { categoryName, itemName, pageItem, readable, type Guide, type GuideItem, type GuideNote, type GuideRecipe } from './guide'
+import { categoryName, itemName, pageItem, readable, type Guide, type GuideAffliction, type GuideItem, type GuideNote, type GuideRecipe } from './guide'
 
 export type EntryKind = 'item' | 'recipe' | 'skill' | 'affliction' | 'feat' | 'note'
 
@@ -51,7 +51,7 @@ export function describe(guide: Guide, key: string): { title: string; kind: stri
     }
     case 'affliction': {
       const a = guide.afflictions.get(e.id)
-      return a ? { title: text(a.name), kind: afflictionKind(a.kind), image: guide.image(a.icon), mono: true } : null
+      return a ? { title: afflictionTitle(guide, a), kind: afflictionKind(a.kind), image: guide.image(a.icon), mono: true } : null
     }
     case 'feat': {
       const f = guide.feats.get(e.id)
@@ -90,6 +90,12 @@ export function recipeKind(kind: string): string {
   if (kind === 'cook') return t('Cooking')
   if (kind === 'furnish') return t('Furnishing')
   return t('Recipe')
+}
+
+/** An affliction's name. The game calls both kinds of burns "Burns". */
+export function afflictionTitle(guide: Guide, a: GuideAffliction): string {
+  const name = guide.text(a.name)
+  return a.id === 'BurnsElectric' ? t('{{name}} (electric)', { name }) : name
 }
 
 /** What a recipe makes. */
@@ -135,7 +141,7 @@ function indexOf(guide: Guide): MiniSearch<Doc> {
     docs.push({ id: entry('recipe', r.id), title: recipeName(guide, r.id), english: name ? english(name) : made, kind: 'recipe' })
   }
   for (const s of guide.skills.values()) add('skill', s.id, s.name)
-  for (const a of guide.afflictions.values()) add('affliction', a.id, a.name)
+  for (const a of guide.afflictions.values()) docs.push({ id: entry('affliction', a.id), title: afflictionTitle(guide, a), english: english(a.name), kind: 'affliction' })
   for (const f of guide.feats.values()) add('feat', f.id, f.name)
   for (const n of guide.notes.values()) add('note', n.id, n.title)
   index.addAll(docs)

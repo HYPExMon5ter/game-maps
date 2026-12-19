@@ -4,6 +4,7 @@
 
 import { t } from '../../i18n'
 import type { ConsoleAction, ConsoleStat } from '../../lib/protocol'
+import { afflictionTitle } from './entries'
 import { itemName, type Guide } from './guide'
 
 /** The most of one item added at once (the agent's limit too). */
@@ -69,9 +70,7 @@ export function skillIcon(guide: Guide, id: string): string | null {
 
 export function afflictionName(guide: Guide, id: string): string {
   const affliction = guide.afflictions.get(AFFLICTIONS[id] ?? '')
-  if (!affliction) return readable(id)
-  // The game calls both kinds of burns "Burns".
-  return id === 'electric_burns' ? t('{{name}} (electric)', { name: guide.text(affliction.name) }) : guide.text(affliction.name)
+  return affliction ? afflictionTitle(guide, affliction) : readable(id)
 }
 
 export function afflictionIcon(guide: Guide, id: string): string | null {

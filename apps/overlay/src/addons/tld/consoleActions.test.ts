@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConsoleAction } from '../../lib/protocol'
 import { afflictionName, describeAction, isRecentAction, RECENT_ACTIONS, skillName, withRecentAction } from './consoleActions'
+import { describe as describeEntry } from './entries'
 import { makeGuide } from './guide'
 
 // As the guide data names them (`tools/mapgen/tld_guide_read.py`).
@@ -24,6 +25,11 @@ describe('console names', () => {
     expect(skillName(guide, 'ice_fishing')).toBe('Ice fishing')
     expect(afflictionName(guide, 'burns')).toBe('Burns')
     expect(afflictionName(guide, 'electric_burns')).toBe('Burns (electric)')
+  })
+
+  it('tells the two burns apart in the guide too', () => {
+    expect(describeEntry(guide, 'affliction:Burns')?.title).toBe('Burns')
+    expect(describeEntry(guide, 'affliction:BurnsElectric')?.title).toBe('Burns (electric)')
   })
 
   it('says what an action does', () => {
