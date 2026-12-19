@@ -244,6 +244,11 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
 - `mesh3d.without_streaks` evens the ground picture's colours down steep slopes, where the
   3D view stretches it (Subnautica 2, The Long Dark). Its `spread` evens the ground just
   beside a slope too, where the picture's colours change a little off the slope itself.
+- A ground picture of 1 m a pixel is still a smear up close. `models3d.write_ground(...,
+  detail=...)` lays tiles over it that only load near the camera (`ground.detail` in the 3D
+  index): one picture a zoom that all its tiles show, white and black with alpha, that lighten and darken the ground
+  by a texture's grain. The Long Dark makes them from its two commonest snows
+  (`tld.write_detail`); no other game has them.
 - In a Unity game, `collect_renderers(..., shadow_casters=False)` leaves out what only casts
   a shadow (The Long Dark does): copies inside what's seen, and black proxies that can stand
   out of the ground.

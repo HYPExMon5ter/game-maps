@@ -48,6 +48,15 @@ describe('load3d', () => {
     expect(await load3d('test', 'none', null)).toBeNull()
   })
 
+  it('reads the detail laid over the ground up close, from the game folder', async () => {
+    const terrain = { url: '3d/dem/{z}/{x}/{y}.webp', tileSize: 256, minNativeZoom: 3, maxNativeZoom: 5, minHeight: 0, maxHeight: 9 }
+    const pictures = { url: '3d/ground/{z}/{x}/{y}.webp', tileSize: 512, minNativeZoom: 3, maxNativeZoom: 8 }
+    const detail = { url: '3d/ground-detail/{z}.webp', tileSize: 512, minNativeZoom: 9, maxNativeZoom: 13 }
+    serve({ version: 1, maps: { new: { terrain, ground: { terrain, pictures, detail } } } })
+    const map = await load3d('test', 'new', null)
+    expect(map?.ground?.detail).toEqual({ ...detail, url: `${ASSET_BASE}/games/test/3d/ground-detail/{z}.webp` })
+  })
+
   it('reads a map whose places beside its land are all it has in 3D', async () => {
     const objects = { file: '3d/interiors/A/objects.bin', look: { gain: 1, gamma: 1 } }
     const underground = { apart: true, headroom: 2.4, areas: [{ id: 'A', name: 'Barn', min: [0, 0, 0], max: [1, 1, 1], floor: 0.2, objects }] }

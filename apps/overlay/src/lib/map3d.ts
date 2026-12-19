@@ -68,7 +68,19 @@ export interface MeshInfo extends AreaInfo {
 export interface GroundInfo {
   terrain: TerrainInfo
   /** What's laid over it, in place of the map's own imagery (URL as `TerrainInfo`'s). */
-  pictures: { url: string; tileSize: number; minNativeZoom: number; maxNativeZoom: number }
+  pictures: GroundPictures
+  /** Laid over the pictures up close, past their closest zoom: the grain they're too coarse
+   * for (The Long Dark's snow), white and black lightening and darkening the ground. One
+   * picture a zoom (`{z}` in the URL) that all its tiles show; none where the view would draw
+   * tiles further out than `minNativeZoom`. */
+  detail?: GroundPictures
+}
+
+interface GroundPictures {
+  url: string
+  tileSize: number
+  minNativeZoom: number
+  maxNativeZoom: number
 }
 
 /** Water of one kind, seen from above. */
@@ -143,7 +155,11 @@ export async function load3d(gameId: string, mapId: string, worldId: string | nu
         const out: Record<string, Map3D> = {}
         if (d?.version !== 1) return out
         for (const [id, m] of Object.entries(d.maps ?? {})) {
-          const ground = m.ground && { terrain: withBase(base, m.ground.terrain), pictures: withBase(base, m.ground.pictures) }
+          const ground = m.ground && {
+            terrain: withBase(base, m.ground.terrain),
+            pictures: withBase(base, m.ground.pictures),
+            detail: m.ground.detail && withBase(base, m.ground.detail),
+          }
           out[id] = { terrain: m.terrain && withBase(base, m.terrain), ground, objects: m.objects, water: m.water, meshes: m.meshes ?? [], underground: m.underground }
         }
         return out

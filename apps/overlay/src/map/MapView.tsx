@@ -1292,6 +1292,8 @@ const CLOSER_IN_3D = 6
 const EXAGGERATION_SLACK = 0.1
 /** Source and layer with the pictures of the bare ground. */
 const GROUND = 'ground'
+/** And of the detail laid over them up close (`GroundInfo.detail`). */
+const GROUND_DETAIL = 'ground-detail'
 /** Pixels the 3D view is drawn in at most, as many as an ultrawide screen has: every one costs
  * the game's graphics card time, and more of them on a small sharp screen hardly show. */
 const MOST_PIXELS = 3440 * 1440
@@ -1327,13 +1329,18 @@ function addRelief(map: MlMap, p: Projection, terrain: TerrainInfo, ground: Grou
     bounds,
   })
   if (ground) {
-    const { url, tileSize, minNativeZoom, maxNativeZoom } = ground.pictures
-    // At their own size, unlike the flat map's (`rasterTileSize`): they're drawn into MapLibre's
-    // textures of the ground first, which more tiles wouldn't make any sharper.
-    map.addSource(GROUND, { type: 'raster', tiles: [url], tileSize, minzoom: minNativeZoom, maxzoom: maxNativeZoom, bounds })
     const order = map.getLayersOrder()
     const pictures = baseLayers(map)
-    map.addLayer({ id: GROUND, type: 'raster', source: GROUND, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, order[order.indexOf(pictures[pictures.length - 1]) + 1])
+    const above = order[order.indexOf(pictures[pictures.length - 1]) + 1]
+    // At their own size, unlike the flat map's (`rasterTileSize`): they're drawn into MapLibre's
+    // textures of the ground first, which more tiles wouldn't make any sharper. The detail has
+    // no tiles further out than its first zoom, so it's drawn only near the camera.
+    const drape = (id: string, { url, tileSize, minNativeZoom, maxNativeZoom }: GroundInfo['pictures']) => {
+      map.addSource(id, { type: 'raster', tiles: [url], tileSize, minzoom: minNativeZoom, maxzoom: maxNativeZoom, bounds })
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, above)
+    }
+    drape(GROUND, ground.pictures)
+    if (ground.detail) drape(GROUND_DETAIL, ground.detail)
     for (const layer of pictures) map.setLayoutProperty(layer, 'visibility', 'none')
     // Where there's no ground there's nothing (see `cutHoles`): the canvas has the colour.
     map.setPaintProperty('background', 'background-opacity', 0)
@@ -1346,8 +1353,8 @@ function removeRelief(map: MlMap) {
   if (!map.getSource(DEM_SOURCE)) return
   map.setTerrain(null)
   // The models are gone already after a lost graphics context: MapLibre can't put them back.
-  for (const layer of [MODELS_LAYER, GROUND]) if (map.getLayer(layer)) map.removeLayer(layer)
-  for (const source of [DEM_SOURCE, GROUND]) if (map.getSource(source)) map.removeSource(source)
+  for (const layer of [MODELS_LAYER, GROUND, GROUND_DETAIL]) if (map.getLayer(layer)) map.removeLayer(layer)
+  for (const source of [DEM_SOURCE, GROUND, GROUND_DETAIL]) if (map.getSource(source)) map.removeSource(source)
   for (const layer of baseLayers(map)) map.setLayoutProperty(layer, 'visibility', 'visible')
   map.setPaintProperty('background', 'background-opacity', 1)
   raiseMarks(map, null)
