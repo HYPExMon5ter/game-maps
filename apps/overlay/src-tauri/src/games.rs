@@ -133,9 +133,9 @@ pub fn resolve_asset(path: &str, roots: &AssetRoots) -> Vec<PathBuf> {
     match root {
         "games" => {
             let inside = rel.components().nth(1).map(Component::as_os_str);
-            // An optional part (`<id>/3d/...`) has a folder of its own. Packs have neither
-            // those nor the game's definition, which comes with the app (see
-            // `tools/mappack/publish.py`), so they're the last place to look for one.
+            // An optional part (`<id>/3d/...`, `<id>/guide/...`) has a folder of its own.
+            // Packs have neither those nor the game's definition, which comes with the app
+            // (see `tools/mappack/publish.py`), so they're the last place to look for one.
             let extra = EXTRAS.iter().find(|e| inside.is_some_and(|i| i == **e)).map(|part| roots.packs.join("extras").join(part).join(rel));
             let definition = inside.is_some_and(|i| i == "game.json");
             let (pack, bundled) = (roots.packs.join(rel), roots.games.join(rel));
@@ -194,6 +194,10 @@ mod tests {
         assert_eq!(
             resolve_asset("games/sotf/3d/index.json", &roots),
             vec![p.join("extras/3d/sotf/3d/index.json"), g.join("sotf/3d/index.json"), p.join("sotf/3d/index.json")]
+        );
+        assert_eq!(
+            resolve_asset("games/tld/guide/guide.json", &roots),
+            vec![p.join("extras/guide/tld/guide/guide.json"), g.join("tld/guide/guide.json"), p.join("tld/guide/guide.json")]
         );
         // The app's own, whatever a pack says.
         assert_eq!(resolve_asset("games/sotf/game.json", &roots), vec![g.join("sotf/game.json"), p.join("sotf/game.json")]);

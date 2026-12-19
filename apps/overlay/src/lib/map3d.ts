@@ -28,6 +28,11 @@ export interface AreaInfo {
   /** The boxes it's made of, if that's known: a middle, then half its extent along each of the
    * box's own axes (12 numbers, game axes). Without them it fills its bounds. */
   rooms?: number[][]
+  /** The height of the floor its way in leads onto, which the view looks at first. */
+  floor?: number
+  /** Its own models, loaded only while it's in view, where the underground has no models shared
+   * by all its places. */
+  objects?: ObjectsInfo
 }
 
 export interface MeshInfo extends AreaInfo {
@@ -55,11 +60,19 @@ export interface WaterInfo {
   cover: number
 }
 
-/** What's under the ground of a map, with the game's own models. */
+/** What's under the ground of a map, with the game's own models: shared by all its places, or
+ * each place's own (`AreaInfo.objects`). */
 export interface UndergroundInfo {
   areas: AreaInfo[]
-  objects: ObjectsInfo
+  objects?: ObjectsInfo
   water?: WaterInfo[]
+  /** The places are beside the map's land rather than under it, each a spot of its own on the
+   * map (The Long Dark's buildings, caves and mines): where the map shows one, 3D shows it, and
+   * there's no ground over them. */
+  apart?: boolean
+  /** How far above the player's feet, or where the camera looks, everything is cut away by
+   * itself (metres). Without it, `AUTO_CLIP_ABOVE`. */
+  headroom?: number
 }
 
 export interface Map3D {
@@ -118,7 +131,7 @@ export async function load3d(gameId: string, mapId: string, worldId: string | nu
     indexes.set(gameId, index)
   }
   const map = (await index)[mapId]
-  return map && (map.terrain || map.meshes.length) ? map : null
+  return map && (map.terrain || map.meshes.length || map.underground) ? map : null
 }
 
 /** A generated world's terrain; null when it has none. Throws when that's not known. */
@@ -228,12 +241,9 @@ function outsideRoom(room: number[], x: number, y: number, z: number): number {
   return furthest
 }
 
-/**
- * The area a position is in, or else the nearest one. Where bounds overlap (a bunker
- * inside a big cave's box) the smaller one wins. `withHeight: false` compares only
- * map positions (a point picked on the 2D map has no height).
- */
-export function areaAt<A extends AreaInfo>(areas: A[], p: Vec3, pr: Projection, withHeight = true): A | undefined {
+/** Areas by how far a position is outside of each (0: inside), nearest first, the smaller first
+ * where that's about the same. `withHeight: false` compares only map positions. */
+function byDistance<A extends AreaInfo>(areas: A[], p: Vec3, pr: Projection, withHeight: boolean): { area: A; gap: number }[] {
   const axis = { x: 0, y: 1, z: 2 } as const
   const e = axis[pr.east]
   const n = axis[pr.north]
@@ -247,10 +257,25 @@ export function areaAt<A extends AreaInfo>(areas: A[], p: Vec3, pr: Projection, 
   const toBounds = (a: A) => Math.hypot(outside(a, e, p[pr.east]), outside(a, n, p[pr.north]), withHeight ? outside(a, u, p[pr.up]) : 0)
   const ranked = areas.map((area) => ({
     area,
-    gap: Math.max(0, (area.rooms ? Math.min(...area.rooms.map(toRoom)) : toBounds(area)) - CONTAIN_MARGIN),
+    gap: Math.max(0, area.rooms ? Math.min(...area.rooms.map(toRoom)) : toBounds(area)),
     size: (area.max[e] - area.min[e]) * (area.max[n] - area.min[n]),
   }))
-  return ranked.sort((a, b) => a.gap - b.gap || a.size - b.size)[0]?.area
+  const slack = (gap: number) => Math.max(0, gap - CONTAIN_MARGIN)
+  return ranked.sort((a, b) => slack(a.gap) - slack(b.gap) || a.size - b.size)
+}
+
+/**
+ * The area a position is in, or else the nearest one. Where bounds overlap (a bunker
+ * inside a big cave's box) the smaller one wins. `withHeight: false` compares only
+ * map positions (a point picked on the 2D map has no height).
+ */
+export function areaAt<A extends AreaInfo>(areas: A[], p: Vec3, pr: Projection, withHeight = true): A | undefined {
+  return byDistance(areas, p, pr, withHeight)[0]?.area
+}
+
+/** The area a spot of the map is in, at whatever height, if it's in one. */
+export function areaOnMap<A extends AreaInfo>(areas: A[], p: Vec3, pr: Projection): A | undefined {
+  return byDistance(areas, p, pr, false).find((a) => a.gap === 0)?.area
 }
 
 /** Slack around an area's bounds when finding the one a position is in (world units). */

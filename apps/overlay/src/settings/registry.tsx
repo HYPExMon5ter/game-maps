@@ -9,6 +9,8 @@
 // oxlint-disable react/only-export-components
 
 import type { ComponentType } from 'react'
+import { addonControl } from '../addons/AddonToggle'
+import { ADDONS } from '../addons/registry'
 import type { GameEntry } from '../lib/backend'
 import { ON_LINUX } from '../lib/platform'
 import { ConnectionCheck } from '../ui/ConnectionCheck'
@@ -94,6 +96,21 @@ export const SETTINGS: SettingDef[] = [
   { id: 'map-orientation', page: 'map', group: null, only: 'grounded-2', scope: 'game', label: 'Turn the map like the one in the game', hint: 'Turn it off for north up', keywords: 'match in-game north orientation direction compass rotation', Control: gameToggle('gameOrientation') },
   { id: 'show-silver', page: 'map', group: null, only: 'valheim', scope: 'game', label: 'Show silver without the wishbone', hint: 'Silver you pass shows on the map even if you never found it with a wishbone', keywords: 'ore vein buried spoiler', Control: gameToggle('showSilver') },
   { id: 'teleport-restricted', page: 'map', group: null, only: 'valheim', scope: 'game', label: 'Teleport with ores and metals', hint: 'Teleports take what portals refuse to carry', keywords: 'portal restricted items cheat', Control: gameToggle('teleportRestricted') },
+
+  // Add-ons, from their registry: off until turned on for a game.
+  ...ADDONS.map(
+    (addon): SettingDef => ({
+      id: `addon-${addon.id}`,
+      page: 'map',
+      group: 'Add-ons',
+      scope: 'game',
+      label: addon.name,
+      hint: addon.description,
+      keywords: 'addon add-on extension guide wiki journal plugin',
+      applies: (ctx) => !!ctx.game && addon.games.includes(ctx.game.id),
+      Control: addonControl(addon),
+    }),
+  ),
 
   // Playing
   { id: 'minimap', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Show the mini-map', hint: 'Clicks go through it to the game', keywords: 'minimap hud radar overlay', Control: hudToggle('minimap') },

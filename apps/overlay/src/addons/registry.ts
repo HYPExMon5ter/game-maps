@@ -1,0 +1,77 @@
+// Every add-on, as data. An add-on ships with the app, is off until the player turns it on for
+// a game, and brings in its code (`load`) only then, when something needs it. See `types.ts`
+// for what one can add, and docs/architecture.md → Add-ons.
+
+import { BookOpen, Hammer, HeartPulse, ScrollText } from 'lucide-react'
+import type { Pin } from '../lib/game'
+import type { AddonDef } from './types'
+
+const TLD = ['the-long-dark']
+
+/** The Long Dark's loot pins carry their item's picture, `game:item-<item>` (see `tools/pins/tld.py`). */
+const isItemPin = (pin: Pin) => !pin.custom && !!pin.icon?.startsWith('game:item-')
+
+export const ADDONS: readonly AddonDef[] = [
+  {
+    id: 'tld-field-guide',
+    games: TLD,
+    name: 'Field guide',
+    description: 'Every item in the game, with its picture, stats and where it is. Loot pins show their entry',
+    icon: BookOpen,
+    dataPart: 'guide',
+    pins: isItemPin,
+    searches: true,
+    load: () => import('./tld/fieldGuide').then((m) => m.default),
+  },
+  {
+    id: 'tld-crafting',
+    games: TLD,
+    name: 'Crafting & cooking',
+    description: 'What to craft, cook and furnish a safehouse with, from what and where',
+    icon: Hammer,
+    dataPart: 'guide',
+    searches: true,
+    load: () => import('./tld/crafting').then((m) => m.default),
+  },
+  {
+    id: 'tld-survival',
+    games: TLD,
+    name: 'Survival reference',
+    description: 'Afflictions and how to treat them, skills and what each level brings, and feats',
+    icon: HeartPulse,
+    dataPart: 'guide',
+    searches: true,
+    load: () => import('./tld/survival').then((m) => m.default),
+  },
+  {
+    id: 'tld-notes',
+    games: TLD,
+    name: 'Notes reader',
+    description: 'The full text of the notes and journals you find, also on their pins',
+    icon: ScrollText,
+    dataPart: 'guide',
+    pins: (pin) => !pin.custom && pin.category === 'collectible',
+    searches: true,
+    load: () => import('./tld/notes').then((m) => m.default),
+  },
+]
+
+/** The add-ons a game has. */
+export function addonsOf(gameId: string | null | undefined, all: readonly AddonDef[] = ADDONS): AddonDef[] {
+  return gameId ? all.filter((a) => a.games.includes(gameId)) : []
+}
+
+/** The add-ons turned on for a game, of those it has, in the registry's order. Ids the app no
+ * longer knows (or another game's) are left out. */
+export function addonsOn(gameId: string | null | undefined, on: readonly string[], all: readonly AddonDef[] = ADDONS): AddonDef[] {
+  return addonsOf(gameId, all).filter((a) => on.includes(a.id))
+}
+
+export const addonById = (id: string, all: readonly AddonDef[] = ADDONS) => all.find((a) => a.id === id)
+
+/** A game's add-on ids with one turned on or off. Ids this version doesn't know stay: a newer
+ * version may have saved them. */
+export function withAddon(on: readonly string[], id: string, turnOn: boolean): string[] {
+  const others = on.filter((a) => a !== id)
+  return turnOn ? [...others, id] : others
+}

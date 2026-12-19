@@ -2,7 +2,7 @@
 // what's under it. In the tab on the bar of people (see `FullMap`).
 
 import { t } from '../i18n'
-import { Info, Pickaxe, RotateCcw } from 'lucide-react'
+import { House, Info, Pickaxe, RotateCcw } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { Map3D } from '../lib/map3d'
 import { useTouch } from '../lib/touch'
@@ -46,9 +46,16 @@ export function Surface3DControls({ data }: { data: Map3D }) {
       >
         <RotateCcw className="size-3.5" /> {t('Reset view')}
       </button>
+      {/* The Long Dark's buildings, caves and mines are beside its land, not under it. */}
       {data.underground && (
-        <button type="button" className={BUTTON} title={t('Show the caves, burrows and buildings under the ground')} onClick={() => showUnderground(true)}>
-          <Pickaxe className="size-3.5" /> {t('Underground')}
+        <button
+          type="button"
+          className={BUTTON}
+          title={data.underground.apart ? t('Show the insides of buildings, caves and mines') : t('Show the caves, burrows and buildings under the ground')}
+          onClick={() => showUnderground(true)}
+        >
+          {data.underground.apart ? <House className="size-3.5" /> : <Pickaxe className="size-3.5" />}{' '}
+          {data.underground.apart ? t('Interiors') : t('Underground')}
         </button>
       )}
       {/* With a controller, the bar at the bottom says this. */}

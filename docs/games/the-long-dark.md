@@ -52,6 +52,32 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
 
 The regions of Tales from the Far Territory aren't in the pack.
 
+## Interiors in 3D
+
+`tools/mapgen/tld_interiors.py` puts every interior Survival reaches in the 3D pack, drawn
+with the game's own models and textures: the `underground` of `3d/index.json`, one area per
+scene, each with its own `3d/interiors/<scene>/` model files. The app loads an interior's
+models only when it shows it. It writes nothing else of the index, so the surface's
+generator can run before or after it.
+
+- Each interior goes where `atlas.json` puts its scene, read when the script runs, so the
+  player and pins land inside it. After `--new-layout`, run it again.
+- Every floor is in it. The view cuts away what's more than 2.4 m above the player's feet
+  (`headroom`): the farmhouse's downstairs ceiling is at 3.2 m, its upstairs floor at 3.5 m.
+- Left out: what's more than 6 m past anywhere a player stands (the scenery outside the
+  windows, the outside of a cave's hill), the `_Shadow` copies of furniture that only cast
+  shadows, glass, decals, light shafts, and loose gear (`GEAR_...`), which the game places
+  at random and the pins show.
+- `underground.apart` tells the app these are places beside the land, not under it: no
+  ground around them, one at a time, and **Interiors** and **Outside** instead of
+  **Underground** and **Surface**.
+
+102 interiors, 41 MB, in about 4 minutes with 4 workers. Most houses are 0.1–0.5 MB and caves
+0.3–0.7 MB; the largest are the prison yard (Blackrock Prison Buildings, 5.2 MB, 1.5 million
+triangles before simplifying), the Blackrock mine (2.1 MB) and the dam (1.8 MB). A frame
+of one takes 0.1–0.3 ms of the processor and at most 0.7 ms of the graphics card at
+1600×1000.
+
 ## Agent
 
 Members are all looked up by name; the list is at the top of the provider. Notes:
@@ -100,6 +126,39 @@ Valley, and into and out of the Camp Office, the Pleasant Valley farmhouse and B
 in, with their names. The game saves its map's elements with the game, so ours are known by
 their location id (`m_LocationNameLocID`), which also says where the pin is: ones left from
 another session are taken off again, and nothing else on the map is touched.
+
+## What's inside a building
+
+A building, cave or mine pin on a region links to the exit pin inside it (`link`). Its card
+lists what's inside by category and kind, and **Show floor plan** frames the interior's area
+(`lib/interiors.ts`). The interior is found from data that doesn't depend on where the atlas
+puts it: the exit pin's area, which must have a `parent`, and the scene in the pins' ids
+(`category:scene:slug@x,z`), so the list is every pin with the exit's scene. A landmark without
+a link finds the area that has its name and its region as parent. Open caves with no scene of
+their own have neither, and show no list.
+
+## Guide add-ons
+
+The Field guide, Crafting & cooking, Survival reference and Notes reader are add-ons (see
+[Add-ons](../architecture.md#add-ons)) in `apps/overlay/src/addons/tld/`, all on the `guide`
+map pack part (`games/the-long-dark/guide/`, its shape in
+[the plan](../research/tld-companion-plan.md)).
+Recipes may also have `name`, `image` and `group` (a furnishing's group), which the plan
+doesn't list.
+
+- `guide.ts` reads `guide.json` and the text of the app's language, falling back to English
+  key by key, and `entries.ts` makes the entries (`item:`, `recipe:`, `affliction:`, `skill:`,
+  `feat:`, `note:`) and searches them in both languages (MiniSearch).
+- A loot pin's icon names its item: `game:item-Hatchet` is `GEAR_Hatchet`. That's how a pin
+  card finds the item's entry and an entry finds its pins; a note pin finds its note the same
+  way.
+- The look follows TLD Companion by XAHTEP (an open journal, a terminal for favorites), with
+  its fonts (Golos Text, NeverSmile, Nozhik, DejaVu Sans Mono) and paper and screen textures in
+  `tld/assets/`, and their licences in `tld/assets/licenses/`, shown under About in the panel.
+  Light and dark are two papers.
+- In a browser, `src/dev/guide/the-long-dark/guide/` is a small made-up `guide.json` with
+  English and Russian text, which the dev server serves in place of a downloaded part (see
+  [Development](../development.md#in-a-browser)). Item pictures fall back to the map's icons.
 
 ## Testing
 

@@ -36,7 +36,7 @@ On Linux, where the game runs in Wine, there's a helper between the agent and th
 | IPC | Named pipe `\\.\pipe\game-maps-agent-<pid>`, newline-delimited JSON, versioned protocol. Position is pushed only when it changes, capped at 30 Hz, or 2 Hz with nothing on screen. A whole `WorldSnapshot` goes out on entering a world or session; after that `SnapshotUpdate`s carry what moved, with the lists that can be long (markers, creatures, progress, discovered places) only when they changed. The app passes each on to the windows that show it: a window that's out of sight (the overlay hidden, the map window minimized) gets one every half second. | Local only, no firewall prompt, trivial cost at this message size. |
 | Map renderer | MapLibre GL JS. Raster tile pyramid. Game ↔ map conversion via a fitted affine transform in Web-Mercator space. | Proven, GPU-accelerated, handles 10k+ pins with clustering. |
 | Map data | Generated from the game's own files: tiles are rendered from the terrain data or, for worlds built from meshes, drawn top-down on the GPU (`tools/mapgen`); pins come from an in-game world export or straight from the scene files (`tools/pins`). User pins are stored locally. | Uses the game's own data, so live positions and pins share one coordinate system by construction. |
-| Distribution | Map data ships as per-game map packs on a `maps` GitHub release, separate from the app. The app ships only `game.json`. A pack downloads only when the player needs it (Play, Connect, opening the map, a download button, or a game set to connect automatically starting); packs they have stay up to date. Optional parts of a map (the 3D view's data, `3d/`) are packs of their own, downloaded only when the player turns them on. | Map fixes reach users without an app release, the installer stays small, and nobody downloads maps for games they don't play. |
+| Distribution | Map data ships as per-game map packs on a `maps` GitHub release, separate from the app. The app ships only `game.json`. A pack downloads only when the player needs it (Play, Connect, opening the map, a download button, or a game set to connect automatically starting); packs they have stay up to date. Optional parts of a map (the 3D view's data, `3d/`, and an add-on's data, `guide/`) are packs of their own, downloaded only when the player turns them on. Inside one, a map of many separate places (The Long Dark's interiors) has a model file per place, read from disk only while it's shown. | Map fixes reach users without an app release, the installer stays small, and nobody downloads maps for games they don't play. |
 | Updates | Tauri updater against signed GitHub releases. Installs only while no game is running. | Never interrupts a session; signed updates can't be tampered with in transit. |
 | Routes | Surface routes come from the game's own pathfinding (Unity NavMesh, or a game's own, e.g. the A* Pathfinding Project in Sons of the Forest). Caves the game can't route in use grids from the map pack (`nav/`), searched in a web worker, and each route is then walked against the game's colliders as they are now (`crates/agent/src/walk.rs`); blocked spots are routed around for a while. | Precomputed data can't know that a rock blocks a passage, or that it's been cleared. The check costs about 1–2 ms per route. |
 | Settings | One settings panel (`apps/overlay/src/settings/`) in both windows. Each setting is an entry in `registry.tsx` (page, group, search words, per game or for all games, control), so the panel's five pages and search cover new settings without more UI work. A setting that stands for several saved values (such as how unexplored places look) reads and writes those values, so nothing saved is converted. UI settings are saved with the user data and sent to the other window when they change; the backend owns keys, connection modes and updates (`app-settings.json`) and announces changes itself. | Settings stay findable as they grow, and either window shows the same values. |
@@ -204,6 +204,76 @@ A game with only `game.json`, tiles and pins works as a static map. A provider i
 in-game hotkey. The agent reports which of these it supports when it connects.
 Providers can also report creatures around the player and the multiplayer session
 (which turns on playing together).
+
+## Add-ons
+
+An add-on is an optional part of a game's map that a player turns on: The Long Dark's field
+guide, recipes, survival reference and notes reader so far. They ship with the app; there's no
+third-party code. `apps/overlay/src/addons/` holds them.
+
+- **Registry** (`registry.ts`): each add-on is data (`AddonDef`): its id, the games it's for,
+  its name and description, an icon, the map pack part its data comes in (`dataPart`), a
+  warning to agree to before it's turned on, which pins it has a card section for (`pins`, a
+  cheap test run before any of its code is loaded), whether it adds to search, and `load`, a
+  dynamic import of its module.
+- **Setting**: `GameSettings.addons` is the list of add-ons on for a game, saved and sent to
+  the other window like the other UI settings. Everything is off by default. The toggles are
+  in the launcher (the puzzle button by a game) and under Settings, Map, Add-ons, both made
+  from the registry.
+- **Data**: an add-on's data comes in an optional map pack part (`guide` for The Long Dark,
+  `games/<id>/guide/`), downloaded when the first add-on that needs it is turned on, as the 3D
+  view's part is. `addons/state.ts` (`usePartOf`, `fetchPart`) reads it from the pack.
+- **Loading**: nothing of an add-on is loaded until it's on and something asks for it: the
+  guide panel opening, a card of a pin it's for, or a search. With every add-on off, no add-on
+  module, data or font is requested, and the `J` key and guide button aren't there. Each
+  add-on is a chunk of its own; what add-ons of a game share (The Long Dark's journal look,
+  its fonts and paper) is one more chunk, and its fonts and textures load only with its CSS.
+  The panel's own code (5 KB) loads 2 seconds after an add-on is on, and isn't a `lazy`
+  component: React waits 300 ms before showing what suspended, which made the panel slow to
+  open. Nothing runs per frame.
+
+### The guide panel
+
+`GuidePanel.tsx` is a panel over the map, in both the overlay and the map window, opened
+with the book button in the map's top bar or **J** (only while an add-on is on). It sits
+under the top bar inside the map's interface layer, so it follows the interface size, and is
+at most 1680 px wide: on an ultrawide it stays in the middle, and The Long Dark's journal
+turns into one page below 860 px. While it's open, **J** and **Esc** close it and the map's
+other keys do nothing.
+
+It shows the pages of every add-on that's on, as tabs. Anything a page shows is an entry,
+`<kind>:<id>` (`item:GEAR_Hatchet`, `recipe:...`): opening one picks the page that lists its
+kind, keeps it in the panel's history (**Back**) and in the game's recent list
+(`GameSettings.guideRecent`); `GameSettings.guideFavorites` holds the starred ones. Each page
+is inside an error boundary, so a broken page shows an error and leaves the map alone.
+
+### What an add-on module can add
+
+An add-on's `load` gives an `AddonModule` (`types.ts`), all of it optional:
+
+| | |
+|---|---|
+| `data({ gameId, language })` | Loads its data. Add-ons on one data part share what's loaded: the module keeps it |
+| `pages` | Pages of the guide panel (`GuidePage`: `id`, `title` (a message), `icon`, the entry `kinds` it opens, `Component`). Pages with the same `id` are one page several add-ons share, shown while any of them is on |
+| `PinSection` | A section of a pin's card, for the pins `AddonDef.pins` lets through |
+| `search(data, query, on)` | Entries for the map's search box, best first, shown under "In the guide" |
+| `About` | Credits and licences, behind the panel's About button; shown once for add-ons that share one |
+
+A page gets `GuidePageProps`:
+
+| | |
+|---|---|
+| `game` | The game's definition |
+| `data` | What `data` loaded |
+| `entry` | The entry open on the page, or null for its start |
+| `on` | The ids of the add-ons that are on, so a shared page leaves out what's of the others |
+| `nav` | `open(entry)`, `page(id)`, `back()`, `close()`, and `showOnMap(label, match)`: shows only the pins `match` lets through, under `label` in the legend, and closes the panel |
+| `backend` | `call(command, args)`, a backend command, and `connected`: whether the agent is in the game |
+
+A page that acts on the game, like The Long Dark's console, uses `backend`: a request in the
+agent protocol, a capability the provider reports, and nothing while the add-on is off. To add
+one, put an `AddonDef` in the registry with a `warning` if it changes the game, give its
+module a page, and add its messages to the catalogs.
 
 ## Windows and Linux
 

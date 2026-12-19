@@ -74,6 +74,30 @@ export function useInstalledPack(gameId: string | undefined) {
   return useSyncExternalStore(subscribePacks, () => installedPack(gameId))
 }
 
+/** Where an optional part of a map is (see `PackStatus.extras`): here, ready to download, on
+ * its way, or none published. */
+export type PartState =
+  | { state: 'none' }
+  | { state: 'installed' }
+  | { state: 'available'; size: number; error: string | null }
+  | { state: 'downloading'; progress: number; total: number }
+
+export function partState(pack: PackStatus | undefined, part: string): PartState {
+  const local = pack?.extras?.[part]
+  if (local?.downloading) {
+    const { received, total } = local.downloading
+    return { state: 'downloading', progress: total > 0 ? Math.min(1, received / total) : 0, total }
+  }
+  if (local?.installed) return { state: 'installed' }
+  const remote = pack?.available?.extras?.[part]
+  return remote ? { state: 'available', size: remote.size, error: local?.error ?? null } : { state: 'none' }
+}
+
+/** `partState` of a game's map, kept up to date. */
+export function usePartState(gameId: string | null | undefined, part: string): PartState {
+  return partState(useMapPacks().find((p) => p.game_id === gameId), part)
+}
+
 export function useInstalledExtra(gameId: string | undefined, extra: string) {
   return useSyncExternalStore(subscribePacks, () => packs.find((p) => p.game_id === gameId)?.extras[extra]?.installed ?? null)
 }

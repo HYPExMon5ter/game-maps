@@ -85,6 +85,11 @@ function kindOf(category: Category, pin: Pin): string {
 
 const kindKey = (category: Category, kind: string) => `${category.id}/${kind}`
 
+/** The filter that shows or hides a pin: its kind in a split category, else its category. */
+export function pinFilterKey(category: Category | undefined, pin: Pin): string {
+  return category?.split ? kindKey(category, kindOf(category, pin)) : pin.category
+}
+
 function isKeyVisible(key: string, category: Category, filters: Filters): boolean {
   if (asSet(filters.hiddenCategories).has(key)) return false
   if (asSet(filters.shownCategories).has(key)) return true

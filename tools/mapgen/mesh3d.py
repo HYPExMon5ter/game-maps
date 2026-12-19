@@ -27,6 +27,12 @@ A map whose underground is the game's own models too, rather than `meshes`, has 
 `name`, its bounds and the `rooms` it's made of. A room is a box, however it's turned: its
 middle, then half its extent along each of its own axes (12 numbers).
 
+An area can have `objects` of its own instead, loaded only while it's shown, and `floor`,
+the height the view looks at first. `apart` says the areas are places beside the land
+rather than under it (The Long Dark's interiors, `tld_interiors.py`): the app shows them
+without the ground around them and only one at a time. `headroom` is how far above the
+player's feet the view cuts away what's over them (3.5 m when not given).
+
 Paths are relative to the game folder. Positions are game world units (Unity: x east,
 y up, z north).
 

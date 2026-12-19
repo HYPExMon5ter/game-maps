@@ -77,6 +77,12 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload.
 
+Add-ons are off there as in the app; turn them on in the launcher's add-on menu or with
+`settings`, e.g. `settings={"games":{"the-long-dark":{"addons":["tld-field-guide","tld-crafting","tld-survival","tld-notes"]}}}`
+(URL-encoded). Their data part counts as downloaded, or as one to download with
+`packs=mixed`. Where no `games` folder has a game's `guide/`, the small made-up one in
+`src/dev/guide/` is served.
+
 Valheim and Stranded Deep have no map of their own there: the app makes one for each world.
 To see one, copy a world the app has made from its `worlds` folder
 (`%LOCALAPPDATA%\com.gamemaps.overlay\worlds\<game>\<world>` on Windows) to a folder outside the
@@ -357,7 +363,12 @@ step draws the regions and floor plans and keeps the layout of `atlas.json` (see
 .venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --export-world <data dir>/world.json
 .venv/Scripts/python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --out games/the-long-dark
 .venv/Scripts/python -I tools/pins/tld.py --out games/the-long-dark <data dir>/world.json
+# The insides of buildings, caves and mines in 3D (about 4 minutes; Bun, like models3d.py)
+.venv/Scripts/python -I tools/mapgen/tld_interiors.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" --out games/the-long-dark
 ```
+
+`tld_interiors.py` reads `atlas.json` as it is, so run it again after the map is laid out
+anew. `--only <scene>` redoes a few interiors and keeps the rest.
 
 When a game update adds or moves a scene, the map step stops: `--new-layout` lays the map
 out anew, and the app and agent need a release with the new `atlas.json` and `game.json`

@@ -120,6 +120,9 @@ guide/images/...             webp
 - 3D: the surface with the game's models (`models3d.py`, `mesh3d.py`, like Sons of the Forest
   and Grounded 2), and the insides of buildings, caves and mines as 3D areas (like the Sons of
   the Forest caves and Grounded 2's labs).
+  - Interiors done on `t3/tld-interiors-3d`: `tools/mapgen/tld_interiors.py` writes only
+    `underground` of `3d/index.json`, one model file per interior, placed by `atlas.json` as
+    it is when the script runs. Run it again after the island layout lands.
 
 ## Testing
 

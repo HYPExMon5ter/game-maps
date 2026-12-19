@@ -183,6 +183,8 @@ export interface AppState {
   setSectionVisible(section: FilterSection, visible: boolean): void
   setCategoriesVisible(ids: string[], visible: boolean): void
   showOnly(row: FilterRow): void
+  /** Shows only what `keys` (filters, see `lib/filters`) let through, named `label` in the legend. */
+  showOnlyKeys(key: string, label: string, keys: string[]): void
   showAllAgain(): void
   toggleGroupOpen(id: string): void
   setAllCategories(visible: boolean): void
@@ -203,7 +205,7 @@ const NO_SELECTION = { selectedPinId: null, selectedLiveId: null, selectedSpot: 
 
 let toastSeq = 0
 
-export const useStore = create<AppState>((set) => ({
+export const useStore = create<AppState>((set, get) => ({
   status: null,
   mode: 'hidden',
   snapshot: null,
@@ -300,12 +302,12 @@ export const useStore = create<AppState>((set) => ({
     }),
   setSectionVisible: (section, visible) => set((s) => ({ user: { ...s.user, ...withSection(s.user.only?.before ?? s.user, section, visible), only: null } })),
   setCategoriesVisible: (ids, visible) => set((s) => ({ user: { ...s.user, ...withCategories(s.user.only?.before ?? s.user, ids, visible), only: null } })),
-  showOnly: (row) =>
+  showOnly: (row) => get().showOnlyKeys(row.key, row.label, isSection(row) ? row.keys : [row.key]),
+  showOnlyKeys: (key, label, keys) =>
     set((s) => {
-      const { key, label } = row
       if (!s.game) return {}
       const before: Filters = s.user.only?.before ?? { hiddenCategories: s.user.hiddenCategories, shownCategories: s.user.shownCategories }
-      const filters = onlyFilters(s.game.categories, isSection(row) ? row.keys : [key])
+      const filters = onlyFilters(s.game.categories, keys)
       // Keep a matching card, never a different location over the results.
       // Tracking is independent of the selection and stays active.
       const pin = s.selectedPinId ? pinById(selectAllPins(s), s.selectedPinId) : undefined
