@@ -181,14 +181,21 @@ python -I tools/mapgen/tld_guide.py --game "D:\SteamLibrary\steamapps\common\The
   skill and affliction icons (128 px), the skills' large art, the feats' badges and the
   furnishing's inventory art, all as webp. A picture the same as another's (every book's
   cover) is written once, and the entries share its path.
+- An item's picture is the icon its data points at (`m_IconData`, read through the item's
+  data, since some icon data has no path of its own: cured gut's), else the art named after
+  the item, else the art named after its name's key (`GAMEPLAY_Ep4GoldNugget` is the gold
+  nugget's, `GAMEPLAY_ElevatorCrank` the crank's). A variant with none shows its card's. The
+  only entries with no picture are the two train levers, which TLD-Companion has none of
+  either; nothing in the guide is TLD-Companion's art. The script lists what has no picture.
 
 What's in it:
 
 - **items**: every gear item a Survival game can have. An item is left out when every
   Survival difficulty (Pilgrim, Voyageur, Stalker, Interloper, Misery) switches it off, when
-  it's story only, a dummy, or has no name in the game's text. `GEAR_CattailPlant` is left
-  out too (`WRONG_NAMES`): it carries the Technical Backpack's name and description keys,
-  nothing makes it and no pin is of it (a cattail gives Cat Tail Stalk and Cat Tail Head).
+  it's story only, a dummy (marked as one, or named as one: `GEAR_CookingPotDummy`), or has
+  no name in the game's text. `GEAR_CattailPlant` is left out too (`WRONG_NAMES`): it
+  carries the Technical Backpack's name and description keys, nothing makes it and no pin is
+  of it (a cattail gives Cat Tail Stalk and Cat Tail Head).
   `notIn` lists the difficulties that leave it out (most tools aren't in Interloper or
   Misery), by the ids in `difficulties`, which carry the game's names for them. Notes are
   `notes`, not items. Items the game names the same are one card: the first by id has
@@ -312,7 +319,7 @@ it).
   different, by their pictures (the insulated flask's colours).
 - Where the game has no text (four afflictions have no description, most have no cause, the
   furnishings have no description) the page says so or leaves the part out; nothing is made
-  up. Six entries have no picture in the game and show a plain box.
+  up. The train levers' note has no picture in the game and shows a plain box.
 - The look follows TLD Companion by XAHTEP (an open journal, a terminal for favorites), with
   its fonts (Golos Text, NeverSmile, Nozhik, DejaVu Sans Mono) and paper and screen textures in
   `tld/assets/`, and their licences in `tld/assets/licenses/`, shown under About in the panel.

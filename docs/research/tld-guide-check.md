@@ -4,7 +4,7 @@ Made by `tools/mapgen/tld_guide_check.py` from the game's files (Steam build 272
 
 ## Items
 
-TLD-Companion has 506 items: 337 from the base game and 169 from Tales from the Far Territory. Its console names (`add <name>`) are the game's prefab names, so that's how they're matched. The guide has 306 items and 107 notes.
+TLD-Companion has 506 items: 337 from the base game and 169 from Tales from the Far Territory. Its console names (`add <name>`) are the game's prefab names, so that's how they're matched. The guide has 304 items and 107 notes.
 
 ### In TLD-Companion, not a gear prefab in this build
 
@@ -54,8 +54,6 @@ None.
 | `GEAR_BookLabE_03` | Book |
 | `GEAR_BookLabE_Open_01` | Book |
 | `GEAR_BookManual` | Book |
-| `GEAR_CattailPlant` | Technical Backpack |
-| `GEAR_CookingPotDummy` | Cooking Pot |
 | `GEAR_FishingBaitA` | Fishing Bait |
 | `GEAR_FishingLine` | Line |
 | `GEAR_GoldNugget` | Gold Nugget |
