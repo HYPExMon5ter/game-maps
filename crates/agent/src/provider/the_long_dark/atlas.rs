@@ -1,7 +1,8 @@
 //! The map pack's atlas (`games/the-long-dark/atlas.json`, built in): where each of the
 //! game's scenes is on the one map the app shows. Each region, transition zone and
 //! interior has coordinates of its own; the atlas turns and moves each onto a spot of its
-//! own (see `MapFrame`).
+//! own (see `MapFrame`). The regions make one island: where each one's ground ends is its
+//! outline. Interiors lie off the island, each in its rectangle.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -43,6 +44,9 @@ struct SceneEntry {
     /// `[min east, min north, max east, max north]` on the map: the scene's area.
     #[serde(default)]
     bounds: Option<[f32; 4]>,
+    /// `[east, north]` corners of a region's part of the island, within `bounds`.
+    #[serde(default)]
+    outline: Option<Vec<[f32; 2]>>,
 }
 
 /// A scene on the map.
@@ -57,12 +61,29 @@ pub struct Scene {
     pub region: Option<String>,
     pub frame: MapFrame,
     pub bounds: Option<[f32; 4]>,
+    /// Where the scene's area ends inside `bounds`, if not at them.
+    pub outline: Option<Vec<[f32; 2]>>,
 }
 
 impl Scene {
     fn contains(&self, p: Vec3) -> bool {
-        self.bounds.is_some_and(|[min_e, min_n, max_e, max_n]| (min_e..=max_e).contains(&p.x) && (min_n..=max_n).contains(&p.z))
+        let in_bounds = self.bounds.is_some_and(|[min_e, min_n, max_e, max_n]| (min_e..=max_e).contains(&p.x) && (min_n..=max_n).contains(&p.z));
+        in_bounds && self.outline.as_deref().is_none_or(|outline| inside(outline, p.x, p.z))
     }
+}
+
+/// Whether (east, north) is inside a polygon, by the even-odd rule.
+fn inside(polygon: &[[f32; 2]], east: f32, north: f32) -> bool {
+    let mut hit = false;
+    let mut j = polygon.len().wrapping_sub(1);
+    for (i, &[x0, y0]) in polygon.iter().enumerate() {
+        let [x1, y1] = polygon[j];
+        if (y0 > north) != (y1 > north) && east < x0 + (north - y0) * (x1 - x0) / (y1 - y0) {
+            hit = !hit;
+        }
+        j = i;
+    }
+    hit
 }
 
 #[derive(Debug)]
@@ -82,7 +103,15 @@ impl Atlas {
         let scenes = file
             .scenes
             .into_iter()
-            .map(|(key, e)| Scene { key, name: e.name, kind: e.kind, region: e.region, frame: MapFrame::new(e.rotation, e.offset), bounds: e.bounds })
+            .map(|(key, e)| Scene {
+                key,
+                name: e.name,
+                kind: e.kind,
+                region: e.region,
+                frame: MapFrame::new(e.rotation, e.offset),
+                bounds: e.bounds,
+                outline: e.outline.filter(|o| o.len() >= 3),
+            })
             .collect();
         Ok(Self { scenes })
     }
@@ -201,6 +230,23 @@ mod tests {
     }
 
     #[test]
+    fn a_region_with_an_outline_has_only_what_is_inside_it() {
+        // Two regions whose rectangles overlap, split along a diagonal.
+        let json = r#"{
+            "scenes": {
+                "A": { "name": "A", "kind": "region", "offset": [0, 0], "bounds": [0, 0, 100, 100], "outline": [[0, 0], [100, 0], [0, 100]] },
+                "B": { "name": "B", "kind": "region", "offset": [0, 0], "bounds": [0, 0, 100, 100], "outline": [[100, 0], [100, 100], [0, 100]] }
+            }
+        }"#;
+        let atlas = Atlas::parse(json).unwrap();
+        let (a, b) = (atlas.find("A").unwrap(), atlas.find("B").unwrap());
+        assert_eq!(atlas.containing(Vec3::new(10.0, 0.0, 10.0), Some(b)), Some(a));
+        assert_eq!(atlas.containing(Vec3::new(90.0, 0.0, 90.0), Some(a)), Some(b));
+        assert_eq!(atlas.containing(Vec3::new(30.0, 0.0, 60.0), None), Some(a));
+        assert_eq!(atlas.containing(Vec3::new(150.0, 0.0, 50.0), None), None);
+    }
+
+    #[test]
     fn interiors_belong_to_the_region_their_door_is_in() {
         let atlas = Atlas::parse(JSON).unwrap();
         let (lake, office, cabin) = (atlas.find("LakeRegion").unwrap(), atlas.find("CampOffice").unwrap(), atlas.find("LostCabin").unwrap());
@@ -219,5 +265,41 @@ mod tests {
     fn the_built_in_atlas_reads() {
         let atlas = embedded().as_ref().unwrap();
         assert!(atlas.len() > 0);
+    }
+
+    /// Doors where the game has them (each in its scene's own coordinates, from the world
+    /// export), put on the map by the agent's atlas: they land where the map pack's pin for
+    /// the door is, on their own region's part of the island, which is what the map draws
+    /// there. Both come from `games/the-long-dark`, so a new layout is checked as it's made.
+    #[test]
+    fn the_agent_puts_doors_where_the_map_draws_them() {
+        const PINS_JSON: &str = include_str!("../../../../../games/the-long-dark/pins.json");
+        #[derive(Deserialize)]
+        struct Pins {
+            pins: Vec<Pin>,
+        }
+        #[derive(Deserialize)]
+        struct Pin {
+            id: String,
+            position: Vec3,
+        }
+        let pins: Pins = serde_json::from_str(PINS_JSON).unwrap();
+        let atlas = embedded().as_ref().unwrap();
+        let doors = [
+            ("LakeRegion", "building:LakeRegion:camp-office", Vec3::new(1019.27, 27.56, 443.68)),
+            ("RuralRegion", "building:RuralRegion:", Vec3::new(1444.79, 49.93, 1031.18)),
+            ("CoastalRegion", "building:CoastalRegion:", Vec3::new(761.75, 25.23, 647.06)),
+            ("WhalingStationRegion", "building:WhalingStationRegion:", Vec3::new(1020.1, 23.72, 1271.33)),
+            ("AshCanyonRegion", "building:AshCanyonRegion:", Vec3::new(57.17, 73.45, 178.98)),
+        ];
+        for (key, pin, local) in doors {
+            let scene = atlas.find(key).unwrap();
+            let on_map = atlas.get(scene).frame.to_map(local);
+            let at = format!("@{},{}", local.x.round(), local.z.round());
+            let drawn = pins.pins.iter().find(|p| p.id.starts_with(pin) && p.id.ends_with(&at)).unwrap_or_else(|| panic!("no pin {pin}…{at}"));
+            assert!(on_map.distance_sq(drawn.position) < 0.05, "{key}: {on_map:?} is not the pin's {:?}", drawn.position);
+            assert_eq!(atlas.containing(on_map, None), Some(scene), "{key}'s door isn't on its part of the island");
+            assert_eq!(atlas.containing(on_map, atlas.find("LakeRegion")), Some(scene));
+        }
     }
 }

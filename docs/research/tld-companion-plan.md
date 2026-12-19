@@ -132,3 +132,16 @@ guide/images/...             webp
   the user's saves. See `docs/games/the-long-dark.md` → Testing.
 - Run test builds as a second app (`com.gamemaps.livetest`), never on the user's app data.
 - Only one person drives the game at a time.
+
+## The island map as built (added 2026-12-19)
+
+- The layout is a least-squares fit (`tools/mapgen/tld_island.py`): exits meet within about
+  90 m, and Ash Canyon with Timberwolf Mountain, and Mystery Lake with Mountain Town, overlap
+  a little where the game has them on top of each other. Each region's part of the island is
+  an outline in `atlas.json` and `game.json`; the app and agent test positions against it.
+- Where no region has ground, the island has gaps: the map shows them as the background.
+- The game's navigation mesh was tried for where a player can go and dropped: it covers the
+  out-of-bounds mountains too.
+- Tales from the Far Territory isn't in it: the install it was made from doesn't have it.
+- The pack is about 30 MB of map tiles (the old maps were 35 MB) and 43 MB of 3D, most of
+  it the models.

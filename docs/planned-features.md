@@ -250,7 +250,8 @@ region and may move to another engine version: the map data is regenerated after
 
 | Feature | Status | Notes |
 |---|---|---|
-| Map | Built | All 17 regions from the game's own map art on one plane, and a floor plan of every building, cave and mine Survival reaches, drawn from its meshes. The map follows the player into each. |
+| Map | Built | All 17 regions drawn from above from their own scenes, as one island: each turned and moved so its exits meet the places they lead to. A floor plan of every building, cave and mine Survival reaches, drawn from its meshes, below the island. The map follows the player into each. |
+| 3D | Built | The island's ground and the models on it, with their own textures. Caves and mines in 3D are a part of their own (`underground` in `3d/index.json`), written separately. |
 | Pins | Built | About 17,600 from the game's files: landmarks, buildings, caves, exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, fishing huts, notes, cairns, gear spawns, containers, bodies, plants, wildlife areas, dens and carcasses. Found from the game's own map. |
 | Live location, wildlife, time, weather and wind | Built | |
 | Pins on the game's map | Built | Named, in the region you're in; left over ones are taken off by their id. |

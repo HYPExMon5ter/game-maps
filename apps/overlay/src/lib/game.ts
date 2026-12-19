@@ -42,6 +42,9 @@ export interface GameMap {
 export interface MapArea extends WorldBounds {
   name: string
   parent?: string
+  /** `[east, north]` corners of where the area ends inside its bounds, when that's not a
+   * rectangle: The Long Dark's regions, which make one island between them. */
+  outline?: [number, number][]
   /** Asked about before teleporting in from outside it. */
   travelWarning?: string
 }

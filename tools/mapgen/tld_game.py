@@ -26,7 +26,6 @@ DATA = "tld_Data"
 SURVIVAL_MODE = "Pilgrim"  # the experience mode whose scene load conditions are Survival's
 SCENE_SETS = "Assets/ScriptableObjects/Scenes/Sets/"
 REGION_MAPS = "Assets/Prefabs/Interface/RegionMaps/"
-MAP_TEXTURES = "Assets/ArtAssets/UI/MapTextures/"
 LOCALIZATION = os.path.join("StreamingAssets", "Bundles", "Windows", "ui", "localization")
 
 
@@ -289,8 +288,3 @@ def prefab(assets: Loaded, path: str) -> tuple[Hierarchy, int]:
     key, go = find_asset(assets, path)
     h = Hierarchy(assets, key)
     return h, h.by_go[go]
-
-
-def map_texture(assets: Loaded, name: str):
-    """A map texture (`map_bg_LakeRegion`, ...) as a PIL image."""
-    return read_asset(assets, f"{MAP_TEXTURES}{name}.png").read().image

@@ -98,6 +98,16 @@ class Placement(unittest.TestCase):
         [hatchet] = find(build(atlas=tight), "gear", "Hatchet")
         self.assertEqual((hatchet["position"]["x"], hatchet["position"]["z"]), (1005.0, 2010.0))
 
+    def test_what_is_past_a_regions_outline_goes_just_inside_it(self):
+        island = copy.deepcopy(ATLAS)
+        island["scenes"]["LakeRegion"]["outline"] = [[1000, 1000], [1005, 1000], [1005, 3000], [1000, 3000]]
+        [hatchet] = find(build(atlas=island), "gear", "Hatchet")
+        self.assertAlmostEqual(hatchet["position"]["x"], 1003.0)
+        self.assertAlmostEqual(hatchet["position"]["z"], 2010.0)
+        island["scenes"]["LakeRegion"]["outline"] = [[900, 1900], [1100, 1900], [1100, 2100], [900, 2100]]
+        [hatchet] = find(build(atlas=island), "gear", "Hatchet")  # inside it: where it is
+        self.assertEqual((hatchet["position"]["x"], hatchet["position"]["z"]), (1010.0, 2010.0))
+
     def test_the_transform_is_the_atlas_tools(self):
         east, north = tld.to_atlas({"offset": [5, 7], "rotation": 90}, 1.0, 0.0)
         self.assertAlmostEqual(east, 5.0)

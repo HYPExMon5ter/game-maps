@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apart, areaAt, areaNear, areasInside, areaTrail, followsIntoArea, hasInteriors, interiors, linkedArea, regionOf, regions } from './areas'
+import { apart, areaAt, areaMiddle, areaNear, areasInside, areaTrail, fittedArea, followsIntoArea, hasInteriors, interiors, linkedArea, regionOf, regions } from './areas'
 import type { MapArea, Pin } from './game'
 
 const p = { east: 'x', north: 'z' } as const
@@ -95,5 +95,39 @@ describe('followsIntoArea', () => {
     expect(followsIntoArea(false, lake, office, lake)).toBe(false)
     expect(followsIntoArea(true, office, lake, office)).toBe(false)
     expect(followsIntoArea(false, lake, undefined, office)).toBe(false)
+  })
+})
+
+// Two regions of one island whose rectangles overlap, split along a diagonal, and a building.
+const west: MapArea = { name: 'West', minEast: 0, maxEast: 100, minNorth: 0, maxNorth: 100, outline: [[0, 0], [100, 0], [0, 100]] }
+const east: MapArea = { name: 'East', minEast: 0, maxEast: 200, minNorth: 0, maxNorth: 100, outline: [[100, 0], [200, 0], [200, 100], [0, 100]] }
+const hut: MapArea = { name: 'Hut', parent: 'West', minEast: 0, maxEast: 10, minNorth: -50, maxNorth: -40 }
+const island = [west, east, hut]
+
+describe('an island of regions', () => {
+  it('finds the region whose outline has a spot, not just its rectangle', () => {
+    expect(areaAt(island, p, at(10, 10))).toBe(west)
+    expect(areaAt(island, p, at(90, 90))).toBe(east)
+    expect(areaAt(island, p, at(5, -45))).toBe(hut)
+    expect(areaAt(island, p, at(300, 50))).toBeUndefined()
+  })
+
+  it('takes the region whose outline is nearest outside all of them', () => {
+    expect(areaNear(island, p, at(-10, 20))).toBe(west)
+    expect(areaNear(island, p, at(150, 120))).toBe(east)
+  })
+
+  it('fits the whole island for a region, and a building on its own', () => {
+    expect(fittedArea(island, west)).toEqual({ minEast: 0, maxEast: 200, minNorth: 0, maxNorth: 100 })
+    expect(fittedArea(island, hut)).toBe(hut)
+    expect(fittedArea(areas, lake)).toBe(lake)
+    expect(fittedArea(island, undefined)).toBeUndefined()
+  })
+
+  it('names a region in the middle of its outline', () => {
+    const [x, z] = areaMiddle(west)
+    expect(x).toBeCloseTo(100 / 3)
+    expect(z).toBeCloseTo(100 / 3)
+    expect(areaMiddle(lake)).toEqual([500, 500])
   })
 })

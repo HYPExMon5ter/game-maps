@@ -12,8 +12,8 @@ outdoor zone. Seen from above, ceilings and roofs hide everything, so a plan lea
   whatever is more than `CAVE_HEADROOM` above the places a player stands nearest it;
 - outdoors, only what faces down: it's seen as from the sky, terrain included.
 
-The picture is then toned to sit beside the game's hand-drawn region maps: the meshes'
-own colours, faded towards the maps' paper, with dark ink for walls and edges.
+The picture is lit as the island is (`tld_surface.py`): the meshes' own colours, with dark
+ink for walls and edges.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tld_surface  # noqa: E402
 import topdown  # noqa: E402
 from topdown import TopDownRenderer, in_context  # noqa: E402
 from unity_world import Assets, Hierarchy, collect_renderers, read_material, read_mesh, read_texture_rgba  # noqa: E402
@@ -37,10 +38,7 @@ WALL_LOW, WALL_HIGH = 0.5, 2.0  # a wall is upright between these heights over t
 UPRIGHT = 0.25  # |normal.y| below this is upright (a wall)
 REACH = 6.0  # metres a plan reaches past the outermost place a player stands
 TEXTURE_SIZE = 64
-# The paper and ink of the game's map art (sampled from `map_bg_*`).
-PAPER = np.array([152, 144, 131], np.float32)
-INK = (46, 40, 35)
-TONE = 0.55  # how much of the meshes' own colour stays
+INK = (28, 32, 36)  # walls and edges
 UNLIT = (0.6, 0.6, 0.6, 1.0)
 
 CUT_FRAGMENT = topdown.FRAGMENT.replace(
@@ -250,14 +248,9 @@ def extent(parts, standing: np.ndarray, cut: float) -> tuple[float, float, float
 
 
 def tone(rgb: np.ndarray, heights: np.ndarray, shade: np.ndarray) -> Image.Image:
-    """The render as a plan: its colours faded towards the maps' paper, darker where the sun
-    doesn't reach, transparent where nothing was drawn, with an inked edge."""
-    lit = rgb.astype(np.float32)
-    grey = lit.mean(axis=2, keepdims=True)
-    lit = lit * 0.5 + grey * 0.5  # less saturated, like the painted maps
-    out = PAPER * (1 - TONE) + lit * TONE
-    sun, sky = shade[..., 0:1] / 255.0, shade[..., 1:2] / 255.0
-    out *= (0.8 + 0.2 * sun) * (0.65 + 0.35 * sky)
+    """The render as a plan: lit as the island is, transparent where nothing was drawn,
+    with an inked edge."""
+    out = tld_surface.lit(rgb, shade)
     drawn = ~np.isnan(heights)
     alpha = np.where(drawn, 255, 0).astype(np.uint8)
     pixels = np.dstack([np.clip(out, 0, 255).astype(np.uint8), alpha])

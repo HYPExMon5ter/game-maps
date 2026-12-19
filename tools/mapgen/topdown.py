@@ -104,18 +104,13 @@ uniform sampler2DArray u_weights;
 uniform sampler2DArray u_albedo;
 uniform vec4 u_ground;
 uniform vec3 u_tone[LAYERS];  // map colour of a ground texture, over its average
-uniform float u_repeat;       // metres a ground texture spans
+uniform float u_repeat[LAYERS]; // metres each ground texture spans
 uniform vec3 u_sun;
 layout(location = 0) out vec4 out_color;
 layout(location = 1) out float out_height;
 float sampled(vec2 at) { return textureLod(u_heights, (at + 0.5) / u_ground.w, 0.0).r; }
 void main() {
     vec2 at = (v_pos.xz - u_ground.xy) / u_ground.z;
-    // One texture repeated every few metres shows as a grid from above. Two more
-    // samples of it, turned and far larger, hide the repeat and keep its grain.
-    vec2 uv = v_pos.xz / u_repeat;
-    vec2 wide = vec2(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8) * 0.23;
-    vec2 broad = vec2(uv.x * 0.6 + uv.y * 0.8, uv.y * 0.6 - uv.x * 0.8) * 0.041;
     vec3 total = vec3(0.0);
     float sum = 0.0;
     for (int m = 0; m < MAPS; m++) {
@@ -123,6 +118,11 @@ void main() {
         for (int c = 0; c < 4 && m * 4 + c < LAYERS; c++) {
             if (w[c] < 0.004) continue;
             int k = m * 4 + c;
+            // One texture repeated every few metres shows as a grid from above. Two more
+            // samples of it, turned and far larger, hide the repeat and keep its grain.
+            vec2 uv = v_pos.xz / u_repeat[k];
+            vec2 wide = vec2(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8) * 0.23;
+            vec2 broad = vec2(uv.x * 0.6 + uv.y * 0.8, uv.y * 0.6 - uv.x * 0.8) * 0.041;
             vec3 grain = texture(u_albedo, vec3(uv, float(k))).rgb * 0.4
                 + texture(u_albedo, vec3(wide, float(k))).rgb * 0.35
                 + texture(u_albedo, vec3(broad, float(k))).rgb * 0.25;
@@ -232,10 +232,13 @@ def in_context(method):
 
 
 class TopDownRenderer:
-    def __init__(self, height_range: tuple[float, float] = (-500.0, 500.0), tex_size: int = TEX_SIZE):
+    def __init__(self, height_range: tuple[float, float] = (-500.0, 500.0), tex_size: int = TEX_SIZE, sun: tuple[float, float, float] = SUN):
+        """`sun`: towards the sun in the world's own axes, for a world that's turned on the map
+        it's drawn for (still lit from the map's north-west)."""
         import moderngl
 
         self.tex_size = tex_size
+        self.sun = tuple(float(v) for v in sun)
         self.ctx = moderngl.create_standalone_context(require=430)
         self.prog = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
         self.instanced_prog = self.ctx.program(vertex_shader=INSTANCED_VERTEX, fragment_shader=FRAGMENT)
@@ -284,11 +287,12 @@ class TopDownRenderer:
 
     @in_context
     def add_ground(self, heights: np.ndarray, origin: tuple[float, float], cell: float, weights: np.ndarray,
-                   albedo: np.ndarray, tones: np.ndarray, repeat: float):
+                   albedo: np.ndarray, tones: np.ndarray, repeat: float | np.ndarray):
         """Adds a terrain: `heights` (row 0 = min north, metres) every `cell` metres from
         `origin` (east, north), blended from the `albedo` textures ([k, side, side, 3]) by
         `weights` ([ceil(k / 4), side, side, 4], the same way up as the heights). Each
-        texture is multiplied by its `tones` colour and repeats every `repeat` metres."""
+        texture is multiplied by its `tones` colour and repeats every `repeat` metres (one
+        for all, or one each)."""
         n, layers, maps = heights.shape[0], len(albedo), len(weights)
         program = self.ctx.program(vertex_shader=GROUND_VERTEX, fragment_shader=GROUND_FRAGMENT % (layers, maps))
         height_map = self.ctx.texture((n, n), 1, np.ascontiguousarray(heights, dtype="f4"), dtype="f4")
@@ -301,7 +305,7 @@ class TopDownRenderer:
         program["u_heights"].value, program["u_weights"].value, program["u_albedo"].value = 0, 1, 2
         program["u_ground"].value = (*origin, cell, float(n))
         program["u_tone"].write(np.ascontiguousarray(tones, dtype="f4"))
-        program["u_repeat"].value = repeat
+        program["u_repeat"].write(np.ascontiguousarray(np.broadcast_to(np.asarray(repeat, dtype="f4"), (layers,))))
         self.grounds.append((program, self.ctx.vertex_array(program, []), (height_map, weight_maps, textures), n))
 
     @in_context
@@ -354,7 +358,7 @@ class TopDownRenderer:
         tex.repeat_x = tex.repeat_y = True
         self.tex = tex
         for prog in self._programs():
-            prog["u_sun"].value = SUN
+            prog["u_sun"].value = self.sun
             prog["u_height"].value = self.height_range
 
     def _programs(self):
@@ -477,7 +481,7 @@ class TopDownRenderer:
         program["u_heights"].value, program["u_drawn"].value, program["u_lit"].value = 0, 1, 2
         program["u_below"].value = surface is not None
         program["u_pixel"].value = self._pixel
-        program["u_sun"].value = SUN
+        program["u_sun"].value = self.sun
         vao.render(ctx.TRIANGLES, vertices=3)
         out = np.frombuffer(target.read(alignment=1), dtype=np.uint8).reshape(py, px, 2)[::-1].copy()
         fbo.release()

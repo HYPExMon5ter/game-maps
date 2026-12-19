@@ -63,7 +63,10 @@ in the folder is generated and published as a map pack.
 - `defaultHotkeys`: the key that opens the map, until the user picks another.
 - `liveFeatures`: whether the game has a provider (live location, teleport).
 - `maps[]`: each map has its `tiles` (and optional per-layer `layerTiles`, e.g. caves)
-  and a `projection` that maps world coordinates onto the tile grid.
+  and a `projection` that maps world coordinates onto the tile grid. `areas` are the
+  separate places on a map (Grounded 2's park and the Abyss, The Long Dark's regions and
+  buildings): a rectangle each, a `parent` for one inside another, and an `outline` where
+  the area isn't the whole rectangle, as for The Long Dark's regions, which make one island.
 - `categories[]`: id, name, icon, color, default visibility. `split` lists a category by kind, going by pin names, with `mergeNames` for names that count as another kind.
 - `groups[]`: id, name and the categories the sidebar lists under it. Anything left out goes under My Pins.
 - `unitsPerMeter`: world units in a meter, for distances.
