@@ -54,12 +54,16 @@ export function mapEdges(): readonly Box[] {
   if (boxes) return boxes
   if (!area) return []
   const base = area.getBoundingClientRect()
-  boxes = [...tabs].map(([el, side]) => {
+  // What's tucked away (see `ui/EdgeDrawer`) leaves its room, even while it slides out.
+  boxes = [...tabs].filter(([el]) => !el.closest('[data-tucked]')).map(([el, side]) => {
     const r = el.getBoundingClientRect()
     return { side, left: r.left - base.left, right: r.right - base.left, top: r.top - base.top, bottom: r.bottom - base.top }
   })
   return boxes
 }
+
+/** Measures again: something at the edges was tucked away or brought back. */
+export const refreshMapEdges = changed
 
 /** Calls `listener` when something at the edges changed its size, came or went. */
 export function onMapEdges(listener: () => void): () => void {

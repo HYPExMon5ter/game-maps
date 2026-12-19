@@ -37,7 +37,7 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
       ref={topTab}
       data-area="bar"
       data-side="top"
-      className={`map-tab pointer-events-auto left-1/2 z-20 flex max-w-[calc(100%-300px)] -translate-x-1/2 items-center gap-2.5 px-3 pb-2 whitespace-nowrap has-[[data-menu]]:z-30 ${onMove ? 'cursor-move touch-none' : ''}`}
+      className={`map-tab pointer-events-auto relative! flex max-w-[calc(100%-300px)] items-center gap-2.5 px-3 pb-2 whitespace-nowrap ${onMove ? 'cursor-move touch-none' : ''}`}
       onPointerDown={onMove}
       onDoubleClick={onToggleFill}
     >
@@ -257,7 +257,7 @@ export function ViewTab() {
     else centerOnPlayer()
   }
   return (
-    <div ref={rightTab} data-area="tools" data-side="right" className="map-tab pointer-events-auto top-16 z-20 grid justify-items-center gap-0.5 py-2 pr-1 pl-2 touch:top-18" role="group" aria-label={t('Map view')}>
+    <div ref={rightTab} data-area="tools" data-side="right" className="map-tab pointer-events-auto relative! grid justify-items-center gap-0.5 py-2 pr-1 pl-2" role="group" aria-label={t('Map view')}>
       {mode === 'surface' && <Dial />}
       <IconButton label={follow ? t('Stop following me (F)') : t('Center on me (C). Click again to follow me (F)')} active={follow} disabled={!hasLocation} onClick={center}>
         {follow ? <Crosshair className="size-5" /> : <LocateFixed className="size-5" />}

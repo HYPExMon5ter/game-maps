@@ -15,6 +15,11 @@ The game's own map works as usual when Game Maps isn't running.
 - **On the right edge**, under the corner, going to where you are, 3D, zoom and the whole map.
 - **At the top left**, the scale, and where the mouse points.
 
+For more of the map, tuck parts away with their small tabs: under the top bar, beside the
+buttons on the right and above the bottom bar. The tab stays at the edge. Hover it and the part
+slides back out until the mouse leaves; click it to keep the part out again. The map remembers
+what you tucked away. The tab on the list's edge hides the list, and **[** does too.
+
 ## Finding things
 
 Type in **Find anything** (or press **/** or **Ctrl+F**). Matching categories come first,

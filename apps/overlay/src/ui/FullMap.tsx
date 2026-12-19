@@ -27,6 +27,7 @@ import { Button, Kbd } from './controls'
 import { ControllerCursor, ControllerHints } from './ControllerHints'
 import { applyRect, trackDrag } from './dragRect'
 import { Download3D } from './Download3D'
+import { EdgeDrawer } from './EdgeDrawer'
 import { MapScale } from './MapScale'
 import { CornerTab, LegendHandle, TitleTab, ViewTab } from './MapTabs'
 import { MissingMap } from './MissingMap'
@@ -47,8 +48,10 @@ const INSET = 10
 const SETTINGS = 620
 /** The map keeps at least this much room (interface pixels) beside the settings: the legend makes way. */
 const MAP_BESIDE_SETTINGS = 640
-/** What the tabs at the map's edges cover, for fitting things into view (interface pixels). */
+/** What the tabs at the map's edges cover, for fitting things into view (interface pixels), and
+ * what's left of one tucked away. */
 const TABS = { top: 48, bottom: 90, left: 20, right: 60 }
+const TUCKED = 24
 
 /**
  * Where the map is as nobody has moved it: nearly the whole screen, but on a wide one no wider
@@ -187,7 +190,11 @@ export function FullMap() {
   const left = (legendShown ? LEGEND : INSET) * uiScale
   const right = (settingsOpen ? SETTINGS + 2 * INSET : INSET) * uiScale
   const room = (rect.width - left - right) / uiScale
-  const fitPadding = useMemo(() => ({ top: TABS.top * uiScale, bottom: TABS.bottom * uiScale, left: TABS.left * uiScale, right: TABS.right * uiScale }), [uiScale])
+  const tucked = useSettings((s) => s.ui.tuckedEdges)
+  const fitPadding = useMemo(() => {
+    const edge = (side: 'top' | 'bottom' | 'right') => (tucked.includes(side) ? TUCKED : TABS[side]) * uiScale
+    return { top: edge('top'), bottom: edge('bottom'), left: TABS.left * uiScale, right: edge('right') }
+  }, [uiScale, tucked])
   const drag = usePanelDrag(panelRef, rect, screen, minPanel)
   // The map window is moved and resized by its own frame.
   const floating = !fills
@@ -232,11 +239,15 @@ export function FullMap() {
           <Activity mode={shown ? 'visible' : 'hidden'}>
             <div data-interface className="pointer-events-none absolute inset-0 tv:[&>.map-tab]:m-2" style={{ zoom: uiScale }}>
               <ControllerCursor />
-              <TitleTab onMove={floating ? drag.move : undefined} onToggleFill={IS_MAP_WINDOW ? undefined : toggleFill} />
+              <EdgeDrawer edge="top" className="tv:m-2">
+                <TitleTab onMove={floating ? drag.move : undefined} onToggleFill={IS_MAP_WINDOW ? undefined : toggleFill} />
+              </EdgeDrawer>
               <CornerTab settingsOpen={settingsOpen} onSettings={() => setSettingsOpen(!settingsOpen)} />
               <LinkProblem />
               <LegendHandle open={legendOpen} onToggle={() => setLegendOpen(!legendOpen)} />
-              <ViewTab />
+              <EdgeDrawer edge="right" className="top-16 touch:top-18 tv:m-2">
+                <ViewTab />
+              </EdgeDrawer>
               <MapCard onEdit={setEditing} />
               <PlacingPill />
               {/* Along the bottom: requests and notices, what the controller does, and the bar of
@@ -249,10 +260,12 @@ export function FullMap() {
                 <div className="max-w-full px-4 pb-2 empty:hidden">
                   <ControllerHints turns={mode3d !== null} />
                 </div>
-                <BottomBar room={room}>
-                  {caves && <Cave3DControls data={data3d} />}
-                  {mode3d === 'surface' && data3d && <Surface3DControls data={data3d} />}
-                </BottomBar>
+                <EdgeDrawer edge="bottom">
+                  <BottomBar room={room}>
+                    {caves && <Cave3DControls data={data3d} />}
+                    {mode3d === 'surface' && data3d && <Surface3DControls data={data3d} />}
+                  </BottomBar>
+                </EdgeDrawer>
               </div>
               <MissingMap />
               <Download3D />

@@ -97,6 +97,9 @@ export interface Onboarding {
   star: boolean
 }
 
+/** The edges of the full map that can be tucked away: its title, its tools, the row of people. */
+export type TuckEdge = 'top' | 'right' | 'bottom'
+
 /** Settings for every game. */
 export interface Settings {
   /** A null choice is the first-launch language picker. */
@@ -150,6 +153,8 @@ export interface Settings {
   lastPlayed: Record<string, number>
   /** Games the launcher leaves out unless they're running, by game id. */
   hiddenGames: string[]
+  /** Edges of the full map tucked away behind their tab, which they slide out of on hover. */
+  tuckedEdges: TuckEdge[]
   hud: HudSettings
   /** Per game, by game id; missing values use `DEFAULT_GAME_SETTINGS`. */
   games: Record<string, Partial<GameSettings>>
@@ -214,6 +219,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keptPlayers: [],
   lastPlayed: {},
   hiddenGames: [],
+  tuckedEdges: [],
   hud: { minimap: false, anchor: { x: 1, y: 0 }, shape: 'round', width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
 }
