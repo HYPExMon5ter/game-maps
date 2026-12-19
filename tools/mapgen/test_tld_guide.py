@@ -190,6 +190,24 @@ class Build(unittest.TestCase):
         guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
         self.assertNotIn("GEAR_CattailPlant", {e["id"] for e in guide.build_items()})
 
+    def test_dummies_are_left_out(self):
+        self.raw["gear"]["GEAR_HatchetDummy"] = gear("GEAR_HatchetDummy", "Tools", "Hatchet", {})
+        self.raw["gear"]["GEAR_Marked"] = gear("GEAR_Marked", "Tools", "Hatchet", {}, m_GearDummyType=1)
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        ids = {e["id"] for e in guide.build_items()}
+        self.assertNotIn("GEAR_HatchetDummy", ids)
+        self.assertNotIn("GEAR_Marked", ids)
+
+    def test_item_pictures_end_with_the_art_named_after_the_name(self):
+        self.raw["gear"]["GEAR_GoldNugget"] = gear("GEAR_GoldNugget", "Mission", "GAMEPLAY_Ep4GoldNugget", {},
+                                                   m_IconData="GearIcon_GoldNugget")
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        guide.item_image("GEAR_GoldNugget")
+        _, sources = guide.images["images/items/GEAR_GoldNugget.webp"]
+        self.assertEqual(sources[0], "icondata:GearItemData_GoldNugget")
+        self.assertEqual(sources[1], "Assets/ArtAssets/UI/InventoryGridIcons/ico_GearItem__GoldNugget.png")
+        self.assertEqual(sources[-1], "Assets/ArtAssets/UI/InventoryGridIcons/ico_GearItem__Ep4GoldNugget.png")
+
     def test_pins_without_a_picture_are_the_item_of_their_name(self):
         pins = [{"name": "Stick", "category": "gear"}, {"name": "Toque", "category": "plant"},
                 {"name": "Hatchet", "category": "gear"}, {"name": "Steak", "category": "landmark"}, {"name": "Unknown", "category": "gear"}]
@@ -267,6 +285,15 @@ class Pictures(unittest.TestCase):
         tld_guide.share_images(guide, {"images/items/GEAR_BookB.webp": "images/items/GEAR_BookA.webp"})
         self.assertEqual([e["image"] for e in guide["items"]], ["images/items/GEAR_BookA.webp"] * 2)
         self.assertEqual(guide["skills"][0]["icon"], "images/skills/Archery.webp")
+
+    def test_a_variant_without_a_picture_shows_its_cards(self):
+        guide = {"items": [{"id": "GEAR_Arrow", "image": "images/items/GEAR_Arrow.webp"},
+                           {"id": "GEAR_Arrow_2", "image": "images/items/GEAR_Arrow_2.webp", "variantOf": "GEAR_Arrow"},
+                           {"id": "GEAR_Lever", "image": "images/items/GEAR_Lever.webp"}]}
+        borrowed = tld_guide.drop_missing_images(guide, {"images/items/GEAR_Arrow_2.webp", "images/items/GEAR_Lever.webp"})
+        self.assertEqual(borrowed, {"images/items/GEAR_Arrow_2.webp": "GEAR_Arrow"})
+        self.assertEqual(guide["items"][1]["image"], "images/items/GEAR_Arrow.webp")
+        self.assertNotIn("image", guide["items"][2])
 
 
 if __name__ == "__main__":

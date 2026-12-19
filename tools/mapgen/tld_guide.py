@@ -48,7 +48,6 @@ SURVIVAL_MODES = ["Pilgrim", "Voyageur", "Stalker", "Interloper", "Misery"]
 GEAR_ROOT = "Assets/Prefabs/Gear/"
 SAFEHOUSE_ICONS = "Assets/ArtAssets/UI/SafehouseInventoryGridIcons/"
 CRAFTING_ICONS = "Assets/ArtAssets/UI/CraftingIcons/"
-ICON_DATA = "Assets/ScriptableObjects/Gear/IconData/"
 HD_ATLAS = "Assets/ArtAssets/UI/Atlas/Base/Base Atlas_hd.prefab"
 SKILL_IMAGES = "Assets/ArtAssets/UI/LogImages/"
 # Items whose name in the game's data is another item's, left out rather than shown wrong.
@@ -233,6 +232,12 @@ def comp(item: dict, cls: str) -> dict | None:
 # --- items ---------------------------------------------------------------------------------
 
 
+def is_dummy(gid: str, data: dict) -> bool:
+    """A stand-in the game uses in place of an item: marked as one, or named as one without the
+    mark (`GEAR_CookingPotDummy`, a second Cooking Pot nothing makes and no pin is of)."""
+    return bool(data.get("m_GearDummyType")) or gid.endswith("Dummy")
+
+
 def stat(texts: Texts, sid: str, value=None, unit: str | None = None, label: str | None = None) -> dict:
     out = {"id": sid, "label": texts.first(label, f"guide.stat.{sid}")}
     if value is not None:
@@ -401,12 +406,16 @@ class Guide:
         return path
 
     def item_image(self, gid: str) -> str:
-        """An item's inventory picture: the one its icon data names, else by the item's name in
-        the inventory, safehouse or crafting art."""
+        """An item's inventory picture: the one its icon data names, else by the item's id in
+        the inventory, safehouse or crafting art, else by its name's key in the inventory art
+        (the gold nugget's is `ico_GearItem__Ep4GoldNugget`, after `GAMEPLAY_Ep4GoldNugget`)."""
         name = gear_item(gid)
-        icon = self.gear[gid]["data"].get("m_IconData")
-        return self.image("items", gid, *([f"icondata:{icon}"] if icon else []), gear_icon_path(gid),
-                          f"{SAFEHOUSE_ICONS}ico_GearItem__{name}.png", f"{CRAFTING_ICONS}ico_CraftItem__{name}.png")
+        data = self.gear[gid]["data"]
+        sources = [f"icondata:{data['m_Name']}"] if data.get("m_IconData") else []
+        sources += [gear_icon_path(gid), f"{SAFEHOUSE_ICONS}ico_GearItem__{name}.png", f"{CRAFTING_ICONS}ico_CraftItem__{name}.png"]
+        if (key := data.get("m_LocalizedName") or "").startswith("GAMEPLAY_"):
+            sources.append(gear_icon_path(key.removeprefix("GAMEPLAY_")))
+        return self.image("items", gid, *sources)
 
     # items
 
@@ -417,7 +426,7 @@ class Guide:
         out = {}
         for gid, item in sorted(self.gear.items()):
             data = item["data"]
-            if comp(item, "NarrativeCollectibleItem") or data.get("m_GearDummyType") or gid.startswith(story) or gid in WRONG_NAMES:
+            if comp(item, "NarrativeCollectibleItem") or is_dummy(gid, data) or gid.startswith(story) or gid in WRONG_NAMES:
                 continue
             in_survival, missing = survival_modes(item, modes)
             name = self.texts.key(data.get("m_LocalizedName"))
@@ -926,7 +935,8 @@ def hd_sprites(game) -> tuple[dict[str, tuple[int, int, int, int]], object]:
 
 def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str, log=print) -> tuple[int, list[str], dict[str, str]]:
     """Each picture from the first of its sources the game has: an asset path, `sprite:<name>`
-    (the HD UI atlas) or `icondata:<GearIcon_...>` (an item's icon as the game picks it).
+    (the HD UI atlas) or `icondata:<GearItemData_...>` (the icon an item's data points at, as the
+    game picks it; some icon data is kept inside the item data's file, with no path of its own).
     A picture the same as one written already isn't written again: the third value maps its path
     to that one's (every book's cover is the same)."""
     from PIL import Image
@@ -935,6 +945,7 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
     assets = game.assets()
     # The art's names aren't always cased like the items' (`ico_GearItem__BearSkinBedroll`).
     paths = {p.lower(): p for p in game.containers}
+    item_data = {p.rsplit("/", 1)[1].removesuffix(".asset"): p for p in game.containers if "/GearItemData_" in p}
     found: dict[str, tuple[str, int]] = {}  # asset path -> object, from the bundles loaded so far
     indexed: set[str] = set()
 
@@ -957,10 +968,12 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
             x, y, w, h = rects[source[7:]]
             return sheet.crop((x, y, x + w, y + h))
         if source.startswith("icondata:"):
-            path = f"{ICON_DATA}{source[9:]}.asset"
-            if path not in game.containers:
+            if not (path := item_data.get(source[9:])):
                 return None
-            ref = obj(path)
+            data = obj(path)
+            pptr = assets.tt(data).get("m_IconData")
+            if not (ref := assets.resolve(data[0], pptr) if pptr else None):
+                return None
             fields = assets.tt(ref)
             icon = fields.get("m_Icon") or fields.get("m_Default")  # one picture, or one per condition
             target = assets.resolve(ref[0], icon) if icon else None
@@ -1004,17 +1017,20 @@ def share_images(guide: dict, same: dict[str, str]) -> None:
                     e[k] = same[e[k]]
 
 
-def drop_missing_images(guide: dict, missing: set[str]) -> None:
+def drop_missing_images(guide: dict, missing: set[str]) -> dict[str, str]:
     """Entries whose picture the game doesn't have go without one; a variant has its main
-    card's instead."""
+    card's instead. Returns the variants' picture paths that did, with the main card's id."""
     images = {e["id"]: e.get("image") for e in guide["items"]}
+    borrowed = {}
     for section in ("items", "notes", "decorations", "skills", "afflictions", "feats"):
         for e in guide.get(section, []):
             for k in ("image", "icon", "art"):
-                if e.get(k) in missing:
+                if (path := e.get(k)) in missing:
                     del e[k]
                     if k == "image" and (main := images.get(e.get("variantOf"))) not in (None, *missing):
                         e[k] = main
+                        borrowed[path] = e["variantOf"]
+    return borrowed
 
 
 def folder_size(path: str) -> int:
@@ -1064,7 +1080,7 @@ def main() -> int:
         shutil.rmtree(out)
     os.makedirs(os.path.join(out, "text"))
     written, missing, same = write_images(game, g.images, out)
-    drop_missing_images(guide, {m.split(" ")[0] for m in missing})
+    borrowed = drop_missing_images(guide, {m.split(" ")[0] for m in missing})
     share_images(guide, same)
     with open(os.path.join(out, "guide.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(guide, f, ensure_ascii=False, indent=1)
@@ -1083,7 +1099,10 @@ def main() -> int:
     for w in g.warnings:
         print(f"  {w}")
     for m in missing:
-        print(f"  no picture: {m}")
+        if main := borrowed.get(m.split(" ")[0]):
+            print(f"  no picture of its own, shows {main}'s: {m}")
+        else:
+            print(f"  no picture: {m}")
     return 0
 
 
