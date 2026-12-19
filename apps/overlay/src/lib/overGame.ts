@@ -86,7 +86,7 @@ function useHeld(value: boolean, ms: number): boolean {
 
 /** What's drawn over the game right now. */
 export interface OverGame {
-  /** In a world (not at a menu), so the mini-map and compass have something to show. */
+  /** In a world (not at a menu) and alive, so the mini-map and compass have something to show. */
   playing: boolean
   waypoint: boolean
   pings: boolean
@@ -118,7 +118,10 @@ export function useOverGame(): OverGame {
   const dangerOn = useGameSetting(gameId, 'dangerAlert')
   const dangerMeters = useGameSetting(gameId, 'dangerMeters')
   const danger = useStore((s) => dangerOn && hasNearbyHostile(s.snapshot, dangerMeters * (s.game?.unitsPerMeter ?? 1)))
-  const playing = useHeld(useStore((s) => !!s.snapshot?.local), WORLD_HOLD_MS)
+  // Dead, the game shows its own screens (The Long Dark's death journal) and the map has
+  // nothing to steer by: gone at once, as the game says so, not after a dropout's hold.
+  const alive = useStore((s) => !s.snapshot?.dying)
+  const playing = useHeld(useStore((s) => !!s.snapshot?.local), WORLD_HOLD_MS) && alive
   const waypoint = tracking && waypointOn && playing
   const pings = hasPings && pingsOn
   return {

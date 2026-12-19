@@ -45,6 +45,9 @@ const PARALLEL_LOADS = 4
 const SMALLEST_MODEL = 3
 /** How far outside of an area its pins may be (world units). */
 const PIN_MARGIN = 10
+/** In a building, how far under the floor in view pins still show (metres): what's on it,
+ * standing on a stair, but not the floor below, whose pins would show through this one. */
+const PINS_UNDER_FLOOR = 1
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
 
@@ -315,8 +318,14 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     cave.setFloorCut(alongFloor && floors ? { floors, above: above * unitsPerMeter } : null)
     // Out of the player's way, or above where the camera looks while they aren't underground.
     if (alongFloor) cave.setClip(null)
-    else cave.setClip(clipHeight(clip, playerUp, unitsPerMeter, above), clip.mode === 'auto' ? above * unitsPerMeter : null)
-  }, [cave, clip, playerUp, unitsPerMeter, above, alongFloor, floors])
+    else {
+      // Cut level, where places lie apart (buildings): the floor in view is `above` under the
+      // cut, and pins on the floors under it go. Not in a cave following its floor: that
+      // slopes, and what's further down a passage is still in view.
+      const pinsUnder = apart && clip.mode !== 'off' ? (above + PINS_UNDER_FLOOR) * unitsPerMeter : null
+      cave.setClip(clipHeight(clip, playerUp, unitsPerMeter, above), clip.mode === 'auto' ? above * unitsPerMeter : null, pinsUnder)
+    }
+  }, [cave, clip, playerUp, unitsPerMeter, above, alongFloor, floors, apart])
 
   const ground = useView3D((s) => s.ground)
   useEffect(() => cave?.setGroundVisible(ground), [cave, ground])

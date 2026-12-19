@@ -5,6 +5,7 @@ import MiniSearch from 'minisearch'
 import { t } from '../../i18n'
 import { searchTerm } from '../../i18n/search'
 import type { Pin } from '../../lib/game'
+import { joinedWords } from '../../lib/search'
 import type { GuideHit } from '../types'
 import { categoryName, itemName, pageItem, readable, type Guide, type GuideAffliction, type GuideItem, type GuideNote, type GuideRecipe } from './guide'
 
@@ -111,6 +112,8 @@ interface Doc {
   id: string
   title: string
   english: string
+  /** Both names' neighbouring words run together (see `joinedWords`). */
+  joined?: string
   kind: string
 }
 
@@ -128,7 +131,7 @@ function indexOf(guide: Guide): MiniSearch<Doc> {
   index = new MiniSearch<Doc>({
     tokenize,
     processTerm: searchTerm,
-    fields: ['title', 'english'],
+    fields: ['title', 'english', 'joined'],
     storeFields: ['id', 'kind'],
     searchOptions: { prefix: true, fuzzy: 0.2, boost: { title: 2 }, combineWith: 'AND' },
   })
@@ -144,7 +147,7 @@ function indexOf(guide: Guide): MiniSearch<Doc> {
   for (const a of guide.afflictions.values()) docs.push({ id: entry('affliction', a.id), title: afflictionTitle(guide, a), english: english(a.name), kind: 'affliction' })
   for (const f of guide.feats.values()) add('feat', f.id, f.name)
   for (const n of guide.notes.values()) add('note', n.id, n.title)
-  index.addAll(docs)
+  index.addAll(docs.map((d) => ({ ...d, joined: `${joinedWords(d.title)} ${joinedWords(d.english)}` })))
   indexes.set(guide, index)
   return index
 }

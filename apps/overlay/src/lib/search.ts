@@ -7,6 +7,8 @@ import type { Category, Pin } from './game'
 interface Doc {
   id: string
   name: string
+  /** The name's neighbouring words run together (see `joinedWords`). */
+  joined: string
   category: string
   description: string
 }
@@ -23,6 +25,15 @@ function tokenize(text: string) {
   return text.replace(/['’]s\b/gi, '').split(/[\p{Z}\p{P}\s]+|(?=\p{Script=Han})|(?<=\p{Script=Han})/u).filter(Boolean)
 }
 
+/**
+ * Each two neighbouring words of a name as one: a game may write as two words what players
+ * type as one ("Cat Tail Stalk", searched as "cattail").
+ */
+export function joinedWords(name: string): string {
+  const words = name.split(/[\p{Z}\p{P}\s]+/u).filter(Boolean)
+  return words.slice(1).map((word, i) => words[i] + word).join(' ')
+}
+
 /** Fuzzy, prefix-aware search over pin names, categories and descriptions. */
 export class PinSearch {
   #index: MiniSearch<Doc>
@@ -35,17 +46,19 @@ export class PinSearch {
     this.#index = new MiniSearch<Doc>({
       tokenize,
       processTerm: searchTerm,
-      fields: ['name', 'category', 'description'],
+      fields: ['name', 'joined', 'category', 'description'],
       storeFields: ['id'],
-      searchOptions: { prefix: true, fuzzy: 0.2, boost: { name: 3, category: 1.5 }, combineWith: 'AND' },
+      searchOptions: { prefix: true, fuzzy: 0.2, boost: { name: 3, joined: 2, category: 1.5 }, combineWith: 'AND' },
     })
     this.#index.addAll(pins.map((p) => this.#doc(p)))
   }
 
   #doc(p: Pin): Doc {
+    const name = pinName(p)
     return {
       id: p.id,
-      name: bilingual(p.name, pinName(p)),
+      name: bilingual(p.name, name),
+      joined: p.name === name ? joinedWords(name) : `${joinedWords(p.name)} ${joinedWords(name)}`,
       category: this.#names.get(p.category) ?? p.category,
       description: bilingual(p.description ?? '', pinDescription(p)),
     }

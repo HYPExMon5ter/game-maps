@@ -57,11 +57,12 @@ Every building, cave and mine Survival can reach has a floor plan, drawn from ab
 the game's models, with its doors and what's inside pinned. The list at the top of the map
 goes from the region to the building you're in, and lists the buildings of a region.
 
-Only the ground floor is drawn. Pins upstairs still show, on top of it.
+Only the ground floor is drawn. Pins upstairs still show, on top of it. While you're inside,
+looking at the land shows you at the building's door.
 
 In **3D**, **Interiors** builds the building, cave or mine you're in from the game's own
-models, every floor of it, with its pins in their rooms. What's above you is cut away, and it
-goes along through the doors with you. See [3D and flying](../3d.md#underground).
+models, every floor of it, with its pins in their rooms. What's above you is cut away, the
+pins of the floors below you hide, and it goes along through the doors with you. See [3D and flying](../3d.md#underground).
 
 <img src="../images/the-long-dark/interior-3d.webp" alt="The Pleasant Valley farmhouse in 3D, its upper floor cut away: the kitchen, the living room and the stairs" width="900">
 

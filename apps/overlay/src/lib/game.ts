@@ -15,8 +15,17 @@ export interface TileSource {
   url: string
   tileSize: number
   minNativeZoom: number
+  /** The deepest level with pictures of the whole map. Past it they're enlarged, but in `parts`. */
   maxNativeZoom: number
   maxZoom: number
+  /** Parts of the map with pictures past `maxNativeZoom` (The Long Dark's floor plans, which
+   * lie beside its island). The same files: down to `maxNativeZoom` they're the map's own. */
+  parts?: TilePart[]
+}
+
+/** Where a map's pictures go deeper than the rest of it, and how deep. */
+export interface TilePart extends WorldBounds {
+  maxNativeZoom: number
 }
 
 export interface GameMap {
@@ -234,8 +243,10 @@ type TileIndex = Record<string, Pick<TileSource, 'tileSize' | 'minNativeZoom' | 
   Required<Pick<Projection, 'tileZoom' | 'tileX' | 'tileY'>>>
 
 /** Packs are updated separately from the app. Use finer imagery only when the
- * installed layer describes the very same tile grid, keeping the same URL and view. */
+ * installed layer describes the very same tile grid, keeping the same URL and view. The index
+ * has one depth for a layer, its deepest part's: a map in parts keeps its own. */
 export function packTiles(source: TileSource, projection: Projection, index: TileIndex): TileSource {
+  if (source.parts?.length) return source
   const layer = /^tiles\/([^/]+)\/\{z\}\/\{x\}\/\{y\}\.webp$/.exec(source.url)?.[1]
   const meta = layer ? index[layer] : null
   if (!meta || meta.tileSize !== source.tileSize || meta.minNativeZoom !== source.minNativeZoom ||

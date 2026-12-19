@@ -288,6 +288,8 @@ export class Cave3D implements FlyCamera {
   #clip = Infinity
   /** With no height to cut at, how far above what the camera looks at to cut (null: nowhere). */
   #aboveTarget: number | null = null
+  /** How far under the clip height pins still show (null: all the way down). */
+  #pinsUnder: number | null = null
   /** What's cut away over a floor that rises and falls, as well (see `setFloorCut`). */
   #floorCut: FloorCut | null = null
   #frame = 0
@@ -547,11 +549,23 @@ export class Cave3D implements FlyCamera {
     }
   }
 
-  /** Hides everything above this world height (null: nothing hidden). Without a height, what's
-   * `aboveTarget` over what the camera looks at, wherever it goes. */
-  setClip(height: number | null, aboveTarget: number | null = null) {
+  /**
+   * Hides everything above this world height (null: nothing hidden). Without a height, what's
+   * `aboveTarget` over what the camera looks at, wherever it goes. Pins more than `pinsUnder`
+   * below that height hide too (null: none): they're on a floor further down, which the floor
+   * in view hides, but pins are drawn over everything.
+   */
+  setClip(height: number | null, aboveTarget: number | null = null, pinsUnder: number | null = null) {
     this.#aboveTarget = height === null ? aboveTarget : null
-    if (this.#cutAt(height ?? this.#overTarget())) this.requestRender()
+    const under = pinsUnder !== this.#pinsUnder
+    this.#pinsUnder = pinsUnder
+    if (under) this.#layoutDirty = true
+    if (this.#cutAt(height ?? this.#overTarget()) || under) this.requestRender()
+  }
+
+  /** Whether a pin is on a floor below the one in view (see `setClip`). */
+  #underFloor(p: Vector3): boolean {
+    return this.#pinsUnder !== null && Number.isFinite(this.#clip) && p.y < this.#clip - this.#pinsUnder
   }
 
   /** Cuts the models and pins away more than `above` over the floor below them, wherever the
@@ -769,7 +783,7 @@ export class Cave3D implements FlyCamera {
       screen.copy(sprite.position).project(camera)
       const x = screen.x * halfW
       const y = screen.y * halfH
-      sprite.visible = !this.#cutAway(sprite.position) && Math.abs(screen.z) <= 1 && Math.abs(x) <= halfW + size && Math.abs(y) <= halfH + size
+      sprite.visible = !this.#cutAway(sprite.position) && !this.#underFloor(sprite.position) && Math.abs(screen.z) <= 1 && Math.abs(x) <= halfW + size && Math.abs(y) <= halfH + size
       if (!sprite.visible) continue
       const full = !this.#declutter || this.#layout.place(x, y, size, focused)
       sprite.material = full ? badge : dot

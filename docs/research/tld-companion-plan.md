@@ -145,3 +145,15 @@ guide/images/...             webp
 - Tales from the Far Territory isn't in it: the install it was made from doesn't have it.
 - The pack is about 30 MB of map tiles (the old maps were 35 MB) and 43 MB of 3D, most of
   it the models.
+
+## After the in-game test (added 2026-12-19)
+
+- The island's tiles stop at zoom 9 and the floor plans' at 12, so `game.json` gives the
+  plans their own tile source (`tiles.parts`). The land was dark after flying from a plan
+  to a pin on it: the map asked for land tiles at 10 to 12, which don't exist.
+- The Coastal Highway stove pin with no hut is a hut's: all four random sets of fishing huts
+  have the same nine, so every hut is in every game. No pin changed; to check in the game.
+- The mini-map hides on the death screen; the player shows at the building's door while
+  their spot on its plan is out of view; in 3D the pins of the floors below hide;
+  "cattail" finds the Cat Tail Stalks (two words in the game); the console's Items row has
+  room, and its switch stays off until its warning is accepted.

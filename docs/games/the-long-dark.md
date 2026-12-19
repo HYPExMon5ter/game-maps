@@ -72,6 +72,20 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
 - An interior has no map art, so `tools/mapgen/tld_floorplan.py` draws it from above from
   its meshes, cut at the floor the doors are on, lit as the island is. Floors above are left
   out; their pins still show.
+- The island's tiles stop at zoom 9; the floor plans go three levels deeper, to 12.
+  `game.json` says so: the island's `maxNativeZoom` is 9 and the plans' box is one of the
+  tiles' `parts`, with 12 (`tld.map_tiles`, written by `update_game_json`). The app enlarges
+  the island's level 9 past it and asks for the plans' tiles only in their box, so the land
+  stays sharp after flying from a plan to a pin on it.
+- Some places are one of a few sets, picked when a game starts (`RandomSpawnObject`): The
+  Coastal Highway's fishing huts are `Design/RandomSpawnStructures/RandomFishHuts`, four sets
+  and one for old saves. The export takes every set. For the huts that's right: all the sets
+  have the same nine huts and differ only in which have a door, so every hut is in every game.
+  The stove pin at (2958, 23, −1089), which a test found under the ice with no hut, is in
+  one of them. The pin is the hut's, and the 3D heights say the hut's roof is 3 m over its
+  floor, so the teleport most likely put the player on the roof or beside the closed hut.
+  Other `RandomSpawnObject` sets aren't checked: one where the sets aren't alike would pin
+  things some games don't have.
 - `--export-world` writes what's in every scene Survival reaches (doors, map labels, beds,
   containers, gear spawns, plants, wildlife spawn regions...) in its own coordinates, with
   the English text that names it, cached in the work folder by the game's catalog version
@@ -300,6 +314,11 @@ puts it: the exit pin's area, which must have a `parent`, and the scene in the p
 (`category:scene:slug@x,z`), so the list is every pin with the exit's scene. A landmark without
 a link finds the area that has its name and its region as parent. Open caves with no scene of
 their own have neither, and show no list.
+
+A player inside is on the interior's plan, below the island. While that spot is out of view,
+the map draws them at a door on the land into the plan (`doorsInto` in `lib/interiors.ts`),
+the one nearest where they last were outside (`state/outside.ts`), as one plan serves
+several houses. When the plan is in view, they're drawn on it.
 
 ## Guide add-ons
 
