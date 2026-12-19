@@ -4,6 +4,7 @@ import { BiomeTools } from './BiomeTools'
 import { MapPinPlus, Navigation } from 'lucide-react'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
 import { customPinAtPlayer, flyToPin, openGameMarker, teleportToLive } from '../lib/actions'
+import { apart, areaAt } from '../lib/areas'
 import { formatDistance } from '../lib/compass'
 import { useController } from '../lib/controller'
 import { LAYER_LABELS, type Category, type Pin } from '../lib/game'
@@ -117,6 +118,7 @@ const ResultRow = memo(function ResultRow({
   category,
   found,
   distance,
+  area,
   onHover,
   onOpen,
 }: {
@@ -128,6 +130,8 @@ const ResultRow = memo(function ResultRow({
   category: Category | undefined
   found: boolean
   distance: string | null
+  /** The name of the area of the map it's in, on a map of several. */
+  area?: string
   onHover: (id: string) => void
   onOpen: (pin: Pin) => void
 }) {
@@ -149,6 +153,7 @@ const ResultRow = memo(function ResultRow({
           </span>
           <span className="block truncate text-small text-ink-dim">
             {t(category?.name ?? pin.category)}
+            {area ? ` · ${t(area)}` : ''}
             {pin.layer && pin.layer !== 'surface' ? ` · ${t(LAYER_LABELS[pin.layer])}` : ''}
           </span>
         </span>
@@ -356,7 +361,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
             <ul onPointerEnter={() => (overResults.current = true)} onPointerLeave={() => (overResults.current = false)}>
               <GameMarkerRows query={searched} empty={results.length === 0 && !search?.unexplored} />
               {results.map((pin, idx) => {
-                const dist = local && map ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
+                const dist = local && map && !apart(map.areas, map.projection, local.position, pin.position) ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
                 const isActive = idx === clampedActive
                 return (
                   <ResultRow
@@ -369,6 +374,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
                     category={categories.get(pin.category)}
                     found={found.has(pin.id)}
                     distance={dist !== null ? formatDistance(dist, units) : null}
+                    area={map && (map.areas?.length ?? 0) > 1 ? areaAt(map.areas, map.projection, pin.position)?.name : undefined}
                     onHover={hover}
                     onOpen={open}
                   />

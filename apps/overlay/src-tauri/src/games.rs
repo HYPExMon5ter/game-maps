@@ -347,4 +347,16 @@ mod tests {
         assert_eq!(game.steam_app_id, Some(313120));
         assert!(game.live_features && game.world_maps);
     }
+
+    #[test]
+    fn parses_the_long_dark_game_json() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
+        let games = load_registry(&path);
+        let game = games.iter().find(|g| g.id == "the-long-dark").expect("the long dark registered");
+        // Survival; Wintermute and the fifth episode run as tld.exe of their own, under tld_dlc.
+        assert_eq!(game.process, "tld.exe");
+        assert_eq!(game.steam_app_id, Some(305620));
+        // A fixed world of regions and buildings, on the game's own map too.
+        assert!(game.live_features && !game.world_maps && game.game_map);
+    }
 }

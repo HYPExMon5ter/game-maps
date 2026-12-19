@@ -2,8 +2,10 @@
 
 import type { FeatureCollection } from 'geojson'
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, StyleSpecification } from 'maplibre-gl'
+import { hasInteriors, regions } from '../lib/areas'
+import { CLOUD_BACKGROUND } from '../lib/clouds'
 import { tileUrl, type GameDefinition, type GameMap, type Pin } from '../lib/game'
-import { mapBounds, mapZoom } from '../lib/projection'
+import { mapBounds, mapZoom, zoomToFit } from '../lib/projection'
 import { MOVE_COLORS } from '../lib/route'
 
 /** Style layer with the underground imagery (see `GameMap.layerTiles`). */
@@ -31,6 +33,26 @@ export function nameBiomes(ml: Pick<MlMap, 'setFilter'>, ids: string[] | null) {
 }
 
 const BIOME_NAMES: ExpressionSpecification = ['==', ['get', 'kind'], 'label']
+
+/** Source and layer with the names of a map's regions, each over its middle (see `areaNamesBelow`). */
+export const AREA_NAMES = 'area-names'
+/** Source and layer covering the floor plans of buildings not explored yet, where the fog's
+ * picture is too coarse for them (see `useFogLayer`). */
+export const AREA_FOG = 'area-fog'
+/** How wide a typical region is on the screen, at most, while their names show. */
+const AREA_NAME_PX = 700
+
+/**
+ * The zoom under which the names of a map's regions show: zoomed out until a typical one is
+ * `AREA_NAME_PX` wide, so several of them are in view. Null for a map without regions to name.
+ */
+export function areaNamesBelow(map: GameMap): number | null {
+  const shown = regions(map.areas)
+  if (shown.length < 2) return null
+  const p = map.projection
+  const widths = shown.map((a) => a.maxEast - a.minEast).sort((a, b) => a - b)
+  return zoomToFit(p, (AREA_NAME_PX * (p.maxEast - p.minEast)) / widths[widths.length >> 1])
+}
 
 /** Sources of what's marked on the map. Most of them are empty most of the time. */
 const MARKS = ['pins', 'selected-pin', 'track', 'trail', 'markers', 'creatures', 'pings'] as const
@@ -337,6 +359,9 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
   const z = (relative: number) => mapZoom(map.projection, relative)
   const tileSize = (pixels: number) => (variant === 'mini' ? pixels : rasterTileSize(pixels))
   const caves = map.layerTiles?.caves
+  const names = areaNamesBelow(map)
+  const interiors = hasInteriors(map.areas)
+  const empty = { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } }
   const marks = (options?: { promoteId: string }) => ({
     type: 'geojson' as const,
     maxzoom: map.tiles.maxZoom - MARK_TILE_LEVELS,
@@ -364,6 +389,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
       markers: marks(),
       creatures: marks(),
       pings: marks(),
+      ...(names !== null && { [AREA_NAMES]: empty }),
+      ...(interiors && { [AREA_FOG]: empty }),
       ...(caves && {
         caves: {
           type: 'raster',
@@ -406,6 +433,10 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         layout: { 'line-join': 'round' },
         paint: { 'line-color': 'rgba(20,16,28,0.75)', 'line-width': ['interpolate', ['linear'], ['zoom'], z(0), 1, z(4), 2.2], 'line-dasharray': [3, 1.5] },
       },
+      // Where the fog's own layer goes too, once it has a picture.
+      ...(interiors
+        ? [{ id: AREA_FOG, type: 'fill' as const, source: AREA_FOG, layout: { visibility: 'none' as const }, paint: { 'fill-color': CLOUD_BACKGROUND, 'fill-opacity': FOG_SHADE } }]
+        : []),
       {
         id: 'trail-line',
         type: 'line',
@@ -461,6 +492,35 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
         },
         paint: { 'text-color': 'rgba(255,248,230,0.92)', 'text-halo-color': 'rgba(20,16,28,0.85)', 'text-halo-width': 1.6 },
       },
+      ...(names !== null
+        ? [
+            {
+              // The regions' names, zoomed out: they fade as one region fills more of the map.
+              id: AREA_NAMES,
+              type: 'symbol' as const,
+              source: AREA_NAMES,
+              maxzoom: names,
+              layout: {
+                'text-field': ['get', 'name'] as ExpressionSpecification,
+                'text-font': FONT,
+                'text-size': 15,
+                'text-max-width': 9,
+                'text-letter-spacing': 0.12,
+                'text-transform': 'uppercase' as const,
+                // Pins and names place over each other: the names only say where on the map
+                // a region is, and would otherwise give way to the pins in its middle.
+                'text-allow-overlap': true,
+                'text-ignore-placement': true,
+              },
+              paint: {
+                'text-color': 'rgba(255,248,230,0.95)',
+                'text-halo-color': 'rgba(20,16,28,0.85)',
+                'text-halo-width': 1.8,
+                'text-opacity': ['interpolate', ['linear'], ['zoom'], names - 0.6, 1, names, 0] as ExpressionSpecification,
+              },
+            },
+          ]
+        : []),
       {
         // At overview scale thousands of overlapping dots can hide the terrain.
         // Use a layer threshold so hidden dots are also absent from hit testing.

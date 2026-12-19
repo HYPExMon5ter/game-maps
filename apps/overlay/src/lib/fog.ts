@@ -2,7 +2,7 @@
 // world rectangle (one bit per cell). Pure data; see `state/fog` for recording and
 // saving, `map/MapView` for drawing.
 
-import type { Projection } from './projection'
+import type { Projection, WorldBounds } from './projection'
 
 /** Cells are this many meters wide, or wider for huge maps (see `MAX_SIDE`). */
 const CELL_METERS = 8
@@ -86,18 +86,30 @@ export function isExplored(fog: Fog, col: number, row: number): boolean {
   return (fog.bits[i >> 3] & (1 << (i & 7))) !== 0
 }
 
+/** The cells a rectangle of the world touches, last ones included, within the fog's grid. */
+function cellsOf(fog: Fog, b: WorldBounds) {
+  return {
+    left: Math.max(0, Math.floor((b.minEast - fog.minEast) / fog.cell)),
+    right: Math.min(fog.width - 1, Math.ceil((b.maxEast - fog.minEast) / fog.cell) - 1),
+    bottom: Math.max(0, Math.floor((b.minNorth - fog.minNorth) / fog.cell)),
+    top: Math.min(fog.height - 1, Math.ceil((b.maxNorth - fog.minNorth) / fog.cell) - 1),
+  }
+}
+
 /**
- * Reveals the cells within `radius` world units of (east, north). Returns whether any
- * cell was newly revealed.
+ * Reveals the cells within `radius` world units of (east, north), and only those of them in
+ * `within` when it's given (the play area the player is in, see `lib/areas`). Returns whether
+ * any cell was newly revealed.
  */
-export function reveal(fog: Fog, east: number, north: number, radius: number): boolean {
+export function reveal(fog: Fog, east: number, north: number, radius: number, within?: WorldBounds): boolean {
   const cx = (east - fog.minEast) / fog.cell
   const cy = (north - fog.minNorth) / fog.cell
   const r = radius / fog.cell
+  const bounds = within ? cellsOf(fog, within) : { left: 0, right: fog.width - 1, bottom: 0, top: fog.height - 1 }
   const before = exploredCount(fog)
   let revealed = 0
-  for (let row = Math.max(0, Math.floor(cy - r)); row <= Math.min(fog.height - 1, Math.ceil(cy + r)); row++) {
-    for (let col = Math.max(0, Math.floor(cx - r)); col <= Math.min(fog.width - 1, Math.ceil(cx + r)); col++) {
+  for (let row = Math.max(bounds.bottom, Math.floor(cy - r)); row <= Math.min(bounds.top, Math.ceil(cy + r)); row++) {
+    for (let col = Math.max(bounds.left, Math.floor(cx - r)); col <= Math.min(bounds.right, Math.ceil(cx + r)); col++) {
       const dx = col + 0.5 - cx
       const dy = row + 0.5 - cy
       if (dx * dx + dy * dy > r * r) continue
@@ -111,6 +123,32 @@ export function reveal(fog: Fog, east: number, north: number, radius: number): b
   }
   if (revealed > 0) exploredCounts.set(fog.bits, before + revealed)
   return revealed > 0
+}
+
+/** Reveals every cell a rectangle of the world touches, such as a whole building. Whether any was new. */
+export function revealArea(fog: Fog, area: WorldBounds): boolean {
+  const { left, right, bottom, top } = cellsOf(fog, area)
+  const before = exploredCount(fog)
+  let revealed = 0
+  for (let row = bottom; row <= top; row++) {
+    for (let col = left; col <= right; col++) {
+      const i = row * fog.width + col
+      const mask = 1 << (i & 7)
+      if (!(fog.bits[i >> 3] & mask)) {
+        fog.bits[i >> 3] |= mask
+        revealed++
+      }
+    }
+  }
+  if (revealed > 0) exploredCounts.set(fog.bits, before + revealed)
+  return revealed > 0
+}
+
+/** Whether any cell a rectangle of the world touches is explored. */
+export function exploredIn(fog: Fog, area: WorldBounds): boolean {
+  const { left, right, bottom, top } = cellsOf(fog, area)
+  for (let row = bottom; row <= top; row++) for (let col = left; col <= right; col++) if (isExplored(fog, col, row)) return true
+  return false
 }
 
 /** Whether the world point (east, north) is in an explored cell. Outside the map counts as unexplored. */

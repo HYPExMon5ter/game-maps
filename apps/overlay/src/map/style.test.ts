@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import type { GameDefinition, Pin } from '../lib/game'
 import {
   applyPinDisplay,
+  AREA_FOG,
+  AREA_NAMES,
+  areaNamesBelow,
   buildStyle,
   DEFAULT_PIN_DISPLAY,
   DISC,
@@ -233,5 +236,37 @@ describe('buildStyle with cave imagery', () => {
     const style = buildStyle(game, map)
     expect(validateStyleMin(style).map((e) => e.message)).toEqual([])
     expect(style.layers.find((l) => l.id === 'caves')?.layout).toEqual({ visibility: 'none' })
+  })
+})
+
+describe('buildStyle for a map of areas', () => {
+  // Regions 1000 wide on a map 4000 wide, and a building of the first.
+  const areas = [
+    { name: 'Mystery Lake', minEast: -2000, maxEast: -1000, minNorth: 0, maxNorth: 1000 },
+    { name: 'Coastal Highway', minEast: -900, maxEast: 100, minNorth: 0, maxNorth: 1000 },
+    { name: 'Pleasant Valley', minEast: 200, maxEast: 1200, minNorth: 0, maxNorth: 1000 },
+    { name: 'Camp Office', parent: 'Mystery Lake', minEast: -2000, maxEast: -1960, minNorth: -400, maxNorth: -360 },
+  ]
+  const map = { ...game.maps[0], areas }
+
+  it('names the regions while a typical one is under 700 px wide, and covers unexplored buildings, in a style MapLibre accepts', () => {
+    // The map image is 4000 wide: a region is 700 px when the image is 2800.
+    expect(areaNamesBelow(map)).toBeCloseTo(Math.log2(2800 / 512) + 2)
+    const style = buildStyle(game, map)
+    expect(validateStyleMin(style).map((e) => e.message)).toEqual([])
+    expect(style.layers.find((l) => l.id === AREA_NAMES)?.maxzoom).toBe(areaNamesBelow(map))
+    expect(style.layers.find((l) => l.id === AREA_FOG)?.layout).toEqual({ visibility: 'none' })
+    // Still one run of what's draped over the 3D terrain.
+    const draped = style.layers.map((l) => ['background', 'raster', 'fill', 'line'].includes(l.type))
+    expect(draped.lastIndexOf(true)).toBe(draped.indexOf(false) - 1)
+  })
+
+  it('leaves both out of a map with one area or none, and the cover out of one without buildings', () => {
+    expect(areaNamesBelow(game.maps[0])).toBeNull()
+    expect(areaNamesBelow({ ...map, areas: areas.slice(0, 1) })).toBeNull()
+    const ids = (areas?: typeof map.areas) => buildStyle(game, { ...map, areas }).layers.map((l) => l.id)
+    expect(ids(undefined)).not.toContain(AREA_NAMES)
+    expect(ids(areas.slice(0, 3))).toContain(AREA_NAMES)
+    expect(ids(areas.slice(0, 3))).not.toContain(AREA_FOG)
   })
 })

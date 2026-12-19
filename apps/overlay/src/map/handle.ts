@@ -12,6 +12,9 @@ export const mapHandle: { current: MlMap | null } = { current: null }
 /** Frames one play area or the whole map within the current panels. */
 export const fitMapHandle: { current: ((area?: WorldBounds) => void) | null } = { current: null }
 
+/** The zoom at which a play area fills the space the panels leave on the full map. */
+export const areaZoomHandle: { current: ((area: WorldBounds) => number) | null } = { current: null }
+
 export function setMapHandle(map: MlMap | null) {
   if (mapHandle.current === map) return
   mapHandle.current = map

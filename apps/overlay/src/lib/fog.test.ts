@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changedCells, clearFog, copyFog, decodeFog, emptyFog, encodeFog, exploredAt, exploredCount, exploredFraction, isExplored, loadFog, mergeFog, reveal, saveFog, savedToFog, type Fog } from './fog'
+import { changedCells, clearFog, copyFog, decodeFog, emptyFog, encodeFog, exploredAt, exploredCount, exploredFraction, exploredIn, isExplored, loadFog, mergeFog, reveal, revealArea, saveFog, savedToFog, type Fog } from './fog'
 import type { Projection } from './projection'
 
 const p: Projection = { east: 'x', north: 'z', up: 'y', minEast: -400, maxEast: 400, minNorth: -400, maxNorth: 400 }
@@ -108,5 +108,29 @@ describe('fog of war', () => {
     expect(exploredAt(fog, 105, 95)).toBe(true)
     expect(exploredAt(fog, 200, 100)).toBe(false)
     expect(exploredAt(fog, 5000, 0)).toBe(false)
+  })
+
+  it('reveals only what is in the area the player is in', () => {
+    const fog = emptyFog(p, 1)
+    const region = { minEast: -400, maxEast: 0, minNorth: -400, maxNorth: 400 }
+    reveal(fog, -4, 0, 40, region)
+    expect(exploredAt(fog, -20, 0)).toBe(true)
+    expect(exploredAt(fog, 20, 0)).toBe(false)
+    expect(exploredCount(fog)).toBe(exploredCount(copyFog(fog)))
+  })
+
+  it('reveals a whole building, and tells whether any of it is explored', () => {
+    const fog = emptyFog(p, 1)
+    const building = { minEast: 101, maxEast: 115, minNorth: -60, maxNorth: -51 }
+    expect(exploredIn(fog, building)).toBe(false)
+    reveal(fog, 108, -40, 4)
+    expect(exploredIn(fog, building)).toBe(false)
+    const before = exploredCount(fog)
+    expect(revealArea(fog, building)).toBe(true)
+    expect(revealArea(fog, building)).toBe(false)
+    // Every cell it touches: 96 to 120 east, -64 to -48 north.
+    expect(exploredCount(fog) - before).toBe(3 * 2)
+    expect([exploredAt(fog, 97, -63), exploredAt(fog, 119, -49), exploredAt(fog, 121, -55), exploredAt(fog, 100, -45)]).toEqual([true, true, false, false])
+    expect(exploredIn(fog, building)).toBe(true)
   })
 })

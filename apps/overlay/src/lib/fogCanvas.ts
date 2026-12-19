@@ -6,6 +6,7 @@ import type { CloudRequest } from './clouds.worker'
 import { logUiError } from './errors'
 import { changedCells, type Fog } from './fog'
 import { maskAreaOf, maskPixels, maskSize, MAX_MASK_SIDE, type PixelRect } from './fogMask'
+import type { WorldBounds } from './projection'
 
 /** Image pixels per fog cell. */
 const SCALE = 2
@@ -34,6 +35,17 @@ export function imageAreaOf(mask: PixelRect, maskImage: { width: number; height:
   const right = Math.min(image.width, Math.ceil((mask.left + mask.width + SMOOTHING_REACH) * sx))
   const bottom = Math.min(image.height, Math.ceil((mask.top + mask.height + SMOOTHING_REACH) * sy))
   return { left, top, width: right - left, height: bottom - top }
+}
+
+/** The pixels of a fog's picture (north up) that show a rectangle of the world, whole pixels around it. */
+export function holeRect(fog: Fog, hole: WorldBounds, image: { width: number; height: number }): PixelRect {
+  const sx = image.width / (fog.width * fog.cell)
+  const sy = image.height / (fog.height * fog.cell)
+  const left = Math.max(0, Math.floor((hole.minEast - fog.minEast) * sx))
+  const right = Math.min(image.width, Math.ceil((hole.maxEast - fog.minEast) * sx))
+  const top = Math.max(0, Math.floor((fog.minNorth + fog.height * fog.cell - hole.maxNorth) * sy))
+  const bottom = Math.min(image.height, Math.ceil((fog.minNorth + fog.height * fog.cell - hole.minNorth) * sy))
+  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
 }
 
 interface Surface {
@@ -120,13 +132,18 @@ export class FogPainter {
   #bits: Uint8Array | null = null
   #clouded = false
 
+  /** Parts of the world left out of the picture: they're covered another way. */
+  #holes: readonly WorldBounds[]
+
   /**
    * `maxSide`: largest side of the picture. `onClouds`: called once the clouds have been
-   * made, when the fog was drawn without them.
+   * made, when the fog was drawn without them. `holes`: parts of the world the picture leaves
+   * clear, such as floor plans of buildings too small for its cells.
    */
-  constructor(onClouds: () => void, maxSide = MAX_IMAGE_SIDE) {
+  constructor(onClouds: () => void, maxSide = MAX_IMAGE_SIDE, holes: readonly WorldBounds[] = []) {
     this.#onClouds = onClouds
     this.#maxSide = maxSide
+    this.#holes = holes
   }
 
   /** The whole picture, once there is one. */
@@ -180,6 +197,10 @@ export class FogPainter {
     }
     ctx.globalCompositeOperation = 'destination-in'
     ctx.drawImage(mask, 0, 0, canvas.width, canvas.height)
+    for (const hole of this.#holes) {
+      const r = holeRect(fog, hole, canvas)
+      ctx.clearRect(r.left, r.top, r.width, r.height)
+    }
     ctx.restore()
     return drawn
   }

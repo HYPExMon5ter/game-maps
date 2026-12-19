@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import { apart, areaAt, areaNear, areasInside, areaTrail, followsIntoArea, hasInteriors, interiors, linkedArea, regionOf, regions } from './areas'
+import type { MapArea, Pin } from './game'
+
+const p = { east: 'x', north: 'z' } as const
+const at = (x: number, z: number) => ({ x, y: 0, z })
+
+// Two regions side by side, and the floor plans of two buildings of the first one below them.
+const lake: MapArea = { name: 'Mystery Lake', minEast: 0, maxEast: 1000, minNorth: 0, maxNorth: 1000 }
+const railroad: MapArea = { name: 'Broken Railroad', minEast: 1200, maxEast: 2000, minNorth: 0, maxNorth: 800 }
+const office: MapArea = { name: 'Camp Office', parent: 'Mystery Lake', minEast: 0, maxEast: 40, minNorth: -200, maxNorth: -160 }
+const dam: MapArea = { name: 'Carter Hydro Dam', parent: 'Mystery Lake', minEast: 100, maxEast: 300, minNorth: -300, maxNorth: -160 }
+const areas = [lake, railroad, office, dam]
+
+const pin = (id: string, x: number, z: number, link?: string): Pin => ({ id, category: 'door', name: id, position: at(x, z), ...(link && { link }) })
+
+describe('areaAt', () => {
+  it('finds the area a spot is in, and none between them', () => {
+    expect(areaAt(areas, p, at(500, 500))).toBe(lake)
+    expect(areaAt(areas, p, at(20, -180))).toBe(office)
+    expect(areaAt(areas, p, at(1100, 500))).toBeUndefined()
+    expect(areaAt(undefined, p, at(0, 0))).toBeUndefined()
+  })
+
+  it('takes a building drawn inside its region as the building', () => {
+    const inside = { ...office, minNorth: 400, maxNorth: 440 }
+    expect(areaAt([lake, inside], p, at(20, 420))).toBe(inside)
+  })
+})
+
+describe('areaNear', () => {
+  it('takes the area whose edge is nearest outside all of them', () => {
+    expect(areaNear(areas, p, at(1150, 500))).toBe(railroad)
+    expect(areaNear(areas, p, at(1050, 500))).toBe(lake)
+    // Nearer the dam's edge than the middle of the lake, which is far.
+    expect(areaNear(areas, p, at(200, -100))).toBe(dam)
+  })
+})
+
+describe('regions and what is inside them', () => {
+  it('lists regions in the map order, and their buildings by name', () => {
+    expect(regions(areas)).toEqual([lake, railroad])
+    expect(areasInside(areas, lake)).toEqual([office, dam])
+    expect(areasInside(areas, railroad)).toEqual([])
+    expect(interiors(areas)).toEqual([office, dam])
+    expect(hasInteriors(areas)).toBe(true)
+    expect(hasInteriors([lake, railroad])).toBe(false)
+  })
+
+  it('makes a breadcrumb from the region down', () => {
+    expect(areaTrail(areas, office)).toEqual([lake, office])
+    expect(areaTrail(areas, lake)).toEqual([lake])
+    expect(areaTrail(areas, undefined)).toEqual([])
+    expect(regionOf(areas, dam)).toBe(lake)
+  })
+
+  it('takes an area whose parent is missing, or loops, as a region', () => {
+    const lost = { ...office, parent: 'Nowhere' }
+    expect(regions([lake, lost])).toEqual([lake, lost])
+    const a: MapArea = { ...office, name: 'A', parent: 'B' }
+    const b: MapArea = { ...dam, name: 'B', parent: 'A' }
+    expect(areaTrail([a, b], a)).toEqual([b, a])
+  })
+})
+
+describe('apart', () => {
+  it('tells spots in different areas apart, and a spot outside them from neither', () => {
+    expect(apart(areas, p, at(10, 10), at(900, 900))).toBe(false)
+    expect(apart(areas, p, at(10, 10), at(20, -180))).toBe(true)
+    expect(apart(areas, p, at(10, 10), at(1100, 10))).toBe(false)
+    expect(apart(undefined, p, at(10, 10), at(1500, 10))).toBe(false)
+  })
+})
+
+describe('linkedArea', () => {
+  it('names the area a door leads into, or nothing when it stays in the same one', () => {
+    const door = pin('door', 30, 30, 'inside')
+    const inside = pin('inside', 20, -195, 'door')
+    expect(linkedArea(areas, p, door, inside)).toBe(office)
+    expect(linkedArea(areas, p, inside, door)).toBe(lake)
+    expect(linkedArea(areas, p, door, pin('rope', 60, 60))).toBeUndefined()
+    expect(linkedArea(undefined, p, door, inside)).toBeUndefined()
+  })
+})
+
+describe('followsIntoArea', () => {
+  it('goes along when following, or when the map showed where the player was', () => {
+    expect(followsIntoArea(true, railroad, lake, office)).toBe(true)
+    expect(followsIntoArea(false, lake, lake, office)).toBe(true)
+    expect(followsIntoArea(false, office, office, lake)).toBe(true)
+  })
+
+  it('stays where the player looks at another area on purpose, or already shows where they arrived', () => {
+    expect(followsIntoArea(false, railroad, lake, office)).toBe(false)
+    expect(followsIntoArea(false, lake, office, lake)).toBe(false)
+    expect(followsIntoArea(true, office, lake, office)).toBe(false)
+    expect(followsIntoArea(false, lake, undefined, office)).toBe(false)
+  })
+})

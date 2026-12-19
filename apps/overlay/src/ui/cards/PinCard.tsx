@@ -1,11 +1,12 @@
 // A pin's card: its picture, what it is and how far, the things done most with a pin, the
 // player's own note, and who to teleport there.
 
-import { Check, LocateFixed, Navigation, NotebookPen, Pencil, Send, Timer, Trash2 } from 'lucide-react'
+import { ArrowRight, Check, LocateFixed, Navigation, NotebookPen, Pencil, Send, Timer, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../i18n'
 import { pinDescription, pinName } from '../../i18n/pins'
 import { findPin, flyToPin } from '../../lib/actions'
+import { areaAt, areaTrail, linkedArea } from '../../lib/areas'
 import { formatDistance } from '../../lib/compass'
 import { depthText } from '../../lib/depth'
 import { useControllerFocus } from '../../lib/focusNav'
@@ -70,8 +71,10 @@ function PinHead({ pin }: { pin: Pin }) {
   const category = game.categories.find((c) => c.id === pin.category)
   // A pin dropped on the map has no height of its own.
   const depth = pin.snapToGround ? null : depthText(game, map.projection, pin.position, units)
+  const place = (map.areas?.length ?? 0) > 1 ? areaTrail(map.areas, areaAt(map.areas, map.projection, pin.position)) : []
   const sub = [
     pin.sharedBy ? t('Shared by {{name}}', { name: pin.sharedBy }) : t(category?.name ?? pin.category),
+    place.length ? place.map((a) => t(a.name)).join(' › ') : null,
     pin.layer && pin.layer !== 'surface' ? t(LAYER_LABELS[pin.layer]) : null,
     depth,
     distance && t('{{distance}} away', { distance }),
@@ -107,6 +110,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
       <div ref={body} className="contents">
         <CardBody>
           {(pin.description || pin.sharedBy) && <p className="leading-relaxed whitespace-pre-wrap text-ink-dim">{pinDescription(pin)}</p>}
+          {pin.link && <LinkTo pin={pin} />}
           {portals && <PortalLink pin={pin} others={portals} />}
           <Tiles>
             <Tile icon={Navigation} label={tracked ? t('Tracking') : t('Track')} on={tracked} tone="route" onClick={() => setTracked(tracked ? null : { kind: 'pin', id: pin.id })} />
@@ -243,6 +247,29 @@ function PinNote({ pinId }: { pinId: string }) {
         )}
       </div>
     </div>
+  )
+}
+
+/** Where a door or an exit leads (`Pin.link`): the other end, flown to and opened. */
+function LinkTo({ pin }: { pin: Pin }) {
+  const map = useStore((s) => s.map)
+  // Again when the pins change: the other end may come with them.
+  useStore((s) => s.gamePins)
+  const to = pin.link ? findPin(pin.link) : undefined
+  if (!to || !map) return null
+  const area = linkedArea(map.areas, map.projection, pin, to)
+  return (
+    <button
+      type="button"
+      className="flex max-w-full cursor-pointer items-center gap-1.5 text-left font-semibold underline-offset-2 hover:underline"
+      onClick={() => {
+        useStore.getState().selectPin(to.id)
+        flyToPin(to)
+      }}
+    >
+      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+      {t('Leads to {{place}}', { place: area ? t(area.name) : pinName(to) })}
+    </button>
   )
 }
 

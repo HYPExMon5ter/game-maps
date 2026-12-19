@@ -7,20 +7,21 @@ import { flushSync } from 'react-dom'
 import { NO_PADDING, usablePadding, type Insets } from '../lib/layout'
 import { events } from '../lib/backend'
 import { logUiError } from '../lib/errors'
-import { GAME_MARKERS_CATEGORY, iconStyle, iconUrl, tileUrl, type GameDefinition, type GameMap } from '../lib/game'
+import { GAME_MARKERS_CATEGORY, iconStyle, iconUrl, tileUrl, type GameDefinition, type GameMap, type MapArea } from '../lib/game'
 import { t, useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../lib/markers'
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
-import { mapBounds, mapCenter, nearestArea, toLngLat, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
+import { mapBounds, mapCenter, toLngLat, toWorld, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
+import { areaAt, areaNear, followsIntoArea, interiors, regions } from '../lib/areas'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
 import { PING_MS, useSyncStore, type Ping } from '../lib/sync/sync'
 import type { Creature, Marker, PathInfo, Vec3, WorldLayer } from '../lib/protocol'
 import { CLOUD_BACKGROUND } from '../lib/clouds'
-import { exploredAt, type Fog } from '../lib/fog'
+import { exploredAt, exploredIn, type Fog } from '../lib/fog'
 import { dropClouds, FogPainter } from '../lib/fogCanvas'
 import type { PixelRect } from '../lib/fogMask'
 import { useFogStore, usePinFog } from '../state/fog'
@@ -37,14 +38,14 @@ import { IS_MAP_WINDOW } from '../lib/view'
 import { pinRanks, shownPins, type PinLook, type ShownPin } from '../lib/filters'
 import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPortrait, selectViewLayer, useStore } from '../state/store'
 import { badgeKey, ensureBadge, withBadges } from './badges'
-import { fitMapHandle, mapHandle, setMapHandle } from './handle'
+import { areaZoomHandle, fitMapHandle, mapHandle, setMapHandle } from './handle'
 import { chooseAt, featureAt, pointAt, tappedAt } from './hit'
 import { MapPeople } from './MapPeople'
 import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
-import { applyPinDisplay, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
+import { applyPinDisplay, AREA_FOG, AREA_NAMES, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
@@ -79,6 +80,15 @@ function fitIsland(m: MlMap, gameMap: GameMap, padding: Insets, area?: WorldBoun
     ],
     { padding: usablePadding(padding, c.clientWidth, c.clientHeight), bearing: m.getBearing(), animate: false },
   )
+}
+
+/** The zoom at which `area` fills the map, less `padding`; no closer than the map goes. */
+function zoomToArea(m: MlMap, gameMap: GameMap, area: WorldBounds, padding: Insets | number, bearing = m.getBearing()): number {
+  const [w, s, e, n] = mapBounds(gameMap.projection, area)
+  const c = m.getContainer()
+  const inset = typeof padding === 'number' ? padding : usablePadding(padding, c.clientWidth, c.clientHeight)
+  const zoom = m.cameraForBounds([[w, s], [e, n]], { padding: inset, bearing })?.zoom
+  return Math.min(m.getMaxZoom(), zoom ?? m.getZoom())
 }
 
 /**
@@ -209,9 +219,9 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
         if (s.followPlayer) s.setFollowPlayer(false)
         if (s.followId) s.setFollow(null)
         // On a map of several areas, the whole of the one in view.
-        const areas = gameMap.areas
-        fitIsland(m, gameMap, fitPaddingRef.current, area ?? (areas?.length ? areas[nearestArea(gameMap.projection, areas, m.getCenter())] : undefined))
+        fitIsland(m, gameMap, fitPaddingRef.current, area ?? areaNear(gameMap.areas, p, toWorld(p, m.getCenter())))
       }
+      areaZoomHandle.current = (area) => zoomToArea(m, gameMap, area, fitPaddingRef.current)
       m.on('click', (e) => {
         if (isTouch()) {
           // A finger doesn't stay over what it tapped, so neither does its name.
@@ -283,6 +293,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       if (mapHandle.current === m) {
         setMapHandle(null)
         fitMapHandle.current = null
+        areaZoomHandle.current = null
       }
       setMap(null)
       m.remove()
@@ -318,7 +329,8 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   useTrackLine(live, relief)
   useTrailLine(live)
   useBiomeLayer(map, active, relief)
-  useFollowing(map, active, variant)
+  useFollowing(map, active, variant, fitPaddingRef)
+  useAreaNames(variant === 'full' ? map : null)
   useMiniPlayers(variant === 'mini' ? map : null, active)
   const project = useMemo(() => (relief && gameMap ? projectRaised(relief, gameMap.projection) : undefined), [relief, gameMap])
   useMiniZoomKeys(map, variant)
@@ -802,7 +814,7 @@ function useFogLayer(map: MlMap | null, active: boolean, variant: 'full' | 'mini
       const { fog } = useFogStore.getState()
       if (!fog) return
       drawnAt.current = Date.now()
-      painter.current ??= new FogPainter(() => redraw.current?.(), variant === 'mini' ? MINI_FOG_SIDE : undefined)
+      painter.current ??= new FogPainter(() => redraw.current?.(), variant === 'mini' ? MINI_FOG_SIDE : undefined, interiors(gameMap.areas))
       const changed = painter.current.paint(fog)
       if (showFogPicture(map, painter.current, changed, fogCorners(gameMap.projection, fog))) setLayersAdded((n) => n + 1)
     }
@@ -826,7 +838,8 @@ function useFogLayer(map: MlMap | null, active: boolean, variant: 'full' | 'mini
     }
   }, [map, gameMap, active, enabled, variant])
 
-  // Its pictures take tens of megabytes: none are kept while there's no fog.
+  // Its pictures take tens of megabytes: none are kept while there's no fog. Another map
+  // (an updated pack) may have other buildings to leave out of it.
   useEffect(() => {
     if (!map || enabled) return
     if (map.getLayer(FOG_LAYER)) map.removeLayer(FOG_LAYER)
@@ -834,15 +847,43 @@ function useFogLayer(map: MlMap | null, active: boolean, variant: 'full' | 'mini
     painter.current = null
     dropClouds()
   }, [map, enabled])
+  useEffect(() => () => void (painter.current = null), [gameMap])
+
+  // The buildings not explored yet, each covered in one piece; as one string, since exploring
+  // hardly ever changes it.
+  const inside = useMemo(() => interiors(gameMap?.areas), [gameMap])
+  const covered = useFogStore((s) => {
+    if (!enabled || !active || !s.settled || !inside.length) return null
+    const fog = s.settled
+    return inside.filter((area) => !exploredIn(fog, area)).map((area) => area.name).join('\n')
+  })
+  useEffect(() => {
+    const source = map?.getSource<GeoJSONSource>(AREA_FOG)
+    if (!source || !gameMap || covered === null) return
+    const names = new Set(covered.split('\n'))
+    source.setData({
+      type: 'FeatureCollection',
+      features: inside
+        .filter((area) => names.has(area.name))
+        .map((area) => {
+          const [w, s, e, n] = mapBounds(gameMap.projection, area)
+          return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] }, properties: {} }
+        }),
+    })
+  }, [map, gameMap, inside, covered])
 
   useEffect(() => {
     if (!map) return
     const shown = enabled && surface && !!map.getLayer(FOG_LAYER)
     placeBiomeNames(map, shown && !relief)
-    if (!map.getLayer(FOG_LAYER)) return
-    map.setLayoutProperty(FOG_LAYER, 'visibility', shown ? 'visible' : 'none')
     // Covering hides what hasn't been explored; shading only marks it.
     const opacity = hideMap ? 1 : FOG_SHADE
+    if (map.getLayer(AREA_FOG)) {
+      map.setLayoutProperty(AREA_FOG, 'visibility', shown ? 'visible' : 'none')
+      map.setPaintProperty(AREA_FOG, 'fill-opacity', opacity)
+    }
+    if (!map.getLayer(FOG_LAYER)) return
+    map.setLayoutProperty(FOG_LAYER, 'visibility', shown ? 'visible' : 'none')
     if (map.getPaintProperty(FOG_LAYER, 'raster-opacity') === opacity) return
     map.setPaintProperty(FOG_LAYER, 'raster-opacity', opacity)
     // MapLibre would keep what it has draped over the terrain: it only looks at sources.
@@ -1081,25 +1122,47 @@ function useMiniPlayers(map: MlMap | null, active: boolean) {
   }, [map, gameMap, active, pictures])
 }
 
-/** Keeps the mini-map around the player, and the full map on whoever it follows. */
-function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'mini') {
+/** Space kept around a building's floor plan on the mini-map. */
+const MINI_AREA_PADDING = 12
+
+/**
+ * Keeps the mini-map around the player, and the full map on whoever it follows. On a map of
+ * areas, the full map goes along into the area the player moves into (see `followsIntoArea`),
+ * also when that happened while it was out of sight; a building is shown whole, and the zoom
+ * the region had comes back on the way out. The mini-map zooms in on a small building.
+ */
+function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'mini', fitPadding: React.RefObject<Insets>) {
   const gameMap = useStore((s) => s.map)
   const gameId = useStore((s) => s.game?.id)
   const matchGame = useGameSetting(gameId, 'gameOrientation')
+  // The area the player was in when this map last looked, kept while it's out of sight.
+  const seen = useRef<{ map: MlMap; area: MapArea } | null>(null)
+  // The full map's zoom in the region the player last left for a building.
+  const outside = useRef<number | null>(null)
   useEffect(() => {
     if (!map || !gameMap || !active) return
+    const p = gameMap.projection
+    const areas = gameMap.areas
     // Where the mini-map last moved to: a camera move on the same spot, with the map not
     // turning with the player, isn't worth a repaint.
     let view = ''
+    // The mini-map's zoom for the building the player is in, by what it was worked out for.
+    let fitted = { key: '', zoom: 0 }
     const apply = () => {
       const { snapshot, followPlayer } = useStore.getState()
       const { hud } = useSettings.getState().ui
       const local = snapshot?.local
+      const here = local ? areaAt(areas, p, local.position) : undefined
       if (variant === 'mini') {
-        const zoom = miniBaseZoom(gameMap.projection) + hud.zoom
+        let zoom = miniBaseZoom(p) + hud.zoom
         if (!local) return map.jumpTo({ zoom, bearing: mapBearing(gameMap, matchGame) })
-        const center = toLngLat(gameMap.projection, local.position)
+        const center = toLngLat(p, local.position)
         const bearing = miniBearing(gameMap, hud.rotateWithPlayer, local.forward, matchGame)
+        if (here?.parent) {
+          const key = `${here.name}:${Math.round(bearing)}:${map.getContainer().clientWidth}x${map.getContainer().clientHeight}`
+          if (fitted.key !== key) fitted = { key, zoom: zoomToArea(map, gameMap, here, MINI_AREA_PADDING, bearing) }
+          zoom = Math.max(zoom, fitted.zoom)
+        }
         // Moves under half a pixel can't be seen, and each one would repaint the whole map.
         const halfPixel = 180 / (512 * 2 ** zoom)
         const next = `${Math.round(center.lng / halfPixel)},${Math.round(center.lat / halfPixel)},${zoom},${bearing.toFixed(1)}`
@@ -1108,10 +1171,27 @@ function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'min
         map.jumpTo({ center: [center.lng, center.lat], zoom, bearing })
         return
       }
+      if (local && here) {
+        const shown = areaNear(areas, p, toWorld(p, map.getCenter()))
+        // The first time, as if the map had been showing where the player was.
+        const left = seen.current?.map === map ? seen.current.area : shown
+        seen.current = { map, area: here }
+        if (left !== here && followsIntoArea(followPlayer, shown, left, here)) {
+          if (here.parent) {
+            if (!left?.parent) outside.current = map.getZoom()
+            fitIsland(map, gameMap, fitPadding.current, here)
+          } else {
+            const ll = toLngLat(p, local.position)
+            // Out of a building the map was never outside of with this player: a part of the region.
+            const out = left?.parent ? (outside.current ?? Math.min(map.getZoom(), zoomToArea(map, gameMap, here, fitPadding.current) + 2)) : map.getZoom()
+            map.jumpTo({ center: [ll.lng, ll.lat], zoom: out })
+          }
+        }
+      }
       const followed = useStore.getState().followId
       const target = followed ? findMover(snapshot, followed)?.position : followPlayer ? local?.position : undefined
       if (target) {
-        const center = toLngLat(gameMap.projection, target)
+        const center = toLngLat(p, target)
         // Already there (to within what can be seen): each move would repaint the whole map.
         const at = map.project([center.lng, center.lat])
         const middle = map.project(map.getCenter())
@@ -1132,9 +1212,27 @@ function useFollowing(map: MlMap | null, active: boolean, variant: 'full' | 'min
     return () => {
       for (const stop of unsubscribe) stop()
     }
-  }, [map, gameMap, variant, active, matchGame])
+  }, [map, gameMap, variant, active, matchGame, fitPadding])
 }
 
+
+/** The names of the map's regions (see `areaNamesBelow`), in the language shown. */
+function useAreaNames(map: MlMap | null) {
+  const revision = useLanguage()
+  const gameMap = useStore((s) => s.map)
+  useEffect(() => {
+    const source = map?.getSource<GeoJSONSource>(AREA_NAMES)
+    if (!source || !gameMap) return
+    const p = gameMap.projection
+    source.setData({
+      type: 'FeatureCollection',
+      features: regions(gameMap.areas).map((area) => {
+        const middle = toLngLat(p, { x: 0, y: 0, z: 0, [p.east]: (area.minEast + area.maxEast) / 2, [p.north]: (area.minNorth + area.maxNorth) / 2 })
+        return { type: 'Feature', geometry: { type: 'Point', coordinates: [middle.lng, middle.lat] }, properties: { name: t(area.name) } }
+      }),
+    })
+  }, [map, gameMap, revision])
+}
 
 /** Zoom keys pressed in the game zoom the mini-map; the zoom is saved with the settings. */
 function useMiniZoomKeys(map: MlMap | null, variant: 'full' | 'mini') {

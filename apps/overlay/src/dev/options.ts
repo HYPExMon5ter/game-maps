@@ -21,6 +21,8 @@ export interface Options {
   name: string
   /** The world's id. A generated world's map is the one under it in `GAME_MAPS_WORLDS`. */
   id: string
+  /** Which of the map's areas the player starts in, by its name (see `GameMap.areas`). */
+  area: string | null
   /** The time in the game, "21:40"; null in a game that doesn't say. */
   clock: string | null
   palette: Palette | null
@@ -83,6 +85,7 @@ export function readOptions(search: string): Options {
     world: one(q.get('world'), ['hosted', 'joined', 'single_player'], 'hosted'),
     name: q.get('name') ?? 'Made-up world',
     id: q.get('id') ?? 'fixture',
+    area: q.get('area'),
     clock: q.get('clock') ?? '12:00',
     palette: palette(q.get('palette')),
     progress: q.get('progress')?.split(',') ?? [],

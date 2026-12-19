@@ -3,7 +3,8 @@
 import { errorText, t } from '../i18n'
 import { useSettings } from '../settings/store'
 import { pinName } from '../i18n/pins'
-import { mapHandle, view3dHandle } from '../map/handle'
+import { areaZoomHandle, mapHandle, view3dHandle } from '../map/handle'
+import { areaAt } from './areas'
 import { isCategoryVisible, selectAllPins, selectCanTeleport, useStore } from '../state/store'
 import { pinFilter } from './filters'
 import { backend } from './backend'
@@ -266,12 +267,20 @@ export function openGameMarker(id: string) {
   flyToPin(current)
 }
 
+/** At least this zoom, or the one a building's floor plan is shown whole at when `at` is in one. */
+function zoomFor(at: Vec3, least: number): number {
+  const map = useStore.getState().map
+  const area = map ? areaAt(map.areas, map.projection, at) : undefined
+  const whole = area?.parent ? areaZoomHandle.current?.(area) : undefined
+  return Math.max(least, whole ?? least)
+}
+
 export function flyToPin(pin: Pick<Pin, 'position'>) {
   if (view3dHandle.current) return view3dHandle.current.show(pin.position)
   const map = mapHandle.current
   if (!map) return
   const ll = toLngLat(projection(), pin.position)
-  map.flyTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), mapZoom(projection(), LABEL_ZOOM)), speed: 2 })
+  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(pin.position, Math.max(map.getZoom(), mapZoom(projection(), LABEL_ZOOM))), speed: 2 })
 }
 
 export function centerOnPlayer() {
@@ -280,7 +289,7 @@ export function centerOnPlayer() {
   const map = mapHandle.current
   if (!map || !local) return
   const ll = toLngLat(projection(), local.position)
-  map.flyTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 4), speed: 2 })
+  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(local.position, Math.max(map.getZoom(), 4)), speed: 2 })
 }
 
 export function findPin(id: string): Pin | undefined {

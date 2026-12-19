@@ -80,18 +80,6 @@ export function mapBounds(p: Projection, bounds: WorldBounds = p): [number, numb
   return [sw.lng, sw.lat, ne.lng, ne.lat]
 }
 
-/** Of areas that lie beside each other on one map, the one shown at `at`: its middle is nearest. */
-export function nearestArea(p: Projection, areas: readonly WorldBounds[], at: LngLat): number {
-  const there = toWorld(p, at)
-  let best = -1
-  let least = Infinity
-  areas.forEach((a, i) => {
-    const far = Math.hypot((a.minEast + a.maxEast) / 2 - there[p.east], (a.minNorth + a.maxNorth) / 2 - there[p.north])
-    if (far < least) [best, least] = [i, far]
-  })
-  return best
-}
-
 /** Center of the map image. */
 export function mapCenter(p: Projection): LngLat {
   return toLngLat(p, {

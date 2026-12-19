@@ -59,6 +59,7 @@
       "../../../games/grounded-2/game.json": "games/grounded-2/game.json",
       "../../../games/enshrouded/game.json": "games/enshrouded/game.json",
       "../../../games/subnautica-2/game.json": "games/subnautica-2/game.json",
+      "../../../games/the-long-dark/game.json": "games/the-long-dark/game.json",
       "../../../target/release/game_maps_agent.dll": "agent/game_maps_agent.dll"
     },
     "windows": {

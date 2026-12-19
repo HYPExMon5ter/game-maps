@@ -2,16 +2,18 @@
 // settings and close in the corner, and how to look at the map under them on the right, clear of
 // the bar at the bottom and the 3D tab on it. The row of people at the bottom is in `people/Tray`.
 
-import { ChevronLeft, ChevronRight, Crosshair, LocateFixed, Maximize2, Minus, Moon, Move, PictureInPicture2, Plus, Settings, Sun, Users, X } from 'lucide-react'
-import { useCallback, useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Crosshair, LocateFixed, Maximize2, Minus, Moon, Move, PictureInPicture2, Plus, Settings, Sun, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { t } from '../i18n'
 import { centerOnPlayer } from '../lib/actions'
+import { areaAt, areaNamed, areaNear, areasInside, areaTrail, hasInteriors, regionOf, regions } from '../lib/areas'
 import { backend } from '../lib/backend'
 import { hasClock } from '../lib/environment'
-import { LAYER_LABELS } from '../lib/game'
+import { useControllerFocus } from '../lib/focusNav'
+import { LAYER_LABELS, type MapArea } from '../lib/game'
 import { hotkeyLabel } from '../lib/keys'
 import { leftTab, rightTab, topTab } from '../lib/mapEdges'
-import { nearestArea, toLngLat, type Projection, type WorldBounds } from '../lib/projection'
+import { toLngLat, toWorld, type Projection } from '../lib/projection'
 import type { WorldSnapshot } from '../lib/protocol'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { steppedZoom } from '../lib/zoom'
@@ -57,12 +59,39 @@ export function TitleTab({ onMove, onToggleFill }: { onMove?: (e: ReactPointerEv
 const SEGMENT = 'flex h-7.5 touch:h-10 min-w-12 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 font-medium transition-colors'
 const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-ink shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
 
-const inArea = ({ minEast, maxEast, minNorth, maxNorth }: WorldBounds, east: number, north: number) => east >= minEast && east <= maxEast && north >= minNorth && north <= maxNorth
-
-/** How many players are in each of the map's areas, as one string: it hardly ever changes. */
-function areaCounts(snapshot: WorldSnapshot | null, areas: WorldBounds[], axes: Pick<Projection, 'east' | 'north'>): string {
-  return areas.map((area) => snapshot?.others.filter((o) => inArea(area, o.position[axes.east], o.position[axes.north])).length ?? 0).join()
+/** How many other players are in each region of the map (with the buildings in it), as one
+ * string: it hardly ever changes. */
+function regionCounts(snapshot: WorldSnapshot | null, areas: MapArea[], axes: Pick<Projection, 'east' | 'north'>): string {
+  const counts = new Map<MapArea | undefined, number>()
+  for (const o of snapshot?.others ?? []) {
+    const region = regionOf(areas, areaAt(areas, axes, o.position))
+    counts.set(region, (counts.get(region) ?? 0) + 1)
+  }
+  return regions(areas).map((r) => counts.get(r) ?? 0).join()
 }
+
+/** How many other players are in each region, by its name. */
+function useRegionCounts(): Map<string, number> {
+  const areas = useStore((s) => s.map?.areas)
+  const counts = useStore((s) => (s.map?.areas ? regionCounts(s.snapshot, s.map.areas, s.map.projection) : ''))
+  return useMemo(() => {
+    const numbers = counts.split(',').map(Number)
+    return new Map(regions(areas).map((r, i) => [r.name, numbers[i] ?? 0]))
+  }, [areas, counts])
+}
+
+/** The area the player is in, if they're in one. */
+function usePlayerArea(): MapArea | undefined {
+  const areas = useStore((s) => s.map?.areas)
+  const name = useStore((s) => {
+    const local = s.snapshot?.local
+    return local && s.map ? areaAt(s.map.areas, s.map.projection, local.position)?.name : undefined
+  })
+  return areaNamed(areas, name)
+}
+
+/** A switch between the areas of a map with only a few of them, side by side. */
+const SWITCH_MOST = 3
 
 /** Surface and caves; or the landmasses of one map that are far apart. */
 function Layers() {
@@ -71,8 +100,6 @@ function Layers() {
   const override = useStore((s) => s.viewLayerOverride)
   const setViewLayer = useStore((s) => s.setViewLayer)
   const areas = gameMap?.areas
-  const counts = useStore((s) => (s.map?.areas ? areaCounts(s.snapshot, s.map.areas, s.map.projection) : '')).split(',').map(Number)
-  const shownArea = useShownArea()
   return (
     <>
       {gameMap?.layers.includes('caves') && (
@@ -92,35 +119,127 @@ function Layers() {
           ))}
         </div>
       )}
-      {!!areas?.length && (
-        // Each name keeps a few letters (`min-w-12`), the whole on hover.
-        <div className="flex rounded-field bg-well p-0.5" style={{ minWidth: `calc(${areas.length} * 3rem + 4px)` }} role="group" aria-label={t('Map areas')}>
-          {areas.map((area, i) => (
-            <button key={area.name} type="button" aria-pressed={shownArea === i} title={t(area.name)} className={segment(shownArea === i)} onClick={() => fitMapHandle.current?.(area)}>
-              <span className="truncate">{t(area.name)}</span>
-              {shownArea !== i && counts[i] > 0 && (
-                <span className="flex items-center gap-0.5 tabular-nums" aria-label={t('{{count}} players are there', { count: counts[i] })}>
-                  <Users className="size-3.5" aria-hidden="true" /> {counts[i]}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+      {!!areas?.length && (hasInteriors(areas) || areas.length > SWITCH_MOST ? <AreaPicker areas={areas} /> : <AreaSwitch areas={areas} />)}
     </>
   )
 }
 
-/** Which of the map's areas the middle of the view is in. */
-function useShownArea(): number {
+/** How many other players are there, after an area's name. */
+function PlayerCount({ count }: { count: number }) {
+  return (
+    <span className="flex shrink-0 items-center gap-0.5 tabular-nums" aria-label={t('{{count}} players are there', { count })}>
+      <Users className="size-3.5" aria-hidden="true" /> {count}
+    </span>
+  )
+}
+
+/** A map's few areas side by side, the one in view pressed. */
+function AreaSwitch({ areas }: { areas: MapArea[] }) {
+  const shown = useShownArea()
+  const counts = useRegionCounts()
+  return (
+    // Each name keeps a few letters (`min-w-12`), the whole on hover.
+    <div className="flex rounded-field bg-well p-0.5" style={{ minWidth: `calc(${areas.length} * 3rem + 4px)` }} role="group" aria-label={t('Map areas')}>
+      {areas.map((area) => (
+        <button key={area.name} type="button" aria-pressed={shown === area} title={t(area.name)} className={segment(shown === area)} onClick={() => fitMapHandle.current?.(area)}>
+          <span className="truncate">{t(area.name)}</span>
+          {shown !== area && !!counts.get(area.name) && <PlayerCount count={counts.get(area.name)!} />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Which of many areas is in view, as "Region › Building" with the region a button back to it,
+ * and a list to go to another region or another building of this one.
+ */
+function AreaPicker({ areas }: { areas: MapArea[] }) {
+  const shown = useShownArea()
+  const mine = usePlayerArea()
+  const counts = useRegionCounts()
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const menu = useRef<HTMLDivElement>(null)
+  useControllerFocus(menu, open)
+  const trail = areaTrail(areas, shown)
+  const region = trail[0]
+  const inside = trail.length > 1 ? trail[trail.length - 1] : null
+  const mineIn = areaTrail(areas, mine)
+  const go = (area: MapArea) => {
+    close()
+    fitMapHandle.current?.(area)
+  }
+  const row = (area: MapArea, count = 0) => {
+    const current = area === (inside ?? region)
+    const here = mineIn.includes(area)
+    return (
+      <button
+        key={area.name}
+        type="button"
+        aria-current={current || undefined}
+        className={`flex w-full cursor-pointer items-center gap-2 rounded-field px-2.5 py-1.5 text-left touch:py-2.5 ${current ? 'bg-well' : 'hover:bg-well'}`}
+        onClick={() => go(area)}
+      >
+        <span className="min-w-0 flex-1 truncate font-semibold" title={t(area.name)}>
+          {t(area.name)}
+        </span>
+        {here && <LocateFixed className="size-4 shrink-0 text-live" aria-label={t('You are here')} />}
+        {count > 0 && <PlayerCount count={count} />}
+        {current && <Check className="size-4 shrink-0" aria-hidden="true" />}
+      </button>
+    )
+  }
+  const within = region ? areasInside(areas, region) : []
+  const name = inside ?? region
+  return (
+    <div className="flex min-w-0 items-center rounded-field bg-well p-0.5">
+      {inside && region && (
+        <>
+          <button type="button" title={t('Show all of {{area}}', { area: t(region.name) })} className={`${segment(false)} min-w-12 max-w-40 shrink-[2]`} onClick={() => fitMapHandle.current?.(region)}>
+            <span className="truncate">{t(region.name)}</span>
+          </button>
+          <ChevronRight className="size-4 shrink-0 text-ink-dim" aria-hidden="true" />
+        </>
+      )}
+      <Popover
+        open={open}
+        onClose={close}
+        label={t('Map areas')}
+        className="top-full left-0 mt-2 w-[300px] cursor-default whitespace-normal"
+        trigger={
+          <button type="button" aria-expanded={open} title={name ? t(name.name) : t('Map areas')} className={`${segment(true)} max-w-60 min-w-12`} onClick={() => setOpen(!open)}>
+            <span className="truncate">{name ? t(name.name) : t('Map areas')}</span>
+            <ChevronDown className="size-4 shrink-0 text-ink-dim" aria-hidden="true" />
+          </button>
+        }
+      >
+        <div ref={menu}>
+          <h3 className="px-2.5 pb-1 font-medium text-ink-dim">{t('Regions')}</h3>
+          {regions(areas).map((r) => row(r, counts.get(r.name)))}
+          {region && within.length > 0 && (
+            <>
+              <h3 className="mt-2 border-t border-line px-2.5 pt-2.5 pb-1 font-medium text-ink-dim">{t('Inside {{area}}', { area: t(region.name) })}</h3>
+              {within.map((area) => row(area))}
+            </>
+          )}
+        </div>
+      </Popover>
+    </div>
+  )
+}
+
+/** Which of the map's areas is in view: the one the middle of the view is in, or nearest. */
+function useShownArea(): MapArea | undefined {
   const gameMap = useStore((s) => s.map)
-  const [shown, setShown] = useState(-1)
+  const [shown, setShown] = useState<MapArea>()
   useEffect(() => {
     const areas = gameMap?.areas
     if (!gameMap || !areas?.length) return
+    const p = gameMap.projection
     let map = mapHandle.current
     const look = () => {
-      if (map) setShown(nearestArea(gameMap.projection, areas, map.getCenter()))
+      if (map) setShown(areaNear(areas, p, toWorld(p, map.getCenter())))
     }
     const bind = (next: typeof map) => {
       map?.off('moveend', look)

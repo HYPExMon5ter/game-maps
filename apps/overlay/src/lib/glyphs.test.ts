@@ -8,12 +8,13 @@ import valheim from '../../../../games/valheim/game.json'
 import enshrouded from '../../../../games/enshrouded/game.json'
 import sonsOfTheForest from '../../../../games/sons-of-the-forest/game.json'
 import strandedDeep from '../../../../games/stranded-deep/game.json'
+import theLongDark from '../../../../games/the-long-dark/game.json'
 import sunkenland from '../../../../games/sunkenland/game.json'
 import { withFriendsCategory, withIconAliases, type Category, type GameDefinition, type Pin } from './game'
 import { RESOURCE_SHAPES } from './glyphShapes'
 import { GLYPH_NAMES, glyphUrl } from './glyphs'
 
-const GAMES = [sonsOfTheForest, sunkenland, strandedDeep, enshrouded, valheim, subnautica, grounded] as unknown as GameDefinition[]
+const GAMES = [sonsOfTheForest, sunkenland, strandedDeep, enshrouded, valheim, subnautica, grounded, theLongDark] as unknown as GameDefinition[]
 const builtin = (icon: string) => (icon.startsWith('builtin:') ? icon.slice('builtin:'.length) : null)
 
 /** The Lucide icon each symbol is drawn from. */

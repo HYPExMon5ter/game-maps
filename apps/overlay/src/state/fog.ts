@@ -8,7 +8,8 @@ import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
-import { clearFog, copyFog, decodeFog, emptyFog, encodeFog, exploredAt, exploredCount, loadFog, mergeFog, reveal, saveFog, type Fog, type SavedFog } from '../lib/fog'
+import { areaAt } from '../lib/areas'
+import { clearFog, copyFog, decodeFog, emptyFog, encodeFog, exploredAt, exploredCount, loadFog, mergeFog, reveal, revealArea, saveFog, type Fog, type SavedFog } from '../lib/fog'
 import { FRIENDS_CATEGORY, type Pin } from '../lib/game'
 import { foundSet } from '../lib/lookup'
 import { unlisten } from '../lib/unlisten'
@@ -347,7 +348,10 @@ export function useFog(record: boolean) {
       const n = local.position[p.north]
       if (last?.fog === fog && Math.hypot(e - last.e, n - last.n) < fog.cell / 2) return
       last = { fog, e, n }
-      if (reveal(fog, e, n, radius)) {
+      // On a map of areas, nothing of the one beside it on the map; a building's floor plan,
+      // too small for the fog's cells, all at once.
+      const area = areaAt(map.areas, p, local.position)
+      if (area?.parent ? revealArea(fog, area) : reveal(fog, e, n, radius, area)) {
         dirty = true
         changed()
       }

@@ -25,13 +25,25 @@ export interface GameMap {
   /** Direction at the top of the game's own map, clockwise from world north. */
   bearing?: number
   /** Separate play areas on one image. The first is framed until the player saves a view. */
-  areas?: (WorldBounds & { name: string; travelWarning?: string })[]
+  areas?: MapArea[]
   layers: WorldLayer[]
   background: string
   tiles: TileSource
   /** Extra imagery drawn over the base map while viewing a layer (e.g. cave layouts). */
   layerTiles?: Partial<Record<WorldLayer, TileSource>>
   projection: Projection
+}
+
+/**
+ * One play area of a map (see `lib/areas`). Names are unique on a map. `parent`: the area
+ * this one is inside of in the game (a building's floor plan, under its region), though it's
+ * drawn elsewhere on the map.
+ */
+export interface MapArea extends WorldBounds {
+  name: string
+  parent?: string
+  /** Asked about before teleporting in from outside it. */
+  travelWarning?: string
 }
 
 /** Display names for world layers ("caves" also covers bunkers and other underground areas). */
@@ -149,6 +161,9 @@ export interface Pin {
   hidden?: boolean
   /** When it can be gathered again (ms since the epoch). */
   respawnAt?: number
+  /** The id of the pin this one leads to: a door to the inside of its building, an exit to
+   * where it comes out in the next area. */
+  link?: string
 }
 
 /** A generated world's discoveries work independently of this optional art pack. */

@@ -6,7 +6,8 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import app from '../../package.json'
 import { controllerUsed } from '../lib/controller'
 import type { AppSettings, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
-import { loadGame, type GameDefinition, type Pin } from '../lib/game'
+import { areaAt, areaNamed, hasInteriors } from '../lib/areas'
+import { loadGame, type GameDefinition, type MapArea, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
 import type { SyncMessage } from '../lib/sync/messages'
 import { SYNC_VERSION } from '../lib/sync/messages'
@@ -17,7 +18,7 @@ import { makeCreatures } from './creatures'
 import { readOptions, type Options } from './options'
 import { makePeople, stroll, type MadeUp } from './people'
 
-const GAME_IDS = ['sons-of-the-forest', 'grounded-2', 'valheim', 'enshrouded', 'sunkenland', 'subnautica-2', 'stranded-deep']
+const GAME_IDS = ['sons-of-the-forest', 'grounded-2', 'valheim', 'enshrouded', 'sunkenland', 'subnautica-2', 'stranded-deep', 'the-long-dark']
 /** How long an app takes to answer, and a game to move someone. */
 const ANSWER_MS = 1200
 const TRAVEL_MS = 1500
@@ -29,9 +30,13 @@ const CAPABILITIES: Record<string, Partial<Capabilities>> = {
   valheim: { move_players: 'anyone', game_map: true, game_pings: true },
   enshrouded: { game_pings: true, game_waypoint: true },
   sunkenland: { game_map: true },
+  'the-long-dark': { game_map: true, game_pings: true },
 }
 
 const key = (action: HotkeyAction, vk: number): Hotkey => ({ action, vk })
+
+/** Which way is east and north in the made-up games: all of them are Unity's or made to look it. */
+const PROJECTION_AXES = { east: 'x', north: 'z' } as const
 
 const ZOOM_KEYS: ZoomKeys = { zoom_in: [key('zoom_in', 0x6b), key('zoom_in', 0xbb)], zoom_out: [key('zoom_out', 0x6d), key('zoom_out', 0xbd)] }
 
@@ -54,6 +59,8 @@ let here: Vec3 = { x: 0, y: 0, z: 0 }
 /** Above ground, or in a cave after teleporting into one. */
 let layer: WorldLayer = 'surface'
 let others: MadeUp[] = []
+/** The game's map areas: being in one inside another (a building) is being indoors. */
+let areas: MapArea[] = []
 let frame = 0
 const before: { at: Vec3; layer: WorldLayer }[] = []
 const peerOf = (person: MadeUp) => `fixture-${person.id}`
@@ -146,6 +153,7 @@ function world(): WorldSnapshot {
     ...(options.palette && { palette: options.palette }),
     ...(options.progress.length && { progress: options.progress }),
     creatures: makeCreatures(options.game, options.creatures, here, seconds),
+    ...(areas.length && { indoors: !!areaAt(areas, PROJECTION_AXES, position)?.parent }),
     ...(options.markers && markers()),
   }
 }
@@ -163,9 +171,16 @@ function track() {
   if (target) setTracked({ kind: options.track === 'place' || options.track === 'long' ? 'pin' : 'live', id: target })
 }
 
-/** Somewhere worth looking at: the pin nearest the middle of them all. */
-async function start(gameId: string): Promise<Vec3> {
-  const pins = (await loadGame(gameId, true)).pins.filter((p) => (p.layer ?? 'surface') === 'surface')
+/**
+ * Somewhere worth looking at: the pin nearest the middle of them all, or of the area `area`
+ * names, or else of the first one on a map with buildings of their own.
+ */
+async function start(gameId: string, area: string | null): Promise<Vec3> {
+  const { game, pins: all } = await loadGame(gameId, true)
+  areas = game.maps[0]?.areas ?? []
+  const p = game.maps[0]?.projection ?? PROJECTION_AXES
+  const there = areaNamed(areas, area ?? undefined) ?? (hasInteriors(areas) ? areas[0] : undefined)
+  const pins = all.filter((pin) => (pin.layer ?? 'surface') === 'surface' && (!there || areaAt(areas, p, pin.position) === there))
   if (!pins.length) return { x: 0, y: 30, z: 0 }
   const mean = (axis: 'x' | 'z') => pins.reduce((sum, p) => sum + p.position[axis], 0) / pins.length
   const [x, z] = [mean('x'), mean('z')]
@@ -398,7 +413,7 @@ function gather() {
 async function change(to: Partial<Options>) {
   const gone = to.game && to.game !== options.game
   Object.assign(options, to)
-  if (gone) [here, layer] = [await start(options.game), 'surface']
+  if (gone || 'area' in to) [here, layer] = [await start(options.game, options.area), 'surface']
   if (gone || to.people || to.app || to.world) gather()
   if (gone || to.people || to.app || to.world || to.requests || to.pings) connectFriends()
   if ('track' in to) track()
@@ -451,7 +466,7 @@ export async function startFixture() {
   saved.set('settings', options.settings)
   mockWindows(IS_MAP_WINDOW ? 'map' : location.pathname.includes('launcher') ? 'launcher' : 'overlay')
   mockIPC((name, args) => answerCommand(name, args))
-  ;[games, here] = await Promise.all([listGames(), start(options.game)])
+  ;[games, here] = await Promise.all([listGames(), start(options.game, options.area)])
   gather()
   if (options.back) before.push({ at: here, layer })
   showBehind()
