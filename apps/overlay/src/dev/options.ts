@@ -56,6 +56,8 @@ export interface Options {
   screen: ScreenKind
   /** Nobody moves. */
   still: boolean
+  /** The player is dead: the game shows its own death screen. */
+  dead: boolean
   /** A controller was used last, so its hints and focus show (until the mouse moves). */
   controller: boolean
   /** How many snapshots come a second: 30 as on the map, up to 120 while something is drawn over the game. */
@@ -104,6 +106,7 @@ export function readOptions(search: string): Options {
     behind: q.get('behind'),
     screen: one(q.get('screen'), ['desktop', 'handheld', 'tv'], 'desktop'),
     still: q.has('still'),
+    dead: q.has('dead'),
     controller: q.has('controller'),
     hz: Math.min(120, Math.max(1, Number(q.get('hz') ?? 30))),
     settings: {

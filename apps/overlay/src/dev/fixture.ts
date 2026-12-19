@@ -155,6 +155,7 @@ function world(): WorldSnapshot {
     creatures: makeCreatures(options.game, options.creatures, here, seconds),
     ...(areas.length && { indoors: !!areaAt(areas, PROJECTION_AXES, position)?.parent }),
     ...(options.markers && markers()),
+    ...(options.dead && { dying: true }),
   }
 }
 
