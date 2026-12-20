@@ -461,6 +461,48 @@ class Surface3D(unittest.TestCase):
             held = tld.kept_heights(canvas, land, drawn)
         np.testing.assert_allclose(held[5:-5, 5:80], 1.0)  # (the grid is read inside its cells)
 
+    def test_a_gap_is_filled_smoothly_from_what_is_round_it(self):
+        y, x = np.mgrid[0:40, 0:60].astype(np.float32)
+        slope = 2.0 * x + y
+        known = np.ones((40, 60), bool)
+        known[10:30, 20:45] = False
+        filled = tld.smooth_fill(np.where(known, slope, np.nan), known)
+        np.testing.assert_array_equal(filled[known], slope[known])
+        self.assertTrue(np.isfinite(filled).all())
+        # Between the gap's sides, nowhere past them, and no step where the gap begins.
+        inside = filled[10:30, 20:45]
+        self.assertTrue((inside >= slope[known].min()).all() and (inside <= slope[known].max()).all())
+        self.assertLess(np.abs(np.diff(filled[20, 15:50])).max(), 6.0)
+        colours = tld.smooth_fill(np.where(known[..., None], np.stack([slope] * 3, -1), 0.0), known)
+        self.assertEqual(colours.shape, (40, 60, 3))
+
+    def test_ground_between_regions_that_no_region_reaches_is_kept_and_filled(self):
+        canvas = self.heights_canvas(50)  # 4 m cells, from (-100, -100)
+        owner = np.full((25, 25), -1, np.int16)
+        owner[2:23, 2:23] = 0
+        owner[9:16, 9:16] = -1  # no region's, closed in by the island: inland
+        far = np.full((25, 25), np.inf, np.float32)
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, far, far, owner, np.zeros((25, 25), np.float32))
+        open_sea = tld.open_sea(land)
+        self.assertTrue(open_sea[0, 0] and not open_sea[12, 12])
+        ground = np.full((50, 50), 30.0, np.float32)
+        ground[20:30, 20:30] = np.nan  # no region's terrain reaches its middle
+        canvas.bare = np.full((100, 100, 3), 150, np.uint8)
+        canvas.bare[40:60, 40:60] = tld.BACKGROUND
+        canvas.overview = np.full((50, 50, 3), 150, np.uint8)
+        canvas.overview[20:30, 20:30] = tld.BACKGROUND
+        gaps = np.isnan(ground)
+        tld.fill_inland(canvas, [ground], gaps)
+        np.testing.assert_allclose(ground, 30.0)
+        self.assertTrue((canvas.bare == 150).all() and (canvas.overview == 150).all())
+        drawn = np.zeros((50, 50), bool)
+        drawn[2:48, 2:48] = True  # 8 m past the coast, all round
+        with (unittest.mock.patch.object(tld, "GROUND_REACH", 40.0), unittest.mock.patch.object(tld, "EDGE_SINK", 4.0),
+              unittest.mock.patch.object(tld, "EDGE_WANDER", 1e-3)):
+            kept = tld.kept_heights(canvas, land, drawn)
+        np.testing.assert_allclose(kept[10:40, 10:40], 1.0)  # no pool inland
+        self.assertLess(kept[0, 0], 1.0)  # past the coast it still sinks
+
     def test_ground_is_drawn_where_both_pictures_are_but_for_specks_of_the_backgrounds_colour(self):
         bare = np.full((80, 80, 3), 120, np.uint8)
         bare[:, 60:] = tld.BACKGROUND  # where no region drew
@@ -490,6 +532,23 @@ class Surface3D(unittest.TestCase):
         self.assertTrue(len(b) and (b[:, 0] > 10 * cell - 1).all())  # and only B's sunk ground
         positions, faces = water.sea(0.0, 0.0, 12 * cell)
         self.assertFalse((positions[faces].mean(axis=1)[:, 0] > 6 * cell).any())  # none on B unsunk
+
+    def test_sunk_ground_fades_into_the_background_as_deep_under_the_sea_as_it_went(self):
+        canvas = SimpleNamespace(min_east=0.0, min_north=0.0, side=128.0)
+        water = SimpleNamespace(surface=lambda *_: np.tile([10.0, 30.0, 50.0], (3, 1)))  # 64 m cells, rising east
+        heights = np.zeros((4, 4), np.float32)  # 32 m cells
+        heights[0, 3] = 60.0  # above the sea
+        depth = tld.sea_depth(canvas, water, heights)
+        np.testing.assert_allclose(depth[1], (15.0, 25.0, 35.0, 45.0))
+        self.assertEqual(depth[0, 3], 0.0)
+        self.assertEqual(tld.sea_depth(canvas, SimpleNamespace(surface=lambda *_: None), np.zeros((4, 4))).max(), 0.0)
+        picture = np.full((8, 8, 3), 200, np.uint8)
+        share = np.ones((4, 4), np.float32)
+        share[:, 2:] = (0.5, 0.0)
+        tld.fade_sunk(picture, share)
+        self.assertTrue((picture[:, :4] == 200).all())
+        np.testing.assert_array_equal(picture[3, 7], tld.BACKGROUND)
+        np.testing.assert_array_equal(picture[3, 4], np.floor((np.array(tld.BACKGROUND) + 200) / 2 + 0.5))
 
     def test_the_deep_level_reads_across_its_blocks_with_the_background_where_none_is_drawn(self):
         with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(tld, "DEEP_BLOCK", 256):
