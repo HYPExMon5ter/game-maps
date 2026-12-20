@@ -21,6 +21,7 @@ ENUMS = {
     "DecorationCategory": {1: "Furniture"},
     "ClothingRegion": {2: "Head", 4: "Chest"},
     "UnlockType": {0: "Unlocked", 1: "CodeUnlock"},
+    "Units": {0: "Count", 1: "Kilograms"},
 }
 
 
@@ -280,7 +281,10 @@ class Build(unittest.TestCase):
             "TLD.Gear.DrinkItem": {"m_Enabled": 1, "m_LiquidType": "LIQUID_Broth"}}, kind=1)
         self.raw["gear"]["GEAR_CookingPot"] = gear("GEAR_CookingPot", "Tools", "Pot", {})
         self.raw["dataItems"]["GearItemData_CookingPot"] = "GEAR_CookingPot"
-        dish = {"m_XPModesToDisable": [], "m_RequiredGear": [{"m_Item": "GEAR_RawMeatDeer", "m_Count": 1}], "m_RequiredPowder": [],
+        # Its meat by weight, its stick by count.
+        dish = {"m_XPModesToDisable": [], "m_RequiredGear": [{"m_Item": "GEAR_RawMeatDeer", "m_Count": 0, "m_Weight": 500_000_000, "m_Units": 1},
+                                                             {"m_Item": "GEAR_Stick", "m_Count": 1, "m_Weight": 0, "m_Units": 0}],
+                "m_RequiredPowder": [],
                 "m_RequiredLiquid": [{"m_Liquid": "LIQUID_Broth", "m_Volume": 200_000_000}], "m_RequiredTool": None,
                 "m_OptionalTools": [], "m_CraftedResultGear": "GEAR_UncookedStewVenison", "m_CraftedResultCount": 1,
                 "m_DurationMinutes": 20, "m_RequiresLight": 0, "m_RequiresLitFire": 1, "m_Locked": 0, "m_IgnoreLockInSurvival": 1,
@@ -293,7 +297,7 @@ class Build(unittest.TestCase):
         by_id = {r["id"]: r for r in guide.build_recipes()[0]}
         self.assertEqual(by_id["RECIPE_StewVenison"], {
             "id": "RECIPE_StewVenison", "kind": "cook", "minutes": 20, "tools": ["GEAR_CookingPot"],
-            "inputs": [{"item": "GEAR_RawMeatDeer", "count": 1}, {"item": "GEAR_Broth", "liters": 0.2}],
+            "inputs": [{"item": "GEAR_RawMeatDeer", "kg": 0.5}, {"item": "GEAR_Stick", "count": 1}, {"item": "GEAR_Broth", "liters": 0.2}],
             "output": {"item": "GEAR_UncookedStewVenison", "count": 1}, "improvesSkill": "Cooking",
             "requires": {"litFire": True, "unlock": True, "skill": "Cooking", "skillLevel": 4}})
         # Its dish's blueprint isn't a recipe of its own.

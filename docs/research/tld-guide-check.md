@@ -4,7 +4,7 @@ Made by `tools/mapgen/tld_guide_check.py` from the game's files (Steam build 272
 
 ## Items
 
-TLD-Companion has 506 items: 337 from the base game and 169 from Tales from the Far Territory. Its console names (`add <name>`) are the game's prefab names, so that's how they're matched. The guide has 304 items and 107 notes.
+TLD-Companion has 506 items: 337 from the base game and 169 from Tales from the Far Territory. Its console names (`add <name>`) are the game's prefab names, so that's how they're matched. The guide has 475 items and 229 notes.
 
 ### In TLD-Companion, not a gear prefab in this build
 
@@ -12,15 +12,22 @@ None.
 
 ### In TLD-Companion, left out of the guide
 
-These are in the game's files but not in a Survival game (switched off in every Survival difficulty, story only, or without a name in the game's text), or their data is in Tales from the Far Territory, which this install doesn't have.
+These are in the game's files but not in a Survival game (switched off in every Survival difficulty, story only, or without a name in the game's text).
 
-None.
+| Prefab | Its name |
+|---|---|
+| `GEAR_FilmBoxBW` | Black-and-white film |
+| `GEAR_FilmBoxColour` | Colour film |
+| `GEAR_FilmBoxSepia` | Sepia film |
+| `GEAR_LangstonMineKey1` | Mine Office Key |
 
 ### Named differently
 
 TLD-Companion's English name against the game's.
 
-None.
+| Prefab | TLD-Companion | Game |
+|---|---|---|
+| `GEAR_BrokenArrow` | Broken Manufactured Arrow | Broken Arrow |
 
 ### Weights that differ
 
@@ -34,8 +41,10 @@ None.
 |---|---|
 | `GEAR_AccelerantGunpowder` | Gunpowder |
 | `GEAR_AccelerantKerosene` | Accelerant |
+| `GEAR_Accelerant_Vintage` | Vintage Accelerant |
 | `GEAR_ArrowManufacturedHead` | Arrowhead |
 | `GEAR_ArrowManufacturedShaft` | Arrow Shaft |
+| `GEAR_BeefJerky_Vintage` | Farm Fresh Dried Beef |
 | `GEAR_BookA` | Book |
 | `GEAR_BookB` | Book |
 | `GEAR_BookBopen` | Book |
@@ -54,20 +63,84 @@ None.
 | `GEAR_BookLabE_03` | Book |
 | `GEAR_BookLabE_Open_01` | Book |
 | `GEAR_BookManual` | Book |
+| `GEAR_BottleAntibiotics_Vintage` | Vintage Antibiotics |
+| `GEAR_BottleHydrogenPeroxide_Vintage` | Vintage Antiseptic |
+| `GEAR_BottlePainKillers_Vintage` | Fever-Fix Painkiller |
+| `GEAR_BrokenArrowManufactured` | Broken Manufactured Arrow |
+| `GEAR_CandyBar_Vintage` | Choco-King Candy Bar |
+| `GEAR_CannedBeansB` | Canned Corn |
+| `GEAR_CannedPeasAndCarrots` | Canned Corn |
+| `GEAR_CannedWhaleMeat` | Canned Whale Meat |
+| `GEAR_CookedSoupWhale` | The Cauldron's Brine |
+| `GEAR_CookedStewWhale` | Leviathan Stew |
+| `GEAR_CougarCarcass` | Cougar Carcass |
 | `GEAR_FishingBaitA` | Fishing Bait |
 | `GEAR_FishingLine` | Line |
 | `GEAR_GoldNugget` | Gold Nugget |
+| `GEAR_HatchWheel` | Broken Hatch Wheel |
+| `GEAR_HiddenWallCache` | Document Stash 1 |
+| `GEAR_HiddenWallCache2` | Document Stash 2 |
+| `GEAR_HiddenWallCache3` | Document Stash 3 |
+| `GEAR_HiddenWallCache4` | Document Stash 4 |
 | `GEAR_HomeMadeSoup` | Home-made Soup |
 | `GEAR_JerrycanRusty` | Jerry Can |
 | `GEAR_LampFuel` | Lantern Fuel |
 | `GEAR_LampFuelFull` | Lantern Fuel |
 | `GEAR_Leather` | Fresh Leather |
+| `GEAR_MilitaryStim` | Military Stim |
+| `GEAR_PinnacleCanPeaches_Vintage` | Sunshine Canned Peaches |
 | `GEAR_ReclaimedWoodB` | Reclaimed Wood |
+| `GEAR_SockClimbingVintage` | Vintage Climbing Socks |
 | `GEAR_SprayPaintCanGlyphA` | Spray Paint - Glyph |
+| `GEAR_SprayPaintCan_Vintage` | Vintage Spray Paint |
 | `GEAR_SurvivalElevatorCrank` | Elevator Crank |
+| `GEAR_SweaterIslanderA` | Islander Sweater |
+| `GEAR_SweaterIslanderB` | Islander Sweater |
+| `GEAR_SweaterIslanderC` | Islander Sweater |
 | `GEAR_TimberwolfQuarter` | Wolf Quarter |
+| `GEAR_TraderWyattBonesNote` | A skeleton and Note |
+| `GEAR_TrainBrakePad` | Brake Shoe |
+| `GEAR_UncookedBannock` | Bannock |
+| `GEAR_UncookedBannockAcorn` | Acorn Bannock |
+| `GEAR_UncookedBarPemmican` | Pemmican Bar |
+| `GEAR_UncookedBroth` | Broth |
+| `GEAR_UncookedFishcakes` | Coastal Fishcakes |
+| `GEAR_UncookedOil` | Cooking Oil |
+| `GEAR_UncookedPancake` | Pancakes |
+| `GEAR_UncookedPancakeAcorn` | Acorn Pancakes |
+| `GEAR_UncookedPancakePeach` | Lily's Pancakes |
+| `GEAR_UncookedPieFishermans` | Dockworker's Pie |
+| `GEAR_UncookedPieForagers` | Prepper's Pie |
+| `GEAR_UncookedPieMeat` | Breyerhouse Pie |
+| `GEAR_UncookedPiePeach` | Peach Pie |
+| `GEAR_UncookedPiePredator` | Stalker's Pie |
+| `GEAR_UncookedPiePtarmigan` | Ptarmigan Pie |
+| `GEAR_UncookedPieRabbit` | Rabbit Pie |
+| `GEAR_UncookedPieRoseHip` | Rose Hip Pie |
+| `GEAR_UncookedPieVenison` | Venison Pie |
+| `GEAR_UncookedPorridge` | Porridge |
+| `GEAR_UncookedPorridgeFruit` | Camber Flight Porridge |
+| `GEAR_UncookedSoupPotato` | Last Resort Soup |
+| `GEAR_UncookedSoupPtarmigan` | Porter's Soup |
+| `GEAR_UncookedSoupRabbit` | Vagabond Soup |
+| `GEAR_UncookedSoupWhale` | The Cauldron's Brine |
+| `GEAR_UncookedStewMeat` | Ranger Stew |
+| `GEAR_UncookedStewPtarmigan` | Ptarmigan Stew |
+| `GEAR_UncookedStewRabbit` | Rabbit Stew |
+| `GEAR_UncookedStewTrout` | Trout Stew |
+| `GEAR_UncookedStewVegetables` | Thomson Family Stew |
+| `GEAR_UncookedStewVenison` | Venison Stew |
+| `GEAR_UncookedStewWhale` | Leviathan Stew |
 | `GEAR_Water1000ml` | Water Bottle |
+| `GEAR_WhaleOilCan` | Whale Oil Can |
+| `GEAR_WhaleOilHeater` | McLeod Ultra-Efficiency Whale Oil Heater |
+| `GEAR_WhalersCoat` | Whaler's Coat |
 | `GEAR_WolfCarcass` | Wolf Carcass |
+| `GEAR_AirfieldCabinNote` | Page |
+| `GEAR_AirfieldCargomasterNote` | Paper |
+| `GEAR_AirfieldControlNote` | Note |
+| `GEAR_AirfieldHangarNote` | Memo |
+| `GEAR_AirfieldTowerNote` | Note |
 | `GEAR_BackerNote1A` | A Note Left Behind |
 | `GEAR_BackerNote1B` | A Note Left Behind |
 | `GEAR_BackerNote1C` | A Note Left Behind |
@@ -84,9 +157,24 @@ None.
 | `GEAR_BlackrockCodeNote` | Handwritten Note |
 | `GEAR_BlackrockSecurityNote` | Note |
 | `GEAR_BlackrockTowerNote` | Note |
+| `GEAR_BunkerPapers1` | Wyatt's Lost Papers 1 |
+| `GEAR_BunkerPapers2` | Wyatt's Lost Papers 2 |
+| `GEAR_BunkerPapers3` | Wyatt's Lost Papers 3 |
+| `GEAR_BunkerPapers4` | Sutherland’s Note |
+| `GEAR_BunkerSchematic_A` | Bunker Schematic Fragment 1 |
+| `GEAR_BunkerSchematic_B` | Bunker Schematic Fragment 2 |
+| `GEAR_BunkerSchematic_C` | Bunker Schematic Fragment 3 |
 | `GEAR_CanyonClimbersCaveNote` | Notebook Page |
 | `GEAR_CanyonDeadClimberNote` | Notebook page |
 | `GEAR_CanyonFishingHutJournal` | Diary Page |
+| `GEAR_ClipBoardBunker_A` | Interview Transcript 14 |
+| `GEAR_ClipBoardBunker_B` | Interview Transcript 4 |
+| `GEAR_ClipBoardBunker_C` | Interview Transcript 12 |
+| `GEAR_ClipBoardBunker_D` | Interview Transcript 17 |
+| `GEAR_ClipBoardTale2_A` | Foreman's Site Report, Day 38 |
+| `GEAR_ClipBoardTale2_B` | Foreman's Site Report, Day 45 |
+| `GEAR_ClipBoardTale2_C` | Foreman's Site Report, Day 64 |
+| `GEAR_ClipBoardTale2_D` | Foreman's Site Report, Day [illegible] |
 | `GEAR_DarkwalkerDiary1` | Diary Page |
 | `GEAR_DarkwalkerDiary10` | Diary Page |
 | `GEAR_DarkwalkerDiary11` | On the Nature of Darkwalkers |
@@ -104,66 +192,73 @@ None.
 | `GEAR_DeadmanNote3` | Memento Mori 3 |
 | `GEAR_DeadmanNote4` | Memento Mori 4 |
 | `GEAR_DeadmanNote5` | Memento Mori 5 |
+| `GEAR_Ep5PWildsBoatStorageKey` | Rusty Key |
+| `GEAR_IronRoadAnnaIslandMap1` | Anna Island Map 1 |
+| `GEAR_IronRoadAnnaIslandMap2` | Anna Island Map 2 |
+| `GEAR_IronRoadBoatMessagePlay` | "PLAY ME" |
+| `GEAR_IronRoadChurchMap` | Map |
+| `GEAR_IronRoadHIddenTrainLoreMcLeod` | Alice McLeod's Journal 01 |
+| `GEAR_IronRoadTrainKey` | Train Key |
+| `GEAR_IronRoadTrainMap` | Map |
+| `GEAR_LangstonMineLockboxKey1` | Mine Lockbox Key |
+| `GEAR_LogbookTale2_A01` | Security Chief's Log 31 |
+| `GEAR_LogbookTale2_A02` | Security Chief's Log 32 |
+| `GEAR_LogbookTale2_A03` | Security Chief's Log 33 |
+| `GEAR_LogbookTale2_A04` | Security Chief's Log [illegible...] |
+| `GEAR_Logbook_A01` | Security Chief's Log 6 |
+| `GEAR_Logbook_A02` | Security Chief's Log 14 |
+| `GEAR_Logbook_A03` | Security Chief's Log 23 |
+| `GEAR_Logbook_A04` | Security Chief's Log 29 |
+| `GEAR_MountainPassAvalancheNote` | Note |
+| `GEAR_NaturalistNote1` | Naturalist Notebook 1 |
+| `GEAR_NaturalistNote2` | Naturalist Notebook 2 |
+| `GEAR_PostCard_AF_Cabin` | Polaroid |
+| `GEAR_PostCard_AF_Plateau` | Polaroid |
+| `GEAR_PostCard_MP1_ForwardCamp` | Polaroid |
+| `GEAR_PostCard_MP2_Basement` | Polaroid |
+| `GEAR_PostCard_MP3_HighPeak` | Polaroid |
+| `GEAR_PostCard_MP4_Bunker` | Polaroid |
+| `GEAR_RecipeCardSoupWhale` | The Cauldron's Brine |
+| `GEAR_RecipeCardStewWhale` | Leviathan Stew |
+| `GEAR_Tale1ChiefNote1` | Field 31 Operations Memo |
+| `GEAR_Tale2_CorpseKey` | Mine Gate Key |
+| `GEAR_Tale_03_PostCard_01` | Foreman's Polaroid 1 |
+| `GEAR_Tale_03_PostCard_02` | Foreman's Polaroid 2 |
+| `GEAR_Tale_03_PostCard_03` | Foreman's Polaroid 3 |
+| `GEAR_Tale_03_PostCard_04` | Foreman's Polaroid 4 |
 | `GEAR_TrainBrakeLever` | Train Lever |
 | `GEAR_TrainThrottleLever` | Train Lever |
-
-### Tales from the Far Territory
-
-Not installed here (`tld_dlc/TFTFT` is missing), so none of TLD-Companion's 169 items from it can be checked and the guide has none of them.
+| `GEAR_WaxCylinder1` | Wax Cylinder 01 |
+| `GEAR_WaxCylinder10` | Wax Cylinder 10 |
+| `GEAR_WaxCylinder11` | Wax Cylinder 11 |
+| `GEAR_WaxCylinder12` | Wax Cylinder 12 |
+| `GEAR_WaxCylinder13` | Wax Cylinder 13 |
+| `GEAR_WaxCylinder14` | Wax Cylinder 14 |
+| `GEAR_WaxCylinder15` | Wax Cylinder 15 |
+| `GEAR_WaxCylinder16` | Wax Cylinder 16 |
+| `GEAR_WaxCylinder2` | Wax Cylinder 02 |
+| `GEAR_WaxCylinder3` | Wax Cylinder 03 |
+| `GEAR_WaxCylinder4` | Wax Cylinder 04 |
+| `GEAR_WaxCylinder5` | Wax Cylinder 05 |
+| `GEAR_WaxCylinder6` | Wax Cylinder 06 |
+| `GEAR_WaxCylinder7` | Wax Cylinder 07 |
+| `GEAR_WaxCylinder8` | Wax Cylinder 08 |
+| `GEAR_WaxCylinder9` | Wax Cylinder 09 |
 
 ## Crafting
 
-TLD-Companion has 85 blueprints, the game 50 (not counting furnishing), 47 of them in Survival. Matched by the blueprint's name.
+TLD-Companion has 85 blueprints, the game 90 (not counting furnishing, with the cooking pot's dishes), 87 of them in Survival. Matched by the blueprint's name.
 
 ### In TLD-Companion, not in the game's files
 
-The `DISH_` blueprints are Tales from the Far Territory's cooking pot recipes; the others are its gear.
-
-| Blueprint | Makes |
-|---|---|
-| `BLUEPRINT_DISH_BannockAcorn_A` | Acorn Bannock |
-| `BLUEPRINT_DISH_Bannock_A` | Bannock |
-| `BLUEPRINT_DISH_BarPemmican_A` | Pemmican Bar |
-| `BLUEPRINT_DISH_Broth_A` | Broth |
-| `BLUEPRINT_DISH_CookingOil_A` | Cooking Oil |
-| `BLUEPRINT_DISH_Fishcakes_A` | Coastal Fishcakes |
-| `BLUEPRINT_DISH_PancakeAcorn_A` | Acorn Pancakes |
-| `BLUEPRINT_DISH_PancakePeach_A` | Lily's Pancakes |
-| `BLUEPRINT_DISH_Pancake_A` | Pancakes |
-| `BLUEPRINT_DISH_PieFishermans_A` | Dockworker's Pie |
-| `BLUEPRINT_DISH_PieForagers_A` | Prepper's Pie |
-| `BLUEPRINT_DISH_PieMeat_A` | Breyerhouse Pie |
-| `BLUEPRINT_DISH_PiePeach_A` | Peach Pie |
-| `BLUEPRINT_DISH_PiePredator_A` | Stalker's Pie |
-| `BLUEPRINT_DISH_PiePtarmigan_A` | Ptarmigan Pie |
-| `BLUEPRINT_DISH_PieRabbit_A` | Rabbit Pie |
-| `BLUEPRINT_DISH_PieRoseHip_A` | Rose Hip Pie |
-| `BLUEPRINT_DISH_PieVenison_A` | Venison Pie |
-| `BLUEPRINT_DISH_PorridgeFruit_A` | Camber Flight Porridge |
-| `BLUEPRINT_DISH_Porridge_A` | Porridge |
-| `BLUEPRINT_DISH_SoupPotato_A` | Last Resort Soup |
-| `BLUEPRINT_DISH_SoupPtarmigan_A` | Porter's Soup |
-| `BLUEPRINT_DISH_SoupRabbit_A` | Vagabond Soup |
-| `BLUEPRINT_DISH_StewMeat_A` | Ranger Stew |
-| `BLUEPRINT_DISH_StewPtarmigan_A` | Ptarmigan Stew |
-| `BLUEPRINT_DISH_StewRabbit_A` | Rabbit Stew |
-| `BLUEPRINT_DISH_StewTrout_A` | Trout Stew |
-| `BLUEPRINT_DISH_StewVegetables_A` | Thomson Family Stew |
-| `BLUEPRINT_DISH_StewVenison_A` | Venison Stew |
-| `BLUEPRINT_GEAR_BedRollDown_A` | Improvised Down Bedroll |
-| `BLUEPRINT_GEAR_BowBushcraft_A` | Bushcraft Bow |
-| `BLUEPRINT_GEAR_CougarClawKnife` | Cougar Claw Knife |
-| `BLUEPRINT_GEAR_CougarWrap` | Cougar Hide Wrap |
-| `BLUEPRINT_GEAR_FishingLureD_A` | Fishing Lure |
-| `BLUEPRINT_GEAR_ImprovisedDownInsulation` | Improvised Insulation |
-| `BLUEPRINT_GEAR_Travois` | Travois |
-| `BLUEPRINT_GEAR_WolfSkinHat_A` | Wolfskin Hat |
-| `BLUEPRINT_GEAR_WolfSkinPants_A` | Wolfskin Pants |
+None.
 
 ### In the game's files, not in TLD-Companion
 
 | Blueprint | Makes | In Survival |
 |---|---|---|
+| `BLUEPRINT_DISH_SoupWhale_A` | `GEAR_UncookedSoupWhale` | yes |
+| `BLUEPRINT_DISH_StewWhale_A` | `GEAR_UncookedStewWhale` | yes |
 | `BLUEPRINT_GEAR_BearSpear_A` | `GEAR_BearSpear` | no (story) |
 | `BLUEPRINT_GEAR_NoiseMaker_A` | `GEAR_NoiseMaker` | no (story) |
 | `BLUEPRINT_GEAR_SpearHead_A` | `GEAR_SpearHead` | no (story) |
@@ -177,25 +272,21 @@ TLD-Companion's value against the game's, inputs by console name. Powders and li
 | `BLUEPRINT_GEAR_AcornShelled_Bbig` | `watersupplypotable` | 0.5 | - |
 | `BLUEPRINT_GEAR_Torch_B` | `Lamp Oil` | 0.1 | - |
 | `BLUEPRINT_GEAR_Torch_B` | `lampfuel` | - | 0.1 |
+| `BLUEPRINT_GEAR_Travois` | `maplesaplingdried` | 2 | 4 |
 
 ## Furnishing
 
-TLD-Companion lists 862 placeable objects, 44 of them with a recipe; the game has 38 furnishing blueprints. Matched by the object's prefab.
+TLD-Companion lists 862 placeable objects, 44 of them with a recipe; the game has 45 furnishing blueprints. Matched by the object's prefab.
 
 ### Recipes in TLD-Companion, not in the game's files
 
-| Prefab | Its name |
-|---|---|
-| `INTERACTIVE_CuringBox` | Meat Curing Box |
-| `OBJ_FramedJersey_A_Prefab` | Framed Hockey Jersey |
-| `OBJ_Rustic_Bed_B_Prefab` | Quilted Bed |
-| `OBJ_Rustic_Bed_C_Prefab` | Bear Hide Bed |
-| `OBJ_Rustic_Chair_Leather_A_Prefab` | Hide Chair |
-| `OBJ_Rustic_Couch_Leather_A_Prefab` | Hide Couch |
+None.
 
 ### Recipes in the game's files, not in TLD-Companion
 
-None.
+| Prefab | Name |
+|---|---|
+| `DECO_FramedPhoto` | Framed Photo |
 
 ### Values that differ
 
@@ -400,7 +491,7 @@ Every command TLD-Companion offers or holds back, and whether this build's code 
 
 ### Maps
 
-The scene loader's and the map commands' choices, checked against the game's scenes. The regions of Tales from the Far Territory aren't in this install, so they show as missing.
+The scene loader's and the map commands' choices, checked against the game's scenes.
 
 | Command | Value | Its name | In the game |
 |---|---|---|---|
@@ -417,16 +508,16 @@ The scene loader's and the map commands' choices, checked against the game's sce
 | `scene` | `AshCanyonRegion` | Ash Canyon | yes |
 | `scene` | `BlackrockRegion` | Blackrock | yes |
 | `scene` | `AirfieldRegion` | Forsaken Airfield | yes |
-| `scene` | `HubRegion` | Transfer Pass | **no** |
+| `scene` | `HubRegion` | Transfer Pass | yes |
 | `scene` | `MiningRegion` | Zone of Contamination | yes |
-| `scene` | `MountainPassRegion` | Sundered Pass | **no** |
+| `scene` | `MountainPassRegion` | Sundered Pass | yes |
 | `scene` | `DamRiverTransitionZoneB` | Winding River | yes |
 | `scene` | `RavineTransitionZone` | Ravine | yes |
 | `scene` | `HighwayTransitionZone` | Crumbling Highway | yes |
 | `scene` | `BlackrockTransitionZone` | Keeper’s Pass North | yes |
 | `scene` | `CanyonRoadTransitionZone` | Keeper’s Pass South | yes |
-| `scene` | `LongRailTransitionZone` | Far Range Branch Line | **no** |
-| `scene` | `PortRemnantRegion` | Port Remnant | **no** |
+| `scene` | `LongRailTransitionZone` | Far Range Branch Line | yes |
+| `scene` | `PortRemnantRegion` | Port Remnant | yes |
 | `map_unlock_region` | `LakeRegion` | Mystery Lake | yes |
 | `map_unlock_region` | `CoastalRegion` | Coastal Highway | yes |
 | `map_unlock_region` | `RuralRegion` | Pleasant Valley | yes |
@@ -440,184 +531,19 @@ The scene loader's and the map commands' choices, checked against the game's sce
 | `map_unlock_region` | `AshCanyonRegion` | Ash Canyon | yes |
 | `map_unlock_region` | `BlackrockRegion` | Blackrock | yes |
 | `map_unlock_region` | `AirfieldRegion` | Forsaken Airfield | yes |
-| `map_unlock_region` | `HubRegion` | Transfer Pass | **no** |
+| `map_unlock_region` | `HubRegion` | Transfer Pass | yes |
 | `map_unlock_region` | `MiningRegion` | Zone of Contamination | yes |
-| `map_unlock_region` | `MountainPassRegion` | Sundered Pass | **no** |
+| `map_unlock_region` | `MountainPassRegion` | Sundered Pass | yes |
 | `map_unlock_region` | `DamRiverTransitionZoneB` | Winding River | yes |
 | `map_unlock_region` | `RavineTransitionZone` | Ravine | yes |
 | `map_unlock_region` | `HighwayTransitionZone` | Crumbling Highway | yes |
 | `map_unlock_region` | `BlackrockTransitionZone` | Keeper’s Pass North | yes |
 | `map_unlock_region` | `CanyonRoadTransitionZone` | Keeper’s Pass South | yes |
-| `map_unlock_region` | `LongRailTransitionZone` | Far Range Branch Line | **no** |
-| `map_unlock_region` | `PortRemnantRegion` | Port Remnant | **no** |
+| `map_unlock_region` | `LongRailTransitionZone` | Far Range Branch Line | yes |
+| `map_unlock_region` | `PortRemnantRegion` | Port Remnant | yes |
 
 ### Items
 
 503 item names; those with no gear prefab in this build:
 
-| Name | Its name | Source |
-|---|---|---|
-| `airfieldgeologistnote1` | Faded Paper | tftft |
-| `airfieldjunkernote` | Journal Page | tftft |
-| `airfieldsecchiefnote1` | Stained Paper | tftft |
-| `animalfat` | Animal Fat | tftft |
-| `arrowmanufactured` | Manufactured Arrow | tftft |
-| `bedroll_down` | Improvised Down Bedroll | tftft |
-| `blueprintcard_bushcraftbow` | Bushcraft Bow Blueprint Card | tftft |
-| `blueprintcard_wolfskinhat` | Wolfskin Hat Blueprint Card | tftft |
-| `blueprintcard_wolfskinpants` | Wolfskin Pants Blueprint Card | tftft |
-| `bottlecaffeine` | Caffeine Pills | tftft |
-| `bottlevitaminc` | Vitamin-C Pills | tftft |
-| `bow_bushcraft` | Bushcraft Bow | tftft |
-| `bow_manufactured` | Sport Bow | tftft |
-| `bow_woodwrights` | Woodwright’s Bow | tftft |
-| `broth` | Broth | tftft |
-| `camera` | Camera | tftft |
-| `canister` | Canister | tftft |
-| `cannedcorn` | Canned Corn | tftft |
-| `cannedham` | Canned Ham | tftft |
-| `cannedpineapple` | Canned Pineapple | tftft |
-| `carrot` | Carrot | tftft |
-| `cereal_a` | Cereal | tftft |
-| `cookedbannock` | Bannock | tftft |
-| `cookedbannockacorn` | Acorn Bannock | tftft |
-| `cookedbarpemmican` | Pemmican Bar | tftft |
-| `cookedfishcakes` | Coastal Fishcakes | tftft |
-| `cookedmeatcougar` | Cougar Meat (Cooked) | tftft |
-| `cookedmeatptarmigan` | Ptarmigan (Cooked) | tftft |
-| `cookedpancake` | Pancakes | tftft |
-| `cookedpancakeacorn` | Acorn Pancakes | tftft |
-| `cookedpancakepeach` | Lily's Pancakes | tftft |
-| `cookedpiefishermans` | Dockworker's Pie | tftft |
-| `cookedpieforagers` | Prepper's Pie | tftft |
-| `cookedpiemeat` | Breyerhouse Pie | tftft |
-| `cookedpiepeach` | Peach Pie | tftft |
-| `cookedpiepredator` | Stalker's Pie | tftft |
-| `cookedpieptarmigan` | Ptarmigan Pie | tftft |
-| `cookedpierabbit` | Rabbit Pie | tftft |
-| `cookedpierosehip` | Rose Hip Pie | tftft |
-| `cookedpievenison` | Venison Pie | tftft |
-| `cookedporridge` | Porridge | tftft |
-| `cookedporridgefruit` | Camber Flight Porridge | tftft |
-| `cookedsouppotato` | Last Resort Soup | tftft |
-| `cookedsoupptarmigan` | Porter's Soup | tftft |
-| `cookedsouprabbit` | Vagabond Soup | tftft |
-| `cookedstewmeat` | Ranger Stew | tftft |
-| `cookedstewptarmigan` | Ptarmigan Stew | tftft |
-| `cookedstewrabbit` | Rabbit Stew | tftft |
-| `cookedstewtrout` | Trout Stew | tftft |
-| `cookedstewvegetables` | Thomson Family Stew | tftft |
-| `cookedstewvenison` | Venison Stew | tftft |
-| `cookingoil` | Cooking Oil | tftft |
-| `cougarclaw` | Cougar Claw | tftft |
-| `cougarclawknife` | Cougar Claw Knife | tftft |
-| `cougarhide` | Fresh Cougar Hide | tftft |
-| `cougarhidedried` | Cured Cougar Hide | tftft |
-| `cougarposter1` | Cougar Warning Flyer | tftft |
-| `cougarposter2` | Cougar Warning Flyer | tftft |
-| `cougarquarter` | Cougar Quarter | tftft |
-| `cougarwrap` | Cougar Hide Wrap | tftft |
-| `curedfish` | Cured Fish | tftft |
-| `curedmeat` | Cured Meat | tftft |
-| `driedapples` | Dried Apples | tftft |
-| `filmboxbw` | Black-and-white film | tftft |
-| `filmboxcolour` | Colour film | tftft |
-| `filmboxsepia` | Sepia film | tftft |
-| `fishinglured` | Fishing Lure | tftft |
-| `flashlight_longlasting` | Miner's Flashlight | tftft |
-| `flour` | Old Mill Flour | tftft |
-| `fuse` | Replacement Fuse | tftft |
-| `handheldshortwave` | Handheld Shortwave Radio | tftft |
-| `hatgatorbalaclavaa` | Technical Balaclava | tftft |
-| `hatleatheraviatora` | Aviator Cap | tftft |
-| `heatpad` | Heat Pack | tftft |
-| `improviseddowninsulation` | Improvised Insulation | tftft |
-| `insulatedflask_g` | Insulated Flask | tftft |
-| `jacketleatherflighta` | Flight Jacket | tftft |
-| `jerseyhockeya` | Hockey Jersey | tftft |
-| `kerosenelamp_spelunkers` | Spelunker’s Lantern | tftft |
-| `langstonminekey1` | Mine Office Key | tftft |
-| `mineregionbunkhousenote` | Mining Newsletter | tftft |
-| `mineregionpumphousenote` | Langston Mine Memo  | tftft |
-| `minersboots` | Chemical Boots | tftft |
-| `minershelmet` | Hardhat | tftft |
-| `minersjacket` | Miner's Jacket | tftft |
-| `minerspants` | Miner's Pants | tftft |
-| `mittenbluestripe` | Patterned Wool Mittens | tftft |
-| `mittenbrownstripe` | Patterned Wool Mittens | tftft |
-| `mittenburgundypattern` | Patterned Wool Mittens | tftft |
-| `mountainpassweatherstationnote` | Bloody note | tftft |
-| `oatstin` | Running River Oats | tftft |
-| `pickles` | Pickles | tftft |
-| `postcard_mp_brokenroad` | Polaroid | tftft |
-| `postcard_mp_ogresteardrop` | Polaroid | tftft |
-| `postcard_tale02` | Faded photograph | tftft |
-| `potato` | Potato | tftft |
-| `potatocooked` | Cooked Potato | tftft |
-| `ptarmigancarcass` | Ptarmigan Carcass | tftft |
-| `ptarmiganfeathers` | Ptarmigan Down | tftft |
-| `rawmeatcougar` | Cougar Meat (Raw) | tftft |
-| `rawmeatptarmigan` | Ptarmigan (Raw) | tftft |
-| `recipecardbarpemmican` | Pemmican Bar | tftft |
-| `recipecardfishcakes` | Coastal Fishcakes | tftft |
-| `recipecardpancakepeach` | Lily's Pancakes | tftft |
-| `recipecardpiefishermans` | Dockworker's Pie | tftft |
-| `recipecardpieforagers` | Prepper's Pie | tftft |
-| `recipecardpiemeat` | Breyerhouse Pie | tftft |
-| `recipecardpiepredator` | Stalker's Pie | tftft |
-| `recipecardporridgefruit` | Camber Flight Porridge | tftft |
-| `recipecardsouppotato` | Last Resort Soup | tftft |
-| `recipecardsoupptarmigan` | Porter's Soup | tftft |
-| `recipecardsouprabbit` | Vagabond Soup | tftft |
-| `recipecardstewmeat` | Ranger Stew | tftft |
-| `recipecardstewvegetables` | Thomson Family Stew | tftft |
-| `respirator` | Respirator | tftft |
-| `revolverfancy` | Hunter's Revolver | tftft |
-| `revolvergreen` | Forester's Revolver | tftft |
-| `revolverstubnosed` | Warden's Revolver | tftft |
-| `rifle_barbs` | Barb's Rifle | tftft |
-| `rifle_curators` | Curator’s Rifle | tftft |
-| `rifle_trader` | Bunker RIfle | tftft |
-| `rifle_vaughns` | Vaughn's Rifle | tftft |
-| `riflescabbarda` | Security Chief's Rifle Holster | tftft |
-| `rudiger_watch` | Rüdiger's Watch | tftft |
-| `salt` | Salt | tftft |
-| `saltbag` | Salt | tftft |
-| `securitychiefid` | Security Chief's ID Badge | tftft |
-| `skillet` | Cooking Skillet | tftft |
-| `sockdots` | Patterned Wool Socks | tftft |
-| `sockmoose` | Patterned Wool Socks | tftft |
-| `sockplaid` | Patterned Wool Socks | tftft |
-| `survivalknife` | Survival Knife | tftft |
-| `tacticalgloves` | Tactical Gloves | tftft |
-| `tacticaljacket` | Tactical Jacket | tftft |
-| `tale1chiefnote2` | Security Chief's Log 6 | tftft |
-| `tale1chiefnote3` | Security Chief's Log 14 | tftft |
-| `tale1chiefnote4` | Security Chief's Log 23 | tftft |
-| `tale1chiefnote5` | Security Chief's Log 29 | tftft |
-| `tale1transcript1` | Interview Transcript 14 | tftft |
-| `tale1transcript2` | Interview Transcript 4 | tftft |
-| `tale1transcript3` | Interview Transcript 12 | tftft |
-| `tale1transcript4` | Interview Transcript 17 | tftft |
-| `tale2_lockerkey` | Foreman's Key | tftft |
-| `tale2geologistnote1` | A page from a journal. | tftft |
-| `tale2rudigernote1` | My Testament | tftft |
-| `tale3_foremanrefugekey` | An old house key | tftft |
-| `tale3foremanlog1` | Foreman's Technical Log 1 | tftft |
-| `tale3foremanlog2` | Foreman's Technical Log 2 | tftft |
-| `tale3foremanlog3` | Foreman's Technical Log 3 | tftft |
-| `tale3foremanlog4` | Foreman's Technical Log 4 | tftft |
-| `tale3rudigernote1` | Rüdiger's Diary 1 | tftft |
-| `tale3rudigernote2` | Rüdiger's Diary 2 | tftft |
-| `tale3rudigernote3` | Rüdiger's Diary 3 | tftft |
-| `tale_03_postcard_05` | Foreman's Polaroid 5 | tftft |
-| `toolbelt` | Foreman's Tool Belt | tftft |
-| `trader_pamphlet` | A page from an old newsletter. | tftft |
-| `traderwyattbones` | Wyatt's Skeleton | tftft |
-| `travois` | Travois | tftft |
-| `tshirtcm` | T-Shirt | tftft |
-| `tshirtgbi` | T-Shirt | tftft |
-| `tshirtsnappy` | T-Shirt | tftft |
-| `wirebundle` | Wires | tftft |
-| `wolfskinhat` | Wolfskin Hat | tftft |
-| `wolfskinpant` | Wolfskin Pants | tftft |
+None.

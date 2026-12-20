@@ -580,8 +580,12 @@ class Guide:
         """What a blueprint takes."""
         inputs = []
         for need in b.get("m_RequiredGear") or []:
+            # By count, or (a dish's meat, fruit or vegetables) by weight.
             if item := self.item_id(need.get("m_Item")):
-                inputs.append({"item": item, "count": need["m_Count"]})
+                if self.enums["Units"].get(need.get("m_Units", 0)) == "Kilograms":
+                    inputs.append({"item": item, "kg": num(need["m_Weight"] / UNITS_PER, 3)})
+                else:
+                    inputs.append({"item": item, "count": need["m_Count"]})
             else:
                 self.warnings.append(f"{bid}: input {need.get('m_Item')} isn't an item")
         # Powders and liquids are measured, from the item that holds them.
@@ -937,7 +941,7 @@ def build(raw: dict, texts: Texts, enums: dict[str, dict[int, str]], pins: list[
 # --- reading the game ---------------------------------------------------------------------
 
 ENUMS = ["GearType", "ExperienceModeType", "SkillType", "CraftingLocation", "AfflictionType", "FeatType", "CollectibleType",
-         "DecorationCategory", "ClothingRegion", "UnlockType"]
+         "DecorationCategory", "ClothingRegion", "UnlockType", "Units"]
 
 
 def read_enums(root: str) -> dict[str, dict[int, str]]:
