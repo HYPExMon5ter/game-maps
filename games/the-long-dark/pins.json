@@ -1381,9 +1381,9 @@
    "category": "bed",
    "name": "Bed",
    "position": {
-    "x": 12304.17,
+    "x": 12459.63,
     "y": 121.24,
-    "z": 622.54
+    "z": 641.97
    },
    "layer": "surface"
   },
@@ -1458,9 +1458,9 @@
    "category": "bed",
    "name": "Bed",
    "position": {
-    "x": 14294.31,
+    "x": 14393.95,
     "y": 122.23,
-    "z": -1582.93
+    "z": -1646.29
    },
    "layer": "surface"
   },
@@ -1535,9 +1535,9 @@
    "category": "bed",
    "name": "Bed",
    "position": {
-    "x": 14294.12,
+    "x": 14353.49,
     "y": 97.72,
-    "z": -1584.68
+    "z": -1563.16
    },
    "layer": "surface"
   },
@@ -2206,9 +2206,9 @@
    "category": "bed",
    "name": "Bed",
    "position": {
-    "x": -1585.09,
+    "x": -1427.22,
     "y": 383.8,
-    "z": 353.68
+    "z": 110.56
    },
    "layer": "surface"
   },
@@ -4929,9 +4929,9 @@
    "category": "building",
    "name": "Bunker Beta",
    "position": {
-    "x": 474.57,
+    "x": 376.73,
     "y": 97.86,
-    "z": 1695.95
+    "z": 1730.48
    },
    "layer": "surface",
    "link": "exit:BunkerB:exit-to-pleasant-valley@1,-1"
@@ -5813,17 +5813,6 @@
    "link": "exit:LighthouseBIronRoad:exit-to-port-remnant@0,-4"
   },
   {
-   "id": "building:WhalingStationRegion:lighthouse@1142,1304",
-   "category": "building",
-   "name": "Lighthouse",
-   "position": {
-    "x": 5103.98,
-    "y": 16.55,
-    "z": -1980.84
-   },
-   "layer": "surface"
-  },
-  {
    "id": "building:PortRemnantRegion:lighthouse-keeper-s-cabin@264,677",
    "category": "building",
    "name": "Lighthouse Keeper's Cabin",
@@ -5864,9 +5853,9 @@
    "category": "building",
    "name": "Lower Dam",
    "position": {
-    "x": 214.03,
+    "x": 182.71,
     "y": 99.03,
-    "z": 169.05
+    "z": 122.07
    },
    "layer": "surface"
   },
@@ -7417,9 +7406,9 @@
    "category": "cairn",
    "name": "Cairn",
    "position": {
-    "x": 3398.04,
+    "x": 3656.78,
     "y": 307.42,
-    "z": 3776.4
+    "z": 3724.0
    },
    "layer": "surface",
    "description": "Journal entry 124"
@@ -7441,9 +7430,9 @@
    "category": "cairn",
    "name": "Cairn",
    "position": {
-    "x": 3792.43,
+    "x": 3731.29,
     "y": 310.4,
-    "z": 3398.05
+    "z": 3678.57
    },
    "layer": "surface",
    "description": "Journal entry 43"
@@ -7453,9 +7442,9 @@
    "category": "cairn",
    "name": "Cairn",
    "position": {
-    "x": 3838.83,
+    "x": 3875.79,
     "y": 163.1,
-    "z": 3374.35
+    "z": 3448.27
    },
    "layer": "surface",
    "description": "Journal entry 77"
@@ -7501,9 +7490,9 @@
    "category": "cairn",
    "name": "Cairn",
    "position": {
-    "x": 4043.25,
+    "x": 3988.92,
     "y": 240.94,
-    "z": 3379.77
+    "z": 3440.89
    },
    "layer": "surface",
    "description": "Journal entry 111"
@@ -9901,9 +9890,9 @@
    "category": "carcass",
    "name": "Deer Carcass",
    "position": {
-    "x": 3398.0,
+    "x": 3696.65,
     "y": 298.21,
-    "z": 3776.02
+    "z": 3772.86
    },
    "layer": "surface",
    "icon": "game:icoMap_deerCarcass"
@@ -9925,9 +9914,9 @@
    "category": "carcass",
    "name": "Deer Carcass",
    "position": {
-    "x": 4095.49,
+    "x": 4109.63,
     "y": 152.96,
-    "z": 3403.38
+    "z": 3530.71
    },
    "layer": "surface",
    "icon": "game:icoMap_deerCarcass"
@@ -10777,9 +10766,9 @@
    "category": "carcass",
    "name": "Deer Carcass",
    "position": {
-    "x": -1543.19,
+    "x": -1481.44,
     "y": 399.57,
-    "z": 753.52
+    "z": 708.61
    },
    "layer": "surface",
    "icon": "game:icoMap_deerCarcass"
@@ -10789,9 +10778,9 @@
    "category": "carcass",
    "name": "Deer Carcass",
    "position": {
-    "x": -1550.27,
+    "x": -1362.6,
     "y": 389.05,
-    "z": 383.29
+    "z": 162.5
    },
    "layer": "surface",
    "icon": "game:icoMap_deerCarcass"
@@ -10897,9 +10886,9 @@
    "category": "carcass",
    "name": "Deer Carcass",
    "position": {
-    "x": -2521.12,
+    "x": -2477.86,
     "y": 5.15,
-    "z": -961.42
+    "z": -997.47
    },
    "layer": "surface",
    "icon": "game:icoMap_deerCarcass"
@@ -13378,9 +13367,9 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": 3958.82,
+    "x": 4005.66,
     "y": 79.93,
-    "z": 3297.61
+    "z": 3233.51
    },
    "layer": "surface"
   },
@@ -13664,9 +13653,9 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": 4071.94,
+    "x": 4088.4,
     "y": 203.92,
-    "z": 3406.0
+    "z": 3993.82
    },
    "layer": "surface"
   },
@@ -14104,9 +14093,9 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": -1945.99,
+    "x": -1857.48,
     "y": 275.0,
-    "z": 48.23
+    "z": 37.89
    },
    "layer": "surface"
   },
@@ -14126,9 +14115,9 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": -1689.28,
+    "x": -1534.14,
     "y": 380.0,
-    "z": 265.53
+    "z": 80.27
    },
    "layer": "surface"
   },
@@ -14379,7 +14368,7 @@
    "category": "cave",
    "name": "Cave",
    "position": {
-    "x": 322.0,
+    "x": 260.97,
     "y": 165.8,
     "z": 476.91
    },
@@ -14545,9 +14534,9 @@
    "category": "cave",
    "name": "Cave (Ash Canyon – Timberwolf Mountain)",
    "position": {
-    "x": 4089.97,
+    "x": 4132.81,
     "y": 210.0,
-    "z": 3403.99
+    "z": 3789.55
    },
    "layer": "surface",
    "link": "exit:AshCaveA:exit-to-timberwolf-mountain@127,-31"
@@ -14905,9 +14894,9 @@
    "category": "cave",
    "name": "Cave B",
    "position": {
-    "x": 3745.21,
+    "x": 3650.86,
     "y": 349.4,
-    "z": 3382.41
+    "z": 3506.59
    },
    "layer": "surface",
    "link": "exit:MountainCaveB:exit-to-timberwolf-mountain@125,-22"
@@ -18980,9 +18969,9 @@
    "category": "container",
    "name": "Backpack",
    "position": {
-    "x": 209.38,
+    "x": 178.23,
     "y": 95.58,
-    "z": 172.15
+    "z": 125.44
    },
    "layer": "surface"
   },
@@ -19521,7 +19510,7 @@
    "position": {
     "x": -4244.95,
     "y": -0.0,
-    "z": -1702.0
+    "z": -1911.79
    },
    "layer": "surface"
   },
@@ -21004,9 +20993,9 @@
    "category": "container",
    "name": "Backpack",
    "position": {
-    "x": -1585.1,
+    "x": -1426.15,
     "y": 383.87,
-    "z": 353.67
+    "z": 112.01
    },
    "layer": "surface"
   },
@@ -21015,9 +21004,9 @@
    "category": "container",
    "name": "Backpack",
    "position": {
-    "x": -1574.11,
+    "x": -1417.16,
     "y": 444.46,
-    "z": 363.03
+    "z": 178.37
    },
    "layer": "surface"
   },
@@ -21026,9 +21015,9 @@
    "category": "container",
    "name": "Backpack",
    "position": {
-    "x": -1585.24,
+    "x": -1407.13,
     "y": 379.64,
-    "z": 353.57
+    "z": 129.6
    },
    "layer": "surface"
   },
@@ -21191,9 +21180,9 @@
    "category": "container",
    "name": "Backpack",
    "position": {
-    "x": 266.32,
+    "x": 283.51,
     "y": 141.88,
-    "z": 143.78
+    "z": 195.35
    },
    "layer": "surface"
   },
@@ -21466,7 +21455,7 @@
    "category": "container",
    "name": "Backpack",
    "position": {
-    "x": 322.0,
+    "x": 262.57,
     "y": 169.79,
     "z": 477.11
    },
@@ -21939,9 +21928,9 @@
    "category": "container",
    "name": "Briefcase",
    "position": {
-    "x": -1585.08,
+    "x": -1427.34,
     "y": 383.86,
-    "z": 353.68
+    "z": 109.02
    },
    "layer": "surface"
   },
@@ -21950,9 +21939,9 @@
    "category": "container",
    "name": "Briefcase",
    "position": {
-    "x": -1577.69,
+    "x": -1425.82,
     "y": 444.17,
-    "z": 359.99
+    "z": 181.32
    },
    "layer": "surface"
   },
@@ -21961,9 +21950,9 @@
    "category": "container",
    "name": "Briefcase",
    "position": {
-    "x": -1585.23,
+    "x": -1406.8,
     "y": 379.58,
-    "z": 353.58
+    "z": 125.41
    },
    "layer": "surface"
   },
@@ -23908,9 +23897,9 @@
    "category": "container",
    "name": "Cargo Container",
    "position": {
-    "x": 3791.67,
+    "x": 3859.87,
     "y": 221.31,
-    "z": 3398.03
+    "z": 3804.35
    },
    "layer": "surface"
   },
@@ -23919,9 +23908,9 @@
    "category": "container",
    "name": "Cargo Container",
    "position": {
-    "x": 3791.55,
+    "x": 3880.8,
     "y": 206.04,
-    "z": 3398.05
+    "z": 3786.82
    },
    "layer": "surface"
   },
@@ -24700,9 +24689,9 @@
    "category": "container",
    "name": "Cupboard",
    "position": {
-    "x": 12304.17,
+    "x": 12459.63,
     "y": 121.24,
-    "z": 622.54
+    "z": 641.97
    },
    "layer": "surface"
   },
@@ -24744,9 +24733,9 @@
    "category": "container",
    "name": "Cupboard",
    "position": {
-    "x": 14294.31,
+    "x": 14393.95,
     "y": 122.23,
-    "z": -1582.93
+    "z": -1646.29
    },
    "layer": "surface"
   },
@@ -24766,9 +24755,9 @@
    "category": "container",
    "name": "Cupboard",
    "position": {
-    "x": 14294.12,
+    "x": 14353.49,
     "y": 97.72,
-    "z": -1584.68
+    "z": -1563.16
    },
    "layer": "surface"
   },
@@ -31179,9 +31168,9 @@
    "category": "container",
    "name": "First Aid Kit",
    "position": {
-    "x": -1585.28,
+    "x": -1435.29,
     "y": 440.65,
-    "z": 353.54
+    "z": 172.69
    },
    "layer": "surface"
   },
@@ -31190,9 +31179,9 @@
    "category": "container",
    "name": "First Aid Kit",
    "position": {
-    "x": -1585.27,
+    "x": -1416.52,
     "y": 380.85,
-    "z": 353.54
+    "z": 148.94
    },
    "layer": "surface"
   },
@@ -39198,9 +39187,9 @@
    "category": "container",
    "name": "Metal Container",
    "position": {
-    "x": 4071.95,
+    "x": 4086.46,
     "y": 208.15,
-    "z": 3406.0
+    "z": 3992.07
    },
    "layer": "surface"
   },
@@ -40278,7 +40267,7 @@
    "position": {
     "x": -4245.73,
     "y": 0.07,
-    "z": -1702.0
+    "z": -1777.04
    },
    "layer": "surface"
   },
@@ -41827,9 +41816,9 @@
    "category": "container",
    "name": "Metal Container",
    "position": {
-    "x": -1585.28,
+    "x": -1436.05,
     "y": 443.09,
-    "z": 353.54
+    "z": 174.5
    },
    "layer": "surface"
   },
@@ -41838,9 +41827,9 @@
    "category": "container",
    "name": "Metal Container",
    "position": {
-    "x": -1585.21,
+    "x": -1411.05,
     "y": 379.62,
-    "z": 353.59
+    "z": 125.18
    },
    "layer": "surface"
   },
@@ -44172,7 +44161,7 @@
    "position": {
     "x": -4261.73,
     "y": -0.08,
-    "z": -1702.0
+    "z": -1752.26
    },
    "layer": "surface"
   },
@@ -44808,9 +44797,9 @@
    "category": "container",
    "name": "Plastic Container",
    "position": {
-    "x": -1585.28,
+    "x": -1406.28,
     "y": 379.06,
-    "z": 353.53
+    "z": 139.56
    },
    "layer": "surface"
   },
@@ -45490,9 +45479,9 @@
    "category": "container",
    "name": "Recovery Backpack",
    "position": {
-    "x": 4266.59,
+    "x": 4249.79,
     "y": 53.85,
-    "z": 3361.25
+    "z": 3310.84
    },
    "layer": "surface"
   },
@@ -48031,9 +48020,9 @@
    "category": "container",
    "name": "Supply Cache",
    "position": {
-    "x": 3398.04,
+    "x": 3627.33,
     "y": 269.19,
-    "z": 3807.63
+    "z": 3851.32
    },
    "layer": "surface"
   },
@@ -48042,9 +48031,9 @@
    "category": "container",
    "name": "Supply Cache",
    "position": {
-    "x": 4072.19,
+    "x": 4046.49,
     "y": 219.87,
-    "z": 3406.01
+    "z": 3678.05
    },
    "layer": "surface"
   },
@@ -51507,9 +51496,9 @@
    "category": "corpse",
    "name": "Corpse",
    "position": {
-    "x": 3958.88,
+    "x": 4010.26,
     "y": 81.17,
-    "z": 3297.66
+    "z": 3221.44
    },
    "layer": "surface"
   },
@@ -54587,9 +54576,9 @@
    "category": "corpse",
    "name": "Frozen Corpse",
    "position": {
-    "x": 4073.23,
+    "x": 4005.38,
     "y": 233.75,
-    "z": 3406.42
+    "z": 3493.94
    },
    "layer": "surface"
   },
@@ -55161,7 +55150,7 @@
    "position": {
     "x": -4246.01,
     "y": 1.24,
-    "z": -1702.0
+    "z": -1910.38
    },
    "layer": "surface"
   },
@@ -56193,9 +56182,9 @@
    "category": "corpse",
    "name": "Frozen Corpse",
    "position": {
-    "x": 269.57,
+    "x": 287.17,
     "y": 141.88,
-    "z": 142.7
+    "z": 195.51
    },
    "layer": "surface"
   },
@@ -58206,9 +58195,9 @@
    "category": "den",
    "name": "Bear Den",
    "position": {
-    "x": 3398.4,
+    "x": 3510.7,
     "y": 248.09,
-    "z": 3806.81
+    "z": 3890.41
    },
    "layer": "surface"
   },
@@ -58283,9 +58272,9 @@
    "category": "den",
    "name": "Bear Den",
    "position": {
-    "x": -1626.98,
+    "x": -1674.39,
     "y": 17.57,
-    "z": 336.27
+    "z": 431.08
    },
    "layer": "surface"
   },
@@ -58464,6 +58453,18 @@
     "z": -1700.46
    },
    "layer": "surface"
+  },
+  {
+   "id": "exit:WhalingStationRegion:door-the-fulmar@1142,1304",
+   "category": "exit",
+   "name": "Door (The Fulmar)",
+   "position": {
+    "x": 5103.98,
+    "y": 16.55,
+    "z": -1980.84
+   },
+   "layer": "surface",
+   "link": "exit:LighthouseBIronRoad:exit-to-desolation-point@1,69"
   },
   {
    "id": "exit:LakeCabinDIronRoad:exit-to-anna-island-track-section-1@-2,0",
@@ -59297,7 +59298,7 @@
     "z": -4064.6
    },
    "layer": "surface",
-   "link": "building:WhalingStationRegion:lighthouse@1142,1304"
+   "link": "exit:WhalingStationRegion:door-the-fulmar@1142,1304"
   },
   {
    "id": "exit:LighthouseBIronRoad:exit-to-desolation-point@1,69",
@@ -59309,7 +59310,7 @@
     "z": -4069.39
    },
    "layer": "surface",
-   "link": "building:WhalingStationRegion:lighthouse@1142,1304"
+   "link": "exit:WhalingStationRegion:door-the-fulmar@1142,1304"
   },
   {
    "id": "exit:TrailerD:exit-to-desolation-point@-2,2",
@@ -60990,9 +60991,9 @@
    "category": "exit",
    "name": "To Anna Island -- Track Section 4",
    "position": {
-    "x": 12303.87,
+    "x": 12495.74,
     "y": 129.55,
-    "z": 624.89
+    "z": 648.88
    },
    "layer": "surface",
    "link": "exit:IslandATrackSection4:to-anna-island-track-section-3@-340,751"
@@ -61002,9 +61003,9 @@
    "category": "exit",
    "name": "To Anna Island -- Track Section 4",
    "position": {
-    "x": 14294.08,
+    "x": 14380.83,
     "y": 104.56,
-    "z": -1584.57
+    "z": -1558.64
    },
    "layer": "surface",
    "link": "exit:IslandATrackSection4:to-anna-island-track-section-5@2644,349"
@@ -61026,9 +61027,9 @@
    "category": "exit",
    "name": "To Anna Island -- Track Section 5",
    "position": {
-    "x": 14294.35,
+    "x": 14418.14,
     "y": 130.3,
-    "z": -1582.86
+    "z": -1668.44
    },
    "layer": "surface",
    "link": "exit:IslandATrackSection5:to-anna-island-track-section-4@2777,550"
@@ -61170,9 +61171,9 @@
    "category": "exit",
    "name": "To Broken Railroad",
    "position": {
-    "x": -4120.1,
+    "x": -4098.22,
     "y": 4.3,
-    "z": -1702.0
+    "z": -2155.0
    },
    "layer": "surface",
    "link": "exit:TracksRegion:to-far-range-branch-line@798,196"
@@ -61470,9 +61471,9 @@
    "category": "exit",
    "name": "To Mystery Lake",
    "position": {
-    "x": -1434.66,
+    "x": -1355.3,
     "y": -130.14,
-    "z": -710.69
+    "z": -648.97
    },
    "layer": "surface",
    "link": "exit:LakeRegion:to-forlorn-muskeg@766,-152"
@@ -61649,9 +61650,9 @@
    "category": "exit",
    "name": "To Transfer Pass",
    "position": {
-    "x": -4379.65,
+    "x": -4382.58,
     "y": 4.3,
-    "z": -680.65
+    "z": -341.02
    },
    "layer": "surface",
    "link": "exit:HubRegion:to-far-range-branch-line@178,-408"
@@ -64884,9 +64885,9 @@
    "category": "gear",
    "name": "Advanced Guns Guns Guns!",
    "position": {
-    "x": -1585.2,
+    "x": -1417.78,
     "y": 380.62,
-    "z": 353.6
+    "z": 131.01
    },
    "layer": "surface",
    "icon": "game:item-BookRifleFirearmAdvanced"
@@ -65652,9 +65653,9 @@
    "category": "gear",
    "name": "Aviator Cap",
    "position": {
-    "x": -1574.5,
+    "x": -1417.77,
     "y": 444.36,
-    "z": 362.7
+    "z": 178.31
    },
    "layer": "surface",
    "icon": "game:item-HatLeatherAviatorA"
@@ -66515,9 +66516,9 @@
    "category": "gear",
    "name": "Bedroll",
    "position": {
-    "x": 4071.94,
+    "x": 4090.18,
     "y": 207.73,
-    "z": 3406.0
+    "z": 3993.63
    },
    "layer": "surface",
    "icon": "game:item-BedRoll"
@@ -67127,9 +67128,9 @@
    "category": "gear",
    "name": "Bedroll",
    "position": {
-    "x": -1578.62,
+    "x": -1427.35,
     "y": 444.5,
-    "z": 359.2
+    "z": 181.24
    },
    "layer": "surface",
    "icon": "game:item-BedRoll"
@@ -67139,9 +67140,9 @@
    "category": "gear",
    "name": "Bedroll",
    "position": {
-    "x": -1576.33,
+    "x": -1423.33,
     "y": 444.06,
-    "z": 361.15
+    "z": 181.15
    },
    "layer": "surface",
    "icon": "game:item-BedRoll"
@@ -71104,9 +71105,9 @@
    "category": "gear",
    "name": "Broken Arrow",
    "position": {
-    "x": 3398.0,
+    "x": 3695.86,
     "y": 298.3,
-    "z": 3776.01
+    "z": 3774.09
    },
    "layer": "surface",
    "icon": "game:item-BrokenArrow"
@@ -71128,9 +71129,9 @@
    "category": "gear",
    "name": "Broken Arrow",
    "position": {
-    "x": 4094.59,
+    "x": 4108.85,
     "y": 153.25,
-    "z": 3403.48
+    "z": 3531.76
    },
    "layer": "surface",
    "icon": "game:item-BrokenArrow"
@@ -78364,9 +78365,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": 3958.88,
+    "x": 4011.35,
     "y": 81.21,
-    "z": 3297.65
+    "z": 3220.32
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -78376,9 +78377,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": 3958.87,
+    "x": 4012.03,
     "y": 81.25,
-    "z": 3297.65
+    "z": 3219.66
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -79600,9 +79601,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": 4071.91,
+    "x": 4097.83,
     "y": 209.25,
-    "z": 3406.0
+    "z": 3988.84
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -82096,9 +82097,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": -1585.09,
+    "x": -1427.02,
     "y": 383.66,
-    "z": 353.67
+    "z": 112.03
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -82108,9 +82109,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": -1585.11,
+    "x": -1424.12,
     "y": 383.85,
-    "z": 353.66
+    "z": 113.14
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -82120,9 +82121,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": -1550.43,
+    "x": -1371.36,
     "y": 392.91,
-    "z": 383.16
+    "z": 172.5
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -82132,9 +82133,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": -1549.22,
+    "x": -1366.12,
     "y": 391.61,
-    "z": 384.19
+    "z": 168.78
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -82144,9 +82145,9 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": -1548.48,
+    "x": -1366.31,
     "y": 392.16,
-    "z": 384.82
+    "z": 170.5
    },
    "layer": "surface",
    "icon": "game:item-Softwood"
@@ -83308,7 +83309,7 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": 322.0,
+    "x": 262.49,
     "y": 169.85,
     "z": 475.83
    },
@@ -83320,7 +83321,7 @@
    "category": "gear",
    "name": "Cedar Firewood",
    "position": {
-    "x": 322.0,
+    "x": 262.25,
     "y": 169.88,
     "z": 475.51
    },
@@ -85348,9 +85349,9 @@
    "category": "gear",
    "name": "Cloth",
    "position": {
-    "x": -1585.26,
+    "x": -1437.29,
     "y": 440.95,
-    "z": 353.55
+    "z": 171.78
    },
    "layer": "surface",
    "icon": "game:item-Cloth"
@@ -85360,9 +85361,9 @@
    "category": "gear",
    "name": "Cloth",
    "position": {
-    "x": -1576.03,
+    "x": -1426.14,
     "y": 444.81,
-    "z": 361.4
+    "z": 185.06
    },
    "layer": "surface",
    "icon": "game:item-Cloth"
@@ -85372,9 +85373,9 @@
    "category": "gear",
    "name": "Cloth",
    "position": {
-    "x": -1574.2,
+    "x": -1422.07,
     "y": 444.77,
-    "z": 362.95
+    "z": 183.97
    },
    "layer": "surface",
    "icon": "game:item-Cloth"
@@ -85384,9 +85385,9 @@
    "category": "gear",
    "name": "Cloth",
    "position": {
-    "x": -1572.87,
+    "x": -1417.29,
     "y": 444.98,
-    "z": 364.09
+    "z": 181.05
    },
    "layer": "surface",
    "icon": "game:item-Cloth"
@@ -87052,9 +87053,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4230.87,
+    "x": -4233.16,
     "y": -1.24,
-    "z": -679.37
+    "z": -413.43
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87066,7 +87067,7 @@
    "position": {
     "x": -4234.16,
     "y": -0.01,
-    "z": -1702.0
+    "z": -1941.88
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87102,7 +87103,7 @@
    "position": {
     "x": -4239.33,
     "y": 0.43,
-    "z": -1702.0
+    "z": -1766.05
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87114,7 +87115,7 @@
    "position": {
     "x": -4240.5,
     "y": -0.04,
-    "z": -1702.0
+    "z": -1769.98
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87126,7 +87127,7 @@
    "position": {
     "x": -4245.95,
     "y": -0.01,
-    "z": -1702.0
+    "z": -1895.74
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87138,7 +87139,7 @@
    "position": {
     "x": -4249.18,
     "y": -0.03,
-    "z": -1702.0
+    "z": -1872.33
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87150,7 +87151,7 @@
    "position": {
     "x": -4249.57,
     "y": 0.61,
-    "z": -1702.0
+    "z": -1892.53
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87160,9 +87161,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4267.31,
+    "x": -4269.59,
     "y": -1.27,
-    "z": -679.68
+    "z": -415.67
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87172,9 +87173,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4269.18,
+    "x": -4271.46,
     "y": -1.27,
-    "z": -679.7
+    "z": -415.38
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87196,9 +87197,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4186.72,
+    "x": -4188.89,
     "y": -1.1,
-    "z": -678.99
+    "z": -427.14
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87208,9 +87209,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4185.01,
+    "x": -4187.2,
     "y": -1.07,
-    "z": -678.97
+    "z": -424.81
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87222,7 +87223,7 @@
    "position": {
     "x": -4153.67,
     "y": 0.01,
-    "z": -1702.0
+    "z": -2081.95
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87234,7 +87235,7 @@
    "position": {
     "x": -4147.39,
     "y": -0.09,
-    "z": -1702.0
+    "z": -2108.9
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87246,7 +87247,7 @@
    "position": {
     "x": -4146.86,
     "y": -0.09,
-    "z": -1702.0
+    "z": -2110.96
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87256,9 +87257,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4195.63,
+    "x": -4197.82,
     "y": -1.07,
-    "z": -679.07
+    "z": -424.11
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87270,7 +87271,7 @@
    "position": {
     "x": -4140.54,
     "y": -0.09,
-    "z": -1702.0
+    "z": -2113.7
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87280,9 +87281,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4144.16,
+    "x": -4146.3,
     "y": -1.15,
-    "z": -678.62
+    "z": -429.44
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87292,9 +87293,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4143.98,
+    "x": -4146.23,
     "y": -1.09,
-    "z": -678.62
+    "z": -417.82
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87304,9 +87305,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4114.39,
+    "x": -4115.85,
     "y": -1.18,
-    "z": -678.37
+    "z": -509.0
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87318,7 +87319,7 @@
    "position": {
     "x": -4182.76,
     "y": -0.06,
-    "z": -1702.0
+    "z": -2017.87
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87330,7 +87331,7 @@
    "position": {
     "x": -4181.96,
     "y": -0.11,
-    "z": -1702.0
+    "z": -2030.31
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87340,9 +87341,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4109.31,
+    "x": -4110.7,
     "y": -1.12,
-    "z": -678.32
+    "z": -517.25
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87352,9 +87353,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4108.45,
+    "x": -4109.42,
     "y": -1.11,
-    "z": -678.31
+    "z": -565.79
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87388,9 +87389,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4105.25,
+    "x": -4106.31,
     "y": -1.17,
-    "z": -678.29
+    "z": -555.24
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87412,9 +87413,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4105.6,
+    "x": -4106.26,
     "y": -1.14,
-    "z": -678.29
+    "z": -601.67
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87424,9 +87425,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4105.31,
+    "x": -4105.97,
     "y": -1.15,
-    "z": -678.29
+    "z": -601.19
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -94203,9 +94204,9 @@
    "category": "gear",
    "name": "Emergency Stim",
    "position": {
-    "x": -1585.29,
+    "x": -1435.54,
     "y": 440.65,
-    "z": 353.53
+    "z": 175.18
    },
    "layer": "surface",
    "icon": "game:item-EmergencyStim"
@@ -96963,9 +96964,9 @@
    "category": "gear",
    "name": "Fir Firewood",
    "position": {
-    "x": 3958.73,
+    "x": 4017.83,
     "y": 82.21,
-    "z": 3297.55
+    "z": 3225.4
    },
    "layer": "surface",
    "icon": "game:item-Hardwood"
@@ -96975,9 +96976,9 @@
    "category": "gear",
    "name": "Fir Firewood",
    "position": {
-    "x": 3958.72,
+    "x": 4018.51,
     "y": 82.43,
-    "z": 3297.54
+    "z": 3225.7
    },
    "layer": "surface",
    "icon": "game:item-Hardwood"
@@ -100491,7 +100492,7 @@
    "category": "gear",
    "name": "Firearm Cleaning Kit",
    "position": {
-    "x": 322.0,
+    "x": 262.12,
     "y": 169.67,
     "z": 477.64
    },
@@ -101931,9 +101932,9 @@
    "category": "gear",
    "name": "Flare",
    "position": {
-    "x": 3958.91,
+    "x": 4017.58,
     "y": 82.49,
-    "z": 3297.68
+    "z": 3206.97
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -102675,9 +102676,9 @@
    "category": "gear",
    "name": "Flare",
    "position": {
-    "x": 4071.94,
+    "x": 4090.41,
     "y": 207.82,
-    "z": 3406.0
+    "z": 3993.08
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -103649,7 +103650,7 @@
    "position": {
     "x": -4201.56,
     "y": 0.09,
-    "z": -1702.0
+    "z": -1980.87
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -104307,9 +104308,9 @@
    "category": "gear",
    "name": "Flare",
    "position": {
-    "x": -1585.27,
+    "x": -1411.4,
     "y": 378.95,
-    "z": 353.55
+    "z": 140.73
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -104319,9 +104320,9 @@
    "category": "gear",
    "name": "Flare",
    "position": {
-    "x": -1585.27,
+    "x": -1409.96,
     "y": 379.44,
-    "z": 353.55
+    "z": 139.24
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -104331,9 +104332,9 @@
    "category": "gear",
    "name": "Flare",
    "position": {
-    "x": -1569.33,
+    "x": -1409.98,
     "y": 445.18,
-    "z": 367.1
+    "z": 179.63
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -104415,9 +104416,9 @@
    "category": "gear",
    "name": "Flare",
    "position": {
-    "x": 265.89,
+    "x": 282.86,
     "y": 141.92,
-    "z": 143.93
+    "z": 194.82
    },
    "layer": "surface",
    "icon": "game:item-FlareA"
@@ -106623,9 +106624,9 @@
    "category": "gear",
    "name": "Flight Jacket",
    "position": {
-    "x": -1585.28,
+    "x": -1415.41,
     "y": 380.06,
-    "z": 353.54
+    "z": 149.05
    },
    "layer": "surface",
    "icon": "game:item-JacketLeatherFlightA"
@@ -106971,7 +106972,7 @@
    "category": "gear",
    "name": "Frontier Shooting Guide",
    "position": {
-    "x": 322.0,
+    "x": 261.82,
     "y": 169.72,
     "z": 477.4
    },
@@ -110414,9 +110415,9 @@
    "category": "gear",
    "name": "Hatchet",
    "position": {
-    "x": 4071.91,
+    "x": 4097.76,
     "y": 209.27,
-    "z": 3406.0
+    "z": 3988.46
    },
    "layer": "surface",
    "icon": "game:item-Hatchet"
@@ -111254,9 +111255,9 @@
    "category": "gear",
    "name": "Hatchet",
    "position": {
-    "x": 270.27,
+    "x": 287.7,
     "y": 142.22,
-    "z": 142.47
+    "z": 194.74
    },
    "layer": "surface",
    "icon": "game:item-Hatchet"
@@ -115346,7 +115347,7 @@
    "category": "gear",
    "name": "Hunting Rifle",
    "position": {
-    "x": 322.0,
+    "x": 263.31,
     "y": 169.74,
     "z": 477.67
    },
@@ -116102,9 +116103,9 @@
    "category": "gear",
    "name": "Insulated Flask",
    "position": {
-    "x": -1585.1,
+    "x": -1425.92,
     "y": 383.92,
-    "z": 353.67
+    "z": 112.01
    },
    "layer": "surface",
    "icon": "game:item-InsulatedFlask_F"
@@ -116114,9 +116115,9 @@
    "category": "gear",
    "name": "Insulated Flask",
    "position": {
-    "x": -1585.29,
+    "x": -1430.75,
     "y": 441.49,
-    "z": 353.53
+    "z": 170.8
    },
    "layer": "surface",
    "icon": "game:item-InsulatedFlask_F"
@@ -116126,9 +116127,9 @@
    "category": "gear",
    "name": "Insulated Flask",
    "position": {
-    "x": -1585.19,
+    "x": -1419.15,
     "y": 381.44,
-    "z": 353.61
+    "z": 128.19
    },
    "layer": "surface",
    "icon": "game:item-InsulatedFlask_F"
@@ -116138,9 +116139,9 @@
    "category": "gear",
    "name": "Insulated Flask",
    "position": {
-    "x": -1585.28,
+    "x": -1407.91,
     "y": 379.38,
-    "z": 353.54
+    "z": 140.61
    },
    "layer": "surface",
    "icon": "game:item-InsulatedFlask_F"
@@ -116150,9 +116151,9 @@
    "category": "gear",
    "name": "Insulated Flask",
    "position": {
-    "x": -1577.12,
+    "x": -1396.78,
     "y": 379.13,
-    "z": 360.47
+    "z": 148.29
    },
    "layer": "surface",
    "icon": "game:item-InsulatedFlask_F"
@@ -116882,9 +116883,9 @@
    "category": "gear",
    "name": "Jerry Can",
    "position": {
-    "x": -1585.27,
+    "x": -1415.27,
     "y": 379.76,
-    "z": 353.54
+    "z": 147.05
    },
    "layer": "surface",
    "icon": "game:item-JerrycanRusty"
@@ -119318,9 +119319,9 @@
    "category": "gear",
    "name": "Marine Flare",
    "position": {
-    "x": 3958.91,
+    "x": 4017.47,
     "y": 82.52,
-    "z": 3297.68
+    "z": 3207.2
    },
    "layer": "surface",
    "icon": "game:item-BlueFlare"
@@ -120028,7 +120029,7 @@
    "position": {
     "x": -4248.88,
     "y": 0.5,
-    "z": -1702.0
+    "z": -1891.9
    },
    "layer": "surface",
    "icon": "game:item-BlueFlare"
@@ -120038,9 +120039,9 @@
    "category": "gear",
    "name": "Marine Flare",
    "position": {
-    "x": -4178.37,
+    "x": -4180.52,
     "y": -1.07,
-    "z": -678.92
+    "z": -429.3
    },
    "layer": "surface",
    "icon": "game:item-BlueFlare"
@@ -122558,9 +122559,9 @@
    "category": "gear",
    "name": "Newsprint",
    "position": {
-    "x": -1584.67,
+    "x": -1442.56,
     "y": 444.58,
-    "z": 354.06
+    "z": 186.87
    },
    "layer": "surface",
    "icon": "game:item-Newsprint"
@@ -122570,9 +122571,9 @@
    "category": "gear",
    "name": "Newsprint",
    "position": {
-    "x": -1578.96,
+    "x": -1435.67,
     "y": 445.0,
-    "z": 358.91
+    "z": 190.33
    },
    "layer": "surface",
    "icon": "game:item-Newsprint"
@@ -122582,9 +122583,9 @@
    "category": "gear",
    "name": "Newsprint",
    "position": {
-    "x": -1575.46,
+    "x": -1425.46,
     "y": 444.73,
-    "z": 361.88
+    "z": 185.41
    },
    "layer": "surface",
    "icon": "game:item-Newsprint"
@@ -122594,9 +122595,9 @@
    "category": "gear",
    "name": "Newsprint",
    "position": {
-    "x": -1568.92,
+    "x": -1409.16,
     "y": 445.26,
-    "z": 367.44
+    "z": 179.49
    },
    "layer": "surface",
    "icon": "game:item-Newsprint"
@@ -127276,7 +127277,7 @@
    "position": {
     "x": -4249.38,
     "y": 0.05,
-    "z": -1702.0
+    "z": -1880.5
    },
    "layer": "surface",
    "icon": "game:item-Prybar"
@@ -127300,7 +127301,7 @@
    "position": {
     "x": -4149.86,
     "y": -0.02,
-    "z": -1702.0
+    "z": -2105.71
    },
    "layer": "surface",
    "icon": "game:item-Prybar"
@@ -130442,9 +130443,9 @@
    "category": "gear",
    "name": "Reclaimed Wood",
    "position": {
-    "x": 212.23,
+    "x": 180.86,
     "y": 95.83,
-    "z": 170.25
+    "z": 123.18
    },
    "layer": "surface",
    "icon": "game:item-ReclaimedWoodB"
@@ -130454,9 +130455,9 @@
    "category": "gear",
    "name": "Reclaimed Wood",
    "position": {
-    "x": 212.35,
+    "x": 181.47,
     "y": 95.95,
-    "z": 170.17
+    "z": 123.84
    },
    "layer": "surface",
    "icon": "game:item-ReclaimedWoodB"
@@ -134414,9 +134415,9 @@
    "category": "gear",
    "name": "Reclaimed Wood",
    "position": {
-    "x": -1584.12,
+    "x": -1440.21,
     "y": 444.41,
-    "z": 354.53
+    "z": 185.23
    },
    "layer": "surface",
    "icon": "game:item-ReclaimedWoodB"
@@ -134426,9 +134427,9 @@
    "category": "gear",
    "name": "Reclaimed Wood",
    "position": {
-    "x": -1585.18,
+    "x": -1434.9,
     "y": 441.12,
-    "z": 353.63
+    "z": 176.84
    },
    "layer": "surface",
    "icon": "game:item-ReclaimedWoodB"
@@ -134438,9 +134439,9 @@
    "category": "gear",
    "name": "Reclaimed Wood",
    "position": {
-    "x": -1578.67,
+    "x": -1426.53,
     "y": 443.51,
-    "z": 359.16
+    "z": 180.18
    },
    "layer": "surface",
    "icon": "game:item-ReclaimedWoodB"
@@ -134450,9 +134451,9 @@
    "category": "gear",
    "name": "Reclaimed Wood",
    "position": {
-    "x": -1571.91,
+    "x": -1412.87,
     "y": 444.75,
-    "z": 364.9
+    "z": 177.81
    },
    "layer": "surface",
    "icon": "game:item-ReclaimedWoodB"
@@ -138602,9 +138603,9 @@
    "category": "gear",
    "name": "Revolver",
    "position": {
-    "x": 4073.22,
+    "x": 4006.31,
     "y": 233.89,
-    "z": 3406.42
+    "z": 3493.21
    },
    "layer": "surface",
    "icon": "game:item-Revolver"
@@ -143414,7 +143415,7 @@
    "category": "gear",
    "name": "Rifle Ammunition",
    "position": {
-    "x": 322.0,
+    "x": 262.67,
     "y": 169.72,
     "z": 477.29
    },
@@ -144962,7 +144963,7 @@
    "category": "gear",
    "name": "Rifle Cartridge",
    "position": {
-    "x": 322.0,
+    "x": 262.75,
     "y": 169.7,
     "z": 477.35
    },
@@ -148166,9 +148167,9 @@
    "category": "gear",
    "name": "Scrap Metal",
    "position": {
-    "x": 206.78,
+    "x": 177.03,
     "y": 94.71,
-    "z": 173.88
+    "z": 129.26
    },
    "layer": "surface",
    "icon": "game:item-ScrapMetal"
@@ -152906,9 +152907,9 @@
    "category": "gear",
    "name": "Scrap Metal",
    "position": {
-    "x": -1581.98,
+    "x": -1439.19,
     "y": 444.77,
-    "z": 356.34
+    "z": 188.35
    },
    "layer": "surface",
    "icon": "game:item-ScrapMetal"
@@ -152918,9 +152919,9 @@
    "category": "gear",
    "name": "Scrap Metal",
    "position": {
-    "x": -1585.28,
+    "x": -1435.85,
     "y": 440.6,
-    "z": 353.53
+    "z": 174.72
    },
    "layer": "surface",
    "icon": "game:item-ScrapMetal"
@@ -152930,9 +152931,9 @@
    "category": "gear",
    "name": "Scrap Metal",
    "position": {
-    "x": -1574.54,
+    "x": -1422.12,
     "y": 444.58,
-    "z": 362.67
+    "z": 183.35
    },
    "layer": "surface",
    "icon": "game:item-ScrapMetal"
@@ -152942,9 +152943,9 @@
    "category": "gear",
    "name": "Scrap Metal",
    "position": {
-    "x": -1569.45,
+    "x": -1419.48,
     "y": 444.78,
-    "z": 366.99
+    "z": 190.55
    },
    "layer": "surface",
    "icon": "game:item-ScrapMetal"
@@ -161978,9 +161979,9 @@
    "category": "gear",
    "name": "Stay On Target",
    "position": {
-    "x": 209.85,
+    "x": 178.59,
     "y": 95.82,
-    "z": 171.84
+    "z": 124.95
    },
    "layer": "surface",
    "icon": "game:item-BookArchery"
@@ -163034,9 +163035,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.16,
+    "x": -1420.81,
     "y": 381.69,
-    "z": 353.63
+    "z": 122.82
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163046,9 +163047,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.17,
+    "x": -1419.2,
     "y": 381.25,
-    "z": 353.62
+    "z": 123.84
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163058,9 +163059,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.19,
+    "x": -1420.67,
     "y": 381.4,
-    "z": 353.61
+    "z": 131.43
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163070,9 +163071,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.19,
+    "x": -1416.51,
     "y": 380.52,
-    "z": 353.61
+    "z": 125.97
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163082,9 +163083,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.22,
+    "x": -1417.46,
     "y": 380.2,
-    "z": 353.59
+    "z": 135.35
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163094,9 +163095,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.25,
+    "x": -1408.24,
     "y": 379.54,
-    "z": 353.56
+    "z": 133.41
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163106,9 +163107,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1585.28,
+    "x": -1405.64,
     "y": 379.17,
-    "z": 353.54
+    "z": 137.45
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163118,9 +163119,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1556.4,
+    "x": -1376.58,
     "y": 390.71,
-    "z": 378.08
+    "z": 166.53
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163130,9 +163131,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1553.89,
+    "x": -1368.83,
     "y": 389.0,
-    "z": 380.22
+    "z": 162.5
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163142,9 +163143,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1548.72,
+    "x": -1364.94,
     "y": 389.47,
-    "z": 384.61
+    "z": 168.39
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -163154,9 +163155,9 @@
    "category": "gear",
    "name": "Stick",
    "position": {
-    "x": -1547.84,
+    "x": -1365.05,
     "y": 392.53,
-    "z": 385.36
+    "z": 170.33
    },
    "layer": "surface",
    "icon": "game:item-Stick"
@@ -164464,7 +164465,7 @@
    "position": {
     "x": -4243.59,
     "y": 0.09,
-    "z": -1702.0
+    "z": -1768.81
    },
    "layer": "surface",
    "icon": "game:item-KeroseneLampB"
@@ -164476,7 +164477,7 @@
    "position": {
     "x": -4245.59,
     "y": 1.29,
-    "z": -1702.0
+    "z": -1911.66
    },
    "layer": "surface",
    "icon": "game:item-KeroseneLampB"
@@ -168854,9 +168855,9 @@
    "category": "gear",
    "name": "Tinder Plug",
    "position": {
-    "x": -1585.1,
+    "x": -1426.55,
     "y": 383.8,
-    "z": 353.67
+    "z": 112.44
    },
    "layer": "surface",
    "icon": "game:item-Tinder"
@@ -169708,7 +169709,7 @@
    "position": {
     "x": -4121.51,
     "y": -0.02,
-    "z": -1702.0
+    "z": -2138.17
    },
    "layer": "surface",
    "icon": "game:item-Torch"
@@ -176193,9 +176194,9 @@
    "category": "gear",
    "name": "Wool Scarf",
    "position": {
-    "x": 4073.21,
+    "x": 4005.85,
     "y": 233.82,
-    "z": 3406.41
+    "z": 3494.74
    },
    "layer": "surface",
    "icon": "game:item-BasicWoolScarf"
@@ -176277,7 +176278,7 @@
    "category": "gear",
    "name": "Wool Scarf",
    "position": {
-    "x": 322.0,
+    "x": 263.1,
     "y": 169.82,
     "z": 476.53
    },
@@ -177638,9 +177639,9 @@
    "category": "landmark",
    "name": "Crashed Plane",
    "position": {
-    "x": -1578.37,
+    "x": -1421.33,
     "y": 455.11,
-    "z": 359.41
+    "z": 174.66
    },
    "layer": "surface",
    "icon": "game:icoMap_willAirplane"
@@ -177727,9 +177728,9 @@
    "category": "landmark",
    "name": "Deer Clearing",
    "position": {
-    "x": 4072.18,
+    "x": 4029.53,
     "y": 206.62,
-    "z": 3406.01
+    "z": 3890.63
    },
    "layer": "surface"
   },
@@ -179509,9 +179510,9 @@
    "category": "landmark",
    "name": "Secluded Shelf",
    "position": {
-    "x": 3758.42,
+    "x": 3702.38,
     "y": 350.42,
-    "z": 3386.7
+    "z": 3554.81
    },
    "layer": "surface"
   },
@@ -179941,9 +179942,9 @@
    "category": "landmark",
    "name": "To Anna Island Track Section 4",
    "position": {
-    "x": 12303.87,
+    "x": 12495.74,
     "y": 129.55,
-    "z": 624.89
+    "z": 648.88
    },
    "layer": "surface"
   },
@@ -179963,9 +179964,9 @@
    "category": "landmark",
    "name": "To Anna Island Track Section 4",
    "position": {
-    "x": 14294.08,
+    "x": 14380.83,
     "y": 104.56,
-    "z": -1584.57
+    "z": -1558.64
    },
    "layer": "surface"
   },
@@ -179985,9 +179986,9 @@
    "category": "landmark",
    "name": "To Anna Island Track Section 5",
    "position": {
-    "x": 14294.35,
+    "x": 14418.14,
     "y": 130.3,
-    "z": -1582.86
+    "z": -1668.44
    },
    "layer": "surface"
   },
@@ -180168,9 +180169,9 @@
    "category": "landmark",
    "name": "To Cave System",
    "position": {
-    "x": 4110.5,
+    "x": 4152.9,
     "y": 206.48,
-    "z": 3401.71
+    "z": 3783.32
    },
    "layer": "surface",
    "icon": "game:icoMap_cave"
@@ -180465,9 +180466,9 @@
    "category": "landmark",
    "name": "To Mystery Lake",
    "position": {
-    "x": -1434.66,
+    "x": -1355.3,
     "y": -130.14,
-    "z": -710.69
+    "z": -648.97
    },
    "layer": "surface"
   },
@@ -186768,7 +186769,7 @@
    "category": "plant",
    "name": "Burdock Root",
    "position": {
-    "x": 3398.0,
+    "x": 3448.54,
     "y": 262.46,
     "z": 3781.54
    },
@@ -186828,9 +186829,9 @@
    "category": "plant",
    "name": "Burdock Root",
    "position": {
-    "x": 4072.25,
+    "x": 4003.93,
     "y": 198.22,
-    "z": 3406.02
+    "z": 3948.88
    },
    "layer": "surface",
    "icon": "game:item-Burdock"
@@ -187944,9 +187945,9 @@
    "category": "plant",
    "name": "Burdock Root",
    "position": {
-    "x": -1647.1,
+    "x": -1672.3,
     "y": 11.73,
-    "z": 326.22
+    "z": 376.02
    },
    "layer": "surface",
    "icon": "game:item-Burdock"
@@ -241992,9 +241993,9 @@
    "category": "plant",
    "name": "Green Birch Sapling",
    "position": {
-    "x": 4072.38,
+    "x": 3987.24,
     "y": 191.89,
-    "z": 3406.04
+    "z": 3843.01
    },
    "layer": "surface",
    "icon": "game:item-BirchSapling"
@@ -242004,9 +242005,9 @@
    "category": "plant",
    "name": "Green Birch Sapling",
    "position": {
-    "x": 4072.38,
+    "x": 3986.31,
     "y": 191.33,
-    "z": 3406.04
+    "z": 3846.94
    },
    "layer": "surface",
    "icon": "game:item-BirchSapling"
@@ -242016,9 +242017,9 @@
    "category": "plant",
    "name": "Green Birch Sapling",
    "position": {
-    "x": 4072.38,
+    "x": 3987.96,
     "y": 191.67,
-    "z": 3406.04
+    "z": 3844.21
    },
    "layer": "surface",
    "icon": "game:item-BirchSapling"
@@ -242028,9 +242029,9 @@
    "category": "plant",
    "name": "Green Birch Sapling",
    "position": {
-    "x": 4072.37,
+    "x": 3988.93,
     "y": 191.49,
-    "z": 3406.04
+    "z": 3844.42
    },
    "layer": "surface",
    "icon": "game:item-BirchSapling"
@@ -244658,7 +244659,7 @@
    "position": {
     "x": -2567.17,
     "y": 16.84,
-    "z": -990.0
+    "z": -1122.68
    },
    "layer": "surface",
    "icon": "game:item-BirchSapling"
@@ -247260,9 +247261,9 @@
    "category": "plant",
    "name": "Green Maple Sapling",
    "position": {
-    "x": 3744.96,
+    "x": 3655.88,
     "y": 357.86,
-    "z": 3382.25
+    "z": 3544.64
    },
    "layer": "surface",
    "icon": "game:item-MapleSapling"
@@ -247284,9 +247285,9 @@
    "category": "plant",
    "name": "Green Maple Sapling",
    "position": {
-    "x": 4072.1,
+    "x": 3984.36,
     "y": 232.8,
-    "z": 3405.42
+    "z": 3504.13
    },
    "layer": "surface",
    "icon": "game:item-MapleSapling"
@@ -247296,9 +247297,9 @@
    "category": "plant",
    "name": "Green Maple Sapling",
    "position": {
-    "x": 4072.58,
+    "x": 3949.95,
     "y": 199.47,
-    "z": 3406.08
+    "z": 3813.42
    },
    "layer": "surface",
    "icon": "game:item-MapleSapling"
@@ -247308,9 +247309,9 @@
    "category": "plant",
    "name": "Green Maple Sapling",
    "position": {
-    "x": 4072.57,
+    "x": 3951.13,
     "y": 199.47,
-    "z": 3406.08
+    "z": 3812.65
    },
    "layer": "surface",
    "icon": "game:item-MapleSapling"
@@ -255504,9 +255505,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 3744.9,
+    "x": 3678.53,
     "y": 343.22,
-    "z": 3382.21
+    "z": 3514.34
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255516,9 +255517,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 3744.89,
+    "x": 3679.3,
     "y": 343.82,
-    "z": 3382.21
+    "z": 3514.26
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255528,9 +255529,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 3744.86,
+    "x": 3681.79,
     "y": 343.33,
-    "z": 3382.19
+    "z": 3514.48
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255744,9 +255745,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 4067.93,
+    "x": 3978.18,
     "y": 238.3,
-    "z": 3401.7
+    "z": 3502.67
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255756,9 +255757,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 4068.08,
+    "x": 3977.84,
     "y": 237.7,
-    "z": 3401.84
+    "z": 3503.36
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255768,9 +255769,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 4067.78,
+    "x": 3979.69,
     "y": 237.81,
-    "z": 3401.57
+    "z": 3500.68
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255780,9 +255781,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 4069.83,
+    "x": 3986.14,
     "y": 238.0,
-    "z": 3403.4
+    "z": 3497.55
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255792,9 +255793,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 4070.41,
+    "x": 3986.64,
     "y": 238.6,
-    "z": 3403.91
+    "z": 3498.15
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -255804,9 +255805,9 @@
    "category": "plant",
    "name": "Old Man's Beard Lichen",
    "position": {
-    "x": 4072.16,
+    "x": 3987.84,
     "y": 238.12,
-    "z": 3405.47
+    "z": 3500.33
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -271346,7 +271347,7 @@
    "position": {
     "x": -2567.36,
     "y": 23.11,
-    "z": -990.0
+    "z": -1130.12
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -271358,7 +271359,7 @@
    "position": {
     "x": -2566.65,
     "y": 23.6,
-    "z": -990.0
+    "z": -1127.73
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -271370,7 +271371,7 @@
    "position": {
     "x": -2566.29,
     "y": 23.0,
-    "z": -990.0
+    "z": -1127.04
    },
    "layer": "surface",
    "icon": "game:item-OldMansBeardHarvested"
@@ -280392,9 +280393,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.03,
+    "x": 3608.64,
     "y": 269.97,
-    "z": 3807.66
+    "z": 3843.6
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280440,9 +280441,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.12,
+    "x": 3757.54,
     "y": 223.03,
-    "z": 3807.31
+    "z": 3940.02
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280452,9 +280453,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.12,
+    "x": 3756.9,
     "y": 222.82,
-    "z": 3807.3
+    "z": 3940.37
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280464,9 +280465,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.03,
+    "x": 3801.62,
     "y": 216.92,
-    "z": 3807.65
+    "z": 3879.84
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280476,9 +280477,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.03,
+    "x": 3802.19,
     "y": 217.13,
-    "z": 3807.65
+    "z": 3879.39
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280488,9 +280489,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.05,
+    "x": 3812.63,
     "y": 218.87,
-    "z": 3807.55
+    "z": 3904.11
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280500,9 +280501,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.05,
+    "x": 3813.27,
     "y": 218.66,
-    "z": 3807.55
+    "z": 3904.45
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280512,9 +280513,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.02,
+    "x": 3847.2,
     "y": 213.26,
-    "z": 3807.73
+    "z": 3868.56
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280524,9 +280525,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 3398.02,
+    "x": 3847.74,
     "y": 213.05,
-    "z": 3807.73
+    "z": 3869.06
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280632,9 +280633,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4073.16,
+    "x": 3965.02,
     "y": 220.77,
-    "z": 3406.37
+    "z": 3557.8
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280644,9 +280645,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4073.16,
+    "x": 3965.24,
     "y": 220.56,
-    "z": 3406.37
+    "z": 3558.5
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280680,9 +280681,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4072.26,
+    "x": 4037.64,
     "y": 222.67,
-    "z": 3406.02
+    "z": 3667.11
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280692,9 +280693,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4072.26,
+    "x": 4038.02,
     "y": 222.97,
-    "z": 3406.02
+    "z": 3667.29
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280704,9 +280705,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4072.24,
+    "x": 4037.74,
     "y": 219.69,
-    "z": 3406.01
+    "z": 3687.12
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280716,9 +280717,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4072.24,
+    "x": 4038.13,
     "y": 219.78,
-    "z": 3406.01
+    "z": 3687.15
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -280740,9 +280741,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 4072.15,
+    "x": 4049.75,
     "y": 218.12,
-    "z": 3406.01
+    "z": 3694.45
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -286212,9 +286213,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 14294.42,
+    "x": 14439.59,
     "y": 124.01,
-    "z": -1582.77
+    "z": -1696.13
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
@@ -297156,9 +297157,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3958.69,
+    "x": 4003.59,
     "y": 78.55,
-    "z": 3297.51
+    "z": 3245.75
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -297168,9 +297169,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3958.72,
+    "x": 4003.96,
     "y": 79.27,
-    "z": 3297.54
+    "z": 3243.18
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299448,9 +299449,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3398.43,
+    "x": 3507.58,
     "y": 246.53,
-    "z": 3806.77
+    "z": 3892.22
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299472,9 +299473,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3398.41,
+    "x": 3508.66,
     "y": 246.93,
-    "z": 3806.79
+    "z": 3890.61
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299532,9 +299533,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3398.0,
+    "x": 3700.36,
     "y": 298.13,
-    "z": 3776.03
+    "z": 3771.85
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299544,9 +299545,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3398.0,
+    "x": 3702.48,
     "y": 298.07,
-    "z": 3776.05
+    "z": 3768.91
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299604,9 +299605,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3398.12,
+    "x": 3777.31,
     "y": 223.89,
-    "z": 3807.33
+    "z": 3942.18
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299616,9 +299617,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 3398.11,
+    "x": 3780.2,
     "y": 224.24,
-    "z": 3807.34
+    "z": 3941.59
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299664,9 +299665,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4072.18,
+    "x": 4025.77,
     "y": 195.1,
-    "z": 3406.01
+    "z": 3933.12
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299676,9 +299677,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4072.17,
+    "x": 4026.2,
     "y": 195.1,
-    "z": 3406.01
+    "z": 3931.9
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299712,9 +299713,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4071.78,
+    "x": 4104.73,
     "y": 208.79,
-    "z": 3406.01
+    "z": 3704.19
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299724,9 +299725,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4071.78,
+    "x": 4104.85,
     "y": 208.97,
-    "z": 3406.01
+    "z": 3709.86
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299736,9 +299737,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4071.93,
+    "x": 4091.68,
     "y": 203.86,
-    "z": 3406.0
+    "z": 3946.16
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299748,9 +299749,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4080.95,
+    "x": 4124.94,
     "y": 204.11,
-    "z": 3404.99
+    "z": 3800.88
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299760,9 +299761,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4080.65,
+    "x": 4124.78,
     "y": 203.65,
-    "z": 3405.03
+    "z": 3802.15
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -299772,9 +299773,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 4084.51,
+    "x": 4128.26,
     "y": 205.99,
-    "z": 3404.6
+    "z": 3798.31
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -308832,9 +308833,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14302.11,
+    "x": 14351.01,
     "y": 121.52,
-    "z": -1567.34
+    "z": -1584.36
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -308844,9 +308845,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14302.1,
+    "x": 14350.92,
     "y": 121.62,
-    "z": -1567.36
+    "z": -1583.75
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310464,9 +310465,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14286.96,
+    "x": 14153.23,
     "y": 176.92,
-    "z": -1414.56
+    "z": -1347.7
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310476,9 +310477,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14286.69,
+    "x": 14151.05,
     "y": 177.88,
-    "z": -1415.08
+    "z": -1347.26
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310488,9 +310489,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14287.21,
+    "x": 14149.82,
     "y": 177.97,
-    "z": -1414.05
+    "z": -1345.36
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310500,9 +310501,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14289.91,
+    "x": 14063.21,
     "y": 181.68,
-    "z": -1231.42
+    "z": -1300.07
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310512,9 +310513,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14289.92,
+    "x": 14064.29,
     "y": 181.78,
-    "z": -1231.42
+    "z": -1299.2
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310896,9 +310897,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 13918.81,
+    "x": 13960.27,
     "y": 212.78,
-    "z": -1673.61
+    "z": -1617.28
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310908,9 +310909,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 13918.86,
+    "x": 13959.97,
     "y": 213.04,
-    "z": -1673.64
+    "z": -1614.71
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -310920,9 +310921,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 13919.78,
+    "x": 13929.91,
     "y": 215.53,
-    "z": -1673.99
+    "z": -1580.6
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -311040,9 +311041,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 13919.25,
+    "x": 14016.96,
     "y": 206.94,
-    "z": -1673.85
+    "z": -1433.2
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -311052,9 +311053,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 13919.23,
+    "x": 14019.16,
     "y": 206.79,
-    "z": -1673.85
+    "z": -1433.03
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -311064,7 +311065,7 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 14282.0,
+    "x": 14020.0,
     "y": 206.32,
     "z": -1430.98
    },
@@ -315360,9 +315361,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1585.21,
+    "x": -1407.43,
     "y": 379.53,
-    "z": 353.59
+    "z": 120.59
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315372,9 +315373,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1585.21,
+    "x": -1406.9,
     "y": 379.67,
-    "z": 353.59
+    "z": 119.85
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315384,9 +315385,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1573.32,
+    "x": -1396.95,
     "y": 379.67,
-    "z": 363.7
+    "z": 156.19
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315396,9 +315397,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1568.31,
+    "x": -1391.62,
     "y": 378.26,
-    "z": 367.96
+    "z": 160.1
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315408,9 +315409,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1547.57,
+    "x": -1371.73,
     "y": 398.68,
-    "z": 385.59
+    "z": 178.72
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315420,9 +315421,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1548.31,
+    "x": -1369.2,
     "y": 392.88,
-    "z": 384.96
+    "z": 174.25
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315432,9 +315433,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1548.55,
+    "x": -1370.22,
     "y": 392.93,
-    "z": 384.76
+    "z": 174.96
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315444,9 +315445,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1546.65,
+    "x": -1369.11,
     "y": 398.42,
-    "z": 386.38
+    "z": 177.5
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315456,9 +315457,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1546.96,
+    "x": -1367.3,
     "y": 393.09,
-    "z": 386.11
+    "z": 174.75
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315468,9 +315469,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1529.89,
+    "x": -1369.03,
     "y": 432.73,
-    "z": 400.62
+    "z": 211.36
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315480,9 +315481,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1527.79,
+    "x": -1366.79,
     "y": 432.73,
-    "z": 402.4
+    "z": 212.99
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315492,9 +315493,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1527.79,
+    "x": -1364.88,
     "y": 427.15,
-    "z": 402.4
+    "z": 210.75
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315504,9 +315505,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1527.25,
+    "x": -1363.77,
     "y": 427.12,
-    "z": 402.86
+    "z": 210.52
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315516,9 +315517,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1532.44,
+    "x": -1354.01,
     "y": 407.36,
-    "z": 398.45
+    "z": 188.55
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315528,9 +315529,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1532.61,
+    "x": -1351.58,
     "y": 407.97,
-    "z": 398.3
+    "z": 185.32
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315540,9 +315541,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1532.39,
+    "x": -1351.92,
     "y": 407.88,
-    "z": 398.49
+    "z": 186.17
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315552,9 +315553,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": -1529.84,
+    "x": -1350.68,
     "y": 413.64,
-    "z": 400.66
+    "z": 189.88
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315938,7 +315939,7 @@
    "position": {
     "x": -2559.44,
     "y": 16.83,
-    "z": -990.0
+    "z": -1112.9
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315950,7 +315951,7 @@
    "position": {
     "x": -2557.47,
     "y": 16.4,
-    "z": -990.0
+    "z": -1107.31
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -315962,7 +315963,7 @@
    "position": {
     "x": -2556.36,
     "y": 16.26,
-    "z": -990.0
+    "z": -1107.97
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -316488,9 +316489,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 269.93,
+    "x": 289.94,
     "y": 141.2,
-    "z": 142.58
+    "z": 202.64
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -316500,9 +316501,9 @@
    "category": "plant",
    "name": "Rose Hip",
    "position": {
-    "x": 270.31,
+    "x": 290.6,
     "y": 141.22,
-    "z": 142.45
+    "z": 203.32
    },
    "layer": "surface",
    "icon": "game:item-RoseHip"
@@ -320426,7 +320427,7 @@
    "position": {
     "x": -4245.31,
     "y": -0.84,
-    "z": -1702.0
+    "z": -1884.15
    },
    "layer": "surface",
    "icon": "game:icoMap_derailment"
@@ -320438,7 +320439,7 @@
    "position": {
     "x": -4245.08,
     "y": -0.59,
-    "z": -1702.0
+    "z": -1922.44
    },
    "layer": "surface",
    "icon": "game:icoMap_derailment"
@@ -320450,7 +320451,7 @@
    "position": {
     "x": -4246.71,
     "y": -0.51,
-    "z": -1702.0
+    "z": -1910.21
    },
    "layer": "surface",
    "icon": "game:icoMap_derailment"
@@ -321756,9 +321757,9 @@
    "category": "poi",
    "name": "Hatch",
    "position": {
-    "x": 474.3,
+    "x": 375.88,
     "y": 97.35,
-    "z": 1695.17
+    "z": 1729.9
    },
    "layer": "surface",
    "icon": "game:icoMap_trackableBunker"
@@ -324464,9 +324465,9 @@
    "category": "prepper",
    "name": "Prepper Cache Hatch",
    "position": {
-    "x": -1684.6,
+    "x": -1591.3,
     "y": 445.48,
-    "z": 273.22
+    "z": 214.91
    },
    "layer": "surface",
    "link": "exit:PrepperCacheE:exit-to-mystery-lake@0,-8"
@@ -324901,9 +324902,9 @@
    "category": "rope",
    "name": "Rope Climb",
    "position": {
-    "x": 3783.83,
+    "x": 3711.32,
     "y": 354.54,
-    "z": 3395.17
+    "z": 3612.69
    },
    "layer": "surface"
   },
@@ -324912,9 +324913,9 @@
    "category": "rope",
    "name": "Rope Climb",
    "position": {
-    "x": 3839.09,
+    "x": 3911.02,
     "y": 203.15,
-    "z": 3374.22
+    "z": 3515.11
    },
    "layer": "surface"
   },
@@ -324923,9 +324924,9 @@
    "category": "rope",
    "name": "Rope Climb",
    "position": {
-    "x": 4095.96,
+    "x": 4123.46,
     "y": 211.54,
-    "z": 3403.33
+    "z": 3650.82
    },
    "layer": "surface"
   },
@@ -325895,9 +325896,9 @@
    "category": "wildlife",
    "name": "Bears",
    "position": {
-    "x": 3398.4,
+    "x": 3510.7,
     "y": 248.09,
-    "z": 3806.81
+    "z": 3890.41
    },
    "layer": "surface",
    "icon": "game:creature-bear",
@@ -325986,9 +325987,9 @@
    "category": "wildlife",
    "name": "Bears",
    "position": {
-    "x": -1626.98,
+    "x": -1674.39,
     "y": 17.57,
-    "z": 336.27
+    "z": 431.08
    },
    "layer": "surface",
    "icon": "game:creature-bear",
@@ -327481,9 +327482,9 @@
    "category": "wildlife",
    "name": "Deer",
    "position": {
-    "x": 3398.04,
+    "x": 3639.27,
     "y": 278.4,
-    "z": 3807.62
+    "z": 3854.82
    },
    "layer": "surface",
    "icon": "game:creature-doe",
@@ -327494,9 +327495,9 @@
    "category": "wildlife",
    "name": "Deer",
    "position": {
-    "x": 4072.06,
+    "x": 4057.34,
     "y": 206.1,
-    "z": 3406.0
+    "z": 3916.11
    },
    "layer": "surface",
    "icon": "game:creature-doe",
@@ -328562,7 +328563,7 @@
    "position": {
     "x": -2570.95,
     "y": 6.8,
-    "z": -990.0
+    "z": -1042.77
    },
    "layer": "surface",
    "icon": "game:creature-doe",
@@ -328677,9 +328678,9 @@
    "category": "wildlife",
    "name": "Deer",
    "position": {
-    "x": -2528.6,
+    "x": -2471.41,
     "y": 5.0,
-    "z": -970.39
+    "z": -1018.05
    },
    "layer": "surface",
    "icon": "game:creature-doe",
@@ -331550,9 +331551,9 @@
    "category": "wildlife",
    "name": "Rabbits",
    "position": {
-    "x": 3398.03,
+    "x": 3623.57,
     "y": 271.24,
-    "z": 3807.68
+    "z": 3844.41
    },
    "layer": "surface",
    "icon": "game:creature-rabbit",
@@ -331563,9 +331564,9 @@
    "category": "wildlife",
    "name": "Rabbits",
    "position": {
-    "x": 3398.01,
+    "x": 3811.27,
     "y": 224.5,
-    "z": 3807.8
+    "z": 3848.7
    },
    "layer": "surface",
    "icon": "game:creature-rabbit",
@@ -333435,9 +333436,9 @@
    "category": "wildlife",
    "name": "Rabbits",
    "position": {
-    "x": -1585.12,
+    "x": -1474.94,
     "y": 449.08,
-    "z": 353.66
+    "z": 190.19
    },
    "layer": "surface",
    "icon": "game:creature-rabbit",
@@ -333552,9 +333553,9 @@
    "category": "wildlife",
    "name": "Rabbits",
    "position": {
-    "x": -2544.25,
+    "x": -2526.87,
     "y": 6.24,
-    "z": -990.02
+    "z": -1127.78
    },
    "layer": "surface",
    "icon": "game:creature-rabbit",
@@ -336256,9 +336257,9 @@
    "category": "wildlife",
    "name": "Wolves",
    "position": {
-    "x": 4072.88,
+    "x": 3940.3,
     "y": 220.4,
-    "z": 3406.2
+    "z": 3677.09
    },
    "layer": "surface",
    "icon": "game:creature-wolf",
@@ -336295,9 +336296,9 @@
    "category": "wildlife",
    "name": "Wolves",
    "position": {
-    "x": 4104.96,
+    "x": 4123.12,
     "y": 164.1,
-    "z": 3402.33
+    "z": 3565.74
    },
    "layer": "surface",
    "icon": "game:creature-wolf",
@@ -339246,9 +339247,9 @@
    "category": "wildlife",
    "name": "Wolves",
    "position": {
-    "x": 443.65,
+    "x": 493.94,
     "y": 190.0,
-    "z": 492.87
+    "z": 507.96
    },
    "layer": "surface",
    "icon": "game:creature-wolf",
