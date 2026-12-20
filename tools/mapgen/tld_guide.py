@@ -989,11 +989,13 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
     to that one's (every book's cover is the same)."""
     from PIL import Image
 
+    import tld_game
+
     rects, sheet = hd_sprites(game)
     assets = game.assets()
     # The art's names aren't always cased like the items' (`ico_GearItem__BearSkinBedroll`).
     paths = {p.lower(): p for p in game.containers}
-    item_data = {p.rsplit("/", 1)[1].removesuffix(".asset"): p for p in game.containers if "/GearItemData_" in p}
+    item_data = tld_game.item_data_paths(game)
     found: dict[str, tuple[str, int]] = {}  # asset path -> object, from the bundles loaded so far
     indexed: set[str] = set()
 
@@ -1016,16 +1018,8 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
             x, y, w, h = rects[source[7:]]
             return sheet.crop((x, y, x + w, y + h))
         if source.startswith("icondata:"):
-            if not (path := item_data.get(source[9:])):
-                return None
-            data = obj(path)
-            pptr = assets.tt(data).get("m_IconData")
-            if not (ref := assets.resolve(data[0], pptr) if pptr else None):
-                return None
-            fields = assets.tt(ref)
-            icon = fields.get("m_Icon") or fields.get("m_Default")  # one picture, or one per condition
-            target = assets.resolve(ref[0], icon) if icon else None
-            return assets.obj(target).read().image if target else None
+            path = item_data.get(source[9:])
+            return tld_game.icon_data_image(assets, obj(path)) if path else None
         source = paths.get(source.lower())
         return assets.obj(obj(source)).read().image if source else None
 

@@ -1188,11 +1188,18 @@ def export_icons(game: tld_game.Game, world: dict, out: str) -> tuple[int, int, 
     gear = sorted({gear_item(e["name"]) for s in world["scenes"].values() for e in s["entries"] if e["kind"] == "gear"}
                   | {gear_item(e["props"]["gear"]) for s in world["scenes"].values() for e in s["entries"] if e["kind"] == "plant"})
     pictures = 0
+    item_data = tld_game.item_data_paths(game)
     for name in gear:
-        path = gear_icon_path(name)
-        if path not in game.containers:
+        # Its own inventory art, else the one its item data names (wax cylinders share one).
+        if (path := gear_icon_path(name)) in game.containers:
+            image = tld_game.read_asset(assets, path).read().image
+        elif data := item_data.get(f"GearItemData_{name}"):
+            image = tld_game.icon_data_image(assets, tld_game.find_asset(assets, data))
+        else:
+            image = None
+        if image is None:
             continue
-        icon = trim_icon(tld_game.read_asset(assets, path).read().image)
+        icon = trim_icon(image)
         icon.thumbnail((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
         icon.save(os.path.join(folder, f"{gear_icon(name)}.png"))
         pictures += 1

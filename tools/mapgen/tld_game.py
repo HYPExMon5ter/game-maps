@@ -381,6 +381,24 @@ def read_asset(assets: Loaded, path: str):
     return assets.objects[key][path_id]
 
 
+def item_data_paths(game: Game) -> dict[str, str]:
+    """Each item data asset's path by its name (`GearItemData_WaxCylinder2`)."""
+    return {p.rsplit("/", 1)[1].removesuffix(".asset"): p for p in game.containers if "/GearItemData_" in p}
+
+
+def icon_data_image(assets: Loaded, data: tuple[str, int]):
+    """The picture an item's data (`data`, the loaded object) names in `m_IconData`, as the game
+    picks it, or None. Items share one so (the wax cylinders all show the first's), and some
+    icon data is kept inside the item data's file, with no path of its own."""
+    pptr = assets.tt(data).get("m_IconData")
+    if not (ref := assets.resolve(data[0], pptr) if pptr else None):
+        return None
+    fields = assets.tt(ref)
+    icon = fields.get("m_Icon") or fields.get("m_Default")  # one picture, or one per condition
+    target = assets.resolve(ref[0], icon) if icon else None
+    return assets.obj(target).read().image if target else None
+
+
 def prefab(assets: Loaded, path: str) -> tuple[Hierarchy, int]:
     """A prefab's hierarchy and its root transform."""
     key, go = find_asset(assets, path)
