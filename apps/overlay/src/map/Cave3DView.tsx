@@ -8,7 +8,7 @@ import { pinName } from '../i18n/pins'
 import { useSettings } from '../settings/store'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { usePinFog } from '../state/fog'
-import { areaAt, areaContains, loadFloors, loadMesh, undergroundAreas, type Floors, type FloorsInfo, type Map3D, type MeshInfo } from '../lib/map3d'
+import { areaAt, areaContains, loadFloors, loadMesh, undergroundAreas, type AreaInfo, type Floors, type FloorsInfo, type Map3D, type MeshInfo } from '../lib/map3d'
 import { wholeMapTile } from '../lib/terrain'
 import { bearingOf, toLngLat, toWorld } from '../lib/projection'
 import { movers, findMover } from '../lib/movers'
@@ -56,11 +56,11 @@ function lookAtPlayer(cave: Cave3D, position: Vec3) {
   cave.lookAt(cave.toScene(position), Math.min(PLAYER_VIEW_DISTANCE, cave.distance), PLAYER_VIEW_TILT)
 }
 
-/** The underground pins, of which the 3D view shows those the filters let through: those inside
- * a cave or bunker. Thousands of pins in hundreds of rooms, so only worked out when they change. */
-function cavePins(game: GameDefinition, data: Map3D, pins: Pin[]): Pin[] {
+/** The underground pins in `areas`, of which the 3D view shows those the filters let through:
+ * those inside a cave or bunker. Thousands of pins in hundreds of rooms, so only worked out when
+ * they change. */
+function cavePins(game: GameDefinition, data: Map3D, pins: Pin[], areas: AreaInfo[]): Pin[] {
   const entrances = new Set(game.categories.filter((c) => c.entrance).map((c) => c.id))
-  const areas = undergroundAreas(data)
   // On a map without a layer of caves, where a pin is says it all.
   const below = (pin: Pin) => !!data.underground || pin.layer === 'caves' || entrances.has(pin.category)
   return pins.filter((pin) => below(pin) && areas.some((a) => areaContains(a, pin.position, PIN_MARGIN)))
@@ -342,14 +342,13 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   const showFound = useStore((s) => s.showFound)
   const hiddenByFog = usePinFog()
   const allPins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
-  const underground = useMemo(() => game && cavePins(game, data, allPins), [game, data, allPins])
   // Where places sit apart, only the one in view has its models, so only it has its pins: a
   // neighbour's would hang in the dark beside it.
   const inView = useMemo(() => {
-    if (!underground || !apart) return underground
-    const area = undergroundAreas(data).find((a) => a.id === around)
-    return area ? underground.filter((pin) => areaContains(area, pin.position, PIN_MARGIN)) : []
-  }, [underground, apart, around, data])
+    if (!game) return null
+    const areas = undergroundAreas(data)
+    return cavePins(game, data, allPins, apart ? areas.filter((a) => a.id === around) : areas)
+  }, [game, data, allPins, apart, around])
   useEffect(() => {
     if (!cave || !game || !inView || !active) return
     let cancelled = false
