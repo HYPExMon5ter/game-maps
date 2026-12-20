@@ -2,9 +2,9 @@
 
 # Game Maps for The Long Dark
 
-**All of Great Bear Island as one map, drawn from the game's own world, with a floor plan
-of each building, cave and mine. Beds, stoves, workbenches, gear and wildlife are all
-pinned.**
+**All of Great Bear Island as one map, with the Far Territory and Cauldron Island, drawn
+from the game's own world, with a floor plan of each building, cave and mine. Beds, stoves,
+workbenches, gear and wildlife are all pinned.**
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
@@ -18,7 +18,7 @@ pinned.**
 
 | | |
 |---|---|
-| **Map** | Download: all 17 regions as one island, with floor plans of the buildings, caves and mines, and optional 3D of the land and of every building, cave and mine |
+| **Map** | Download: all 17 regions of Great Bear as one island, the regions of Tales from the Far Territory and Iron Road if you have them, with floor plans of the buildings, caves and mines, and optional 3D of the land and of every building, cave and mine |
 | **Pins** | Landmarks, buildings, caves, region exits, prepper caches, vistas, rope climbs, beds, stoves, workbenches, ice fishing huts, notes, cairns, gear, containers, bodies, plants, wildlife areas, bear dens and carcasses |
 | **Live location** | You, and nearby wolves, bears, cougars, moose, deer, rabbits and ptarmigan |
 | **Teleport** | Anywhere in the region or building you're in, and into the places next to it |
@@ -38,6 +38,21 @@ The regions were made one at a time, so they don't fit together exactly: where t
 the land can jump a little, and an exit is up to about 90 m from where the next region
 starts on the map. A way through a cave or mine is shorter or longer on the map than it is
 in the game.
+
+### The DLCs' regions
+
+The regions of **Tales from the Far Territory** and **Iron Road** are on the map too:
+
+- **The Far Territory** goes on west from Broken Railroad, along the Far Range Branch Line
+  to Transfer Pass, Forsaken Airfield, the Zone of Contamination and Sundered Pass. Those
+  four lie the way the game's own region select screen has them: their exits are too close
+  together for the regions to meet exactly, so the way from one to the next is longer on the
+  map than in the game.
+- **Cauldron Island** lies out at sea east of Desolation Point, where the tunnel to its
+  lighthouse starts, with Port Remnant and the track sections round it.
+
+Their buildings, bunkers, caves and mines have floor plans and are pinned like the rest. The
+map shows them whether you own the DLC or not; the game only takes you there if you do.
 
 Choose **3D** to see the island's hills, trees and buildings from the side.
 
@@ -92,8 +107,9 @@ opened with **J** or the book button at the top:
   it, which difficulties leave it out, how to harvest and repair it, what it cures into and
   which skill a book trains. **Show on the map** shows only where it is.
 - **Crafting & cooking**: what you can craft, cook and build for your shelter, what each
-  needs (any one of its tools does), where and how long it takes. Click a material to see the
-  item.
+  needs (any one of its tools does), where and how long it takes. The cooking pot's stews,
+  soups and pies from Tales from the Far Territory are there too, with the Cooking level each
+  needs and whether you must find its recipe first. Click a material to see the item.
 - **Survival reference**: afflictions, risks and benefits and what treats them, what each
   skill level gives and how to train it, and how to earn each feat.
 - **Notes reader**: the notes, postcards and journals you can find, in full. A note's pin
@@ -161,8 +177,7 @@ It's refused while you're climbing a rope, and once you're dead.
 **M** opens Game Maps instead of the game's own map. The game's map is still on the
 inventory's **Map** tab, or give one of them a different key.
 
-Game Maps is for Survival. Wintermute and the regions of Tales from the Far Territory
-aren't on the map yet.
+Game Maps is for Survival. Wintermute, the story mode, isn't on the map.
 
 ---
 
