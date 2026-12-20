@@ -20,8 +20,9 @@ window, choose the game under **For**. A few settings only show for the game the
 
 - **Pins**: pin size, the size of open and tracked pins, names when zoomed in, dots where pins
   overlap, and pictures on cards.
-- **Look**: [colors](#colors), how see-through the map is, biomes and their names, and the size
-  and position of the map and mini-map (**Edit on screen**).
+- **Look**: [colors](#colors), how see-through the map is, biomes and their names, **Your
+  marker** in games whose map has more than one look for you, and the size and position of the
+  map and mini-map (**Edit on screen**).
 - **Teleport**: allow teleporting, and whether the map closes after teleporting you. It stays
   open by default, to bring friends along or go somewhere else.
 - **Exploring**: [places you haven't been to](map.md#unexplored-places), your trail

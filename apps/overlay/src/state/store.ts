@@ -4,6 +4,7 @@ import type { FilterSet } from '../lib/filterSets'
 import { GAME_MARKERS_CATEGORY } from '../lib/game'
 import { withKindIcons } from '../lib/kindIcons'
 import { pinById } from '../lib/lookup'
+import { playerMarker } from '../lib/markerSet'
 import { isCategoryVisible, isItemVisible, isPinVisible, isSection, onlyFilters, withCategories, withItem, withSection, type FilterItem, type FilterRow, type Filters, type FilterSection, type OnlyFilter } from '../lib/filters'
 import type { GameDefinition, GameMap, Pin } from '../lib/game'
 import type { LinkStatus, OverlayMode, PathInfo, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
@@ -426,3 +427,10 @@ let mergedPins: { game: Pin[]; custom: Pin[]; friends: Pin[]; all: Pin[] } | nul
 /** The picture of a player's character or of a companion (see `Mover.character`). */
 export const selectPortrait = (character: string | null | undefined) => (s: AppState): string | undefined =>
   character ? (s.game?.playerIcons?.[character] ?? s.creatureIcons?.[character]) : undefined
+
+/**
+ * The game's own marker for the player (`you`, in the look they `picked`, see
+ * `GameSettings.playerMarker`) or for another player, from the pack's marker set.
+ */
+export const selectPlayerMarker = (you: boolean, picked?: string | null) => (s: Pick<AppState, 'game'>): string | undefined =>
+  you ? playerMarker(s.game?.markerSet, picked) : s.game?.markerSet?.friend

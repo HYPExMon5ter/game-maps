@@ -56,7 +56,24 @@ describe('map pack loading', () => {
     expect(loaded.game.categories.find((c) => c.id === category.id)?.icon).toBe('game:T_UI_MapMarker_Lab')
     expect(loaded.pins.map((p) => p.id)).toEqual(['example'])
     expect(waiting.game.categories.find((c) => c.id === category.id)?.icon).toBe(category.icon)
-    expect(fetcher).toHaveBeenCalledTimes(4)
+    // A pack from before marker sets has none: asking for it costs one request that fails.
+    expect(fetcher).toHaveBeenCalledTimes(5)
+    expect(fetcher.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/icons/markers.json'))).toHaveLength(1)
+  })
+
+  it('puts the pack’s marker set over the category icons it had before', async () => {
+    const definition = Object.values(definitions).find((g) => g.id === 'grounded-2')!
+    const { projection, tiles } = definition.maps[0]
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/game.json')) return Response.json(definition)
+      if (url.endsWith('/pins.json')) return Response.json({ categoryIcons: { lab: 'game:T_UI_MapMarker_Lab' }, pins: [] })
+      if (url.endsWith('/tiles/tiles.json')) return Response.json({ surface: { ...tiles, ...projection } })
+      if (url.endsWith('/icons/markers.json')) return Response.json({ categories: { lab: 'game:marker-lab' }, friend: 'game:marker-friend' })
+      return new Response(null, { status: 404 })
+    })
+    const { game } = await loadGame(definition.id, true)
+    expect(game.categories.find((c) => c.id === 'lab')?.icon).toBe('game:marker-lab')
+    expect(game.markerSet?.friend).toBe('game:marker-friend')
   })
 })
 

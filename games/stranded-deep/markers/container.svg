@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A crate of planks. -->
+  <path fill="#fff" fill-rule="evenodd" d="M6 12h52v40H6zM10 24v4h44v-4zm0 12v4h44v-4z"/>
+</svg>

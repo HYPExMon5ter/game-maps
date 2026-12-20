@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A wreck: a hull lying over in the water, its mast leaning. -->
+  <g fill="#fff">
+    <path d="M6 34l52-10-6 18c-12 6-32 8-42 4z"/>
+    <path d="M29 29l-6-22 5-1 6 22z"/>
+    <path d="M4 52c6-4 10-4 14 0s10 4 14 0 10-4 14 0 10 4 14 0v6c-6 4-10 4-14 0s-10-4-14 0-10 4-14 0-10-4-14 0z"/>
+  </g>
+</svg>

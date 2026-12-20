@@ -4,6 +4,7 @@
 import type { ChecklistEntry } from './checklist'
 import { withKindIcons, packPicture } from './kindIcons'
 import { glyphUrl } from './glyphs'
+import { parseMarkerSet, type MarkerSet } from './markerSet'
 import { IN_BROWSER, ON_LINUX } from './platform'
 import type { Projection, WorldBounds } from './projection'
 import type { Hotkey, Vec3, WorldLayer } from './protocol'
@@ -111,6 +112,8 @@ export interface MarkerArt {
 
 export interface GameDefinition {
   markerArt?: MarkerArt
+  /** The pack's marker set: the game's own icons for the categories, the player and friends. */
+  markerSet?: MarkerSet
   /** Portraits of the characters players pick from, by name. */
   playerIcons?: Record<string, string>
   id: string
@@ -204,22 +207,37 @@ async function iconFile(id: string, file: string): Promise<Record<string, string
   )
 }
 
+/** The pack's marker set (see `lib/markerSet`). Packs from before 0.16 have none. */
+async function loadMarkerSet(id: string): Promise<MarkerSet | null> {
+  const response = await fetch(`${ASSET_BASE}/games/${encodeURIComponent(id)}/icons/markers.json`).catch(() => null)
+  return response?.ok ? parseMarkerSet(await response.json().catch(() => null)) : null
+}
+
+/** `game` with its categories in the marker set's icons, where it has one. */
+export function withMarkerSet(game: GameDefinition, set: MarkerSet | null): GameDefinition {
+  if (!set) return game
+  const categories = game.categories.map((c) => (set.categories[c.id] ? { ...c, icon: set.categories[c.id] } : c))
+  return { ...game, categories, markerSet: set }
+}
+
 export async function loadGame(id: string, installed: boolean): Promise<{ game: GameDefinition; pins: Pin[] }> {
   const base = `${ASSET_BASE}/games/${encodeURIComponent(id)}`
   const gameRes = await fetch(`${base}/game.json`)
   if (!gameRes.ok) throw new Error(`game definition for "${id}" not found`)
-  const game = withFriendsCategory((await gameRes.json()) as GameDefinition)
-  if (game.worldMaps) return { game, pins: [] }
+  let game = withFriendsCategory((await gameRes.json()) as GameDefinition)
+  // A generated world's pack holds pictures only, and is optional.
+  if (game.worldMaps) return { game: installed ? withMarkerSet(game, await loadMarkerSet(id)) : game, pins: [] }
   if (!installed) {
     // The category list is usable during the download. A failed <img> won't
     // retry an unchanged URL once the file arrives, so defer pack artwork.
     const categories = game.categories.map((c) => c.icon.startsWith('game:') ? { ...c, icon: 'builtin:map-pin' } : c)
     return { game: { ...game, categories, pendingPack: true }, pins: [] }
   }
-  const [pack, tileIndex] = await Promise.all([
+  const [pack, tileIndex, markers] = await Promise.all([
     pinPack(`${base}/pins.json`),
     // Optional: old packs and worlds made by the game work without this file.
     fetch(`${base}/tiles/tiles.json`).then((r) => r.ok ? r.json() as Promise<TileIndex> : null).catch(() => null),
+    loadMarkerSet(id),
   ])
   if (tileIndex) {
     for (const map of game.maps) map.tiles = packTiles(map.tiles, map.projection, tileIndex)
@@ -233,6 +251,7 @@ export async function loadGame(id: string, installed: boolean): Promise<{ game: 
   }
   if (pack?.markerArt) game.markerArt = pack.markerArt
   if (pack?.playerIcons) game.playerIcons = pack.playerIcons
+  game = withMarkerSet(game, markers)
   const pins = pack?.pins ?? []
   return { game, pins: withKindIcons(id, withIconAliases(pins, game.iconAliases)) }
 }
@@ -337,9 +356,12 @@ export function tileUrl(game: GameDefinition, map: GameMap, tiles: TileSource = 
  * - `tinted`: a white map symbol with its own outline, in the colour the game gives it
  * - `picture`: fills the badge, ringed in the badge's colour
  * - `item`: inventory art or a creature in its own colours, on a dark badge
+ * - `marker`: a symbol of the pack's marker set (`game:marker-*`), in the game's own style: on a
+ *   badge in the category's colour, as the game draws it there, but dark on a light badge. The
+ *   set's art in colours of its own (`game:item-marker-*`) is an `item`.
  * - `glyph`: a white silhouette on a badge in the category's colour
  */
-export type IconStyle = 'symbol' | 'tinted' | 'picture' | 'item' | 'glyph'
+export type IconStyle = 'symbol' | 'tinted' | 'picture' | 'item' | 'marker' | 'glyph'
 
 const GAME_SYMBOL = /^game:T_UI_(?:MapMarker_(?:MilkMolar|ORCFlag)\w*|BChip_\w+)$/
 const TINTED_SYMBOL = /^game:T_UI_(?:(?:Flag|PlayerIcon|Payback|PointDefense)_\w+|HUD_ObjectiveMarker|Map_Objective|MapMarker_(?:Lab|FieldStation|MIXR|POI|Respawn|Waypoint|Flag|Backpack\w*))$/
@@ -347,6 +369,7 @@ const TINTED_SYMBOL = /^game:T_UI_(?:(?:Flag|PlayerIcon|Payback|PointDefense)_\w
 export function iconStyle(ref: string): IconStyle {
   if (ref.startsWith('user:') || ref.startsWith('game:card-')) return 'picture'
   if (/^game:(?:item|creature)-/.test(ref)) return 'item'
+  if (ref.startsWith('game:marker-')) return 'marker'
   if (GAME_SYMBOL.test(ref)) return 'symbol'
   return TINTED_SYMBOL.test(ref) ? 'tinted' : 'glyph'
 }

@@ -1070,6 +1070,20 @@ def gear_icon_path(prefab: str) -> str:
     return f"{GEAR_ICONS}{gear_item(prefab)}.png"
 
 
+# Items whose picture goes by another name: what's picked from a plant, a can of one colour.
+GEAR_PICTURES = {"OldMansBeardHarvested": "OldMansBeard", "SprayPaintCan": "SprayPaint"}
+
+
+def gear_picture(item: str, pictures: set[str] | dict[str, str]) -> str | None:
+    """Where the game keeps the inventory picture of `item`: its own, else that of the item it's a
+    kind of (`BookC`, `BookHopen` and `CandyBar_Vintage` look like `Book` and `CandyBar`)."""
+    base = re.sub(r"(?<=[a-z])(?:[A-Z]|[A-Z]?open)$", "", item.removesuffix("_Vintage"))
+    for name in (item, GEAR_PICTURES.get(item), item.removesuffix("_Vintage"), base):
+        if name and f"{GEAR_ICONS}{name}.png" in pictures:
+            return f"{GEAR_ICONS}{name}.png"
+    return None
+
+
 def sprites(root: str) -> dict[str, Image.Image]:
     """The game's UI sprites (map icons `icoMap_*` and more), from its sprite atlas."""
     import UnityPy
@@ -1100,8 +1114,8 @@ def export_icons(game: tld_game.Game, world: dict, out: str) -> tuple[int, int, 
                   | {gear_item(e["props"]["gear"]) for s in world["scenes"].values() for e in s["entries"] if e["kind"] == "plant"})
     pictures = 0
     for name in gear:
-        path = gear_icon_path(name)
-        if path not in game.containers:
+        path = gear_picture(name, game.containers)
+        if path is None:
             continue
         icon = trim_icon(tld_game.read_asset(assets, path).read().image)
         icon.thumbnail((ICON_SIZE, ICON_SIZE), Image.LANCZOS)

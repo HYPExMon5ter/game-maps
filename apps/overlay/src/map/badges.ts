@@ -138,6 +138,12 @@ function traceBadge(ctx: CanvasRenderingContext2D, px: number, r: number, shape:
 const DARK = '#16202d'
 /** Behind an item's picture, which has colours of its own. */
 const PAPER = '#f7f9f4'
+/**
+ * How far a symbol (a glyph or the game's marker) keeps from the badge's edge, as a share of its
+ * radius. The icon's place in every frame: a pack's marker set is drawn to fill it (see
+ * docs/research/marker-spec.md), so a frame of another look keeps this.
+ */
+export const ICON_INSET = 0.36
 
 /** A frame's colour for a pin of `color`. */
 const paint = (c: FrameColor, color: string) => (c === 'category' ? color : c)
@@ -203,13 +209,15 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
   path()
   ctx.clip()
   // A diamond's slanted sides would cut the corners off a bigger item.
-  const inset = picture ? 0 : r * (ringed ? (shape === 'diamond' ? 0.3 : 0.12) : 0.36)
+  const inset = picture ? 0 : r * (ringed ? (shape === 'diamond' ? 0.3 : 0.12) : ICON_INSET)
   const box = (r - inset) * 2
   // Keep aspect ratio: a picture covers the badge, the rest stays inside the box.
   const scale = Math[picture ? 'max' : 'min'](box / img.width, box / img.height)
   const w = img.width * scale
   const h = img.height * scale
   if (picture || ringed) ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
+  // In the same place as a glyph, in the frame's ink for the symbols on it.
+  else if (style === 'marker') drawSymbol(ctx, img, (px - box) / 2, (px - box) / 2, box, ink)
   else drawTinted(ctx, img, (px - w) / 2, (px - h) / 2, w, h, ink)
   ctx.restore()
   // Its colour goes around a picture once more, over the picture's own edge.

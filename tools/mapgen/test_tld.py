@@ -205,6 +205,18 @@ class Scenes(unittest.TestCase):
         self.assertEqual(tld.gear_icon("GEAR_Hatchet"), "item-Hatchet")
         self.assertTrue(tld.gear_icon_path("GEAR_Knife").endswith("/ico_GearItem__Knife.png"))
 
+    def test_kinds_of_an_item_have_its_picture(self):
+        pictures = {f"{tld.GEAR_ICONS}{n}.png" for n in ("Book", "ReclaimedWoodB", "OldMansBeard", "SprayPaint", "CandyBar")}
+        picture = lambda item: (tld.gear_picture(item, pictures) or "").removeprefix(tld.GEAR_ICONS)  # noqa: E731
+        self.assertEqual(picture("BookC"), "Book.png")
+        self.assertEqual(picture("BookHopen"), "Book.png")
+        self.assertEqual(picture("ReclaimedWoodB"), "ReclaimedWoodB.png")
+        self.assertEqual(picture("OldMansBeardHarvested"), "OldMansBeard.png")
+        self.assertEqual(picture("SprayPaintCan"), "SprayPaint.png")
+        self.assertEqual(picture("CandyBar_Vintage"), "CandyBar.png")
+        self.assertEqual(picture("FilmBoxBW"), "")
+        self.assertEqual(picture("Potato"), "")
+
 
 class Plans(unittest.TestCase):
     def test_a_building_is_cut_a_storey_above_its_floor(self):

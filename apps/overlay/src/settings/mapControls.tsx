@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { errorText, t } from '../i18n'
 import { backend } from '../lib/backend'
 import { formatDistance } from '../lib/compass'
+import { playerLooks } from '../lib/markerSet'
 import { HUD_MARGIN } from '../lib/hudLayout'
 import { anchoredRect, anchorOf, moveRect, type Rect } from '../lib/layout'
 import { maxMinimapSize, MIN_MINIMAP_SIZE, minimapSize, scaledMinimap } from '../lib/minimap'
@@ -261,6 +262,22 @@ export function DangerAlert({ ctx, ...text }: ControlProps) {
       )}
     </>
   )
+}
+
+/** Which of the game's looks the player's marker has, where its map pack has several. */
+/** The option for the marker set's own player marker. */
+const OWN_LOOK = ''
+
+export function PlayerMarker({ ctx, ...text }: ControlProps) {
+  const id = ctx.game?.id
+  const set = useStore((s) => (s.game?.id === id ? s.game?.markerSet : undefined))
+  const picked = useSettings((s) => gameSettings(s.ui, id).playerMarker)
+  const setGameSettings = useSettings((s) => s.setGameSettings)
+  const looks = playerLooks(set)
+  if (!id || looks.length < 2) return null
+  const options = looks.map((look) => ({ id: look.id ?? OWN_LOOK, label: look.name ?? 'Standard' }))
+  const value = looks.find((look) => look.id !== null && look.id === picked)?.id ?? options[0].id
+  return <SelectRow {...text} value={value} options={options} onChange={(v) => setGameSettings(id, { playerMarker: v === OWN_LOOK ? null : v })} />
 }
 
 const CREATURES: { id: CreatureChoice; label: string }[] = [

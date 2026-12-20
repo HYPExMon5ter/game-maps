@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A boat or raft under sail. -->
+  <g fill="#fff">
+    <path d="M4 42h56l-9 14H13z"/>
+    <path d="M30 4h4v34h-4z"/>
+    <path d="M36 8l22 30H36z"/>
+    <path d="M28 14v24H10z"/>
+  </g>
+</svg>

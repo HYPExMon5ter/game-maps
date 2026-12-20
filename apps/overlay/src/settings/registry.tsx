@@ -12,7 +12,9 @@ import type { ComponentType } from 'react'
 import { AddonsSetting } from '../addons/AddonsButton'
 import { ADDONS, hasAddons } from '../addons/registry'
 import type { GameEntry } from '../lib/backend'
+import { playerLooks } from '../lib/markerSet'
 import { ON_LINUX } from '../lib/platform'
+import { useStore } from '../state/store'
 import { ConnectionCheck } from '../ui/ConnectionCheck'
 import { Analytics, Autostart, AutoUpdate, ConnectGames, GameMode, InterfaceSize, MapData, MapWindow, ThemeSetting, Units } from './appControls'
 import { Friends, PlayTogether } from './friendControls'
@@ -20,7 +22,7 @@ import { GameFolders, ShowAllGames } from './gameListControls'
 import { Diagnostics, ForDevelopers, ProblemReport } from './helpControls'
 import { actionKey, BackKey, ControllerOpensMap, MapKey, ResetZoomKeys, zoomKey } from './keyControls'
 import { LanguageControl } from './LanguageControl'
-import { Creatures, DangerAlert, MapLayout, MapOpacity, MinimapOpacity, MinimapPlace, MinimapShapeChoice, MinimapSize, PinFiles, StartOver, Unexplored } from './mapControls'
+import { Creatures, DangerAlert, MapLayout, MapOpacity, MinimapOpacity, MinimapPlace, MinimapShapeChoice, MinimapSize, PinFiles, PlayerMarker, StartOver, Unexplored } from './mapControls'
 import type { RowProps } from './rows'
 import { gameToggle, hudToggle, pinSizeSlider, uiToggle } from './toggles'
 
@@ -72,6 +74,11 @@ const together = (ctx: SettingsContext) => live(ctx) && !ctx.game?.singlePlayer
 const solo = (ctx: SettingsContext) => live(ctx) && !!ctx.game?.singlePlayer
 /** Only on the map: what it does needs the map in front of the player. */
 const onMap = (ctx: SettingsContext) => ctx.window === 'map'
+/** The map pack of the game on the map has several looks for the player's own marker (see `playerLooks`). */
+const severalLooks = (ctx: SettingsContext) => {
+  const game = useStore.getState().game
+  return onMap(ctx) && game?.id === ctx.game?.id && playerLooks(game?.markerSet).length > 1
+}
 
 export const SETTINGS: SettingDef[] = [
   // Map
@@ -84,6 +91,7 @@ export const SETTINGS: SettingDef[] = [
   { id: 'theme', page: 'map', group: 'Look', scope: 'all', label: 'Colors', hint: "Match the game uses the game's own colors where it has them, and its time of day where it doesn't", keywords: 'theme dark light night day mode palette contrast colours panels', Control: ThemeSetting },
   { id: 'map-opacity', page: 'map', group: 'Look', scope: 'all', label: 'See-through map', hint: 'How much of the game shows through it', keywords: 'opacity transparency', Control: MapOpacity },
   { id: 'biomes', page: 'map', group: 'Look', scope: 'all', label: 'Biomes and their names', hint: 'Tints each one and draws its borders, in games whose map has them', keywords: 'place names region area zone border territory', Control: uiToggle('showBiomes') },
+  { id: 'player-marker', page: 'map', group: 'Look', scope: 'game', label: 'Your marker', hint: 'How you show on the map, in the look the game has for its characters', keywords: 'player icon arrow character avatar gender', applies: severalLooks, Control: PlayerMarker },
   { id: 'map-layout', page: 'map', group: 'Look', scope: 'all', label: 'Size and position', hint: 'Drag the map and mini-map where you want them', keywords: 'move resize scale panel screen drag layout edit corner window fill', applies: onMap, Control: MapLayout },
 
   { id: 'teleport', page: 'map', group: 'Teleport', scope: 'all', label: 'Allow teleporting', hint: 'In games that support it. Turn it off to play without', keywords: 'jump travel fast cheat', Control: uiToggle('teleport') },

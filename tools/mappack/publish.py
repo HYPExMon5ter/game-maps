@@ -52,8 +52,9 @@ RELEASE_TAG = "maps"
 MANIFEST = "maps.json"
 # Shipped with the app, or only used during development.
 EXCLUDE = {"game.json", "preview.png", "preview-caves.png"}
-# Generator inputs that one tools/mapgen step leaves for another.
-EXCLUDE_DIRS = ("build/",)
+# Generator inputs that one tools/mapgen step leaves for another, and the marker icons drawn for
+# the game (`markers/`, made into the pack's `icons/` by tools/mapgen/markers.py).
+EXCLUDE_DIRS = ("build/", "markers/")
 # Optional parts of a map: folders published as packs of their own (see the docstring).
 EXTRAS = ("3d", "guide")
 # Already compressed; storing them avoids wasted CPU for no gain.
@@ -85,6 +86,27 @@ def has_pack_source(folder: str) -> bool:
     return os.path.isdir(os.path.join(folder, "tiles")) or os.path.isfile(os.path.join(folder, "icons", "kinds.json"))
 
 
+MARKER_REF = re.compile(r"game:(?:item-)?marker-[A-Za-z0-9_-]+")
+
+
+def marker_refs(markers: object) -> set[str]:
+    """Every picture a marker set (`icons/markers.json`) names, which must all be its own."""
+    if not isinstance(markers, dict) or not isinstance(markers.get("categories"), dict):
+        raise ValueError("invalid marker set")
+    refs = list(markers["categories"].values())
+    refs += [markers[k] for k in ("player", "friend") if k in markers]
+    players = markers.get("players", [])
+    if not isinstance(players, list) or not all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in players):
+        raise ValueError("invalid marker set: players")
+    refs += [p.get("icon") for p in players]
+    pointing = markers.get("pointing", [])
+    if not all(isinstance(ref, str) and MARKER_REF.fullmatch(ref) for ref in [*refs, *pointing]):
+        raise ValueError("invalid marker references")
+    if not set(pointing) <= set(refs):
+        raise ValueError("the marker set turns a picture it doesn't use")
+    return set(refs)
+
+
 def check_world_icons(folder: str, files: list[tuple[str, str]]) -> None:
     """A generated world's pack must be self-contained art, never a player's world."""
     def read(path):
@@ -103,6 +125,12 @@ def check_world_icons(folder: str, files: list[tuple[str, str]]) -> None:
             ):
                 raise ValueError("invalid icon references")
         icons = {ref.removeprefix("game:") for refs in lists.values() for ref in refs.values()}
+        # The game's own marker for each category and for people (tools/mapgen/markers.py).
+        markers = read("icons/markers.json") if os.path.isfile(os.path.join(folder, "icons", "markers.json")) else None
+        if markers is not None:
+            refs = marker_refs(markers)
+            icons |= {ref.removeprefix("game:") for ref in refs}
+            lists["icons/markers.json"] = markers
         if sorted(icons) != index:
             raise ValueError("the pictures do not match the icon index")
         expected = {*lists, "icons/game/index.json"} | {f"icons/game/{name}.png" for name in icons}

@@ -575,6 +575,13 @@ html[data-touch] input[type='range']::-webkit-slider-thumb {
   border-radius: 999px;
 }
 
+/* The game's own player marker (`marker` icons): inside the ring, as it is. */
+.player-face-marker > img {
+  width: 74%;
+  height: 74%;
+  border-radius: 0;
+}
+
 .player-face-local {
   color: #38bdf8;
   pointer-events: none;
@@ -681,6 +688,11 @@ html[data-touch] input[type='range']::-webkit-slider-thumb {
 [data-turn=''] .map-face-cone,
 [data-edge] .map-face-cone {
   display: none;
+}
+
+/* A game's marker that points (an arrow): the way they look, as in the game. */
+.map-face:not([data-edge]) .map-face-turns {
+  rotate: var(--turn, 0deg);
 }
 
 /* On the frame: which way they are. */
