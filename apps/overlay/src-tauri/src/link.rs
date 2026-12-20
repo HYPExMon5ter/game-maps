@@ -282,7 +282,7 @@ impl Arrival {
 /// Where the player is, as somewhere to bring others.
 fn here(snapshot: &WorldSnapshot) -> Result<TeleportTarget, String> {
     let local = snapshot.local.as_ref().ok_or("not in a world")?;
-    Ok(TeleportTarget::Position { position: local.position, snap_to_ground: false, layer: local.layer })
+    Ok(TeleportTarget::Position { position: local.position, snap_to_ground: false, layer: local.layer, scene: None })
 }
 
 struct Inner {
@@ -614,7 +614,7 @@ impl AgentLink {
             (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
         };
         let (position, layer) = from;
-        let result = self.send_teleport(TeleportTarget::Position { position, snap_to_ground: false, layer }).await;
+        let result = self.send_teleport(TeleportTarget::Position { position, snap_to_ground: false, layer, scene: None }).await;
         if result.is_err() {
             let mut inner = lock(&self.inner);
             // Still somewhere to go back to, unless the history has started over since.
@@ -1586,7 +1586,7 @@ mod tests {
     fn guest_arrival_requires_a_new_snapshot_near_the_target() {
         let mut s = snapshot("park", WorldKind::Joined, None);
         s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
-        let target = |snap| TeleportTarget::Position { position: Vec3::new(100.0, 0.0, 50.0), snap_to_ground: snap, layer: WorldLayer::Surface };
+        let target = |snap| TeleportTarget::Position { position: Vec3::new(100.0, 0.0, 50.0), snap_to_ground: snap, layer: WorldLayer::Surface, scene: None };
         let exact = Arrival::requested(&s, None, &target(false)).unwrap();
         let ground = Arrival::requested(&s, None, &target(true)).unwrap();
         assert!(Arrival::requested(&s, None, &TeleportTarget::Player { id: "gone".into() }).is_err());
@@ -1604,7 +1604,7 @@ mod tests {
     #[test]
     fn nearby_target_needs_real_movement_from_a_live_character() {
         let mut s = snapshot("park", WorldKind::Joined, None);
-        let target = TeleportTarget::Position { position: Vec3::new(3.0, 0.0, 0.0), snap_to_ground: true, layer: WorldLayer::Surface };
+        let target = TeleportTarget::Position { position: Vec3::new(3.0, 0.0, 0.0), snap_to_ground: true, layer: WorldLayer::Surface, scene: None };
         assert!(Arrival::requested(&s, None, &target).is_err());
         s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
         let trip = Arrival::requested(&s, None, &target).unwrap();

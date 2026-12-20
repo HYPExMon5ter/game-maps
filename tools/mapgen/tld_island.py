@@ -200,16 +200,170 @@ class Region:
     scene: str
     center: tuple[float, float]  # local x, z of the middle of its map in the game
     angle: float  # the game's map's turn
+    world: str = ""  # the game's world map it's on (`tld_game.RegionMap.world`)
+    # Where that world map's region select screen has it, in its units (y north), if it does.
+    anchor: tuple[float, float] | None = None
 
 
-def solve(regions: list[Region], links: list[Join], lands: dict[str, np.ndarray], iterations: int = 2) -> dict[str, dict]:
-    """Each region's slot (`offset`, `rotation`), fitted as the module says."""
+def at_anchor(r: Region, anchor: tuple[float, float], shift=(0.0, 0.0)) -> dict:
+    """`r`'s slot with the middle of its map where the game's world map has it (moved by
+    `shift`), at its map's turn."""
+    cx, cz = rotate(*r.center, r.angle)
+    return {"rotation": r.angle, "offset": (anchor[0] * WORLD_MAP_SCALE + shift[0] - cx, anchor[1] * WORLD_MAP_SCALE + shift[1] - cz)}
+
+
+def crossing(j: Join, regions: dict[str, Region]) -> bool:
+    """Whether a join is a way across to another land: through an interior, between regions
+    on two of the game's world maps. Iron Road's Cauldron Island is reached from Desolation
+    Point through a tunnel into its lighthouse, 80 m long in the game: fitted like a cave,
+    the island would lie on top of Great Bear. (The Far Territory, another world map too, is
+    joined by a region exit: its land goes on from Broken Railroad's.)"""
+    a, b = regions.get(j.a), regions.get(j.b)
+    return j.passage and a is not None and b is not None and a.world != b.world
+
+
+def starts(regions: list[Region], links: list[Join], known: dict[str, dict]) -> tuple[dict[str, dict], set[str]]:
+    """Where each region's fit starts: `known` slots as they are; a region Great Bear's world
+    map has (`ANCHORS`) there, at its map's turn; and the rest (the DLCs' regions, on world
+    maps of their own) one join at a time from a region already placed, at their map's turn,
+    so the join's two ends meet. Once one region of a world map is placed so, the others its
+    select screen has (`Region.anchor`) go where that screen has them, from it: the Far
+    Territory's regions all hang off Transfer Pass's exits, a few hundred metres apart, and
+    put there they would lie on top of each other. Also says which went by a select screen."""
+    out = dict(known)
+    mapped: set[str] = set()
+    for r in regions:
+        if r.scene not in out and r.scene in ANCHORS:
+            out[r.scene] = at_anchor(r, ANCHORS[r.scene])
+    by = {r.scene: r for r in regions}
+    # Exits first: a way through an interior is a looser join.
+    ordered = sorted(links, key=lambda j: j.passage)
+    placed = True
+    while placed:
+        placed = False
+        for j in ordered:
+            for here, at_here, there, at_there in ((j.a, j.at_a, j.b, j.at_b), (j.b, j.at_b, j.a, j.at_a)):
+                if here in out and there not in out and there in by:
+                    e, n = to_atlas(out[here], *at_here)
+                    t = by[there]
+                    x, z = rotate(*at_there, t.angle)
+                    out[there] = {"rotation": t.angle, "offset": (e - x, n - z)}
+                    placed = True
+                    if t.anchor is not None:
+                        mid = to_atlas(out[there], *t.center)
+                        shift = (mid[0] - t.anchor[0] * WORLD_MAP_SCALE, mid[1] - t.anchor[1] * WORLD_MAP_SCALE)
+                        for r in regions:
+                            if r.world == t.world and r.anchor is not None and r.scene not in out:
+                                out[r.scene] = at_anchor(r, r.anchor, shift)
+                                mapped.add(r.scene)
+    missing = sorted(r.scene for r in regions if r.scene not in out)
+    if missing:
+        raise ValueError(f"no join leads to {', '.join(missing)}, and the world map doesn't place them")
+    return out, mapped
+
+
+def loosened(j: Join, slots: dict[str, dict]) -> Join:
+    """`j` as a way as long as `slots` have it, or its own length if longer: the join of a
+    region placed by its world map's select screen (`starts`). The game cuts those ways
+    short: walked as one, Forsaken Airfield would cover half of Transfer Pass."""
+    gap = math.dist(to_atlas(slots[j.a], *j.at_a), to_atlas(slots[j.b], *j.at_b))
+    return Join(j.a, j.at_a, j.b, j.at_b, max(j.length, gap), j.through or "the world map")
+
+
+SEA = 1000.0  # metres of open sea kept round a land of its own
+SEA_STEP = 250.0  # metres between the spots tried for it
+SEA_REACH = 40000.0  # metres from the way across within which a spot is looked for
+
+
+def joined(start: set[str], links: list[Join]) -> set[str]:
+    """`start` and every region a join leads to from it, however many joins away."""
+    out, grew = set(start), True
+    while grew:
+        grew = False
+        for j in links:
+            for here, there in ((j.a, j.b), (j.b, j.a)):
+                if here in out and there not in out:
+                    out.add(there)
+                    grew = True
+    return out
+
+
+def layout(regions: list[Region], links: list[Join], lands: dict[str, np.ndarray], fixed: dict[str, dict] | None = None,
+           avoid: list[tuple[float, float, float, float]] = ()) -> dict[str, dict]:
+    """Every region's slot but `fixed`'s. The land the game's world map places (`ANCHORS`)
+    or `fixed` has, and whatever joins lead on to from it, is fitted as one (`solve`). A land
+    only a crossing leads to (`crossing`) is fitted on its own, then put out at sea as a
+    whole (`offshore`), clear of `avoid` too (west, south, east, north boxes: the interiors)."""
+    fixed = fixed or {}
+    by = {r.scene: r for r in regions}
+    crossings = [j for j in links if crossing(j, by)]
+    links = [j for j in links if not crossing(j, by)]
+    reached = joined(set(fixed) | {r.scene for r in regions if r.scene in ANCHORS}, links)
+    main = [r for r in regions if r.scene in reached]
+    slots = dict(fixed)
+    if any(r.scene not in fixed for r in main):
+        slots.update(solve(main, links, lands, fixed=fixed))
+    rest = [r for r in regions if r.scene not in reached]
+    while rest:
+        group = joined({rest[0].scene}, links)
+        first = {rest[0].scene: {"rotation": rest[0].angle, "offset": (0.0, 0.0)}}
+        part = [r for r in rest if r.scene in group]
+        fitted = {**first, **(solve(part, links, lands, fixed=first) if len(part) > 1 else {})}
+        slots.update(offshore(fitted, lands, slots, crossings, avoid))
+        rest = [r for r in rest if r.scene not in group]
+    return {n: s for n, s in slots.items() if n not in fixed}
+
+
+def offshore(group: dict[str, dict], lands: dict[str, np.ndarray], placed: dict[str, dict], crossings: list[Join],
+             avoid: list[tuple[float, float, float, float]] = ()) -> dict[str, dict]:
+    """`group`'s slots (a land of its own, fitted among itself) all moved alike to the spot
+    nearest the way across to it (`crossings` from a `placed` region) with `SEA` metres of
+    open sea between its land and any other's, and `avoid`'s boxes."""
+    from scipy.spatial import cKDTree
+
+    way = next(((j.a, j.at_a, j.b, j.at_b) for j in crossings if j.a in placed and j.b in group), None) \
+        or next(((j.b, j.at_b, j.a, j.at_a) for j in crossings if j.b in placed and j.a in group), None)
+    if way is None:
+        raise ValueError(f"nothing leads to {', '.join(sorted(group))}")
+    land, at_land, isle, at_isle = way
+    to = np.array(to_atlas(placed[land], *at_land)) - np.array(to_atlas(group[isle], *at_isle))
+    pts = np.concatenate([np.stack(to_atlas(group[n], lands[n][:, 0], lands[n][:, 1]), -1) for n in group])
+    others = np.concatenate([np.stack(to_atlas(placed[n], lands[n][:, 0], lands[n][:, 1]), -1) for n in placed if n in lands])
+    tree = cKDTree(others)
+    lo, hi = pts.min(axis=0) - SEA, pts.max(axis=0) + SEA
+    steps = np.arange(-SEA_REACH, SEA_REACH + 1, SEA_STEP)
+    dx, dz = np.meshgrid(steps, steps)
+    order = np.argsort(np.hypot(dx, dz), axis=None)
+    for k in order:
+        shift = to + (dx.flat[k], dz.flat[k])
+        a, b = lo + shift, hi + shift
+        if any(a[0] < box[2] and box[0] < b[0] and a[1] < box[3] and box[1] < b[1] for box in avoid):
+            continue
+        if np.isfinite(tree.query(pts + shift, distance_upper_bound=SEA)[0]).any():
+            continue
+        return {n: {"rotation": s["rotation"], "offset": [round(float(s["offset"][0] + shift[0]), 1), round(float(s["offset"][1] + shift[1]), 1)]}
+                for n, s in group.items()}
+    raise ValueError(f"no open sea for {', '.join(sorted(group))} within {SEA_REACH:.0f} m")
+
+
+def solve(regions: list[Region], links: list[Join], lands: dict[str, np.ndarray], iterations: int = 2,
+          fixed: dict[str, dict] | None = None) -> dict[str, dict]:
+    """Each region's slot (`offset`, `rotation`), fitted as the module says. `fixed`: slots
+    kept as they are (a layout extended with a DLC's regions): only the others are fitted,
+    and those not on the game's own world map are pulled towards where `starts` puts them."""
     from scipy.optimize import least_squares
     from scipy.spatial import cKDTree
 
-    names = [r.scene for r in regions]
-    index = {n: i for i, n in enumerate(names)}
-    fields = {n: Distances(lands[n]) for n in names}
+    fixed = fixed or {}
+    free = [r for r in regions if r.scene not in fixed]
+    names = [r.scene for r in free]
+    every = names + sorted(fixed)  # the free ones first: index i < len(names) is x's
+    index = {n: i for i, n in enumerate(every)}
+    fields = {n: Distances(lands[n]) for n in every}
+    # Joins whose two ends are kept as they are say nothing the fit can change.
+    links = [j for j in links if j.a in index and j.b in index and not (j.a in fixed and j.b in fixed)]
+    begin, mapped = starts(regions, links, fixed)
+    links = [loosened(j, begin) if j.a in mapped or j.b in mapped else j for j in links]
     ends: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
     for j in links:
         if not j.passage:
@@ -223,17 +377,13 @@ def solve(regions: list[Region], links: list[Join], lands: dict[str, np.ndarray]
             pts = pts[cKDTree(np.array(ends[(a, b)])).query(pts)[0] >= JOIN_REACH]
         return pts
 
-    aparts = {(a, b): apart(a, b) for a in names for b in names if a != b}
-
-    def start(r: Region) -> list[float]:
-        ax, az = ANCHORS[r.scene][0] * WORLD_MAP_SCALE, ANCHORS[r.scene][1] * WORLD_MAP_SCALE
-        cx, cz = rotate(*r.center, r.angle)
-        return [r.angle, ax - cx, az - cz]
-
-    x0 = np.array([v for r in regions for v in start(r)], np.float64)
+    aparts = {(a, b): apart(a, b) for a in every for b in every if a != b and (a in names or b in names)}
+    x0 = np.array([v for n in names for v in (begin[n]["rotation"], *begin[n]["offset"])], np.float64)
     anchor = x0.copy()
 
     def slot(x, i):
+        if i >= len(names):
+            return fixed[every[i]]
         return {"rotation": x[3 * i], "offset": (x[3 * i + 1], x[3 * i + 2])}
 
     def place(x, i, pts):
@@ -253,13 +403,13 @@ def solve(regions: list[Region], links: list[Join], lands: dict[str, np.ndarray]
             else:
                 out.extend(JOIN_WEIGHT * (pa - pb))
         for ia, ib in pairs:
-            a, b = names[ia], names[ib]
+            a, b = every[ia], every[ib]
             # This one's land brought into the other's own coordinates, to ask how far its is.
             sb = slot(x, ib)
             local = place(x, ia, aparts[(a, b)]) - np.array(sb["offset"])
             lx, lz = rotate(local[:, 0], local[:, 1], -sb["rotation"])
             out.extend(ROOM_WEIGHT * np.maximum(ROOM - fields[b](lx, lz), 0.0))
-        for i, r in enumerate(regions):
+        for i, r in enumerate(free):
             out.append(TURN_WEIGHT * (x[3 * i] - r.angle))
             out.extend(PLACE_WEIGHT * (x[3 * i + 1: 3 * i + 3] - anchor[3 * i + 1: 3 * i + 3]))
         return np.array(out)
@@ -272,10 +422,11 @@ def solve(regions: list[Region], links: list[Join], lands: dict[str, np.ndarray]
         # Which regions may touch, from where they are now: the residuals' count stays put
         # within one fit.
         boxes = []
-        for i, n in enumerate(names):
+        for i, n in enumerate(every):
             p = place(x, i, lands[n])
             boxes.append((p.min(axis=0) - ROOM * 3, p.max(axis=0) + ROOM * 3))
-        pairs[:] = [(i, k) for i in range(len(names)) for k in range(len(names)) if i != k and len(aparts[(names[i], names[k])])
+        pairs[:] = [(i, k) for i in range(len(every)) for k in range(len(every))
+                    if i != k and (every[i], every[k]) in aparts and len(aparts[(every[i], every[k])])
                     and (boxes[i][0] < boxes[k][1]).all() and (boxes[k][0] < boxes[i][1]).all()]
         x = least_squares(residuals, x, x_scale=scale, diff_step=1e-4, max_nfev=MAX_EVALUATIONS).x
     return {n: {"offset": [round(float(x[3 * i + 1]), 1), round(float(x[3 * i + 2]), 1)], "rotation": round(float(x[3 * i]), 2)}

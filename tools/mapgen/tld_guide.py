@@ -382,13 +382,15 @@ class Guide:
         self.pin_names = pin_names
         self.items: dict[str, dict] = {}
         # The item that holds each powder and liquid (`POWDER_Gunpowder` -> the gunpowder can),
-        # the bare liquid first (water is `GEAR_WaterSupplyPotable`, not a bottle of it).
+        # the bare liquid first (water is `GEAR_WaterSupplyPotable`, not a bottle of it). A
+        # drink holds its own: the cooking pot's broth, which stews are made with.
         self.holders: dict[str, str] = {}
         def bare(item: dict) -> bool:
             return (c := comp(item, "WaterSupply")) is not None and not c.get("m_VolumeInLiters")
 
         for gid, item in sorted(self.gear.items(), key=lambda kv: (not bare(kv[1]), len(kv[0]), kv[0])):
-            for cls, field in (("TLD.Gear.PowderItem", "m_Type"), ("LiquidItem", "m_LiquidType"), ("WaterSupply", "m_LiquidType")):
+            for cls, field in (("TLD.Gear.PowderItem", "m_Type"), ("LiquidItem", "m_LiquidType"), ("WaterSupply", "m_LiquidType"),
+                               ("TLD.Gear.DrinkItem", "m_LiquidType")):
                 if (c := comp(item, cls)) and c.get(field):
                     self.holders.setdefault(c[field], gid)
 
@@ -570,31 +572,42 @@ class Guide:
             out.append({"id": sid, "name": self.texts.first(key, f"guide.station.{sid}")})
         return out
 
+    def in_survival(self, blueprint: dict) -> bool:
+        off = {self.enums["ExperienceModeType"].get(m) for m in blueprint.get("m_XPModesToDisable") or []}
+        return not blueprint.get("m_AppearsInStoryOnly") and not all(m in off for m in SURVIVAL_MODES)
+
+    def inputs(self, bid: str, b: dict) -> list[dict]:
+        """What a blueprint takes."""
+        inputs = []
+        for need in b.get("m_RequiredGear") or []:
+            # By count, or (a dish's meat, fruit or vegetables) by weight.
+            if item := self.item_id(need.get("m_Item")):
+                if self.enums["Units"].get(need.get("m_Units", 0)) == "Kilograms":
+                    inputs.append({"item": item, "kg": num(need["m_Weight"] / UNITS_PER, 3)})
+                else:
+                    inputs.append({"item": item, "count": need["m_Count"]})
+            else:
+                self.warnings.append(f"{bid}: input {need.get('m_Item')} isn't an item")
+        # Powders and liquids are measured, from the item that holds them.
+        for powder in b.get("m_RequiredPowder") or []:
+            if item := self.holders.get(powder["m_Powder"]):
+                inputs.append({"item": item, "kg": num(powder["m_Quantity"] / UNITS_PER, 3)})
+            else:
+                self.warnings.append(f"{bid}: no item holds {powder['m_Powder']}")
+        for liquid in b.get("m_RequiredLiquid") or []:
+            if item := self.holders.get(liquid["m_Liquid"]):
+                inputs.append({"item": item, "liters": num(liquid["m_Volume"] / UNITS_PER, 3)})
+            else:
+                self.warnings.append(f"{bid}: no item holds {liquid['m_Liquid']}")
+        return inputs
+
     def build_recipes(self) -> tuple[list[dict], list[dict]]:
-        modes = self.enums["ExperienceModeType"]
         skills = self.enums["SkillType"]
         recipes, decorations = [], {}
         for bid, b in sorted(self.raw["blueprints"].items()):
-            off = {modes.get(m) for m in b.get("m_XPModesToDisable") or []}
-            if b.get("m_AppearsInStoryOnly") or all(m in off for m in SURVIVAL_MODES):
+            if "m_DishBlueprint" in b or not self.in_survival(b):  # a cooking pot's: `dishes`
                 continue
-            inputs = []
-            for need in b.get("m_RequiredGear") or []:
-                if item := self.item_id(need.get("m_Item")):
-                    inputs.append({"item": item, "count": need["m_Count"]})
-                else:
-                    self.warnings.append(f"{bid}: input {need.get('m_Item')} isn't an item")
-            # Powders and liquids are measured, from the item that holds them.
-            for powder in b.get("m_RequiredPowder") or []:
-                if item := self.holders.get(powder["m_Powder"]):
-                    inputs.append({"item": item, "kg": num(powder["m_Quantity"] / UNITS_PER, 3)})
-                else:
-                    self.warnings.append(f"{bid}: no item holds {powder['m_Powder']}")
-            for liquid in b.get("m_RequiredLiquid") or []:
-                if item := self.holders.get(liquid["m_Liquid"]):
-                    inputs.append({"item": item, "liters": num(liquid["m_Volume"] / UNITS_PER, 3)})
-                else:
-                    self.warnings.append(f"{bid}: no item holds {liquid['m_Liquid']}")
+            inputs = self.inputs(bid, b)
             tools = [t for t in [self.item_id(b.get("m_RequiredTool")), *map(self.item_id, b.get("m_OptionalTools") or [])] if t]
             requires = {}
             if b.get("m_RequiresLight"):
@@ -622,8 +635,43 @@ class Guide:
             if requires:
                 recipe["requires"] = requires
             recipes.append(recipe)
-        recipes += self.cooking()
+        recipes += self.dishes() + self.cooking()
         return recipes, list(decorations.values())
+
+    def dishes(self) -> list[dict]:
+        """The cooking pot's recipes (Tales from the Far Territory): what goes into the pot or
+        skillet over a lit fire for the uncooked dish, which then cooks like any food
+        (`cooking`), from the Cooking level each asks. Most are learned in the game first
+        (`UnlockType` other than `Unlocked`)."""
+        skills, unlocks = self.enums["SkillType"], self.enums["UnlockType"]
+        out = []
+        for rid, r in sorted(self.raw["blueprints"].items()):
+            dish = r.get("dish")
+            if "m_DishBlueprint" not in r or not r.get("m_Enabled", 1):
+                continue
+            if dish is None or not self.in_survival(dish):
+                if dish is None:
+                    self.warnings.append(f"{rid}: no dish blueprint")
+                continue
+            made = self.item_id(dish.get("m_CraftedResultGear"))
+            if not made:
+                self.warnings.append(f"{rid}: makes {dish.get('m_CraftedResultGear')}, not an item")
+                continue
+            requires: dict = {"litFire": True} if dish.get("m_RequiresLitFire") else {}
+            if unlocks.get(r.get("m_UnlockRule", 0)) != "Unlocked":
+                requires["unlock"] = True
+            if (skill := skills.get(dish.get("m_AppliedSkill", -1))) and skill != "None":
+                requires["skill"] = skill
+                requires["skillLevel"] = r.get("m_RequiredSkillLevel") or 1
+            recipe = {"id": rid, "kind": "cook", "inputs": self.inputs(rid, dish),
+                      "tools": [t for t in map(self.item_id, r.get("m_AllowedCookingPots") or []) if t],
+                      "minutes": dish["m_DurationMinutes"], "output": {"item": made, "count": dish.get("m_CraftedResultCount") or 1}}
+            if (improved := skills.get(dish.get("m_ImprovedSkill", -1))) and improved != "None":
+                recipe["improvesSkill"] = improved
+            if requires:
+                recipe["requires"] = requires
+            out.append(recipe)
+        return out
 
     def decoration(self, did: str, deco: dict, blueprint: dict) -> dict:
         entry = {"id": did, "name": self.texts.key(deco.get("m_DisplayName")), "description": self.texts.key(deco.get("m_Description")),
@@ -893,7 +941,7 @@ def build(raw: dict, texts: Texts, enums: dict[str, dict[int, str]], pins: list[
 # --- reading the game ---------------------------------------------------------------------
 
 ENUMS = ["GearType", "ExperienceModeType", "SkillType", "CraftingLocation", "AfflictionType", "FeatType", "CollectibleType",
-         "DecorationCategory", "ClothingRegion"]
+         "DecorationCategory", "ClothingRegion", "UnlockType", "Units"]
 
 
 def read_enums(root: str) -> dict[str, dict[int, str]]:
@@ -941,11 +989,13 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
     to that one's (every book's cover is the same)."""
     from PIL import Image
 
+    import tld_game
+
     rects, sheet = hd_sprites(game)
     assets = game.assets()
     # The art's names aren't always cased like the items' (`ico_GearItem__BearSkinBedroll`).
     paths = {p.lower(): p for p in game.containers}
-    item_data = {p.rsplit("/", 1)[1].removesuffix(".asset"): p for p in game.containers if "/GearItemData_" in p}
+    item_data = tld_game.item_data_paths(game)
     found: dict[str, tuple[str, int]] = {}  # asset path -> object, from the bundles loaded so far
     indexed: set[str] = set()
 
@@ -968,16 +1018,8 @@ def write_images(game, images: dict[str, tuple[str, tuple[str, ...]]], out: str,
             x, y, w, h = rects[source[7:]]
             return sheet.crop((x, y, x + w, y + h))
         if source.startswith("icondata:"):
-            if not (path := item_data.get(source[9:])):
-                return None
-            data = obj(path)
-            pptr = assets.tt(data).get("m_IconData")
-            if not (ref := assets.resolve(data[0], pptr) if pptr else None):
-                return None
-            fields = assets.tt(ref)
-            icon = fields.get("m_Icon") or fields.get("m_Default")  # one picture, or one per condition
-            target = assets.resolve(ref[0], icon) if icon else None
-            return assets.obj(target).read().image if target else None
+            path = item_data.get(source[9:])
+            return tld_game.icon_data_image(assets, obj(path)) if path else None
         source = paths.get(source.lower())
         return assets.obj(obj(source)).read().image if source else None
 
@@ -1048,13 +1090,11 @@ def main() -> int:
     import tld_game
     import tld_guide_read
 
-    with open(os.path.join(args.game, tld_game.DATA, "StreamingAssets", "aa", "catalog.hash"), encoding="utf-8") as f:
-        version = f.read().strip()
+    version = tld_game.catalog_version(args.game)
     work = os.path.join(args.work or os.path.join(args.out, "build"), version)
     os.makedirs(work, exist_ok=True)
-    if os.path.isdir(os.path.join(args.game, "..", "TheLongDark", "tld_dlc", "TFTFT")) or os.path.isdir(os.path.join(args.game, "tld_dlc", "TFTFT")):
-        print("Tales from the Far Territory is installed: its content isn't read yet (its own Addressables catalog)")
     game = tld_game.Game.open(args.game, os.path.join(work, "index.json"))
+    print(f"DLCs: {', '.join(game.dlcs) or 'none'}")
     raw_path = os.path.join(work, "guide-raw.json")
     raw = None
     if os.path.exists(raw_path):

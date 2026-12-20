@@ -96,3 +96,18 @@ After all parts are merged, the order is:
 3. A full check.
 4. Show the user, and ask before releasing as 0.16.0.
 5. Publish the packs.
+
+## Notes from `t3/tld-dlc`
+
+- The Long Dark's pack now has 160 scenes: 12 DLC regions (Tales from the Far Territory's five,
+  Iron Road's Port Remnant and six track sections) and 29 DLC interiors. Great Bear's scenes keep
+  their offsets, rotations and regions, so an older agent still places them right, but it doesn't
+  know the DLC scenes: the pack needs the new agent (its built-in atlas) and app.
+- The map's square grows from 16,384 m to 32,768 m a side: the island's tiles go to zoom 10 and the
+  floor plans' to 13, and the 3D height map doubles to keep about 4 m a sample. Base region outlines
+  move by a cell or so once (the territory grid now sits on whole cells); after that only outlines
+  near new land change.
+- Shared files touched, kept small: `tools/mapgen/tld.py` (`Canvas.blank` and `write_3d` size the
+  height map by `DEM_MPP`; the creature list gains the cougar and ptarmigan) and
+  `tools/mapgen/portraits.py` (`as_modelled`, for meshes whose bones the game makes).
+- No new pin categories, so the pack needs no new app for its categories; it does for the scenes.

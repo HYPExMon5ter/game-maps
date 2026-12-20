@@ -12,14 +12,15 @@ agent places the player with it, `tools/pins/tld.py` the pins.
 
 Usage:
     python -I tools/mapgen/tld.py --game "D:/SteamLibrary/steamapps/common/TheLongDark" \
-        --out games/the-long-dark [--work DIR] [--workers 4] [--layout atlas.json | --new-layout] [--icons-only]
+        --out games/the-long-dark [--work DIR] [--workers 4] [--layout atlas.json | --new-layout | --extend-layout] [--icons-only]
     python -I tools/mapgen/tld.py --game ... --export-world world.json
 
 The layout is kept from the atlas there is (`--layout`, else `<out>/atlas.json`), and the
 square the map covers from `<out>/game.json`: the agent has the atlas built in and the app
 ships game.json, so a pack made after a game update must put everything where they have it.
 When a scene is new or no longer fits, the script stops; `--new-layout` lays the map out
-anew, and the agent and app then need a release with the new atlas.json and game.json.
+anew, `--extend-layout` lays out only what's new (a DLC's regions and interiors) around what's
+kept, and the agent and app then need a release with the new atlas.json and game.json.
 
 `--export-world` writes what's in every scene Survival reaches (doors, map labels, beds,
 containers, gear, plants, wildlife...) in its own coordinates, with the English text it
@@ -88,7 +89,7 @@ FADE_FROM, FADE_TO, FADED = 150.0, 450.0, 0.45
 # it the ground fades, the level above shows as much, and it'd be a fifth of the deepest's tiles.
 DEEPEST_REACH = FADE_FROM
 COAST = 40.0  # metres over which the island's edge fades into the background
-DEM_SIZE = 4096  # samples a side of the 3D view's heights
+DEM_MPP = 4.0  # metres a sample of the 3D view's heights, at most
 # Past the island's edge the 3D view's ground goes on, each region's own as far as this
 # (metres) and its terrain go, sinking under the sea all of the way by then: the island ends
 # in slopes into the sea that follow its edge, where it was a wall down to the lowest sea bed.
@@ -98,11 +99,20 @@ DEM_SIZE = 4096  # samples a side of the 3D view's heights
 # would show. Within `HELD` of where players go the ground never sinks, fully from twice that.
 # The sea is drawn over it all, and what stands on ground that sank is left out.
 GROUND_REACH, EDGE_SINK, EDGE_WANDER, HELD = 300.0, 250.0, 100.0, 40.0
+# Ground that sank fades into the background colour the deeper under the sea it is, fully by
+# this (metres), as far as it sank: through the sea, its snow ended in its terrain's straight
+# edge, past which no region drew.
+SUNK_FADE = 30.0
 # Where two regions' ground meets, each region's share of a height falls off over about
 # twice this (metres, a Gaussian's sigma): the regions were made one at a time, and their
 # grounds meet at different heights, where one picked a cell's height or the other's was a
 # wall up to tens of metres high.
 SEAM_BLEND = 20.0
+# Inside the island, between regions, ground no region's terrain reaches is filled from the
+# ground round it: its heights from `INLAND_MARGIN` cells of the heights' grid round it, eased
+# over `INLAND_RELAX` steps, and its pictures from theirs, `INLAND_SEAM` metres into which,
+# where they fade into the background colour, are drawn anew too.
+INLAND_MARGIN, INLAND_RELAX, INLAND_SEAM = 32, 100, 3.0
 # A model stands in the 3D view in the region whose part of the island has this much of its
 # footprint; a landmark this long (metres), such as the dam's walls, with less. Each region's
 # scene has its own copies of what's by its edges, and that keeps one of them.
@@ -150,14 +160,21 @@ NOT_STANDING = {"spawn", "den", "mapdetail"}
 
 # Pictures of the wildlife (`icons/game/creature-<name>`), by the prefab drawn for each, and
 # which shows each creature the agent reports (`provider/the_long_dark/wildlife.rs`,
-# `Species.id`). This build has no cougar or ptarmigan prefab to draw, and its timberwolf's
-# model isn't in its prefab: timberwolves show as wolves.
+# `Species.id`). The cougar and ptarmigan are Tales from the Far Territory's: without it they
+# have no picture. The timberwolf's model isn't in its prefab: timberwolves show as wolves.
 CREATURE_PREFABS = {"wolf": "WILDLIFE_Wolf", "deer": "WILDLIFE_Stag", "doe": "WILDLIFE_Doe", "moose": "WILDLIFE_Moose",
-                    "bear": "WILDLIFE_Bear", "rabbit": "WILDLIFE_Rabbit", "crow": "WILDLIFE_crow"}
-CREATURES = {"wolf": "wolf", "deer": "deer", "moose": "moose", "bear": "bear", "rabbit": "rabbit"}
-CREATURE_VIEWS = {"crow": View(yaw=60.0, pitch=10.0), "rabbit": View(yaw=55.0, pitch=10.0)}
+                    "bear": "WILDLIFE_Bear", "rabbit": "WILDLIFE_Rabbit", "crow": "WILDLIFE_crow",
+                    "cougar": "WILDLIFE_CougarA", "ptarmigan": "WILDLIFE_Ptarmigan"}
+CREATURES = {"wolf": "wolf", "deer": "deer", "moose": "moose", "bear": "bear", "rabbit": "rabbit", "cougar": "cougar",
+             "ptarmigan": "ptarmigan"}
+CREATURE_VIEWS = {"crow": View(yaw=60.0, pitch=10.0), "rabbit": View(yaw=55.0, pitch=10.0), "ptarmigan": View(yaw=90.0, pitch=10.0)}
 # Eyes whose bones only the game poses: drawn from the prefab, they float beside the animal.
-CREATURE_SKIP = {"bear": ("bear:mesh_right_eye", "bear:mesh_left_eye"), "wolf": ("WOLF:mesh_eyes",), "rabbit": ("rabbit:mesh_eyes",)}
+# The ptarmigan's wings are spread out flat, as modelled.
+CREATURE_SKIP = {"bear": ("bear:mesh_right_eye", "bear:mesh_left_eye"), "wolf": ("WOLF:mesh_eyes",), "rabbit": ("rabbit:mesh_eyes",),
+                 "ptarmigan": ("Ptarmigan_001_LWing", "Ptarmigan_001_RWing")}
+# Drawn as modelled (`portraits.model`): their meshes hang on bones the game turns, and where
+# the prefab leaves them the cougar lies on its side.
+CREATURE_AS_MODELLED = {"cougar", "ptarmigan"}
 SPRITE_ATLAS = os.path.join("StreamingAssets", "Bundles", "Windows", "ui", "atlas_sd")
 GEAR_ICONS = "Assets/ArtAssets/UI/InventoryGridIcons/ico_GearItem__"
 ICON_SIZE = 128
@@ -182,7 +199,7 @@ def strings_used(scenes: dict, sets: dict[str, tld_game.SceneSet], strings: dict
 
 
 # Goes up whenever the export reads something differently, so a kept one is made anew.
-WORLD_VERSION = 2
+WORLD_VERSION = 4
 
 
 def export_world(game: tld_game.Game, workers: int) -> dict:
@@ -195,7 +212,8 @@ def export_world(game: tld_game.Game, workers: int) -> dict:
         "scenes": {name: {"nameLoc": sets[name].name_loc, "outdoors": sets[name].outdoors, "parts": sets[name].scenes,
                           "entries": entries} for name, entries in scenes.items()},
         "regions": {name: {"center": list(m.center), "radius": m.radius, "angle": m.angle, "background": m.background,
-                           "details": m.details, "detailsShare": list(m.details_share)} for name, m in maps.items()},
+                           "details": m.details, "detailsShare": list(m.details_share), "world": m.world,
+                           "anchor": list(m.anchor) if m.anchor else None} for name, m in maps.items()},
         "strings": strings_used(scenes, sets, strings),
     }
 
@@ -220,10 +238,22 @@ def region_order(world: dict) -> list[str]:
     return sorted(names, key=lambda r: (r != FIRST_REGION, names[r]))
 
 
-def interior_regions(world: dict) -> dict[str, str]:
-    """Each interior's region: the one with the most doors into it (the first in
-    `region_order` on a tie). An interior only another interior leads into (a basement, the
-    prison's cell block) is in that one's region."""
+def scene_family(world: dict, scene: str) -> str:
+    """Which content a scene is part of, by its scenes' folder: a DLC that keeps its scenes
+    in a folder of its own (`Assets/Scenes/IronRoad/`), else '' (the base game's folders,
+    `_Zones` and `_Interiors`, which Tales from the Far Territory shares)."""
+    parts = (world["scenes"][scene].get("parts") or [""])[0].split("/")
+    return parts[2] if len(parts) > 3 and parts[1] == "Scenes" and not parts[2].startswith("_") else ""
+
+
+def interior_regions(world: dict, kept: dict[str, str] | None = None) -> dict[str, str]:
+    """Each interior's region: the one with the most doors into it; on a tie, the one `kept`
+    has (a kept atlas's: a trailer Forsaken Airfield leads into too stays Keeper's Pass
+    South's), then one of the interior's own content (Iron Road's lighthouse, which a tunnel
+    from Desolation Point leads into too, is Port Remnant's), then the first in
+    `region_order`. An interior only another interior leads into (a basement, the prison's
+    cell block) is in that one's region."""
+    kept = kept or {}
     order = region_order(world)
     into = doors_into(world)
     out: dict[str, str] = {}
@@ -236,7 +266,9 @@ def interior_regions(world: dict) -> dict[str, str]:
                 counts = Counter({out[s]: n for s, n in into[scene].items() if s in out})
             if counts:
                 best = max(counts.values())
-                out[scene] = next(r for r in order if counts.get(r) == best)
+                family = scene_family(world, scene)
+                out[scene] = min((r for r in order if counts.get(r) == best),
+                                 key=lambda r: (r != kept.get(scene), scene_family(world, r) != family))
             else:
                 left.append(scene)
         if len(left) == len(pending):
@@ -250,30 +282,42 @@ def display_name(world: dict, scene: str) -> str:
     return world["strings"].get(key, scene).replace("\u2019", "'").strip()
 
 
-def scene_names(world: dict, regions: dict[str, str]) -> dict[str, str]:
+def scene_names(world: dict, regions: dict[str, str], kept: dict[str, str] | None = None) -> dict[str, str]:
     """A unique name for every scene: the game's. Where several interiors share one ("Cave",
     "Trailer"), the first of these no other scene has: with the one or two regions that
     lead in ("Cave (Forlorn Muskeg)", "Cave (Bleak Inlet – Forlorn Muskeg)"); with the
-    letter the scene's name ends with ("Trailer B"); the scene's name in words ("Lake Cabin D")."""
+    region it's in, where more lead in; with the letter the scene's name ends with ("Trailer
+    B"); the scene's name in words ("Lake Cabin D"); that with its region. `kept`: names a
+    kept atlas has, which stay as they are, as pins' ids are made from them."""
     into = doors_into(world)
     game_names = {scene: display_name(world, scene) for scene in world["scenes"]}
 
     order = region_order(world)
+    # Suffixes of scenes made again for a mode or a DLC (`LakeCabinDIronRoad`).
+    copy = re.compile(r"(Survival|IronRoad)$")
 
     def with_region(scene: str) -> str | None:
         between = sorted({r for r in into[scene] if r in world["regions"]} | {regions[scene]}, key=order.index)
         return f"{game_names[scene]} ({' – '.join(display_name(world, r) for r in between)})" if len(between) <= 2 else None
 
+    def in_region(scene: str) -> str:
+        return f"{game_names[scene]} ({display_name(world, regions[scene])})"
+
     def with_letter(scene: str) -> str | None:
-        m = re.search(r"([A-Z]\d*)(Survival)?$", scene)
+        m = re.search(r"([A-Z]\d*)$", copy.sub("", scene))
         return f"{game_names[scene]} {m.group(1)}" if m else None
 
     def in_words(scene: str) -> str:
-        return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", scene.removesuffix("Survival"))
+        return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", copy.sub("", scene))
 
-    out = {s: n for s, n in game_names.items() if s in world["regions"] or Counter(game_names.values())[n] == 1}
+    def in_words_and_region(scene: str) -> str:
+        return f"{in_words(scene)} ({display_name(world, regions[scene])})"
+
+    out = {s: n for s, n in (kept or {}).items() if s in game_names}
+    shared, taken = Counter(game_names.values()), set(out.values())
+    out |= {s: n for s, n in game_names.items() if s not in out and (s in world["regions"] or (shared[n] == 1 and n not in taken))}
     left = sorted(s for s in game_names if s not in out)
-    for candidate in (with_region, with_letter, in_words):
+    for candidate in (with_region, in_region, with_letter, in_words, in_words_and_region):
         tried = {s: candidate(s) for s in left}
         counts = Counter([*out.values(), *(n for n in tried.values() if n)])
         for scene, name in tried.items():
@@ -409,7 +453,10 @@ def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float
     lands = {r: island.land(world, r) for r in slots}
     placed = np.concatenate([np.stack(island.to_atlas(slots[r], p[:, 0], p[:, 1]), -1) for r, p in lands.items()])
     reach = island.ISLAND_REACH + 4 * island.TERRITORY_CELL
-    lo, hi = placed.min(axis=0) - reach, placed.max(axis=0) + reach
+    # Cells on whole multiples of their size, so land added further off (a DLC's) leaves the
+    # cells, and the outlines, of the regions away from it as they were.
+    lo = np.floor((placed.min(axis=0) - reach) / island.TERRITORY_CELL) * island.TERRITORY_CELL
+    hi = placed.max(axis=0) + reach
     grid = island.Grid(float(lo[0]), float(lo[1]), island.TERRITORY_CELL, int(math.ceil(float((hi - lo).max()) / island.TERRITORY_CELL)))
     owner, distance = island.territories(slots, lands, {r: tuple(g) for r, g in grounds.items()}, grid)
     # Room round it for the 3D view's ground past the island's edge, in whole cells, so the
@@ -423,6 +470,17 @@ def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float
     ground = ground_reach(owner, grid, [slots[n] for n in names], [grounds[n] for n in names])
     edge = ndimage.distance_transform_edt(ground >= 0).astype(np.float32) * grid.cell
     return Territory(grid, names, owner, distance, coast, ground, edge)
+
+
+def open_sea(land: Territory) -> np.ndarray:
+    """The cells of the territory's grid past the island's coast: no region's, and joined to
+    the grid's edge. What's no region's but closed in by the island (the mountains between
+    two regions, far from where anyone goes) is inland."""
+    from scipy import ndimage
+
+    parts, _ = ndimage.label(land.owner < 0)
+    edge = np.unique(np.concatenate([parts[0], parts[-1], parts[:, 0], parts[:, -1]]))
+    return np.isin(parts, edge[edge > 0])
 
 
 def ground_reach(owner: np.ndarray, grid: island.Grid, slots: list[dict], grounds: list[list[float]]) -> np.ndarray:
@@ -442,29 +500,67 @@ def ground_reach(owner: np.ndarray, grid: island.Grid, slots: list[dict], ground
     return reached
 
 
+def fit_regions(world: dict, regions: list[str], fixed: dict[str, dict] | None = None,
+                avoid: list[tuple[float, float, float, float]] = ()) -> dict[str, dict]:
+    """The regions' slots, fitted (`tld_island.layout`); those in `fixed` stay as they are,
+    and a land of its own keeps clear of `avoid`."""
+    def region(r: str) -> island.Region:
+        m = world["regions"][r]
+        anchor = m.get("anchor")
+        return island.Region(r, tuple(m["center"]), m["angle"], m.get("world", ""), tuple(anchor) if anchor else None)
+
+    model = [region(r) for r in regions]
+    by = {r.scene: r for r in model}
+    links = island.joins(world, set(regions))
+    slots = {**(fixed or {}), **island.layout(model, links, {r: island.land(world, r) for r in regions}, fixed=fixed, avoid=avoid)}
+    def by_screen(j: island.Join) -> bool:
+        """Between two regions of a DLC's world map, laid out as its select screen has them
+        (`tld_island.starts`): they're as far apart as that says, whatever their exits."""
+        return all(by[s].anchor is not None and s not in island.ANCHORS and by[s].world == by[j.a].world for s in (j.a, j.b))
+
+    fitted = [(j, e) for j, e in island.join_errors(slots, links)
+              if not island.crossing(j, by) and not (fixed and j.a in fixed and j.b in fixed)]
+    errors = [e for j, e in fitted if not by_screen(j)]
+    if errors:
+        log(f"  {len(errors)} joins fitted, {np.median(errors):.0f} m apart at the median, {max(errors):.0f} m at most")
+    if screened := [e for j, e in fitted if by_screen(j)]:
+        log(f"  {len(screened)} more between regions laid out by their select screen, {max(screened):.0f} m apart at most")
+    return slots
+
+
 def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str], names: dict[str, str], grounds: dict[str, list[float]],
-                keep: dict | None = None) -> tuple[dict, Territory]:
+                keep: dict | None = None, extend: bool = False) -> tuple[dict, Territory]:
     """Where every scene goes, and which region shows where. `keep`: an atlas whose slots
     (offset and rotation) and outlines are kept, so what's on the map stays where the agent
     (which has the atlas built in) and the app's game.json have it; only the interiors'
     areas follow their plans. Raises `LayoutChanged` when a scene is new or the kept slots
-    now overlap."""
+    now overlap. With `extend`, scenes new to the kept atlas (a DLC's) are laid out around
+    the kept ones instead: new regions fitted to them, new interiors in rows below theirs,
+    and every region's outline drawn anew, as a new region next to one changes its edge."""
     regions = region_order(world)
+    new: list[str] = []
     if keep is not None:
         new = sorted(set(world["scenes"]) - set(keep["scenes"]))
-        if new:
+        if new and not extend:
             raise LayoutChanged(f"not on the kept atlas: {', '.join(new)}")
-        if any("outline" not in keep["scenes"][r] for r in regions):
+        if any("outline" not in keep["scenes"][r] for r in regions if r in keep["scenes"]):
             raise LayoutChanged("the kept atlas isn't laid out as an island")
-        slots = {s: {"offset": keep["scenes"][s]["offset"], "rotation": keep["scenes"][s]["rotation"]} for s in world["scenes"]}
-        land = territory(world, {r: slots[r] for r in regions}, grounds)
-        outlines = {r: keep["scenes"][r]["outline"] for r in regions}
+        slots = {s: {"offset": keep["scenes"][s]["offset"], "rotation": keep["scenes"][s]["rotation"]} for s in world["scenes"] if s not in new}
+        # The interiors' band: the kept rows' width, from their top all the way south, as new
+        # interiors go below them. A land of its own keeps out of it, so that the floor plans'
+        # deeper tiles (`map_tiles`), which cover the band, have no land in it to leave out.
+        kept_interiors = [e["bounds"] for e in keep["scenes"].values() if e["kind"] == "interior"]
+        band = (min(b[0] for b in kept_interiors), -math.inf,
+                max(b[2] for b in kept_interiors), max(b[3] for b in kept_interiors)) if kept_interiors else None
+        if any(r in new for r in regions):
+            slots = {**slots, **fit_regions(world, regions, {r: slots[r] for r in regions if r in slots}, avoid=[band] if band else [])}
+            land = territory(world, {r: slots[r] for r in regions}, grounds)
+            outlines = {r: island.outline(land.owner == land.names.index(r), land.grid) for r in regions}
+        else:
+            land = territory(world, {r: slots[r] for r in regions}, grounds)
+            outlines = {r: keep["scenes"][r]["outline"] for r in regions}
     else:
-        model = [island.Region(r, tuple(world["regions"][r]["center"]), world["regions"][r]["angle"]) for r in regions]
-        links = island.joins(world, set(regions))
-        slots = island.solve(model, links, {r: island.land(world, r) for r in regions})
-        errors = [e for _, e in island.join_errors(slots, links)]
-        log(f"  {len(links)} joins, {np.median(errors):.0f} m apart at the median, {max(errors):.0f} m at most")
+        slots = fit_regions(world, regions)
         land = territory(world, slots, grounds)
         outlines = {r: island.outline(land.owner == land.names.index(r), land.grid) for r in regions}
     scenes = {}
@@ -475,10 +571,20 @@ def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str],
     interiors = sorted((s for s in world["scenes"] if s not in world["regions"]),
                        key=lambda s: (regions.index(regions_of[s]), names[s]))
     rects = {s: plan_bounds(plans, s, world) for s in interiors}
+    boxes = np.array([scenes[r]["bounds"] for r in regions])
+    west, south, east = float(boxes[:, 0].min()), float(boxes[:, 1].min()), float(boxes[:, 2].max())
     if keep is None:
-        boxes = np.array([scenes[r]["bounds"] for r in regions])
-        west, south, east = float(boxes[:, 0].min()), float(boxes[:, 1].min()), float(boxes[:, 2].max())
         slots.update(island.place_interiors(rects, interiors, west, south - island.BAND_GAP, east - west))
+    elif added := [s for s in interiors if s in new]:
+        if band is None:
+            slots.update(island.place_interiors({s: rects[s] for s in added}, added, west, south - island.BAND_GAP, east - west))
+        else:
+            # In the band, below the kept rows, or below land that now reaches into it.
+            kept = [s for s in interiors if s not in new]
+            lowest = min(island.to_atlas(slots[s], rects[s][0], rects[s][1])[1] for s in kept)
+            into = [float(b[1]) for b in boxes if b[0] < band[2] and band[0] < b[2] and b[1] < band[3]]
+            top = min([lowest - island.INTERIOR_GAP] + [n - island.BAND_GAP for n in into])
+            slots.update(island.place_interiors({s: rects[s] for s in added}, added, band[0], top, band[2] - band[0]))
     for scene in interiors:
         x0, z0, x1, z1 = rects[scene]
         e0, n0 = island.to_atlas(slots[scene], x0, z0)
@@ -486,14 +592,15 @@ def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str],
         bounds = [round(min(e0, e1), 1), round(min(n0, n1), 1), round(max(e0, e1), 1), round(max(n0, n1), 1)]
         scenes[scene] = {"name": names[scene], "kind": "interior", "region": regions_of[scene], **slots[scene], "bounds": bounds}
     if keep is not None:
+        def overlap(p, q) -> bool:
+            return p[0] < q[2] and q[0] < p[2] and p[1] < q[3] and q[1] < p[3]
+
         boxes = {s: scenes[s]["bounds"] for s in interiors}
-        island_box = np.array([scenes[r]["bounds"] for r in regions])
-        top = float(island_box[:, 1].min())
         for i, a in enumerate(interiors):
-            if boxes[a][3] > top:
-                raise LayoutChanged(f"{a} now reaches the island")
+            if reached := next((r for r in regions if overlap(boxes[a], scenes[r]["bounds"])), None):
+                raise LayoutChanged(f"{a} now reaches {reached}")
             for b in interiors[i + 1:]:
-                if boxes[a][0] < boxes[b][2] and boxes[b][0] < boxes[a][2] and boxes[a][1] < boxes[b][3] and boxes[b][1] < boxes[a][3]:
+                if overlap(boxes[a], boxes[b]):
                     raise LayoutChanged(f"{a} and {b} now overlap")
     return {"scenes": scenes}, land
 
@@ -601,7 +708,9 @@ class Canvas:
         def picture(n: int) -> np.ndarray:
             return np.full((n, n, 3), BACKGROUND, np.uint8)
 
-        return cls(min_east, min_north, side, picture(px), picture(px // 2), Heights(DEM_SIZE), Heights(DEM_SIZE))
+        # Heights in whole 3D tiles, a power of two of them a side, as many as `DEM_MPP` asks.
+        dem = mesh3d.DEM_TILE * 2 ** max(0, math.ceil(math.log2(side / DEM_MPP / mesh3d.DEM_TILE)))
+        return cls(min_east, min_north, side, picture(px), picture(px // 2), Heights(dem), Heights(dem))
 
     def frame(self, n: int) -> Frame:
         """The frame of an n-pixel picture of the map's square."""
@@ -1161,6 +1270,44 @@ class Water:
         faces = (base + np.array([[0, 1, 2, 0, 2, 3]], np.uint32)).reshape(-1, 3)
         return positions.astype(np.float32), faces
 
+    def _owners(self, east: np.ndarray, north: np.ndarray, outside: np.ndarray) -> np.ndarray:
+        """Each point's region; -1 in a gap inside the island, -2 out at sea (`outside`: `open_sea`)."""
+        g = self.land.grid
+        row, col = g.cell_of(east, north)
+        on = (row >= 0) & (row < g.size) & (col >= 0) & (col < g.size)
+        r, c = np.clip(row, 0, g.size - 1), np.clip(col, 0, g.size - 1)
+        return np.where(on, np.where(outside[r, c], -2, self.land.owner[r, c]), -2)
+
+    def _sea_of(self) -> np.ndarray:
+        """Each region's own sea's height (the median of its sea's), by its owner number + 2;
+        NaN for a region with none, a gap and the open sea."""
+        sea_of = np.full(len(self.land.names) + 2, np.nan)
+        for r, h in self.seas.items():
+            sea_of[r + 2] = float(np.median(np.concatenate(h)))
+        return sea_of
+
+    def surface(self, west: float, south: float, side: float) -> np.ndarray | None:
+        """The sea's height over the map's square (`west`, `south`, `side` metres) on a grid of
+        `SEA_CELL` from its north-west corner, which reaches as far as the square or a little
+        further; None if no region has a sea. Each region's own where the island is that
+        region's, between them from the nearest, evened out: the sea slopes too gently to see."""
+        from scipy import ndimage
+
+        if not self.seas:
+            return None
+        n = math.ceil(side / SEA_CELL)
+        steps = np.arange(n + 1) * SEA_CELL
+        east, north = np.meshgrid(west + steps, south + n * SEA_CELL - steps)
+        heights = self._sea_of()[self._owners(east, north, open_sea(self.land)) + 2]
+        known = np.isfinite(heights)
+        _, (rows, cols) = ndimage.distance_transform_edt(~known, return_indices=True)
+        heights = heights[rows, cols]
+        for _ in range(SEA_EVENING):
+            padded = np.pad(heights, 1, mode="edge")
+            even = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
+            heights = np.where(known, heights, even)
+        return heights
+
     def sea(self, west: float, south: float, side: float, sunk: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray] | None:
         """The sea over the map's square (`west`, `south`, `side` metres): positions and faces,
         or None if no region has one. It's also wherever `sunk` (a grid of the square, row 0
@@ -1168,43 +1315,15 @@ class Water:
         and gaps inside the island included."""
         from scipy import ndimage
 
-        if not self.seas:
+        if (heights := self.surface(west, south, side)) is None:
             return None
-        g, owner = self.land.grid, self.land.owner
-        n = math.ceil(side / SEA_CELL)
+        n = heights.shape[0] - 1
         north = south + n * SEA_CELL
-
-        def owners(east: np.ndarray, north_: np.ndarray, outside: np.ndarray) -> np.ndarray:
-            """Each point's region; -1 in a gap inside the island, -2 out at sea."""
-            row, col = g.cell_of(east, north_)
-            on = (row >= 0) & (row < g.size) & (col >= 0) & (col < g.size)
-            r, c = np.clip(row, 0, g.size - 1), np.clip(col, 0, g.size - 1)
-            return np.where(on, np.where(outside[r, c], -2, owner[r, c]), -2)
-
-        # Past the coast: what's no region's and joined to the edge of the territory's grid.
-        parts, _ = ndimage.label(owner < 0)
-        edge = np.unique(np.concatenate([parts[0], parts[-1], parts[:, 0], parts[:, -1]]))
-        outside = np.isin(parts, edge[edge > 0])
-        level = {r: float(np.median(np.concatenate(h))) for r, h in self.seas.items()}
-        sea_of = np.full(len(self.land.names) + 2, np.nan)  # by owner + 2
-        for r, h in level.items():
-            sea_of[r + 2] = h
-
         steps = np.arange(n + 1) * SEA_CELL
         east, north_ = np.meshgrid(west + steps, north - steps)
-        at = owners(east, north_, outside)
-        heights = sea_of[at + 2]
-        known = np.isfinite(heights)
-        # The rest from the nearest known, then evened out: the sea slopes too gently to see.
-        _, (rows, cols) = ndimage.distance_transform_edt(~known, return_indices=True)
-        heights = heights[rows, cols]
-        for _ in range(SEA_EVENING):
-            padded = np.pad(heights, 1, mode="edge")
-            even = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
-            heights = np.where(known, heights, even)
-
         middle = (steps[:-1] + steps[1:]) / 2
-        cell_owner = owners(*np.meshgrid(west + middle, north - middle), outside)
+        cell_owner = self._owners(*np.meshgrid(west + middle, north - middle), open_sea(self.land))
+        sea_of = self._sea_of()
         wet = (cell_owner == -2) | np.isfinite(sea_of[cell_owner + 2])
         if sunk is not None:
             # A square is wet if any of the ground under it is sunk.
@@ -1348,16 +1467,85 @@ def painted(canvas: Canvas, size: int) -> np.ndarray:
     return ~ndimage.binary_opening(blank, iterations=2)[2:-2, 2:-2]
 
 
+def smooth_fill(values: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """`values` (rows, columns[, channels]) where `known`, and smoothly between them where
+    not: each level of a pyramid fills its gaps from the level above, which averages what's
+    known (push-pull)."""
+    from scipy import ndimage
+
+    stack = values[..., None] if values.ndim == 2 else values
+    weight = known.astype(np.float32)
+    data = np.where(known[..., None], stack, 0.0).astype(np.float32)
+    levels = []
+    while min(weight.shape) > 1 and not (weight > 0).all():
+        levels.append((data, weight))
+        h, w = weight.shape
+        pad = ((0, h % 2), (0, w % 2))
+        weight2 = np.pad(weight, pad)
+        data2 = np.pad(data * weight[..., None], (*pad, (0, 0)))
+        weight = weight2[0::2, 0::2] + weight2[1::2, 0::2] + weight2[0::2, 1::2] + weight2[1::2, 1::2]
+        total = data2[0::2, 0::2] + data2[1::2, 0::2] + data2[0::2, 1::2] + data2[1::2, 1::2]
+        data = np.divide(total, weight[..., None], out=np.zeros_like(total), where=weight[..., None] > 0)
+        weight = np.minimum(weight, 1.0)
+    for fine, fine_weight in reversed(levels):
+        h, w = fine_weight.shape
+        up = np.stack([ndimage.zoom(data[..., c], (h / data.shape[0], w / data.shape[1]), order=1, mode="nearest", grid_mode=True)
+                       for c in range(data.shape[2])], -1)
+        data = fine * fine_weight[..., None] + up * (1.0 - fine_weight[..., None])
+    out = data if values.ndim == 3 else data[..., 0]
+    return out.astype(values.dtype)
+
+
+def fill_inland(canvas: Canvas, heights: list[np.ndarray], gaps: np.ndarray) -> None:
+    """Fills the gaps inside the island that no region's ground reaches (`gaps`, on the
+    heights' grid) from the ground around them, smoothly: their heights (in place, each of
+    `heights`) and the 3D view's pictures. Else they'd be holes, or pools of sea the game
+    hasn't."""
+    from scipy import ndimage
+
+    size = gaps.shape[0]
+    parts, count = ndimage.label(gaps)
+    margin = INLAND_MARGIN
+    for index, found in enumerate(ndimage.find_objects(parts), 1):
+        rows, cols = found
+        r0, r1 = max(0, rows.start - margin), min(size, rows.stop + margin)
+        c0, c1 = max(0, cols.start - margin), min(size, cols.stop + margin)
+        hole = parts[r0:r1, c0:c1] == index
+        for grid in heights:
+            block = grid[r0:r1, c0:c1]
+            known = np.isfinite(block) & ~hole
+            if not known.any():
+                continue
+            filled = smooth_fill(np.where(known, block, 0.0), known)
+            # Relaxed a little more, so the ground has no creases where the pyramid's levels meet.
+            for _ in range(INLAND_RELAX):
+                padded = np.pad(filled, 1, mode="edge")
+                filled = np.where(known, filled, (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4)
+            block[~known] = filled[~known]
+        for picture in (canvas.bare, canvas.overview):
+            k = picture.shape[0] // size
+            block = picture[r0 * k:r1 * k, c0 * k:c1 * k]
+            # What wasn't drawn there, and a few pixels into the edge of what was: the regions'
+            # pictures fade into the background colour where they end.
+            blank = (block == np.asarray(BACKGROUND, np.uint8)).all(axis=2) & np.kron(ndimage.binary_dilation(hole, iterations=2), np.ones((k, k), bool))
+            blank = ndimage.binary_dilation(blank, iterations=max(1, round(INLAND_SEAM / (canvas.side / picture.shape[0]))))
+            if blank.all():
+                continue
+            filled = smooth_fill(block.astype(np.float32), ~blank)
+            block[blank] = np.clip(filled[blank] + 0.5, 0, 255).astype(np.uint8)
+
+
 def kept_heights(canvas: Canvas, land: Territory, drawn: np.ndarray) -> np.ndarray:
     """How much of its height above the lowest sea bed each cell of a grid of the map's
-    square (row 0 north) keeps, 0 to 1: all of it on the island, less and less past its edge
-    and none by `GROUND_REACH`, and likewise over `EDGE_SINK` towards where no region drew
-    (`drawn` false, on the same grid), along a line that wanders by `EDGE_WANDER`. Within
-    `HELD` of where players go it all stays."""
+    square (row 0 north) keeps, 0 to 1: all of it on the island, less and less past its coast
+    (`open_sea`) and none by `GROUND_REACH`, and likewise over `EDGE_SINK` towards where no
+    region drew (`drawn` false, on the same grid), along a line that wanders by `EDGE_WANDER`.
+    Within `HELD` of where players go it all stays, and so does the ground inland, between
+    regions."""
     from scipy import ndimage
 
     size = drawn.shape[0]
-    past = ndimage.distance_transform_edt(land.owner < 0).astype(np.float32) * land.grid.cell
+    past = ndimage.distance_transform_edt(open_sea(land)).astype(np.float32) * land.grid.cell
     frame = canvas.frame(size)
     east, north = frame.centres((0, 0, size, size))
     # Off the territory's grid is further than the reach.
@@ -1372,21 +1560,76 @@ def kept_heights(canvas: Canvas, land: Territory, drawn: np.ndarray) -> np.ndarr
     return t * t * (3.0 - 2.0 * t)
 
 
+def sea_depth(canvas: Canvas, water: Water, heights: np.ndarray) -> np.ndarray:
+    """How far under the sea (`Water.surface`) each cell of `heights` is, in metres, 0 above
+    it or with no sea: `heights` on a grid of the map's square, row 0 north."""
+    surface = water.surface(canvas.min_east, canvas.min_north, canvas.side)
+    if surface is None:
+        return np.zeros(heights.shape, np.float32)
+    surface = surface.astype(np.float32)
+    n, size = surface.shape[0] - 1, heights.shape[0]
+    centres = (np.arange(size) + 0.5) * (canvas.side / size)
+
+    def between(at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        first = np.clip(np.floor(at).astype(int), 0, n - 1)
+        return first, np.clip(at - first, 0.0, 1.0).astype(np.float32)
+
+    col, east = between(centres / SEA_CELL)
+    # The surface's grid starts north of the square when the square isn't a whole number of cells.
+    row, south = between((n * SEA_CELL - canvas.side + centres) / SEA_CELL)
+    across = surface[:, col] * (1 - east) + surface[:, col + 1] * east
+    level = across[row] * (1 - south)[:, None] + across[row + 1] * south[:, None]
+    return np.maximum(level - heights, 0.0)
+
+
+def fade_sunk(picture: np.ndarray, share: np.ndarray) -> None:
+    """A picture of the 3D view's ground (uint8, changed in place) faded into the background:
+    each pixel keeps `share` (0 to 1, on a grid of the same square that fits a whole number of
+    times into it) of its colour. The sea shows what's under it the same however deep, and
+    where no region drew there's only the background, so sunk ground kept its picture's snow
+    out to the straight edge of its region's terrain, a line through the sea."""
+    k = picture.shape[0] // share.shape[0]
+    background = np.array(BACKGROUND, np.float32)
+    rows = max(1, STEEP_ROWS // k)
+    for r in range(0, share.shape[0], rows):
+        part = share[r:r + rows]
+        if (part >= 1.0).all():
+            continue
+        part = np.repeat(np.repeat(part, k, axis=0), k, axis=1)[..., None]
+        block = picture[r * k:(r + rows) * k]
+        block[...] = np.clip(block * part + background * (1.0 - part) + 0.5, 0, 255).astype(np.uint8)
+
+
 def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Models, textures: surface.Textures, water: Water,
              snow: np.ndarray | None) -> None:
     """The ground's heights and pictures, the heights of what's on it, the models that stand
     on it and the water. Only the keys this writes change in `3d/index.json`. `snow`: what
     the ground's detail up close is made of (`snow()`), if anything."""
+    from scipy import ndimage
+
     ground, tops = canvas.ground.heights(), canvas.terrain.heights()
+    size = canvas.terrain.size
+    max_zoom = TILE_ZOOM + (size // mesh3d.DEM_TILE).bit_length() - 1
+    # Inside the island, what no region drew and the sea doesn't reach is land: filled.
+    drawn = painted(canvas, size) & np.isfinite(ground)
+    sea = _sample(open_sea(land).astype(np.float32), land.grid, *canvas.frame(size).centres((0, 0, size, size)), order=0, outside=1.0) > 0.5
+    parts, _ = ndimage.label(~drawn)
+    gaps = (parts > 0) & ~np.isin(parts, np.unique(parts[sea & ~drawn]))
+    del parts, sea
+    fill_inland(canvas, [ground, tops], gaps)
+    drawn |= gaps & np.isfinite(ground)
     shown = np.isfinite(ground)
     level = float(np.nanmin(ground))
-    max_zoom = TILE_ZOOM + (DEM_SIZE // mesh3d.DEM_TILE).bit_length() - 1
     # Past the island and where no region drew, under the sea.
-    kept = kept_heights(canvas, land, painted(canvas, DEM_SIZE) & shown)
+    kept = kept_heights(canvas, land, drawn)
     for heights in (ground, tops):
         heights[...] = np.where(np.isfinite(heights), level + (heights - level) * kept, level)
+    # What sank fades out under the sea; a region's own sea bed and what's still above stay.
+    faded = 1.0 - np.clip(sea_depth(canvas, water, ground) / SUNK_FADE, 0.0, 1.0) * (1.0 - kept)
     for picture in (canvas.bare, canvas.overview):
         even_slopes(picture, ground, canvas.side / picture.shape[0])
+        fade_sunk(picture, faded)
+    del faded
     ground_zoom = TILE_ZOOM + (canvas.bare.shape[0] // GROUND_TILE).bit_length() - 1
     detail = None
     if snow is not None:
@@ -1399,11 +1642,11 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
                  TILE_Y, max_zoom, bare_zooms=2, detail=detail)
     terrain = mesh3d.write_terrain(tops, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
     mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side, sunk=(kept < 0.999) | ~shown))
-    mpp = canvas.side / DEM_SIZE
+    mpp = canvas.side / size
 
     def on_kept_ground(at: np.ndarray) -> np.ndarray:
-        rows = np.clip(((canvas.min_north + canvas.side - at[:, 2]) / mpp).astype(int), 0, DEM_SIZE - 1)
-        cols = np.clip(((at[:, 0] - canvas.min_east) / mpp).astype(int), 0, DEM_SIZE - 1)
+        rows = np.clip(((canvas.min_north + canvas.side - at[:, 2]) / mpp).astype(int), 0, size - 1)
+        cols = np.clip(((at[:, 0] - canvas.min_east) / mpp).astype(int), 0, size - 1)
         return kept[rows, cols] > 0.99
 
     # What stood on ground that sank would hang over it, over the sea.
@@ -1472,19 +1715,30 @@ def export_icons(game: tld_game.Game, world: dict, out: str) -> tuple[int, int, 
     gear = sorted({gear_item(e["name"]) for s in world["scenes"].values() for e in s["entries"] if e["kind"] == "gear"}
                   | {gear_item(e["props"]["gear"]) for s in world["scenes"].values() for e in s["entries"] if e["kind"] == "plant"})
     pictures = 0
+    item_data = tld_game.item_data_paths(game)
     for name in gear:
-        path = gear_picture(name, game.containers)
-        if path is None:
+        # Its own inventory art or its base item's, else the one its item data names (wax
+        # cylinders share one).
+        if (path := gear_picture(name, game.containers)) is not None:
+            image = tld_game.read_asset(assets, path).read().image
+        elif data := item_data.get(f"GearItemData_{name}"):
+            image = tld_game.icon_data_image(assets, tld_game.find_asset(assets, data))
+        else:
+            image = None
+        if image is None:
             continue
-        icon = trim_icon(tld_game.read_asset(assets, path).read().image)
+        icon = trim_icon(image)
         icon.thumbnail((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
         icon.save(os.path.join(folder, f"{gear_icon(name)}.png"))
         pictures += 1
     creatures = {}
     for name, prefab in CREATURE_PREFABS.items():
-        h, root = tld_game.prefab(assets, f"Assets/Prefabs/Wildlife/{prefab}.prefab")
-        creatures[name] = portrait(assets, h, root, CREATURE_VIEWS.get(name, WHOLE), CREATURE_SKIP.get(name, ()))
-    count = write_creature_icons(out, creatures, CREATURES)
+        path = f"Assets/Prefabs/Wildlife/{prefab}.prefab"
+        if path not in game.containers:  # a DLC's, not installed
+            continue
+        h, root = tld_game.prefab(assets, path)
+        creatures[name] = portrait(assets, h, root, CREATURE_VIEWS.get(name, WHOLE), CREATURE_SKIP.get(name, ()), name in CREATURE_AS_MODELLED)
+    count = write_creature_icons(out, creatures, {c: n for c, n in CREATURES.items() if n in creatures})
     write_icon_index(folder)
     return len(wanted), pictures, count
 
@@ -1492,9 +1746,7 @@ def export_icons(game: tld_game.Game, world: dict, out: str) -> tuple[int, int, 
 # --- main -----------------------------------------------------------------------------------
 
 
-def catalog_version(root: str) -> str:
-    with open(os.path.join(root, tld_game.DATA, "StreamingAssets", "aa", "catalog.hash"), encoding="utf-8") as f:
-        return f.read().strip()
+catalog_version = tld_game.catalog_version
 
 
 def load_world(game: tld_game.Game, work: str, workers: int) -> dict:
@@ -1525,8 +1777,11 @@ def main() -> None:
     ap.add_argument("--export-world", metavar="PATH", help="only write the world export (input of tools/pins/tld.py)")
     ap.add_argument("--icons-only", action="store_true", help="only export icons")
     ap.add_argument("--layout", metavar="PATH", help="the atlas whose layout is kept (default <out>/atlas.json, if there is one)")
-    ap.add_argument("--new-layout", action="store_true",
-                    help="lay the scenes out anew; the agent has the atlas built in and the app game.json's projection, so both need a release")
+    layout_mode = ap.add_mutually_exclusive_group()
+    layout_mode.add_argument("--new-layout", action="store_true",
+                             help="lay the scenes out anew; the agent has the atlas built in and the app game.json's projection, so both need a release")
+    layout_mode.add_argument("--extend-layout", action="store_true",
+                             help="keep the atlas's scenes where they are and lay out the ones it hasn't (a DLC's) around them; needs a release too")
     args = ap.parse_args()
     if not args.export_world and not args.out:
         ap.error("--out is required")
@@ -1552,26 +1807,29 @@ def main() -> None:
         log(f"icons: {sprites_n} map sprites, {gear_n} gear pictures, {creature_n} creatures")
         return
 
-    regions_of = interior_regions(world)
-    names = scene_names(world, regions_of)
-    plan_dir = os.path.join(work, "plans")
-    plans = render_plans(game, world, plan_dir, args.workers)
-    failed = sorted(s for s, p in plans.items() if not p.get("bounds"))
-    log(f"plans: {len(plans) - len(failed)} drawn, {len(failed)} with nothing to draw {failed} ({time.time() - started:.0f} s)")
-
-    grounds = region_grounds(game, world, work)
     keep, kept_frame = None, None
     layout_path = args.layout or os.path.join(args.out, "atlas.json")
     if not args.new_layout and os.path.exists(layout_path):
         with open(layout_path, encoding="utf-8") as f:
             keep = json.load(f)
         kept_frame = projection_frame(os.path.join(args.out, "game.json"))
+    regions_of = interior_regions(world, {s: e["region"] for s, e in keep["scenes"].items() if e.get("region")} if keep else None)
+    names = scene_names(world, regions_of, {s: e["name"] for s, e in keep["scenes"].items()} if keep else None)
+    plan_dir = os.path.join(work, "plans")
+    plans = render_plans(game, world, plan_dir, args.workers)
+    failed = sorted(s for s, p in plans.items() if not p.get("bounds"))
+    log(f"plans: {len(plans) - len(failed)} drawn, {len(failed)} with nothing to draw {failed} ({time.time() - started:.0f} s)")
+
+    grounds = region_grounds(game, world, work)
     try:
-        layout, land = build_atlas(world, plans, regions_of, names, grounds, keep)
+        layout, land = build_atlas(world, plans, regions_of, names, grounds, keep, extend=args.extend_layout)
         if kept_frame and not inside(layout["scenes"], kept_frame):
-            raise LayoutChanged("the scenes reach past the map's projection")
+            if not args.extend_layout:
+                raise LayoutChanged("the scenes reach past the map's projection")
+            kept_frame = None  # the map's square grows with what's added
     except LayoutChanged as e:
-        sys.exit(f"{e}: lay the map out anew with --new-layout, then release the agent and the app with it")
+        sys.exit(f"{e}: lay the map out anew with --new-layout, or add new scenes with --extend-layout, "
+                 "then release the agent and the app with it")
     with open(os.path.join(args.out, "atlas.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(layout, f, indent=1, ensure_ascii=False)
         f.write("\n")

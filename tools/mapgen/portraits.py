@@ -49,11 +49,15 @@ def seen_from(points: np.ndarray, view: View) -> np.ndarray:
     return points @ np.stack([right, viewer, up], axis=1)
 
 
-def posed(assets: Assets, h: Hierarchy, tid: int, renderer: dict, mesh: tuple[str, int], data: MeshData) -> np.ndarray:
-    """Where the vertices of `tid`'s skinned mesh are with its bones as they stand in the prefab."""
+def posed(assets: Assets, h: Hierarchy, tid: int, renderer: dict, mesh: tuple[str, int], data: MeshData,
+          unbound: np.ndarray | None = None) -> np.ndarray:
+    """Where the vertices of `tid`'s skinned mesh are with its bones as they stand in the prefab.
+    One whose bones are only made in the game is where `tid` is, or as the model has it
+    from `unbound` (the prefab's root): a mesh hung on a bone its animation turns comes out
+    on its side where it is."""
     skin = read_skin(assets, mesh)
     if skin is None or not renderer["m_Bones"]:  # its bones are only made in the game
-        at = h.world(tid)
+        at = h.world(tid) if unbound is None else unbound
         return data.positions @ at[:3, :3].T + at[:3, 3]
     weights, indices, bind = skin
     indices = np.minimum(indices, len(bind) - 1)
@@ -69,9 +73,11 @@ def posed(assets: Assets, h: Hierarchy, tid: int, renderer: dict, mesh: tuple[st
     return sum(np.einsum("nij,nj->ni", matrices[indices[:, k]], points)[:, :3] * weights[:, k : k + 1] for k in range(weights.shape[1]))
 
 
-def model(assets: Assets, h: Hierarchy, tid: int, skip: tuple[str, ...] = ()) -> list[tuple[np.ndarray, np.ndarray | None, np.ndarray, tuple[str, int] | None]]:
+def model(assets: Assets, h: Hierarchy, tid: int, skip: tuple[str, ...] = (), as_modelled: bool = False
+          ) -> list[tuple[np.ndarray, np.ndarray | None, np.ndarray, tuple[str, int] | None]]:
     """(positions, uv, triangles, material) of each part of the model below `tid` that
-    shows, but for objects and materials whose name starts with one of `skip`."""
+    shows, but for objects and materials whose name starts with one of `skip`. `as_modelled`:
+    skinned meshes whose bones the game makes are as the model has them (`posed`)."""
     hidden = lod_excluded_renderers(h, tid)
     # Which way the prefab itself was left facing means nothing.
     turn = h.world(tid)[:3, :3]
@@ -93,7 +99,8 @@ def model(assets: Assets, h: Hierarchy, tid: int, skip: tuple[str, ...] = ()) ->
         mesh = assets.resolve(h.key, renderer["m_Mesh"])
         data = read_mesh(assets, mesh) if mesh and renderer.get("m_Enabled", 1) else None
         if data:
-            add(posed(assets, h, t, renderer, mesh, data), data, data.submeshes, [assets.resolve(h.key, m) for m in renderer["m_Materials"]])
+            unbound = h.world(tid) if as_modelled else None
+            add(posed(assets, h, t, renderer, mesh, data, unbound), data, data.submeshes, [assets.resolve(h.key, m) for m in renderer["m_Materials"]])
     for renderer in collect_renderers(h, tid):
         data = None if skip and renderer.path.rpartition("/")[2].startswith(skip) else read_mesh(assets, renderer.mesh)
         if data:
@@ -102,9 +109,9 @@ def model(assets: Assets, h: Hierarchy, tid: int, skip: tuple[str, ...] = ()) ->
     return parts
 
 
-def portrait(assets: Assets, h: Hierarchy, tid: int, view: View = WHOLE, skip: tuple[str, ...] = ()) -> Image.Image:
-    """The creature whose prefab is `tid`, as an icon."""
-    parts = model(assets, h, tid, skip)
+def portrait(assets: Assets, h: Hierarchy, tid: int, view: View = WHOLE, skip: tuple[str, ...] = (), as_modelled: bool = False) -> Image.Image:
+    """The creature whose prefab is `tid`, as an icon (`model` says what `as_modelled` is)."""
+    parts = model(assets, h, tid, skip, as_modelled)
     if not parts:
         raise ValueError(f"nothing to draw for {h.path(tid)}")
     renderer = TopDownRenderer(tex_size=TEXTURE)

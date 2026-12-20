@@ -420,7 +420,7 @@ impl Provider for TheLongDark {
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
         let atlas = self.atlas.ok_or("the map's areas aren't known")?;
-        let TeleportTarget::Position { position, snap_to_ground, .. } = target else {
+        let TeleportTarget::Position { position, snap_to_ground, scene: pin_scene, .. } = target else {
             return Err("there are no other players in The Long Dark".into());
         };
         let player = self.player(cx);
@@ -430,7 +430,9 @@ impl Provider for TheLongDark {
         self.read_scene(cx, true);
         let current = self.scene.ok_or("you're somewhere that isn't on the map")?;
         let travel = self.travel.as_mut().ok_or("teleporting isn't available")?;
-        let scene = match atlas.containing(*position, Some(current)) {
+        // A pin's own scene: where two regions' ground overlaps, a spot of one can be in the
+        // other's part of the map.
+        let scene = match pin_scene.as_deref().and_then(|s| atlas.find(s)).or_else(|| atlas.containing(*position, Some(current))) {
             Some(i) => i,
             None if atlas.get(current).bounds.is_some() => return Err("that spot isn't in any of the game's areas".into()),
             // Without the areas, a spot can only be taken to be in the scene the player's in.

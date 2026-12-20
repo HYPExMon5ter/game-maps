@@ -20,7 +20,9 @@ const KINDS: RecipeKind[] = ['craft', 'cook', 'furnish']
 /** What a recipe asks for besides materials and tools, as lines. */
 export function requirements(recipe: GuideRecipe): string[] {
   const r = recipe.requires ?? {}
-  return [r.light && t('Light to work by'), r.litFire && t('A lit fire'), r.unlock && t('Its blueprint, found in the world')].filter((x): x is string => !!x)
+  // A cooking pot's recipe is learned from a recipe found in the world, not a blueprint.
+  const unlock = recipe.kind === 'cook' ? t('Its recipe, found in the world') : t('Its blueprint, found in the world')
+  return [r.light && t('Light to work by'), r.litFire && t('A lit fire'), r.unlock && unlock].filter((x): x is string => !!x)
 }
 
 function Crafting({ game, data: guide, entry: open, on, nav }: GuidePageProps<Guide>) {
@@ -148,6 +150,7 @@ function RecipePage({ gameId, guide, recipe, on, nav }: { gameId: string; guide:
         {recipe.requires?.skill && (
           <Fact label={t('Skill used')}>
             <SkillLink guide={guide} id={recipe.requires.skill} on={on} nav={nav} />
+            {recipe.requires.skillLevel !== undefined && <> · {t('Level {{level}}', { level: recipe.requires.skillLevel })}</>}
           </Fact>
         )}
         {recipe.improvesSkill && (

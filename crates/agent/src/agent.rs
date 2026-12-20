@@ -924,7 +924,7 @@ pub(crate) mod tests {
     }
 
     fn teleport(request_id: u32) -> Command {
-        Command::Teleport { request_id, target: TeleportTarget::Position { position: Vec3::ZERO, snap_to_ground: false, layer: WorldLayer::Surface } }
+        Command::Teleport { request_id, target: TeleportTarget::Position { position: Vec3::ZERO, snap_to_ground: false, layer: WorldLayer::Surface, scene: None } }
     }
 
     /// Everything in the outbox for the app there is, as the pipe takes it.

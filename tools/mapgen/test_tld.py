@@ -15,6 +15,7 @@ from scipy import ndimage
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tld  # noqa: E402
 import tld_floorplan as floorplan  # noqa: E402
+import tld_game  # noqa: E402
 import tld_island as island  # noqa: E402
 import tld_surface as surface  # noqa: E402
 from unity_world import SHADOWS_ONLY, collect_renderers  # noqa: E402
@@ -87,6 +88,41 @@ class Layout(unittest.TestCase):
         self.assertAlmostEqual(slots["B"]["offset"][0] - slots["A"]["offset"][0], 990.0, delta=island.ROOM + 20.0)
         self.assertAlmostEqual(slots["A"]["rotation"], 0.0, delta=3.0)
 
+    def test_a_dlc_world_maps_regions_go_where_its_select_screen_has_them(self):
+        square = two_regions()[1]["A"]
+        lands = {"A": square, "B": square, "C": square}
+        regions = [island.Region("A", (500.0, 500.0), 0.0, "Home"),
+                   island.Region("B", (500.0, 500.0), 0.0, "Far", anchor=(0.0, 0.0)),
+                   island.Region("C", (500.0, 500.0), 0.0, "Far", anchor=(100.0, 0.0))]
+        links = [island.Join("A", (1000.0, 500.0), "B", (0.0, 500.0)),
+                 # Its exit into C is in its middle: met, C would lie on half of B.
+                 island.Join("B", (500.0, 500.0), "C", (0.0, 500.0))]
+        slots = island.layout(regions, links, lands, fixed={"A": {"offset": (0.0, 0.0), "rotation": 0.0}})
+        # B by its exit from A; C where the select screen has it from B: 100 units east.
+        self.assertAlmostEqual(slots["B"]["offset"][0], 1000.0, delta=island.ROOM + 20.0)
+        east = 100.0 * island.WORLD_MAP_SCALE
+        self.assertAlmostEqual(slots["C"]["offset"][0] - slots["B"]["offset"][0], east, delta=island.ROOM + 20.0)
+        everything = {"A": {"offset": (0.0, 0.0), "rotation": 0.0}, **slots}
+        self.assertNotIn("C", {n for pair in island.overlaps(everything, lands) for n in pair[:2]})
+
+    def test_a_land_reached_through_an_interior_from_another_world_map_lies_out_at_sea(self):
+        from scipy.spatial import cKDTree
+
+        square = two_regions()[1]["A"]
+        lands = {"A": square, "D": square}
+        regions = [island.Region("A", (500.0, 500.0), 0.0, "Home"), island.Region("D", (500.0, 500.0), 0.0, "Isle")]
+        # An 80 m tunnel: fitted like a cave, D would lie on A.
+        tunnel = island.Join("A", (500.0, 500.0), "D", (500.0, 500.0), 80.0, "Lighthouse")
+        self.assertTrue(island.crossing(tunnel, {r.scene: r for r in regions}))
+        below = (-5000.0, -6000.0, 5000.0, -1500.0)  # the interiors
+        fixed = {"A": {"offset": (0.0, 0.0), "rotation": 0.0}}
+        slots = island.layout(regions, [tunnel], lands, fixed=fixed, avoid=[below])
+        d = np.stack(island.to_atlas(slots["D"], square[:, 0], square[:, 1]), -1)
+        self.assertGreaterEqual(cKDTree(square).query(d)[0].min(), island.SEA)
+        self.assertFalse(d[:, 0].min() < below[2] and below[0] < d[:, 0].max() and d[:, 1].min() < below[3] and below[1] < d[:, 1].max())
+        # As near the way across as that allows.
+        self.assertLess(np.hypot(*slots["D"]["offset"]), 1000.0 + island.SEA + 2 * island.SEA_STEP)
+
     def test_the_island_is_split_where_each_regions_land_is_nearest(self):
         _, lands = two_regions()
         slots = {"A": {"offset": [0, 0], "rotation": 0.0}, "B": {"offset": [1100, 0], "rotation": 0.0}}
@@ -99,6 +135,21 @@ class Layout(unittest.TestCase):
         self.assertIn(owner[row[2], col[2]], (0, 1))  # the gap between: one or the other
         self.assertEqual(owner[row[3], col[3]], -1)  # far from both: the background
         self.assertTrue(np.isinf(distance[owner < 0]).all())
+
+    def test_land_added_far_off_leaves_the_other_regions_outlines_as_they_were(self):
+        square = two_regions()[1]["A"]
+        world = {"scenes": {r: {"entries": [{"kind": "spot", "position": [x, 0, z]} for x, z in square]} for r in "ABC"}}
+        grounds = {r: (-100, -100, 1100, 1100) for r in "ABC"}
+        slots = {"A": {"offset": [0, 0], "rotation": 0.0}, "B": {"offset": [1100, 0], "rotation": 0.0}}
+
+        def outlines(slots):
+            land = tld.territory(world, slots, grounds)
+            return {r: island.outline(land.owner == land.names.index(r), land.grid) for r in slots}
+
+        before = outlines(slots)
+        # A DLC's land 3 km west and a little south, off the cells' old corner.
+        after = outlines({**slots, "C": {"offset": [-3007, -213], "rotation": 0.0}})
+        self.assertEqual((after["A"], after["B"]), (before["A"], before["B"]))
 
     def test_a_regions_ground_ends_where_its_terrain_does(self):
         _, lands = two_regions()
@@ -177,6 +228,22 @@ class Scenes(unittest.TestCase):
         # Only the office leads into its basement.
         self.assertEqual(regions["OfficeBasement"], "LakeRegion")
 
+    def test_on_a_tie_an_interior_is_in_the_region_of_its_own_dlc(self):
+        sample = world({
+            # By name, Desolation Point's stand-in (Forlorn Muskeg) comes first.
+            "WhalingStationRegion": ("MARSH", ["LighthouseB"]),
+            "PortRemnantRegion": ("LAKE", ["LighthouseB"]),
+            "LighthouseB": ("CABIN", ["WhalingStationRegion", "PortRemnantRegion"]),
+        }, ("WhalingStationRegion", "PortRemnantRegion"))
+        sample["scenes"]["WhalingStationRegion"]["parts"] = ["Assets/Scenes/_Zones/WhalingStationRegion.unity"]
+        sample["scenes"]["PortRemnantRegion"]["parts"] = ["Assets/Scenes/IronRoad/PortRemnantRegion.unity"]
+        sample["scenes"]["LighthouseB"]["parts"] = ["Assets/Scenes/IronRoad/Interiors/LighthouseB.unity"]
+        self.assertEqual(tld.scene_family(sample, "LighthouseB"), "IronRoad")
+        self.assertEqual(tld.scene_family(sample, "WhalingStationRegion"), "")
+        self.assertEqual(tld.interior_regions(sample)["LighthouseB"], "PortRemnantRegion")
+        # A kept atlas's region goes first: a layout extended with a DLC doesn't move what was there.
+        self.assertEqual(tld.interior_regions(sample, {"LighthouseB": "WhalingStationRegion"})["LighthouseB"], "WhalingStationRegion")
+
     def test_names_are_unique_and_the_games_where_they_can_be(self):
         names = tld.scene_names(SAMPLE, tld.interior_regions(SAMPLE))
         self.assertEqual(len(set(names.values())), len(names))
@@ -198,6 +265,28 @@ class Scenes(unittest.TestCase):
         self.assertEqual(names["LakeCaveA"], "Cave A")
         self.assertEqual(names["LakeCaveB"], "Lake Cave B")
         self.assertEqual(names["AshCaveB"], "Ash Cave B")
+
+    def test_a_kept_name_stays_and_new_scenes_are_named_around_it(self):
+        sample = world({
+            "LakeRegion": ("LAKE", ["LakeCaveA", "WoodCabinA", "HubCave"]),
+            "MarshRegion": ("MARSH", ["WoodCabinAIronRoad", "LakeCabinAIronRoad", "HubCave"]),
+            "AshRegion": ("ASH", ["HubCave"]),
+            "LakeCaveA": ("CAVE", []), "WoodCabinA": ("CABIN", []), "HubCave": ("CAVE", []),
+            "WoodCabinAIronRoad": ("CABIN", []), "LakeCabinAIronRoad": ("CABIN", []),
+        }, ("LakeRegion", "MarshRegion", "AshRegion"))
+        sample["strings"]["ASH"] = "Ash Canyon"
+        regions = {**tld.interior_regions(sample), "HubCave": "MarshRegion"}
+        # Kept, though a new cave would now make it "Cave (Mystery Lake)".
+        kept = {"LakeRegion": "Mystery Lake", "LakeCaveA": "Cave", "WoodCabinA": "Wood Cabin A"}
+        names = tld.scene_names(sample, regions, kept)
+        self.assertEqual({s: names[s] for s in kept}, kept)
+        # Three regions lead in: named for the one it's in.
+        self.assertEqual(names["HubCave"], "Cave (Forlorn Muskeg)")
+        # A DLC's copy of a scene: its name in words, without the DLC, and with its region
+        # where that's another scene's.
+        self.assertEqual(names["WoodCabinAIronRoad"], "Wood Cabin A (Forlorn Muskeg)")
+        self.assertEqual(names["LakeCabinAIronRoad"], "Lake Cabin A")
+        self.assertEqual(len(set(names.values())), len(names))
 
     def test_gear_pictures_are_named_by_item(self):
         self.assertEqual(tld.gear_item("GEAR_Hatchet (3)"), "Hatchet")
@@ -372,6 +461,48 @@ class Surface3D(unittest.TestCase):
             held = tld.kept_heights(canvas, land, drawn)
         np.testing.assert_allclose(held[5:-5, 5:80], 1.0)  # (the grid is read inside its cells)
 
+    def test_a_gap_is_filled_smoothly_from_what_is_round_it(self):
+        y, x = np.mgrid[0:40, 0:60].astype(np.float32)
+        slope = 2.0 * x + y
+        known = np.ones((40, 60), bool)
+        known[10:30, 20:45] = False
+        filled = tld.smooth_fill(np.where(known, slope, np.nan), known)
+        np.testing.assert_array_equal(filled[known], slope[known])
+        self.assertTrue(np.isfinite(filled).all())
+        # Between the gap's sides, nowhere past them, and no step where the gap begins.
+        inside = filled[10:30, 20:45]
+        self.assertTrue((inside >= slope[known].min()).all() and (inside <= slope[known].max()).all())
+        self.assertLess(np.abs(np.diff(filled[20, 15:50])).max(), 6.0)
+        colours = tld.smooth_fill(np.where(known[..., None], np.stack([slope] * 3, -1), 0.0), known)
+        self.assertEqual(colours.shape, (40, 60, 3))
+
+    def test_ground_between_regions_that_no_region_reaches_is_kept_and_filled(self):
+        canvas = self.heights_canvas(50)  # 4 m cells, from (-100, -100)
+        owner = np.full((25, 25), -1, np.int16)
+        owner[2:23, 2:23] = 0
+        owner[9:16, 9:16] = -1  # no region's, closed in by the island: inland
+        far = np.full((25, 25), np.inf, np.float32)
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, far, far, owner, np.zeros((25, 25), np.float32))
+        open_sea = tld.open_sea(land)
+        self.assertTrue(open_sea[0, 0] and not open_sea[12, 12])
+        ground = np.full((50, 50), 30.0, np.float32)
+        ground[20:30, 20:30] = np.nan  # no region's terrain reaches its middle
+        canvas.bare = np.full((100, 100, 3), 150, np.uint8)
+        canvas.bare[40:60, 40:60] = tld.BACKGROUND
+        canvas.overview = np.full((50, 50, 3), 150, np.uint8)
+        canvas.overview[20:30, 20:30] = tld.BACKGROUND
+        gaps = np.isnan(ground)
+        tld.fill_inland(canvas, [ground], gaps)
+        np.testing.assert_allclose(ground, 30.0)
+        self.assertTrue((canvas.bare == 150).all() and (canvas.overview == 150).all())
+        drawn = np.zeros((50, 50), bool)
+        drawn[2:48, 2:48] = True  # 8 m past the coast, all round
+        with (unittest.mock.patch.object(tld, "GROUND_REACH", 40.0), unittest.mock.patch.object(tld, "EDGE_SINK", 4.0),
+              unittest.mock.patch.object(tld, "EDGE_WANDER", 1e-3)):
+            kept = tld.kept_heights(canvas, land, drawn)
+        np.testing.assert_allclose(kept[10:40, 10:40], 1.0)  # no pool inland
+        self.assertLess(kept[0, 0], 1.0)  # past the coast it still sinks
+
     def test_ground_is_drawn_where_both_pictures_are_but_for_specks_of_the_backgrounds_colour(self):
         bare = np.full((80, 80, 3), 120, np.uint8)
         bare[:, 60:] = tld.BACKGROUND  # where no region drew
@@ -401,6 +532,23 @@ class Surface3D(unittest.TestCase):
         self.assertTrue(len(b) and (b[:, 0] > 10 * cell - 1).all())  # and only B's sunk ground
         positions, faces = water.sea(0.0, 0.0, 12 * cell)
         self.assertFalse((positions[faces].mean(axis=1)[:, 0] > 6 * cell).any())  # none on B unsunk
+
+    def test_sunk_ground_fades_into_the_background_as_deep_under_the_sea_as_it_went(self):
+        canvas = SimpleNamespace(min_east=0.0, min_north=0.0, side=128.0)
+        water = SimpleNamespace(surface=lambda *_: np.tile([10.0, 30.0, 50.0], (3, 1)))  # 64 m cells, rising east
+        heights = np.zeros((4, 4), np.float32)  # 32 m cells
+        heights[0, 3] = 60.0  # above the sea
+        depth = tld.sea_depth(canvas, water, heights)
+        np.testing.assert_allclose(depth[1], (15.0, 25.0, 35.0, 45.0))
+        self.assertEqual(depth[0, 3], 0.0)
+        self.assertEqual(tld.sea_depth(canvas, SimpleNamespace(surface=lambda *_: None), np.zeros((4, 4))).max(), 0.0)
+        picture = np.full((8, 8, 3), 200, np.uint8)
+        share = np.ones((4, 4), np.float32)
+        share[:, 2:] = (0.5, 0.0)
+        tld.fade_sunk(picture, share)
+        self.assertTrue((picture[:, :4] == 200).all())
+        np.testing.assert_array_equal(picture[3, 7], tld.BACKGROUND)
+        np.testing.assert_array_equal(picture[3, 4], np.floor((np.array(tld.BACKGROUND) + 200) / 2 + 0.5))
 
     def test_the_deep_level_reads_across_its_blocks_with_the_background_where_none_is_drawn(self):
         with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(tld, "DEEP_BLOCK", 256):
@@ -546,6 +694,36 @@ class Surface3D(unittest.TestCase):
             self.assertGreater((picture[..., 0] == 0).mean(), 0.3)
 
 
+class Dlcs(unittest.TestCase):
+    @staticmethod
+    def install(root: str, dlcs: dict[str, str]) -> None:
+        """A game folder with its catalog's hash, and DLCs' (folder -> hash)."""
+        aa = os.path.join(root, tld_game.DATA, "StreamingAssets", "aa")
+        os.makedirs(aa)
+        with open(os.path.join(aa, "catalog.hash"), "w") as f:
+            f.write("base")
+        for i, (folder, digest) in enumerate(dlcs.items(), 1):
+            path = os.path.join(root, tld_game.DLC_ROOT, folder)
+            os.makedirs(path)
+            for ext, text in (("json", "{}"), ("hash", digest)):
+                with open(os.path.join(path, f"DLC{i:02}.{ext}"), "w") as f:
+                    f.write(text)
+
+    def test_the_catalog_version_changes_when_a_dlc_comes_or_is_updated(self):
+        with tempfile.TemporaryDirectory() as none, tempfile.TemporaryDirectory() as one, \
+                tempfile.TemporaryDirectory() as updated, tempfile.TemporaryDirectory() as two:
+            self.install(none, {})
+            self.install(one, {"TFTFT": "a"})
+            self.install(updated, {"TFTFT": "b"})
+            self.install(two, {"TFTFT": "a", "IronRoad": "c"})
+            os.makedirs(os.path.join(two, tld_game.DLC_ROOT, "Episode5"))  # a folder without a catalog
+            self.assertEqual(tld_game.catalog_version(none), "base")
+            self.assertEqual(tld_game.dlc_folders(two), ["IronRoad", "TFTFT"])
+            versions = [tld_game.catalog_version(r) for r in (none, one, updated, two)]
+            self.assertEqual(len(set(versions)), 4)
+            self.assertTrue(all(len(v) == 32 for v in versions[1:]))
+
+
 class Pack(unittest.TestCase):
     """The atlas in the repository, as the agent and the app read it."""
 
@@ -569,10 +747,12 @@ class Pack(unittest.TestCase):
             self.assertGreaterEqual(len(outline), 3, key)
             self.assertTrue(np.allclose(outline.min(axis=0), scene["bounds"][:2]), key)
             self.assertTrue(np.allclose(outline.max(axis=0), scene["bounds"][2:]), key)
-        top = min(s["bounds"][1] for s in regions.values())
         boxes = {k: s["bounds"] for k, s in self.scenes.items() if s["kind"] == "interior"}
+        # Off the island: below Great Bear, where a DLC's island out at sea may lie beside them.
         for key, b in boxes.items():
-            self.assertLess(b[3], top, key)
+            for region, scene in regions.items():
+                r = scene["bounds"]
+                self.assertFalse(b[0] < r[2] and r[0] < b[2] and b[1] < r[3] and r[1] < b[3], f"{key} is on {region}")
         for (a, ra), (b, rb) in itertools.combinations(boxes.items(), 2):
             self.assertFalse(ra[0] < rb[2] and rb[0] < ra[2] and ra[1] < rb[3] and rb[1] < ra[3], f"{a} and {b} overlap")
 
@@ -584,8 +764,11 @@ class Pack(unittest.TestCase):
         [part] = source["parts"]
         self.assertEqual(part["maxNativeZoom"], tld.TILE_ZOOM + 6 + tld.PLAN_ZOOMS)
         self.assertEqual(source["maxZoom"], part["maxNativeZoom"] + tld.EXTRA_ZOOM)
-        island_south = min(s["bounds"][1] for s in self.scenes.values() if s["kind"] == "region")
-        self.assertLess(part["maxNorth"], island_south)
+        # No land in it: the app would ask for its deeper tiles, which only the plans have.
+        for key, scene in self.scenes.items():
+            r = scene["bounds"]
+            if scene["kind"] == "region":
+                self.assertFalse(part["minEast"] < r[2] and r[0] < part["maxEast"] and part["minNorth"] < r[3] and r[1] < part["maxNorth"], key)
         for key in drawn:
             b = self.scenes[key]["bounds"]
             self.assertTrue(part["minEast"] <= b[0] and b[2] <= part["maxEast"] and part["minNorth"] <= b[1] and b[3] <= part["maxNorth"], key)

@@ -108,6 +108,22 @@ class Placement(unittest.TestCase):
         [hatchet] = find(build(atlas=island), "gear", "Hatchet")  # inside it: where it is
         self.assertEqual((hatchet["position"]["x"], hatchet["position"]["z"]), (1010.0, 2010.0))
 
+    def test_what_is_far_past_a_regions_outline_stays_where_it_is(self):
+        # Where another region's part of the island lies over the region's ground, as Ash
+        # Canyon's does over Crash Mountain's: the live position shows the player there.
+        island = copy.deepcopy(ATLAS)
+        island["scenes"]["LakeRegion"]["outline"] = [[1000, 1000], [1005, 1000], [1005, 1100], [1000, 1100]]
+        island["scenes"]["MarshRegion"]["outline"] = [[900, 1900], [1100, 1900], [1100, 2100], [900, 2100]]
+        [hatchet] = find(build(atlas=island), "gear", "Hatchet")
+        self.assertEqual((hatchet["position"]["x"], hatchet["position"]["z"]), (1010.0, 2010.0))
+
+    def test_what_is_far_past_a_regions_outline_in_no_other_region_goes_onto_its_edge(self):
+        # Else it'd be in no region's part of the map at all.
+        island = copy.deepcopy(ATLAS)
+        island["scenes"]["LakeRegion"]["outline"] = [[1000, 1000], [1005, 1000], [1005, 1100], [1000, 1100]]
+        [hatchet] = find(build(atlas=island), "gear", "Hatchet")
+        self.assertTrue(tld.inside(island["scenes"]["LakeRegion"]["outline"], hatchet["position"]["x"], hatchet["position"]["z"]))
+
     def test_the_transform_is_the_atlas_tools(self):
         east, north = tld.to_atlas({"offset": [5, 7], "rotation": 90}, 1.0, 0.0)
         self.assertAlmostEqual(east, 5.0)
@@ -189,6 +205,25 @@ class Links(unittest.TestCase):
         pins = build()
         [hatch] = find(pins, "prepper", "Prepper Cache Hatch")
         self.assertEqual(pins[hatch["link"]]["name"], "Exit to Mystery Lake")
+
+    def test_a_boats_door_is_named_for_the_boat_and_links_to_the_same_door_on_it(self):
+        # Desolation Point's Fulmar: its storage door leads into the lighthouse's cave, where
+        # the boat is moored, through an arrival the lighthouse doesn't have.
+        world, atlas = copy.deepcopy(WORLD), copy.deepcopy(ATLAS)
+        boat = "Boat/OBJ_Fulmar_Boat_Prefab/Hinge_A/StorageDoor_A"
+        world["scenes"]["LakeRegion"]["entries"].append(
+            entry("door", "StorageDoor_A", 50, 0, -50, path=boat, target="Lighthouse", arrival="LighthouseCave"))
+        world["scenes"]["Lighthouse"] = {"outdoors": False, "entries": [
+            entry("door", "ExteriorLoadTrigger", -2, 0, 74, target="LakeRegion", arrival="ReturnToLake"),
+            entry("door", "StorageDoor_A", 1, 0, 69, path=f"Root/{boat}", target="LakeRegion", arrival="ReturnToLake"),
+            arrival("LighthouseTopEnterPoint", 0, 0)]}
+        world["strings"]["GAMEPLAY_FulmarBoatIcon"] = "The Fulmar"
+        atlas["scenes"]["Lighthouse"] = {"name": "Lighthouse", "kind": "interior", "region": "LakeRegion", "offset": [800, -300], "rotation": 0,
+                                         "bounds": [700, -400, 900, -200]}
+        pins = build(world, atlas)
+        [boat_door] = find(pins, "exit", "Door (The Fulmar)")
+        self.assertEqual(pins[boat_door["link"]]["position"]["z"], -231.0)  # the boat's own door, not the cave mouth's
+        self.assertFalse(find(pins, "building", "Lighthouse"))
 
     def test_links_point_at_pins(self):
         pins = build()

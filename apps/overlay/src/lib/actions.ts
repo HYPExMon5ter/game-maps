@@ -6,6 +6,7 @@ import { pinName } from '../i18n/pins'
 import type { Map as MlMap } from 'maplibre-gl'
 import { areaZoomHandle, mapHandle, OUTSIDE_STEPS, view3dHandle } from '../map/handle'
 import { areaAt } from './areas'
+import { sceneOf } from './interiors'
 import { isCategoryVisible, selectAllPins, selectCanTeleport, useStore } from '../state/store'
 import { pinFilter } from './filters'
 import { backend } from './backend'
@@ -202,10 +203,16 @@ export function pinDestination(pin: Pin): Destination {
   const { game } = useStore.getState()
   const up = projection().up
   const position = snap ? pin.position : { ...pin.position, [up]: pin.position[up] + PIN_CLEARANCE_METERS * (game?.unitsPerMeter ?? 1) }
-  const own: TeleportTarget = { kind: 'position', position, snap_to_ground: snap, layer: pin.layer }
+  // The part of the world it's in, for a game whose parts overlap on the map.
+  const scene = pin.custom ? undefined : (sceneOf(pin.id) ?? undefined)
+  const own: TeleportTarget = { kind: 'position', position, snap_to_ground: snap, layer: pin.layer, scene }
   // A pin with a height (an item, or a pin made where the player stood) goes there; one
   // without (a map marker, a spot picked on the map) goes on the pack's ground if it has one.
-  const target = async () => (snap && pin.layer !== 'caves' ? ((await onPackGround(pin.position, pin.custom ? undefined : pin.position[up])) ?? own) : own)
+  const onGround = async () => {
+    const found = await onPackGround(pin.position, pin.custom ? undefined : pin.position[up])
+    return found?.kind === 'position' ? { ...found, scene } : own
+  }
+  const target = async () => (snap && pin.layer !== 'caves' ? onGround() : own)
   return { name: pinName(pin), position: pin.position, layer: pin.layer, target }
 }
 

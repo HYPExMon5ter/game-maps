@@ -13,7 +13,8 @@ The game loads one scene at a time: a region, a transition zone between two regi
 and an interior's have nothing to do with where its door is.
 
 The map pack puts them all on one plane, as one island. `tools/mapgen/tld_island.py` turns
-and moves each of the 17 regions and transition zones so its exits meet the places they lead
+and moves each of the regions and transition zones (17 in Great Bear, 12 more in the DLCs)
+so its exits meet the places they lead
 to, and writes `games/the-long-dark/atlas.json`: where each scene went, turned and moved,
 and for each region the outline of its part of the island. Interiors lie in rows below the
 island. The agent has that file built in (`provider/the_long_dark/atlas.rs`) and reports
@@ -22,7 +23,8 @@ pins the same way. `game.json`'s `maps[].areas` are the regions (with their outl
 the interiors, and an interior names its region as `parent`: the app's area list, the
 region breadcrumb and the map following the player into a building all come from that.
 
-A scene and its parts (`_SANDBOX`, `_DLC`, `_WILDLIFE`...) are one scene to the atlas. A new
+A scene and its parts (`_SANDBOX`, `_DLC01`, `_DLC02`, `_TrainTracks`, `_WILDLIFE`...) are
+one scene to the atlas. A new
 or moved scene after a game update stops the generator: `--new-layout` lays the map out
 anew, and the agent and app then need a release with the new `atlas.json` and `game.json`.
 
@@ -49,6 +51,67 @@ regions' heights are the game's: where two meet, the ground can step.
 
 The game's navigation mesh was tried as the playable land: it covers the out-of-bounds
 mountains too, so it says nothing about where a player can go.
+
+### The DLCs' regions
+
+The survival DLCs keep their own Addressables catalogs and bundles under `tld_dlc/`:
+`TFTFT/DLC01.json` (Tales from the Far Territory) and `IronRoad/DLC02.json` (Iron Road).
+`tld_game.Game` reads them with the base game's catalog, the base game's copy of an asset
+first, and the catalog version that names the work folder (`tld_game.catalog_version`)
+takes in each DLC's `.hash`, so installing one or updating it makes everything anew.
+Wintermute and Episode 5 are story builds, not read.
+
+What each DLC adds was found in its files, not from memory:
+
+- **Scenes.** Scene sets in the DLC catalogs, and DLC *extension* sets
+  (`Sets/Extensions/<parent>_DLC01.asset`): no base scene, an `m_ParentSceneSet` and
+  scenes loaded with the parent's (`tld_game.scene_sets` adds them to it). One extension
+  names another scene than its file: `AshWoodCabinA_DLC01` extends `AirfieldWoodCabinA`,
+  and is kept as the game has it.
+- **Regions.** `RegionSpecification`s, each naming its world map (`m_WorldMap`):
+  `WorldMap_SouthEastCoast` (Great Bear), `WorldMap_FarTerritories` and
+  `WorldMap_CauldronIsland`. The world export keeps it as each region's `world`, and the
+  region select screen's position (`SelectRegionItem` prefabs, their `Highlight`) as its
+  `anchor`.
+- **What Survival reaches.** Only scenes a door leads to from Survival's regions are in the
+  pack: `LakeCabinCIronRoad`, the train repair depot's own base set (only its `A` and `B`
+  variants are used) and the empty prepper caches are left out.
+
+Great Bear's layout is kept as it was (`--extend-layout`): only the new regions are fitted
+(`tld_island.layout`):
+
+- **The Far Territory** goes on from Broken Railroad: the Far Range Branch Line's exit
+  meets it. Transfer Pass's exits to Forsaken Airfield, the Zone of Contamination and
+  Sundered Pass are a few hundred metres apart, and the game's regions there can't all
+  meet: Forsaken Airfield, put at its exit, would cover half of Transfer Pass. So once one
+  region of a DLC's world map is placed by a join, the others its select screen has go where
+  that screen puts them, from it (`tld_island.starts`, 15 m a unit as Great Bear's), and
+  their joins only keep them as far apart as that (`tld_island.loosened`).
+- **Cauldron Island** (Iron Road) is reached through a tunnel from Desolation Point into
+  its lighthouse. A way through an interior between two world maps is a crossing
+  (`tld_island.crossing`): the island is fitted on its own and put out at sea as a whole,
+  the nearest spot to the tunnel with 1 km of open sea round it (`tld_island.offshore`),
+  which is east of Desolation Point. It keeps out of the interiors' band, the strip below
+  Great Bear as wide as the kept rows: the floor plans' deeper tiles cover that strip, and
+  the app would show nothing for land in it past the island's own zoom. Its track sections
+  are 4 km strips that join in a ring through Port Remnant.
+- An interior several regions lead into equally (Iron Road's lighthouse) is in the region the
+  kept atlas has it in, else in the region of its own DLC's scene folder
+  (`tld.scene_family`).
+- New interiors go in rows below the kept ones, in the same band.
+- Kept scenes keep their names, as pins' ids are made from them (`tld.scene_names`): Keeper's
+  Pass South's trailer stays "Trailer (Keeper's Pass South)" though a door into it now comes
+  from Forsaken Airfield. A new interior more than two regions lead into is named for the one
+  it's in ("Cave (Forsaken Airfield)"), and a DLC's copy of a scene (`WoodCabinAIronRoad`) by
+  its scene's name in words, with its region where that's another scene's ("Wood Cabin A (Port
+  Remnant)").
+- The territories are cut on cells at whole multiples of their size (`tld.territory`), so
+  only the outlines of regions the new land comes near change: Broken Railroad, Hushed River
+  Valley and Desolation Point. The others are as they'd be without the DLCs.
+- The square the map covers grows to fit them: 32,768 m a side rather than 16,384, so the
+  island's tiles go a level deeper (see below). The 3D view's ground keeps about 4 m a
+  sample (`tld.DEM_MPP`), so its height map grows with the square.
+
 ## The map pack
 
 Everything comes from the game's own Addressables bundles, read with UnityPy:
@@ -76,11 +139,16 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
 - An interior has no map art, so `tools/mapgen/tld_floorplan.py` draws it from above from
   its meshes, cut at the floor the doors are on, lit as the island is. Floors above are left
   out; their pins still show.
-- The island's tiles stop at zoom 9; the floor plans go three levels deeper, to 12.
-  `game.json` says so: the island's `maxNativeZoom` is 9 and the plans' box is one of the
-  tiles' `parts`, with 12 (`tld.map_tiles`, written by `update_game_json`). The app enlarges
-  the island's level 9 past it and asks for the plans' tiles only in their box, so the land
-  stays sharp after flying from a plan to a pin on it.
+- The canvas's level, 1 m a pixel, is zoom 10 on the 32.8 km square. The island goes two
+  levels deeper, to 25 cm a pixel at zoom 12 (`DEEP_ZOOMS`): each region is drawn onto 2048
+  px blocks of that level, kept on disk (`Deep`), and every level above, the canvas's
+  included, is shrunk from the one below, so every zoom is drawn alike. Zoom 12 is only
+  written within 150 m of the playable land (`DEEPEST_REACH`), where the ground isn't faded.
+  The floor plans go a level deeper still, to 13 (12.5 cm a pixel). `game.json` says so: the
+  island's `maxNativeZoom` is 12 and the plans' box is one of the tiles' `parts`, with 13
+  (`tld.map_tiles`, written by `update_game_json`). The app enlarges the island's deepest
+  level past it and asks for the plans' tiles only in their box, so the land stays sharp
+  after flying from a plan to a pin on it.
 - Some places are one of a few sets, picked when a game starts (`RandomSpawnObject`): The
   Coastal Highway's fishing huts are `Design/RandomSpawnStructures/RandomFishHuts`, four sets
   and one for old saves. The export takes every set. For the huts that's right: all the sets
@@ -96,10 +164,23 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
   and `WORLD_VERSION`. Raise `WORLD_VERSION` when the export changes.
 - A `LoadScene` whose component is switched off (`m_Enabled` 0) isn't a way anywhere: the
   farmhouse has one left from a prefab, which would pin an exit to Mystery Lake.
-- Creature pictures are drawn from the models (`portraits.py`). Cougar and ptarmigan have
-  none yet.
+- Creature pictures are drawn from the models (`portraits.py`). The cougar and ptarmigan
+  are Tales from the Far Territory's; their meshes hang on bones the game turns, so they're
+  drawn as modelled (`CREATURE_AS_MODELLED`): where the prefab leaves them, the cougar lies
+  on its side. The ptarmigan's wings are left out: modelled, they're spread out flat.
 - A pin a few metres past the edge of its region's part of the island (a cave mouth,
-  firewood beside it) goes just inside it, so that it's in its region there too.
+  firewood beside it) goes just inside it, so that it's in its region there too; one further
+  out than `EDGE_REACH` (50 m) that's in another region's part stays where it is
+  (`tools/pins/tld.py`). Where two regions' scenes overlap on the plane, one's ground lies
+  under the other's part of the map: Crash Mountain's reaches under Ash Canyon's, with its
+  door to Ash Canyon's cave there, and Mountain Town's under Mystery Lake's. Moved onto the
+  nearest edge of their outline, those pins were up to 500 m from where the live position
+  shows a player standing by them; about 250 pins now stay put. Teleporting to such a pin
+  goes by the scene in its id, not the outline it lies in (see [Teleport](#teleport)).
+- The Desolation Point boat (`OBJ_Fulmar_Boat_Prefab`) has a storage door into Iron Road's
+  lighthouse; it's pinned as an exit named for the boat, "Door (The Fulmar)"
+  (`DOOR_OF`), and linked to the lighthouse's door back: among several ways back to the same
+  scene, the one through the same kind of object.
 - The 3D view has the island's ground (its heights and the bare ground's picture), the
   heights of what stands on it and the models of what's bigger than 2 m, with their own
   textures. Caves and mines in 3D are a part of their own (`underground` in `3d/index.json`),
@@ -109,9 +190,6 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
   tools put together ("Cave (Ash Canyon – Timberwolf Mountain)", "Trailer B") are put
   together from translated parts; a few words of the tools' own are in the script. What it
   can't find (category names, say) it lists, to translate by hand. Run it after the pins.
-
-The regions of Tales from the Far Territory aren't in the pack: the install the pack was made
-from doesn't have them.
 
 ## The surface in 3D
 
@@ -132,6 +210,24 @@ Riken, Hibernia and the sea off Desolation Point:
   over everything below it, so it ends at the coast. Its colour is the ocean shader's
   `_Waterlowercolour` times its texture, a dark blue, and it hides 85 % of what's under it.
   Rivers and lakes are each region's own, only on its part of the island, and hide 60 %.
+- **Where the regions end.** Each region's terrain is a square, much larger than its part of
+  the island. Past the coast (`open_sea`: the territory's outside, joined to the map's edge)
+  its ground goes on for `GROUND_REACH` and sinks under the sea all the way by then, and it
+  sinks the same way over `EDGE_SINK` towards where its square ends, along a line that
+  wanders by `EDGE_WANDER` so the square's straight sides don't show (`kept_heights`); within
+  `HELD` of where players go it never sinks. What stood on ground that sank is left out, and
+  the sea is drawn over it. The sea shows what's under it the same however deep, so sunk
+  ground fades into the background colour as it goes under, fully `SUNK_FADE` down
+  (`fade_sunk`): its snow ended at its square's edge, a straight line through the sea off
+  Crash Mountain. Where two regions' grounds overlap, each one's share of a height falls off
+  over `SEAM_BLEND`, so they meet smoothly instead of in a wall.
+- **Between regions, inside the island**, a few patches no region's terrain reaches (four,
+  0.1 km² in all; the largest, 58,000 m², between Timberwolf Mountain, Mystery Lake and
+  Crash Mountain) are filled from the ground round them (`fill_inland`): heights and
+  pictures from `INLAND_MARGIN` cells round them, smoothed out from coarse to fine and eased
+  over `INLAND_RELAX` steps; the pictures' fringe of background colour `INLAND_SEAM` into
+  what was drawn is drawn anew too. They don't sink: inland, only the open sea makes ground
+  sink. They were pools of sea the game hasn't.
 - **The ground's pictures aren't faded** past the playable land (the 2D map's are): faded,
   the hills around the edges were grey.
 - **Steep slopes.** The view stretches the ground picture down a slope, so every speck on it
@@ -194,12 +290,26 @@ Still off:
 - The Blackrock mine's tunnels and Ice Cave A weren't compared with the game.
 - The seam walls are rock where the game has none: the regions' grounds still meet at
   different heights. Evening the heights out across a seam would leave the models by it
-  floating or buried. From above, the 2 m of rock past a wall's top is a thin dark line,
+  floating or buried. Where two regions' grounds meet without overlapping, `SEAM_BLEND`
+  has nothing to blend: by the filled patch between Timberwolf Mountain and Crash Mountain
+  such a wall runs 60 to 80 m high, under water before the patch was filled, and from above
+  it's a straight dark line. From above, the 2 m of rock past a wall's top is a thin dark line,
   and beside the dam's waterfall, where the ground's steepness comes and goes, short
   streaks of snow still run down between patches of rock.
 - The grain is the same snow everywhere, on rock, ice and roads too, and it repeats every
   16 m, as the game's own snow does. The game's snow also sparkles and has normal maps,
   which a picture can't have. Closer than 12.5 cm a pixel it's drawn larger.
+- The Far Territory has no sea of its own, but the 3D view treats what's past its regions as
+  open sea like Great Bear's coast: their ground sinks there, and the sea over them is
+  evened out from Bleak Inlet's, at 25 m. Far Range Branch Line's valley floor is at 0 m and
+  its walls past the playable land sink, so where the game has cliffs either side of the
+  track the view has sea, and that sea stands above the valley floor beside it. The
+  DLC-only 3D had the regions' terrain squares standing in the sea instead. Transfer Pass,
+  up at 250 m, matches the game.
+- Regions' heights aren't made to agree across a door: the game loads each region on its
+  own. Far Range Branch Line's end of the track is 237 m below Broken Railroad's, and Winding
+  River's Lower Dam is 18 m below the ground Pleasant Valley gives the same spot, so from
+  the dam's top the view's camera is under that ground.
 
 ## Interiors in 3D
 
@@ -323,17 +433,25 @@ What's in it:
   `output` is a `decoration`, listed in `decorations`) and `cook` (from the food's `Cookable`:
   what it becomes on a fire, `readyMinutes` before it burns). `tools` are alternatives: any
   one does. `station` is one of `stations`. `requires` can hold `light`, `litFire`, `unlock`
-  (locked in Survival until found) and `skill`. A powder or liquid input is the item that
-  holds it with `kg` or `liters` instead of `count`.
+  (locked in Survival until found), `skill` and `skillLevel`. A powder or liquid input is the
+  item that holds it (a container's, or a drink's own, as broth is) with `kg` or `liters`
+  instead of `count`. A dish's meat, fruit or vegetables go by weight too (`kg`), where its
+  blueprint's `m_Units` is `Kilograms`.
+- The cooking pot's dishes (Tales from the Far Territory) are `cook` recipes too. In the
+  game a dish is a `RECIPE_` (`TLD.Cooking.RecipeData`): the pots it's made in
+  (`m_AllowedCookingPots`, its `tools`), how it's unlocked (`m_UnlockRule`: a recipe card
+  found in the world, unless it's `Unlocked`), the Cooking level it needs, and its
+  `BLUEPRINT_DISH_` blueprint, which holds the inputs and makes the uncooked dish. The
+  blueprint isn't listed on its own.
 - **skills** with their levels' points, benefits and descriptions; **afflictions** with
   `kind` (`affliction`, `risk`, `beneficial`), causes, treatment, `remedies` and
   `alternateRemedies`, and a few `stats` (how long it lasts, rest needed, condition lost);
   **feats** with `requirement` and `benefit`; **notes** with their full text.
 
-Tales from the Far Territory isn't installed here, so the guide has none of its items,
-recipes (the cooking pot's dishes) or notes; the script says so if it finds it. Its gear
-prefabs are in the base game's bundles but their data isn't, so they drop out on their own.
-The Shotgun skill is in the game's data but has no icon in its art yet, so it's left out.
+The DLCs' items, recipes and notes come from their catalogs as the base game's do; the
+script lists the DLCs it read. A DLC's gear prefabs are in the base game's bundles but its
+data isn't, so without the DLC they drop out on their own. The Shotgun skill is in the
+game's data but has no icon in its art yet, so it's left out.
 
 `tools/mapgen/tld_guide_check.py` compares
 [TLD-Companion](https://github.com/XAHTEP-BNA/TLD-Companion)'s data with the game's and
@@ -370,6 +488,10 @@ Members are all looked up by name; the list is at the top of the provider. Notes
 ## Teleport
 
 Within the scene the player is in, `PlayerManager.TeleportPlayer(position, rotation)`.
+
+Which scene a spot on the map is in: the pin's own, when the app sends it (a position
+target's `scene`, from the pin's id), else the region whose outline it's in. Where two
+regions overlap, a pin of one can lie in the other's outline.
 
 Into another scene, through a door or region exit of the scene the player is in
 (`LoadScene`: `m_SceneToLoad`, `Activate()`), as the player would go through it: the game

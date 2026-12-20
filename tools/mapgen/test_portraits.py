@@ -43,6 +43,17 @@ class PosedTest(unittest.TestCase):
     def test_the_bones_that_are_there_take_the_part_of_one_that_is_not(self):
         self.assertEqual(self.pose([0.75, 0.25], [0, 1], {2}), [1.0, 2.0, 0.0])
 
+    def test_a_mesh_whose_bones_the_game_makes_is_where_it_hangs_or_as_modelled(self):
+        turned = np.eye(4)
+        turned[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]  # hung on a bone turned onto its side
+        hierarchy = SimpleNamespace(world=lambda tid: turned)
+        data = SimpleNamespace(positions=np.array([[0.0, 1.0, 0.0]]))
+        with mock.patch.object(portraits, "read_skin", return_value=None):
+            hung = portraits.posed(SimpleNamespace(), hierarchy, 9, {"m_Bones": []}, ("a", 5), data)
+            modelled = portraits.posed(SimpleNamespace(), hierarchy, 9, {"m_Bones": []}, ("a", 5), data, unbound=np.eye(4))
+        np.testing.assert_allclose(hung[0], [-1.0, 0.0, 0.0], atol=1e-9)
+        np.testing.assert_allclose(modelled[0], [0.0, 1.0, 0.0], atol=1e-9)
+
 
 class CreatureIconsTest(unittest.TestCase):
     def test_creatures_share_pictures_and_pins_have_their_own(self):

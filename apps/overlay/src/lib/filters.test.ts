@@ -56,6 +56,12 @@ describe('category pictures', () => {
     expect(shown('game:creature-Shark', 'game:creature-Shark')).toBe('game:creature-Shark')
     expect(shown('game:creature-Shark', 'game:creature-Marlin')).toBeUndefined()
   })
+
+  it('give a kind the picture of its first pin that has one', () => {
+    const veins = [pin('1', 'ore', 'Iron vein'), { ...pin('2', 'ore', 'Iron'), icon: 'game:iron', color: '#111' }]
+    const iron = filterGroups(game, veins, new Set())[0].items.find((item) => item.label === 'Iron')
+    expect([iron?.icon, iron?.color]).toEqual(['game:iron', '#111'])
+  })
 })
 
 describe('visibility', () => {
