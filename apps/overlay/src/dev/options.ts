@@ -62,6 +62,8 @@ export interface Options {
   controller: boolean
   /** How many snapshots come a second: 30 as on the map, up to 120 while something is drawn over the game. */
   hz: number
+  /** The games found installed, by id with commas between: all, none, or looking went wrong. */
+  installed: 'all' | 'none' | 'failed' | string[]
   /** Saved UI settings (see `settings/model`). */
   settings: SavedSettings
 }
@@ -72,6 +74,12 @@ const one = <T extends string | null>(value: string | null, of: readonly T[], ot
 function palette(text: string | null): Palette | null {
   const [accent, surface, ink] = (text ?? '').split(',').map((c) => c && `#${c.replace('#', '')}`)
   return accent ? { accent, ...(surface && { surface }), ...(ink && { ink }) } : null
+}
+
+function installed(text: string | null): Options['installed'] {
+  if (text === null || text === 'all') return 'all'
+  if (text === 'none' || text === 'failed') return text
+  return text.split(',')
 }
 
 export function readOptions(search: string): Options {
@@ -109,8 +117,9 @@ export function readOptions(search: string): Options {
     dead: q.has('dead'),
     controller: q.has('controller'),
     hz: Math.min(120, Math.max(1, Number(q.get('hz') ?? 30))),
+    installed: installed(q.get('installed')),
     settings: {
-      onboarding: { welcomed: true, fogTip: true, star: true },
+      onboarding: { welcomed: true, fogTip: true, star: true, gamesFound: !q.has('found-note') },
       fogOfWar: false,
       teleport: true,
       ...(mode === 'pinned' && { hud: { minimap: true } }),

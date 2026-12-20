@@ -1,0 +1,15 @@
+"AppState"
+{
+	"appid"		"1326470"
+	"universe"		"1"
+	"name"		"Sons Of The Forest"
+	"StateFlags"		"6"
+	"installdir"		"Sons Of The Forest"
+	"LastUpdated"		"1796000000"
+	"SizeOnDisk"		"15989503975"
+	"buildid"		"18123456"
+	"AutoUpdateBehavior"		"0"
+	"InstalledDepots"
+	{
+	}
+}

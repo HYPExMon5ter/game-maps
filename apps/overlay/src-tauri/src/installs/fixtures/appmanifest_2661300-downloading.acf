@@ -1,0 +1,16 @@
+"AppState"
+{
+	"appid"		"2661300"
+	"universe"		"1"
+	"name"		"Grounded 2"
+	"StateFlags"		"1026"
+	"installdir"		"Grounded2"
+	"LastUpdated"		"0"
+	"SizeOnDisk"		"0"
+	"buildid"		"0"
+	"BytesToDownload"		"19947909284"
+	"BytesDownloaded"		"2048000000"
+	"InstalledDepots"
+	{
+	}
+}

@@ -19,17 +19,19 @@ describe('withPlayStyle', () => {
 describe('first run', () => {
   it('asks a new player', () => {
     const { settings } = readSettings(null, [])
-    expect(settings.onboarding).toEqual({ welcomed: false, fogTip: false, star: false })
+    expect(settings.onboarding).toEqual({ welcomed: false, fogTip: false, star: false, gamesFound: false })
   })
 
   it("doesn't ask someone who already has settings, and leaves their teleport on", () => {
     const { settings } = readSettings({ opacity: 0.5 }, [])
-    expect(settings.onboarding).toEqual({ welcomed: true, fogTip: true, star: false })
+    // Which games the launcher shows is new to them too.
+    expect(settings.onboarding).toEqual({ welcomed: true, fogTip: true, star: false, gamesFound: false })
     expect(settings.teleport).toBe(true)
   })
 
   it('remembers what was already answered', () => {
     const { settings } = readSettings({ onboarding: { welcomed: true, fogTip: false, star: true } }, [])
-    expect(settings.onboarding).toEqual({ welcomed: true, fogTip: false, star: true })
+    expect(settings.onboarding).toEqual({ welcomed: true, fogTip: false, star: true, gamesFound: false })
+    expect(readSettings({ onboarding: { ...settings.onboarding, gamesFound: true } }, []).settings.onboarding.gamesFound).toBe(true)
   })
 })

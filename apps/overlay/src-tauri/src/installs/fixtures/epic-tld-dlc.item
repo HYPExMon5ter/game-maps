@@ -1,0 +1,15 @@
+{
+	"FormatVersion": 0,
+	"bIsIncompleteInstall": false,
+	"LaunchExecutable": "tld.exe",
+	"bIsApplication": false,
+	"bIsExecutable": false,
+	"AppName": "BobwhiteTalesFromTheFarTerritory",
+	"CatalogNamespace": "bobwhite",
+	"AppCategories": ["public", "addons", "applications"],
+	"DisplayName": "The Long Dark",
+	"InstallLocation": "{install}",
+	"InstallSize": 0,
+	"MainGameCatalogNamespace": "bobwhite",
+	"MainGameAppName": "Bobwhite"
+}

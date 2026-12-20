@@ -1,0 +1,16 @@
+{
+	"FormatVersion": 0,
+	"bIsIncompleteInstall": false,
+	"LaunchExecutable": "Stranded_Deep.exe",
+	"bIsApplication": true,
+	"bIsExecutable": true,
+	"AppName": "Pelican",
+	"CatalogNamespace": "pelican",
+	"AppCategories": ["public", "games", "applications"],
+	"DisplayName": "Stranded Deep - Standard Edition",
+	"InstallLocation": "{install}",
+	"InstallSize": 2250822711,
+	"MandatoryAppFolderName": "StrandedDeep",
+	"MainGameCatalogNamespace": "pelican",
+	"MainGameAppName": "Pelican"
+}

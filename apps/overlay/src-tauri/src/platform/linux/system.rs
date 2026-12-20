@@ -119,6 +119,16 @@ fn open(what: impl AsRef<OsStr>) -> Result<(), String> {
     Ok(())
 }
 
+/// Where Steam is, beyond the folders `steamlocate` knows. Nothing else says so here.
+pub fn steam_path() -> Option<PathBuf> {
+    None
+}
+
+/// Drives with an Xbox app's games folder: Windows only.
+pub fn local_drives() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

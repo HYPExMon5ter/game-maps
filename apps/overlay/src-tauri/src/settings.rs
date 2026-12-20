@@ -4,6 +4,7 @@
 //! Map/UI preferences live in the web UI's own store.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use game_maps_protocol::{Hotkey, HotkeyAction};
@@ -126,6 +127,8 @@ pub struct AppSettings {
     /// Whether anonymous usage counts may be sent (see [`crate::analytics`]); `None`
     /// until the player has answered, and nothing is sent before that.
     pub analytics: Option<bool>,
+    /// Folders the player added for games no store knows about (see [`crate::installs`]).
+    pub game_folders: Vec<PathBuf>,
 }
 
 /// Backspace: rarely bound by games, and easy to reach.
@@ -146,6 +149,7 @@ impl Default for AppSettings {
             auto_update: true,
             map_window: None,
             analytics: None,
+            game_folders: Vec::new(),
         }
     }
 }
@@ -241,6 +245,14 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut AppSettings)) -> Result<
 #[cfg(test)]
 mod tests {
     use game_maps_protocol::HotkeyAction;
+
+    #[test]
+    fn settings_from_before_game_folders_have_none() {
+        let saved: super::AppSettings = serde_json::from_str(r#"{ "auto_update": true, "analytics": false, "map_window": null }"#).unwrap();
+        assert!(saved.game_folders.is_empty());
+        let added: super::AppSettings = serde_json::from_str(r#"{ "game_folders": ["E:\\Games", "/mnt/games"] }"#).unwrap();
+        assert_eq!(added.game_folders, [std::path::PathBuf::from(r"E:\Games"), std::path::PathBuf::from("/mnt/games")]);
+    }
 
     #[test]
     fn players_from_before_analytics_have_not_answered() {

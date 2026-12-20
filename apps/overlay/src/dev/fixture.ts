@@ -5,7 +5,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import app from '../../package.json'
 import { controllerUsed } from '../lib/controller'
-import type { AppSettings, ExtraStatus, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
+import type { AppSettings, Detection, ExtraStatus, GameEntry, PackStatus, SetupChecks, UpdateState, ZoomKeys } from '../lib/backend'
 import { areaAt, areaNamed, hasInteriors, islandOf } from '../lib/areas'
 import { loadGame, type GameDefinition, type MapArea, type Pin } from '../lib/game'
 import type { CameraView, Capabilities, CompanionOrderOption, Creature, Hotkey, HotkeyAction, LinkStatus, OverlayMode, SnapshotUpdate, TeleportTarget, Vec3, WorldLayer, WorldSnapshot } from '../lib/protocol'
@@ -51,6 +51,17 @@ const appSettings: AppSettings = {
   auto_update: true,
   map_window: null,
   analytics: false,
+  game_folders: [],
+}
+
+/** The games installed, as `options.installed` says; a folder added here holds Sunkenland. */
+function detection(): Detection {
+  const { installed } = options
+  if (installed === 'failed') return { installs: [], missing_folders: [], millis: 0, failed: true }
+  const ids = installed === 'all' ? GAME_IDS : installed === 'none' ? [] : installed
+  const steam = ids.map((game_id) => ({ game_id, store: 'steam' as const, path: `D:\\SteamLibrary\\steamapps\\common\\${game_id}`, offline: false }))
+  const folders = appSettings.game_folders.map((folder) => ({ game_id: 'sunkenland', store: 'folder' as const, path: `${folder}\\Sunkenland.exe`, offline: false }))
+  return { installs: [...steam, ...folders], missing_folders: [], millis: 21, failed: false }
 }
 
 let options: Options
@@ -368,6 +379,18 @@ const commands: Record<string, (args: any) => unknown> = {
   connect_game: () => change({ link: 'connected' }),
   disconnect_game: () => change({ link: 'ready' }),
   list_games: () => games,
+  installed_games: detection,
+  // A browser has no folder picker: this one always picks the same folder.
+  add_game_folder: () => {
+    appSettings.game_folders = [...appSettings.game_folders.filter((f) => f !== 'E:\\Games'), 'E:\\Games']
+    tell('installed-games', detection())
+    return { ...appSettings }
+  },
+  remove_game_folder: ({ folder }: { folder: string }) => {
+    appSettings.game_folders = appSettings.game_folders.filter((f) => f !== folder)
+    tell('installed-games', detection())
+    return { ...appSettings }
+  },
   list_monitors: () => [{ name: 'Monitor 1', width: screen.width, height: screen.height, primary: true }],
   system_locale: () => navigator.language,
   screen_kind: () => options.screen,

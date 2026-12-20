@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { GameEntry, PackStatus } from '../lib/backend'
+import type { Detection, GameEntry, PackStatus } from '../lib/backend'
 import type { LinkStatus } from '../lib/protocol'
-import { formatSize, gameView, orderGames, packView, playedText, matchesGame, shelfView, splitHidden, updateView } from './view'
+import { detectionText, formatSize, gamesFoundNote, gameView, launcherGames, orderGames, packView, playedText, matchesGame, shelfView, splitHidden, updateView } from './view'
 
 const game: GameEntry = { id: 'sotf', name: 'Sons of the Forest', process: 'x.exe', steamAppId: 1, defaultHotkeys: [], liveFeatures: true }
 const status = (s: Partial<LinkStatus>): LinkStatus => ({
@@ -153,6 +153,67 @@ describe('splitHidden', () => {
     expect(splitHidden([game, other], ['valheim'], null)).toEqual({ shown: [game], hidden: [other] })
     expect(splitHidden([game, other], ['valheim'], 'valheim')).toEqual({ shown: [game, other], hidden: [] })
     expect(splitHidden([game, other], [], null)).toEqual({ shown: [game, other], hidden: [] })
+  })
+})
+
+describe('launcherGames', () => {
+  const valheim: GameEntry = { ...game, id: 'valheim', name: 'Valheim' }
+  const tld: GameEntry = { ...game, id: 'tld', name: 'The Long Dark' }
+  const games = [game, valheim, tld]
+  const found = (...ids: string[]): Detection => ({ installs: ids.map((game_id) => ({ game_id, store: 'steam', path: `D:\\SteamLibrary\\${game_id}`, offline: false })), missing_folders: [], millis: 12, failed: false })
+  const view = (detection: Detection | null | undefined, more: { showAll?: boolean; hidden?: string[]; runningId?: string | null } = {}) =>
+    launcherGames(games, { detection, showAll: false, hidden: [], runningId: null, ...more })
+
+  it('shows only the installed games', () => {
+    expect(view(found('sotf', 'tld'))).toEqual({ shown: [game, tld], hidden: [], notInstalled: 1, allBecause: null })
+  })
+
+  it('shows every game when the player asks', () => {
+    expect(view(found('sotf'), { showAll: true })).toEqual({ shown: games, hidden: [], notInstalled: 0, allBecause: 'chosen' })
+  })
+
+  it('shows every game while nothing is known, or when looking went wrong', () => {
+    expect(view(undefined)).toMatchObject({ shown: games, allBecause: 'unknown' })
+    expect(view(null)).toMatchObject({ shown: games, allBecause: 'unknown' })
+    expect(view({ ...found('sotf'), failed: true })).toMatchObject({ shown: games, allBecause: 'unknown' })
+  })
+
+  it('shows every game when none was found, rather than none', () => {
+    expect(view(found())).toMatchObject({ shown: games, notInstalled: 0, allBecause: 'none-found' })
+    // Only another game, which this app doesn't have.
+    expect(view(found('other'))).toMatchObject({ shown: games, allBecause: 'none-found' })
+  })
+
+  it('always shows the running game', () => {
+    expect(view(found('sotf'), { runningId: 'valheim' })).toMatchObject({ shown: [game, valheim], notInstalled: 1 })
+  })
+
+  it('counts a game on an unplugged drive, or in two stores, as installed', () => {
+    const offline = found('tld')
+    offline.installs = [{ ...offline.installs[0], offline: true }, { game_id: 'tld', store: 'epic', path: 'E:\\Epic\\TheLongDark', offline: false }]
+    expect(view(offline).shown).toEqual([tld])
+  })
+
+  it('keeps hiding what the player hid, of the installed games', () => {
+    expect(view(found('sotf', 'valheim'), { hidden: ['valheim', 'tld'] })).toEqual({ shown: [game], hidden: [valheim], notInstalled: 1, allBecause: null })
+    expect(view(found('sotf', 'valheim'), { hidden: ['valheim'], runningId: 'valheim' })).toMatchObject({ shown: [game, valheim], hidden: [] })
+    expect(view(found('sotf'), { hidden: ['valheim'], showAll: true })).toMatchObject({ shown: [game, tld], hidden: [valheim] })
+  })
+
+  it('says once how many it found, unless there is nothing to say', () => {
+    expect(gamesFoundNote(games, found('sotf'), false)).toBe('We found 1 of the 3 games on this computer, so only those are shown. To see every game, turn on Show all games in Settings.')
+    expect(gamesFoundNote(games, found(), false)).toMatch(/^We didn't find any of the 3 games/)
+    expect(gamesFoundNote(games, found('sotf'), true)).toBeNull()
+    expect(gamesFoundNote(games, found('sotf', 'valheim', 'tld'), false)).toBeNull()
+    expect(gamesFoundNote(games, undefined, false)).toBeNull()
+    expect(gamesFoundNote(games, { ...found('sotf'), failed: true }, false)).toBeNull()
+  })
+
+  it('says what it knows under the switch', () => {
+    expect(detectionText(games, undefined)).toBe('Looking for installed games…')
+    expect(detectionText(games, null)).toBe("Couldn't check which games are installed, so all are shown.")
+    expect(detectionText(games, found())).toBe('None of the games were found on this computer, so all are shown.')
+    expect(detectionText(games, found('sotf', 'tld'))).toBe('Found 2 of 3 games on this computer.')
   })
 })
 

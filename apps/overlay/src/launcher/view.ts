@@ -2,7 +2,7 @@
 
 import { activeLocale, t } from '../i18n'
 import { searchTerm } from '../i18n/search'
-import type { GameEntry, HookMode, PackStatus, UpdateState } from '../lib/backend'
+import type { Detection, GameEntry, HookMode, PackStatus, UpdateState } from '../lib/backend'
 import type { Hotkey, LinkStatus } from '../lib/protocol'
 
 export type Tone = 'idle' | 'busy' | 'ok' | 'error'
@@ -61,6 +61,59 @@ export function matchesGame(game: GameEntry, query: string): boolean {
 export function splitHidden(games: GameEntry[], hidden: readonly string[], runningId: string | null): { shown: GameEntry[]; hidden: GameEntry[] } {
   const isHidden = (g: GameEntry) => hidden.includes(g.id) && g.id !== runningId
   return { shown: games.filter((g) => !isHidden(g)), hidden: games.filter(isHidden) }
+}
+
+/** Why the launcher shows every game, when it does: by default it shows those installed. */
+export type AllGamesReason = 'chosen' | 'unknown' | 'none-found'
+
+export interface LauncherGames {
+  shown: GameEntry[]
+  /** Hidden by the player (see `splitHidden`). */
+  hidden: GameEntry[]
+  /** How many are left out because they aren't installed. */
+  notInstalled: number
+  /** Why every game is there, if it is. */
+  allBecause: AllGamesReason | null
+}
+
+/** The ids of the installed games; null when that isn't known (yet, or it went wrong). */
+export function installedIds(detection: Detection | null | undefined): Set<string> | null {
+  return detection && !detection.failed ? new Set(detection.installs.map((i) => i.game_id)) : null
+}
+
+/**
+ * The games the launcher shows: those installed, unless the player wants them all, nothing is
+ * known about what's installed, or none of them is. A running game is always there. Of those,
+ * the ones the player hid are kept apart.
+ */
+export function launcherGames(games: GameEntry[], { detection, showAll, hidden, runningId }: { detection: Detection | null | undefined; showAll: boolean; hidden: readonly string[]; runningId: string | null }): LauncherGames {
+  const installed = installedIds(detection)
+  const allBecause: AllGamesReason | null = showAll ? 'chosen' : !installed ? 'unknown' : !games.some((g) => installed.has(g.id)) ? 'none-found' : null
+  const kept = allBecause || !installed ? games : games.filter((g) => installed.has(g.id) || g.id === runningId)
+  return { ...splitHidden(kept, hidden, runningId), notInstalled: games.length - kept.length, allBecause }
+}
+
+/**
+ * What the launcher says once about the games it found; null when there's nothing to say (now),
+ * as when every game is installed and so none is left out.
+ */
+export function gamesFoundNote(games: GameEntry[], detection: Detection | null | undefined, showAll: boolean): string | null {
+  const installed = installedIds(detection)
+  if (!installed || showAll || !games.length) return null
+  const count = games.filter((g) => installed.has(g.id)).length
+  if (count === games.length) return null
+  if (!count) return t("We didn't find any of the {{total}} games on this computer, so all of them are shown. If one is installed somewhere else, add its folder in Settings.", { total: games.length })
+  return t('We found {{count}} of the {{total}} games on this computer, so only those are shown. To see every game, turn on Show all games in Settings.', { count, total: games.length })
+}
+
+/** What the app knows about installed games, under the Show all games switch. */
+export function detectionText(games: GameEntry[], detection: Detection | null | undefined): string {
+  if (detection === undefined) return t('Looking for installed games…')
+  const installed = installedIds(detection)
+  if (!installed) return t("Couldn't check which games are installed, so all are shown.")
+  const count = games.filter((g) => installed.has(g.id)).length
+  if (!count) return t('None of the games were found on this computer, so all are shown.')
+  return t('Found {{count}} of {{total}} games on this computer.', { count, total: games.length })
 }
 
 /** The running game, then the last played one first, then the rest by name. */

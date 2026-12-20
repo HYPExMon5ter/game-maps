@@ -1,8 +1,9 @@
 // The games: the one that's running or was played last across the top, the others on a shelf
 // below it. Every game has a button for its map, with or without the game running, and one
-// for its add-ons where it has some. Games the player doesn't play can be hidden: they go to a
-// section of their own at the end, folded away, where they're shown again from. A search shows
-// only the games it finds, hidden ones too, all on the shelf.
+// for its add-ons where it has some. Only the games installed are there, unless the player
+// chose to see all (see `launcherGames`). Games the player doesn't play can be hidden: they go
+// to a section of their own at the end, folded away, where they're shown again from. A search
+// shows only the games it finds, hidden ones too, all on the shelf.
 
 import { ChevronDown, Download, Eye, EyeOff, Map as MapIcon, Play, Plug, SearchX, Unplug } from 'lucide-react'
 import { useEffect, useId, useState, type CSSProperties } from 'react'
@@ -21,7 +22,8 @@ import { Button, IconButton, Kbd } from '../ui/controls'
 import { Face, ManyFaces } from '../ui/people/Face'
 import { artOf } from './covers'
 import { ProgressBar, type RunAction } from './Notices'
-import { gameView, matchesGame, orderGames, shelfView, splitHidden, type ShelfView, type Tone } from './view'
+import { useDetection } from './detection'
+import { gameView, launcherGames, matchesGame, orderGames, shelfView, type ShelfView, type Tone } from './view'
 
 /** How many faces there's room for beside the world's name. */
 const MAX_FACES = 5
@@ -38,15 +40,17 @@ function setHidden(game: GameEntry, hide: boolean) {
 export function Games({ games, query, status, packs, onAction, onClearSearch }: { games: GameEntry[]; query: string; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction; onClearSearch: () => void }) {
   const lastPlayed = useSettings((s) => s.ui.lastPlayed)
   const hiddenIds = useSettings((s) => s.ui.hiddenGames)
+  const showAll = useSettings((s) => s.ui.showAllGames)
+  const detection = useDetection()
   const runningId = status?.game_id ?? null
   const searching = query.trim() !== ''
-  const { shown, hidden } = splitHidden(games, hiddenIds, runningId)
+  const { shown, hidden } = launcherGames(games, { detection, showAll, hidden: hiddenIds, runningId })
   const [first, ...others] = orderGames(shown, lastPlayed, runningId)
   // The launcher looks like the game that's running, or was played last.
   useEffect(() => showLook(first?.id ?? null), [first?.id])
   const packOf = (game: GameEntry) => packs.find((p) => p.game_id === game.id) ?? null
   const shelf = searching
-    ? orderGames(games.filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: hidden.includes(game) }))
+    ? orderGames([...shown, ...hidden].filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: hidden.includes(game) }))
     : others.map((game) => ({ game, hidden: false }))
   // Until the app has said which games there are, there's nothing to say about them.
   if (!games.length) return null

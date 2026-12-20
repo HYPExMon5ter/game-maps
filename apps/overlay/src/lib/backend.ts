@@ -60,6 +60,31 @@ export interface AppSettings {
   map_window: string | null
   /** Whether anonymous usage counts may be sent; null until the player has answered. */
   analytics: boolean | null
+  /** Folders the player added for games no store knows about. */
+  game_folders: string[]
+}
+
+/** Where a game was found: a store, or a folder the player added. */
+export type Store = 'steam' | 'epic' | 'xbox' | 'folder'
+
+export interface Install {
+  game_id: string
+  store: Store
+  /** The game's folder; for one in an added folder, its exe. */
+  path: string
+  /** On a drive that isn't connected right now. */
+  offline: boolean
+}
+
+/** Which supported games are installed, as the app last found (see `installs` in `src-tauri`). */
+export interface Detection {
+  /** One game can be in more than one place. */
+  installs: Install[]
+  /** Added folders that aren't there now. */
+  missing_folders: string[]
+  millis: number
+  /** It went wrong: nothing is known about what's installed. */
+  failed: boolean
 }
 
 export interface MonitorInfo {
@@ -156,6 +181,11 @@ export const backend = {
   closeOverlay: () => invoke<void>('close_overlay'),
   setPinConfig: (config: PinConfig) => invoke<void>('set_pin_config', { config }),
   listGames: () => invoke<GameEntry[]>('list_games'),
+  /** Which games are installed; waits for the first look when the app has just started. */
+  installedGames: () => invoke<Detection>('installed_games'),
+  /** Asks for a folder with games in it and adds it; null when the player cancels. */
+  addGameFolder: () => invoke<AppSettings | null>('add_game_folder'),
+  removeGameFolder: (folder: string) => invoke<AppSettings>('remove_game_folder', { folder }),
   saveUserIcon: (fileName: string, bytes: Uint8Array) =>
     invoke<string>('save_user_icon', { fileName, bytes: Array.from(bytes) }),
 
@@ -253,6 +283,8 @@ export const events = {
     listen<{ game_id: string; extra: string }>('map-extra-installed', (e) => cb(e.payload)),
   appSettings: (cb: (s: AppSettings) => void): Promise<UnlistenFn> => listen<AppSettings>('app-settings', (e) => cb(e.payload)),
   updateState: (cb: (s: UpdateState) => void): Promise<UnlistenFn> => listen<UpdateState>('update-state', (e) => cb(e.payload)),
+  /** The installed games changed (see `backend.installedGames`). */
+  installedGames: (cb: (d: Detection) => void): Promise<UnlistenFn> => listen<Detection>('installed-games', (e) => cb(e.payload)),
   /** A world's map files changed (see `state/worldMaps`). */
   worldMapReady: (cb: (r: WorldMapReady) => void): Promise<UnlistenFn> => listen<WorldMapReady>('world-map-ready', (e) => cb(e.payload)),
   /** The launcher asked for this game's map. */

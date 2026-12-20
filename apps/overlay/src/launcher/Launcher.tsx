@@ -21,7 +21,8 @@ import { useBackendState, useMapPacks } from '../state/backendState'
 import { Button, IconButton, SearchField } from '../ui/controls'
 import { AnalyticsChoice, StarPrompt, Welcome } from '../ui/Onboarding'
 import { Games } from './Games'
-import { ErrorNotice, SetupNotices, UpdateNotice, useSetupChecks, type RunAction } from './Notices'
+import { useDetection } from './detection'
+import { ErrorNotice, GamesFoundNote, SetupNotices, UpdateNotice, useSetupChecks, type RunAction } from './Notices'
 import { useLauncherNav } from './useLauncherNav'
 import { useRunningWorld } from './useRunningWorld'
 
@@ -56,7 +57,11 @@ function useStart() {
 
 export function Launcher() {
   useLanguage()
-  const { version, starting } = useStart()
+  const { version, starting: loading } = useStart()
+  // Every game, then only those installed, would look like games going missing: until the
+  // app knows which are installed, or has waited long enough, nothing shows.
+  const detection = useDetection()
+  const starting = loading || detection === undefined
   const games = useSettings((s) => s.games)
   const autoUpdate = useSettings((s) => s.app?.auto_update ?? true)
   const status = useBackendState(events.status, backend.status)
@@ -135,6 +140,7 @@ export function Launcher() {
             {/* Notes about the app and the games go here, game detection's first one too. */}
             <div className="flex flex-col gap-2 not-empty:pb-3">
               <UpdateNotice update={update} autoUpdate={autoUpdate} onAction={run} />
+              <GamesFoundNote games={games} onAction={run} />
               <SetupNotices games={games} runningId={runningId} checks={checks} onAction={run} />
             </div>
             <Games games={games} query={query} status={status} packs={packs} onAction={run} onClearSearch={() => setQuery('')} />
