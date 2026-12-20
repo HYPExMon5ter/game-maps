@@ -29,6 +29,12 @@ Game Maps is connected, the time in the game and the faces of who's playing with
   under the games brings them back to show again. A hidden game still shows while it's
   running.
 
+Only the games installed on your computer are listed, plus the one that's running. Game Maps
+finds them in Steam (every library, including one on an SD card), the Epic Games Launcher and
+the Xbox app (Game Pass), and in folders you add. The first time, a note says how many it found.
+To see every game anyway, turn on **Show all games** in Settings, App. If it finds none, or
+can't tell, it lists them all. See [games that don't show](troubleshooting.md#a-game-i-have-doesnt-show).
+
 Updates, setup problems and errors show above the games, each with what to do about it.
 
 **Find a game** at the top narrows the games to those whose name matches what you type, hidden

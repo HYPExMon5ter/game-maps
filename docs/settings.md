@@ -83,6 +83,11 @@ once.
 - **General**: [language](languages.md), distances in metres or feet, fitting text and buttons
   to the screen, connecting when a game starts, starting with Windows, installing updates
   automatically, the map window on another monitor, and each game's map data.
+- **Games**: **Show all games** lists every game in the Game Maps window, not only those
+  installed on your computer. Below it Game Maps says how many it found. **Game folders**
+  adds folders to look in for a game its store doesn't know about, such as one you moved or
+  copied: each is searched a few folders deep for the game's program. A folder that isn't
+  there right now, such as one on an unplugged drive, says **Not found**.
 - **Help**: [report a problem](troubleshooting.md#reporting-a-problem), the connection to the
   game, things for map makers, and [anonymous usage counts](privacy.md).
 

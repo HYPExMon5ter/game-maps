@@ -6,6 +6,22 @@ Game Maps won't connect to a game with anti-cheat, because that could get you ba
 map still opens by itself. This can also happen if a game adds anti-cheat in an update. On
 Linux it also stays out of a game whose folder it can't read, since it can't check it.
 
+## A game I have doesn't show
+
+The Game Maps window lists the games it finds installed, and any game that's running. It looks
+in:
+
+- **Steam**: every library Steam lists, on Windows and Linux (including Flatpak and a Steam
+  Deck's SD card). A game on a drive that's unplugged still counts.
+- **Epic Games Launcher** (Windows).
+- **Xbox app**, for Game Pass and the Microsoft Store (Windows): the game folders it sets for
+  each drive, such as `C:\XboxGames`. Games the older Microsoft Store put in
+  `C:\Program Files\WindowsApps` can't be seen without administrator rights.
+
+Anything else, such as GOG, Heroic or a copied folder, needs its folder added under Settings,
+App, **Game folders**. Or turn on **Show all games** there. Game Maps looks again each time
+its window opens.
+
 ## The map doesn't appear when I press M
 
 - Check that the game uses **Fullscreen Window** (borderless) or a regular window. The
