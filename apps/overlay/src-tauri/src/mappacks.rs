@@ -403,6 +403,37 @@ impl MapPacks {
         self.install_part(app, id, part).await
     }
 
+    /// Deletes an optional part of `id`'s map the player no longer needs, which then stops being
+    /// kept up to date. Data from the repository (`"development"`) stays where it is.
+    pub async fn remove_extra(&self, app: &AppHandle, id: &str, name: &str) -> Result<(), String> {
+        let part = Part::extra(name).ok_or_else(|| format!("unknown map part {name}"))?;
+        {
+            let statuses = lock(&self.statuses);
+            let extra = statuses.get(id).ok_or("unknown game")?.extras.get(name);
+            if extra.is_some_and(|e| e.downloading.is_some()) {
+                return Err("still downloading".into());
+            }
+            if extra.and_then(|e| e.installed.as_deref()) == Some("development") {
+                return Ok(());
+            }
+        }
+        let dir = part.dir(&self.dir);
+        tauri::async_runtime::spawn_blocking({
+            let id = id.to_owned();
+            move || remove_part(&dir, &id)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("could not remove the map data: {e}"))?;
+        log::info!("removed map pack {}", part.key(id));
+        self.edit(app, id, |s| {
+            let (installed, _, error) = part.fields(s);
+            *installed = None;
+            *error = None;
+        });
+        Ok(())
+    }
+
     async fn install_part(&self, app: &AppHandle, id: &str, part: Part) -> Result<(), String> {
         let remote = {
             let mut statuses = lock(&self.statuses);
@@ -530,6 +561,20 @@ impl MapPacks {
 struct ExtraInstalled {
     game_id: String,
     extra: String,
+}
+
+/// Takes a game's folder out of `dir` at once, then deletes it. Moved aside first, its
+/// `pack.json` is gone even if deleting stops halfway; what's left is a leftover, deleted at
+/// the next start (see [`find_leftovers`]).
+fn remove_part(dir: &Path, id: &str) -> std::io::Result<()> {
+    let folder = dir.join(id);
+    if !folder.exists() {
+        return Ok(());
+    }
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let aside = dir.join(format!("{id}-{stamp}-removed.staging"));
+    std::fs::rename(&folder, &aside)?;
+    std::fs::remove_dir_all(&aside)
 }
 
 fn read_installed(dir: &Path, id: &str) -> Option<InstalledPack> {
@@ -679,6 +724,20 @@ mod tests {
         assert!(!dir.join("game-1.staging").exists());
         assert!(!dir.join("game-1.zip.part").exists());
         assert!(!dir.join("game.old").exists());
+    }
+
+    #[test]
+    fn a_removed_part_goes_with_its_folder_and_leaves_the_other_games() {
+        let dir = temp_dir("remove-part");
+        std::fs::create_dir_all(dir.join("game").join("items")).unwrap();
+        std::fs::write(dir.join("game").join(PACK_FILE), b"{}").unwrap();
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        remove_part(&dir, "game").unwrap();
+        assert!(!dir.join("game").exists());
+        assert!(dir.join("other").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // Nothing there is nothing to do.
+        remove_part(&dir, "game").unwrap();
     }
 
     #[test]

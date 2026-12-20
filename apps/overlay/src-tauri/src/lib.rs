@@ -567,6 +567,12 @@ async fn install_map_extra(app: AppHandle, packs: State<'_, MapPacks>, game_id: 
     packs.install_extra(&app, &game_id, &extra).await
 }
 
+/// Deletes an optional part of a game's map that nothing the player has needs any more.
+#[tauri::command]
+async fn remove_map_extra(app: AppHandle, packs: State<'_, MapPacks>, game_id: String, extra: String) -> Result<(), String> {
+    packs.remove_extra(&app, &game_id, &extra).await
+}
+
 #[tauri::command]
 fn get_update_state(updates: State<'_, Updates>) -> UpdateState {
     updates.state()
@@ -923,6 +929,7 @@ pub fn run() {
             get_map_packs,
             install_map_pack,
             install_map_extra,
+            remove_map_extra,
             get_update_state,
             check_for_updates,
             install_update,
