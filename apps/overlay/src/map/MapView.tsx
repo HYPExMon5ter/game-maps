@@ -1201,7 +1201,8 @@ function useFollowing(map: MlMap | null, active: boolean, covered: boolean, vari
         map.jumpTo({ center: [center.lng, center.lat], zoom, bearing })
         return
       }
-      if (local && here) {
+      // Still in the area they were in: nothing to go along with.
+      if (local && here && !(seen.current?.map === map && seen.current.area === here)) {
         const shown = areaNear(areas, p, toWorld(p, map.getCenter()))
         // The first time, as if the map had been showing where the player was.
         const left = seen.current?.map === map ? seen.current.area : shown

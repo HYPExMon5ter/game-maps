@@ -5,7 +5,7 @@ import { BiomeTools } from './BiomeTools'
 import { MapPinPlus, Navigation } from 'lucide-react'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
 import { customPinAtPlayer, flyToPin, openGameMarker, teleportToLive } from '../lib/actions'
-import { apart, areaAt } from '../lib/areas'
+import { areaAt } from '../lib/areas'
 import { formatDistance } from '../lib/compass'
 import { useController } from '../lib/controller'
 import { LAYER_LABELS, type Category, type Pin } from '../lib/game'
@@ -260,6 +260,10 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
     }
   }, [ordered, hiddenByFog])
   const results = search?.results ?? null
+  // The area each result is in, for its row and to tell whether a distance to it means anything:
+  // found once for the results, not for every row each time the list is drawn.
+  const resultAreas = useMemo(() => (results && map?.areas?.length ? results.map((pin) => areaAt(map.areas, map.projection, pin.position)) : null), [results, map])
+  const playerArea = local && map?.areas?.length ? areaAt(map.areas, map.projection, local.position) : undefined
   // The result picked with the arrows stays picked as the results take a new order.
   const picked = activeState.query === query
   const clampedActive = results && picked ? Math.max(0, results.findIndex((p) => p.id === activeState.id)) : 0
@@ -363,7 +367,10 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
             <ul onPointerEnter={() => (overResults.current = true)} onPointerLeave={() => (overResults.current = false)}>
               <GameMarkerRows query={searched} empty={results.length === 0 && !search?.unexplored} />
               {results.map((pin, idx) => {
-                const dist = local && map && !apart(map.areas, map.projection, local.position, pin.position) ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
+                const area = resultAreas?.[idx]
+                // In different areas a distance says nothing (as `apart` in lib/areas has it).
+                const elsewhere = !!playerArea && !!area && playerArea !== area
+                const dist = local && map && !elsewhere ? groundDistance(map.projection, local.position, pin.position) / game.unitsPerMeter : null
                 const isActive = idx === clampedActive
                 return (
                   <ResultRow
@@ -376,7 +383,7 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
                     category={categories.get(pin.category)}
                     found={found.has(pin.id)}
                     distance={dist !== null ? formatDistance(dist, units) : null}
-                    area={map && (map.areas?.length ?? 0) > 1 ? areaAt(map.areas, map.projection, pin.position)?.name : undefined}
+                    area={(map?.areas?.length ?? 0) > 1 ? area?.name : undefined}
                     onHover={hover}
                     onOpen={open}
                   />
