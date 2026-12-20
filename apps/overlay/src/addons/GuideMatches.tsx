@@ -27,8 +27,13 @@ function Matches({ gameId, query, addons, on }: { gameId: string; query: string;
     if (loading.state !== 'ready') return []
     const seen = new Set<string>()
     const all: GuideHit[] = []
+    // Add-ons sharing their data and search are searched once (see `AddonModule.search`).
+    const searched: { search: unknown; data: unknown }[] = []
     for (const { module, data } of loading.loaded) {
-      for (const hit of module.search?.(data, query, ids) ?? []) {
+      const { search } = module
+      if (!search || searched.some((s) => s.search === search && s.data === data)) continue
+      searched.push({ search, data })
+      for (const hit of search(data, query, ids)) {
         if (seen.has(hit.entry)) continue
         seen.add(hit.entry)
         all.push(hit)

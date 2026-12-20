@@ -148,7 +148,7 @@ const notes: AddonModule<Guide> = {
   About,
   pages: [notesPage, starredPage],
   PinSection: NoteSection,
-  search: (guide, query, on) => searchGuide(guide, query, on).filter((h) => parseEntry(h.entry)?.kind === 'note'),
+  search: searchGuide,
 }
 
 export default notes

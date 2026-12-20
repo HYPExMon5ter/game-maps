@@ -78,7 +78,9 @@ function CategoryPage({ guide, category, open, onIndex, nav }: { guide: Guide; c
     const by = new Map<string, GuideItem[]>()
     for (const item of items) {
       const key = item.category === category ? (item.subcategory ?? '') : category
-      by.set(key, [...(by.get(key) ?? []), item])
+      const list = by.get(key)
+      if (list) list.push(item)
+      else by.set(key, [item])
     }
     return [...by.entries()].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : order.indexOf(a) - order.indexOf(b)))
   }, [guide, items, category])
@@ -406,7 +408,8 @@ const fieldGuide: AddonModule<Guide> = {
   About,
   pages: [catalogPage, starredPage],
   PinSection: ItemSection,
-  search: (guide, query, on) => searchGuide(guide, query, on).filter((h) => parseEntry(h.entry)?.kind === 'item'),
+  // The same for each of the guide's add-ons: it finds the entries of all that are on.
+  search: searchGuide,
 }
 
 export default fieldGuide

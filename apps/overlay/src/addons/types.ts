@@ -40,7 +40,9 @@ export interface AddonModule<D = any> {
   /** A section of a pin's card, for the pins `AddonDef.pins` lets through. Renders nothing
    * when it has nothing to say about the pin. */
   PinSection?: ComponentType<PinSectionProps<D>>
-  /** Entries matching a search of the map's search box, best first. */
+  /** Entries matching a search of the map's search box, best first. Add-ons that share their
+   * data and this function are searched once: it finds the entries of all of them that are
+   * `on`. */
   search?: (data: D, query: string, on: ReadonlySet<string>) => GuideHit[]
   /** Who made what it shows and its licences, behind the guide panel's About button. Add-ons
    * that share one show it once. */

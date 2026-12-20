@@ -285,7 +285,7 @@ const survival: AddonModule<Guide> = {
   data: guideData,
   About,
   pages: [survivalPage, starredPage],
-  search: (guide, query, on) => searchGuide(guide, query, on).filter((h) => ['affliction', 'skill', 'feat'].includes(parseEntry(h.entry)?.kind ?? '')),
+  search: searchGuide,
 }
 
 export default survival

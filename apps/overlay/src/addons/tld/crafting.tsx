@@ -172,7 +172,7 @@ const crafting: AddonModule<Guide> = {
   data: guideData,
   About,
   pages: [craftingPage, starredPage],
-  search: (guide, query, on) => searchGuide(guide, query, on).filter((h) => parseEntry(h.entry)?.kind === 'recipe'),
+  search: searchGuide,
 }
 
 export default crafting
