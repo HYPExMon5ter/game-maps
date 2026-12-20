@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import css from '../../index.css?raw'
+import { glyphColor } from '../../map/badges'
+import type { GameDefinition } from '../game'
 import type { Environment, Palette } from '../protocol'
-import { AA, contrast, DARK, darkSurface, LIGHT, luminance, themeColors, type Colors } from './colors'
+import { AA, contrast, DARK, darkSurface, legibleOn, LIGHT, luminance, themeColors, type Colors } from './colors'
+import { APP_FRAME, frameOf, LOOKS } from './looks'
 import { chooseTheme } from './theme'
 
 /** The papers text is put on, and what's written on each. */
@@ -69,8 +72,49 @@ describe('colors', () => {
   })
 })
 
+describe("games' looks", () => {
+  it('are readable in both modes', () => {
+    for (const [id, look] of Object.entries(LOOKS)) {
+      for (const dark of [true, false]) expectReadable(themeColors(dark, look[dark ? 'dark' : 'light']), `${id} ${dark ? 'dark' : 'light'}`)
+    }
+  })
+
+  it('are dark in the dark and light in the light', () => {
+    for (const [id, look] of Object.entries(LOOKS)) {
+      expect(darkSurface(look.dark), id).toBe(true)
+      expect(darkSurface(look.light), id).toBe(false)
+    }
+  })
+
+  it('keep their own colours, which are readable as they are', () => {
+    for (const look of Object.values(LOOKS)) {
+      for (const dark of [true, false]) {
+        const seed = look[dark ? 'dark' : 'light']
+        expect(themeColors(dark, seed)).toMatchObject({ panel: seed.surface, ink: seed.ink, ornament: seed.ornament })
+      }
+    }
+  })
+
+  it('stay readable whatever the game sends over them', () => {
+    for (const [id, look] of Object.entries(LOOKS)) {
+      for (const accent of ['#000000', '#ffffff', '#ffff00', '#0000ff', '#808080']) {
+        for (const surface of [undefined, '#000000', '#ffffff', '#c8a165']) {
+          const { dark, palette } = chooseTheme('game', at(12), { accent, surface }, false, look)
+          expectReadable(themeColors(dark, palette), `${id} ${accent} on ${surface}`)
+        }
+      }
+    }
+  })
+
+  it('give decoration a colour of its own without one', () => {
+    expect(themeColors(true, { accent: '#e8b04a' }).ornament).not.toBe(DARK.ornament)
+    expect(themeColors(true, null).ornament).toBe(DARK.ornament)
+  })
+})
+
+const at = (hour: number): Environment => ({ day: 1, hour, minute: 0, season: null, weather: null })
+
 describe('chooseTheme', () => {
-  const at = (hour: number): Environment => ({ day: 1, hour, minute: 0, season: null, weather: null })
   const windOnly: Environment = { day: null, hour: 0, minute: 0, season: null, weather: null }
   const gold: Palette = { accent: '#e8b04a' }
 
@@ -91,5 +135,50 @@ describe('chooseTheme', () => {
     expect(chooseTheme('game', at(12), { ...gold, surface: '#101418' }, false).dark).toBe(true)
     expect(chooseTheme('game', at(23), { ...gold, surface: '#f0e6d2' }, true).dark).toBe(false)
     expect(chooseTheme('game', at(23), { ...gold, surface: 'nonsense' }, false).dark).toBe(true)
+  })
+
+  const valheim = LOOKS.valheim
+
+  it("uses the look's colours for each choice", () => {
+    expect(chooseTheme('dark', at(12), undefined, false, valheim)).toEqual({ dark: true, palette: valheim.dark })
+    expect(chooseTheme('light', at(23), gold, true, valheim)).toEqual({ dark: false, palette: valheim.light })
+    expect(chooseTheme('day', at(12), gold, true, valheim)).toEqual({ dark: false, palette: valheim.light })
+    expect(chooseTheme('day', at(23), undefined, false, valheim)).toEqual({ dark: true, palette: valheim.dark })
+    // A game that sends nothing looks like itself by its clock.
+    expect(chooseTheme('game', at(23), undefined, false, valheim)).toEqual({ dark: true, palette: valheim.dark })
+  })
+
+  it("puts what the game sends over its look's colours, and keeps the rest", () => {
+    expect(chooseTheme('game', at(12), gold, true, valheim)).toEqual({ dark: false, palette: { ...valheim.light, accent: gold.accent } })
+    expect(chooseTheme('game', at(12), { ...gold, surface: '#101418', ink: undefined }, false, valheim)).toEqual({ dark: true, palette: { ...valheim.dark, accent: gold.accent, surface: '#101418' } })
+  })
+})
+
+describe('frames', () => {
+  const definitions = import.meta.glob<GameDefinition>('../../../../../games/*/game.json', { import: 'default', eager: true })
+
+  it("are the app's for a game without a look", () => {
+    expect(frameOf('core-keeper')).toBe(APP_FRAME)
+    expect(frameOf(null)).toBe(APP_FRAME)
+    expect(frameOf('valheim')).toBe(LOOKS.valheim.frame)
+  })
+
+  it("show every category's symbol on the frame's own fill", () => {
+    for (const game of Object.values(definitions)) {
+      const frame = frameOf(game.id)
+      if (frame.fill === 'category') continue
+      for (const { color } of game.categories) {
+        const ink = frame.glyph === 'category' ? legibleOn(color, frame.fill, 3) : glyphColor(frame.fill)
+        expect(contrast(ink, frame.fill), `${game.id}: ${color} on ${frame.fill}`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  it('are sized to fit in a badge', () => {
+    for (const [id, { frame }] of Object.entries(LOOKS)) {
+      expect(frame.edgeWidth + frame.rimWidth, id).toBeLessThanOrEqual(9)
+      expect(frame.rounding, id).toBeGreaterThanOrEqual(0)
+      expect(frame.rounding, id).toBeLessThanOrEqual(0.5)
+    }
   })
 })

@@ -26,7 +26,13 @@ export interface Colors {
   danger: string
   'danger-wash': string
   focus: string
+  /** Rules, corners and other decoration of a game's look: never text. */
+  ornament: string
 }
+
+/** What a set of colours is made from: a game's own (`Palette`), or its look's (`looks.ts`),
+ * which also says what its decoration is drawn in. */
+export type Seed = Palette & { ornament?: string }
 
 /** As in index.css, which has them for before any of this runs; a test compares the two. */
 export const DARK: Colors = {
@@ -49,6 +55,7 @@ export const DARK: Colors = {
   danger: '#ff7d68',
   'danger-wash': '#4a211b',
   focus: '#7ab6ff',
+  ornament: '#545c58',
 }
 
 export const LIGHT: Colors = {
@@ -71,6 +78,7 @@ export const LIGHT: Colors = {
   danger: '#c22c17',
   'danger-wash': '#fbe2dc',
   focus: '#0a63d8',
+  ornament: '#b7bcb6',
 }
 
 const BLACK = '#000000'
@@ -179,11 +187,25 @@ function fromSurface(surface: string, ink: string | undefined, dark: boolean): C
 }
 
 /**
- * The colours to show. With a game's palette, its accent marks what's switched on, chosen or
- * under the mouse, the main action and keyboard focus; its background and text colour, where it
- * has them, replace paper and ink.
+ * The colours to show. With a game's palette, or its look's, its accent marks what's switched
+ * on, chosen or under the mouse, the main action and keyboard focus; its background and text
+ * colour, where it has them, replace paper and ink. Decoration is in the look's own colour, or
+ * else halfway between the accent and the paper.
  */
-export function themeColors(dark: boolean, palette: Palette | null): Colors {
+export function themeColors(dark: boolean, seed: Seed | null): Colors {
+  const colors = fromPalette(dark, seed)
+  if (!seed) return colors
+  const ornament = seed.ornament && rgb(seed.ornament) ? mix(seed.ornament, seed.ornament, 0) : mix(colors.accent, colors.panel, rgb(seed.accent) ? 0.5 : 0.72)
+  return { ...colors, ornament }
+}
+
+/** `color`, made light or dark enough to stand out by `ratio` on `paper` (both "#rrggbb"). */
+export function legibleOn(color: string, paper: string, ratio: number): string {
+  if (!rgb(color) || !rgb(paper)) return color
+  return readable(mix(color, color, 0), [paper], (luminance(paper) ?? 0) < MIDDLE, ratio)
+}
+
+function fromPalette(dark: boolean, palette: Palette | null): Colors {
   const base = dark ? DARK : LIGHT
   if (!palette) return base
   const colors = palette.surface && rgb(palette.surface) ? fromSurface(palette.surface, palette.ink, dark) : base

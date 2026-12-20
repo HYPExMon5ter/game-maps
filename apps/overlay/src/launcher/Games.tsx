@@ -4,11 +4,12 @@
 // only the games it finds, hidden ones too, all on the shelf.
 
 import { Download, Eye, EyeOff, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { AddonsMenu } from '../addons/AddonsMenu'
 import { t } from '../i18n'
 import { backend, type GameEntry, type PackStatus } from '../lib/backend'
 import { formatEnvironment } from '../lib/environment'
+import { showLook } from '../lib/theme/theme'
 import { hotkeyLabel } from '../lib/keys'
 import { usePeople } from '../lib/party/people'
 import type { LinkStatus } from '../lib/protocol'
@@ -34,6 +35,8 @@ export function Games({ games, query, status, packs, onAction }: { games: GameEn
   const searching = query.trim() !== ''
   const { shown, hidden } = splitHidden(games, hiddenIds, runningId)
   const [first, ...others] = orderGames(shown, lastPlayed, runningId)
+  // The launcher looks like the game that's running, or was played last.
+  useEffect(() => showLook(first?.id ?? null), [first?.id])
   const packOf = (game: GameEntry) => packs.find((p) => p.game_id === game.id) ?? null
   const hide = (game: GameEntry, hide: boolean) => {
     const { ui, setUi } = useSettings.getState()

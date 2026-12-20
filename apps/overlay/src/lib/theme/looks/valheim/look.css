@@ -1,0 +1,61 @@
+/* Valheim: the game's own letters (Averia Serif Libre for titles, Averia Sans Libre for the
+   rest; SIL Open Font License, `fonts/averia-*-LICENSE.txt`), dark wood, and frames with iron
+   corners and a double rule. Neither font has Cyrillic: Russian is in the app's. */
+
+@font-face {
+  font-family: 'Look Averia Serif';
+  font-weight: 100 900;
+  font-display: block;
+  size-adjust: 104%;
+  src: url('./fonts/averia-serif-libre-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Look Averia Sans';
+  font-weight: 100 550;
+  font-display: block;
+  size-adjust: 103%;
+  src: url('./fonts/averia-sans-libre-latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Look Averia Sans';
+  font-weight: 551 900;
+  font-display: block;
+  size-adjust: 103%;
+  src: url('./fonts/averia-sans-libre-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+html[data-look='valheim'] {
+  --font-sans: 'Look Averia Sans', Commissioner, 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans SC', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-display: 'Look Averia Serif', var(--font-sans);
+  --title-tracking: 0.01em;
+
+  --radius-control: 4px;
+  --radius-field: 4px;
+  --radius-popover: 5px;
+  --radius-card: 6px;
+  --radius-panel: 8px;
+
+  --texture: url('./texture.webp');
+  --texture-size: 256px 128px;
+  /* Iron caps on the corners. */
+  --ornament: linear-gradient(135deg, var(--color-ornament) 7px, transparent 7.5px), linear-gradient(225deg, var(--color-ornament) 7px, transparent 7.5px),
+    linear-gradient(315deg, var(--color-ornament) 7px, transparent 7.5px), linear-gradient(45deg, var(--color-ornament) 7px, transparent 7.5px);
+  --ornament-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  --ornament-position: 0 0, 0 0, 0 0, 0 0;
+  --ornament-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
+  --art-strength: 0.6;
+
+  /* A rule at the edge, and a fainter one a little inside it. */
+  --shadow-surface: 0 0 0 1px rgb(0 0 0 / 0.6), inset 0 0 0 1px var(--color-ornament), inset 0 0 0 4px transparent, 0 10px 30px var(--color-shade);
+  --shadow-sheet: 0 0 0 1px rgb(0 0 0 / 0.6), inset 0 0 0 1.5px var(--color-ornament), 0 12px 50px var(--color-shade);
+  --surface-rule: 1px solid color-mix(in srgb, var(--color-ornament) 45%, transparent);
+  --surface-rule-offset: -5px;
+}
+
+html[data-look='valheim'][data-theme='light'] {
+  --art-strength: 0.25;
+  --shadow-surface: 0 0 0 1px rgb(43 29 16 / 0.35), inset 0 0 0 1px var(--color-ornament), 0 10px 30px var(--color-shade);
+}
