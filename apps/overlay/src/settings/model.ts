@@ -103,6 +103,8 @@ export interface Onboarding {
   fogTip: boolean
   /** Answered the request to star the project. */
   star: boolean
+  /** Saw that the launcher shows only the games found on the computer. */
+  gamesFound: boolean
 }
 
 /** The edges of the full map that can be tucked away: its title, its tools, the row of people. */
@@ -161,6 +163,8 @@ export interface Settings {
   lastPlayed: Record<string, number>
   /** Games the launcher leaves out unless they're running, by game id. */
   hiddenGames: string[]
+  /** The launcher shows every game, not only those installed (see `launcher/view`). */
+  showAllGames: boolean
   /** Edges of the full map tucked away behind their tab, which they slide out of on hover. */
   tuckedEdges: TuckEdge[]
   hud: HudSettings
@@ -205,7 +209,7 @@ export function cornerAnchor(corner: Corner): { x: number; y: number } {
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'en',
-  onboarding: { welcomed: false, fogTip: false, star: false },
+  onboarding: { welcomed: false, fogTip: false, star: false, gamesFound: false },
   theme: 'game',
   teleport: true,
   closeOnTeleport: false,
@@ -231,6 +235,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keptPlayers: [],
   lastPlayed: {},
   hiddenGames: [],
+  showAllGames: false,
   tuckedEdges: [],
   hud: { minimap: false, anchor: { x: 1, y: 0 }, shape: 'round', width: 300, height: 300, zoom: 0, opacity: 0.92, rotateWithPlayer: false, waypoint: true, autoHide: true, clock: true },
   games: {},
@@ -299,7 +304,7 @@ const LEGACY_GAME_KEYS = ['autoFound', 'showCreatures', 'showAnimals', 'playToge
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]
 
 /** Saved settings as older versions may have left them. */
-export type SavedSettings = Partial<Omit<Settings, 'hud'>> & Partial<GameSettings> & { hud?: SavedHud; hotkey?: Hotkey | null; followPlayer?: boolean; panelScale?: number }
+export type SavedSettings = Partial<Omit<Settings, 'hud' | 'onboarding'>> & Partial<GameSettings> & { onboarding?: Partial<Onboarding>; hud?: SavedHud; hotkey?: Hotkey | null; followPlayer?: boolean; panelScale?: number }
 
 /** Saved HUD settings: older versions had one `size`, and a `corner` to sit in. */
 type SavedHud = Partial<HudSettings> & { size?: number; corner?: Corner }
@@ -325,8 +330,10 @@ export function readSettings(saved: SavedSettings | null | undefined, gameIds: s
   // From before there were round ones: whoever made theirs wide or high keeps it so.
   const sizes = [raw.hud, ...Object.values(settings.games).map((g) => g.minimapLayout)]
   if (!raw.hud?.shape && sizes.some((s) => s && s.width !== s.height)) settings.hud.shape = 'square'
-  // Settings from before these messages: this isn't a first run.
-  if (saved && !raw.onboarding) settings.onboarding = { welcomed: true, fogTip: true, star: false }
+  // Settings from before these messages: this isn't a first run. Messages added since are
+  // new to everyone: the launcher showing only installed games, as of 0.16.0.
+  if (saved && !raw.onboarding) settings.onboarding = { welcomed: true, fogTip: true, star: false, gamesFound: false }
+  else settings.onboarding = { ...DEFAULT_SETTINGS.onboarding, ...raw.onboarding }
   // Older versions scaled the map around the screen's center.
   if (!raw.mapPanel && raw.panelScale !== undefined && raw.panelScale < 1) settings.mapPanel = centeredPanel(raw.panelScale)
   const legacy: Partial<GameSettings> = {}

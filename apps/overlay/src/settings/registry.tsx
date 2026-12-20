@@ -16,6 +16,7 @@ import { ON_LINUX } from '../lib/platform'
 import { ConnectionCheck } from '../ui/ConnectionCheck'
 import { Analytics, Autostart, AutoUpdate, ConnectGames, GameMode, InterfaceSize, MapData, MapWindow, ThemeSetting, Units } from './appControls'
 import { Friends, PlayTogether } from './friendControls'
+import { GameFolders, ShowAllGames } from './gameListControls'
 import { Diagnostics, ForDevelopers, ProblemReport } from './helpControls'
 import { actionKey, BackKey, ControllerOpensMap, MapKey, ResetZoomKeys, zoomKey } from './keyControls'
 import { LanguageControl } from './LanguageControl'
@@ -168,6 +169,9 @@ export const SETTINGS: SettingDef[] = [
   { id: 'map-window', page: 'app', group: 'General', scope: 'all', label: 'Map window on another monitor', hint: 'Keeps the full map open on a second screen while you play; closing the window turns it off', keywords: 'second monitor screen display dual window always', Control: MapWindow },
   { id: 'map-data', page: 'app', group: 'General', scope: 'game', label: 'Map data', keywords: 'download update pack tiles storage', Control: MapData },
   { id: 'game-mode', page: 'app', group: 'General', scope: 'game', label: 'Game mode on Steam Deck and Steam Machine', hint: "Game mode shows one program at a time, so Game Maps has to start with the game. Paste this line into the game's launch options in Steam. If there's something there already, put the line in front of it and keep %command% only once.", keywords: 'launch option', applies: (ctx) => ON_LINUX && !!ctx.game?.steamAppId, Control: GameMode },
+
+  { id: 'show-all-games', page: 'app', group: 'Games', scope: 'all', label: 'Show all games', hint: 'Otherwise the launcher shows the games installed on this computer, and the one running.', keywords: 'installed detect detection steam epic xbox game pass library hide list launcher', Control: ShowAllGames },
+  { id: 'game-folders', page: 'app', group: 'Games', scope: 'all', label: 'Game folders', hint: "For a game installed where its store doesn't say, or without a store. Each folder is searched a few folders deep.", keywords: 'installed detect detection custom folder directory path location library missing not found', Control: GameFolders },
 
   { id: 'problem-report', page: 'app', group: 'Help', scope: 'all', label: 'Report a problem', hint: 'Saves your logs and setup to one file you can read first, then attach. Nothing is sent by itself', keywords: 'bug issue crash diagnostics logs help support', Control: ProblemReport },
   { id: 'diagnostics', page: 'app', group: 'Help', scope: 'all', label: 'Connection to the game', keywords: 'diagnostics logs debug agent status messages', Control: Diagnostics },

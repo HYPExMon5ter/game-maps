@@ -7,6 +7,13 @@ describe('settings model', () => {
     expect(readSettings({ opacity: 0.5, onboarding: DEFAULT_SETTINGS.onboarding }, []).settings).toEqual({ ...DEFAULT_SETTINGS, opacity: 0.5 })
   })
 
+  it('reads settings from 0.15.0: installed games only, with the note about it to come', () => {
+    const saved: SavedSettings = { onboarding: { welcomed: true, fogTip: true, star: true }, hiddenGames: ['enshrouded'], lastPlayed: { valheim: 1 } }
+    const { settings } = readSettings(saved, ['valheim', 'enshrouded'])
+    expect(settings).toMatchObject({ showAllGames: false, hiddenGames: ['enshrouded'], onboarding: { welcomed: true, fogTip: true, star: true, gamesFound: false } })
+    expect(readSettings({ ...saved, showAllGames: true }, []).settings.showAllGames).toBe(true)
+  })
+
   it('matches the game without a choice of colors, or with one it does not know', () => {
     expect(readSettings({ units: 'metric' }, []).settings.theme).toBe('game')
     expect(readSettings({ theme: 'dark' }, []).settings.theme).toBe('dark')

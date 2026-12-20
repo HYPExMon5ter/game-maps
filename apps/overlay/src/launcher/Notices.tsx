@@ -1,13 +1,15 @@
-// What the launcher has to say above the games: an update, what went wrong, and what's in the
-// way of the game that's running.
+// What the launcher has to say above the games: an update, what went wrong, which games it
+// found, and what's in the way of the game that's running.
 
-import { AlertTriangle, Download, ExternalLink, Loader2 } from 'lucide-react'
+import { AlertTriangle, Download, ExternalLink, FolderPlus, Info, Loader2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import { backend, type GameEntry, type SetupChecks, type UpdateState } from '../lib/backend'
 import { ON_LINUX } from '../lib/platform'
+import { finishOnboarding, useSettings } from '../settings/store'
 import { Button, CloseButton } from '../ui/controls'
-import { updateView } from './view'
+import { useDetection } from './detection'
+import { gamesFoundNote, installedIds, updateView } from './view'
 
 export type RunAction = (action: () => Promise<unknown>) => void
 
@@ -61,6 +63,43 @@ export function ErrorNotice({ error, onDismiss }: { error: string; onDismiss: ()
     <Notice role="alert" tone="error" icon={<AlertTriangle className="size-4" />}>
       <p className={TEXT}>{error}</p>
       <CloseButton label={t('Dismiss')} className="-mr-1 self-start" onClick={onDismiss} />
+    </Notice>
+  )
+}
+
+/** Once: the launcher shows only the games found on this computer, and how to see the rest. */
+export function GamesFoundNote({ games, onAction }: { games: GameEntry[]; onAction: RunAction }) {
+  const seen = useSettings((s) => s.ui.onboarding.gamesFound)
+  const showAll = useSettings((s) => s.ui.showAllGames)
+  const detection = useDetection()
+  const text = seen ? null : gamesFoundNote(games, detection, showAll)
+  if (!text) return null
+  const noneFound = !games.some((g) => installedIds(detection)?.has(g.id))
+  const addFolder = async () => {
+    const saved = await backend.addGameFolder()
+    if (saved) useSettings.getState().setApp(saved)
+    finishOnboarding('gamesFound')
+  }
+  return (
+    <Notice role="status" icon={<Info className="size-4" />}>
+      <p className={TEXT}>{text}</p>
+      {noneFound ? (
+        <Button onClick={() => onAction(addFolder)}>
+          <FolderPlus className="size-4" /> {t('Add a folder')}
+        </Button>
+      ) : (
+        <Button
+          onClick={() => {
+            useSettings.getState().setUi({ showAllGames: true })
+            finishOnboarding('gamesFound')
+          }}
+        >
+          {t('Show all games')}
+        </Button>
+      )}
+      <Button tone="primary" onClick={() => finishOnboarding('gamesFound')}>
+        {t('Got it')}
+      </Button>
     </Notice>
   )
 }

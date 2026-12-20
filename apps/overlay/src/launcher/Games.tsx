@@ -1,5 +1,6 @@
 // The games: the one that's running or was played last across the top, the others on a shelf
-// below it. Every game has a button for its map, with or without the game running. Games the
+// below it. Every game has a button for its map, with or without the game running. Only the
+// games installed are there, unless the player chose to see all (see `launcherGames`). Games the
 // player doesn't play can be hidden, and shown again from the end of the shelf. A search shows
 // only the games it finds, hidden ones too, all on the shelf.
 
@@ -19,7 +20,8 @@ import { Button, IconButton, Kbd } from '../ui/controls'
 import { Face, ManyFaces } from '../ui/people/Face'
 import { artOf } from './covers'
 import { ProgressBar, type RunAction } from './Notices'
-import { gameView, matchesGame, orderGames, shelfView, splitHidden, type ShelfView, type Tone } from './view'
+import { useDetection } from './detection'
+import { gameView, launcherGames, matchesGame, orderGames, shelfView, type ShelfView, type Tone } from './view'
 
 /** How many faces there's room for beside the world's name. */
 const MAX_FACES = 5
@@ -29,10 +31,12 @@ const DOTS: Record<Tone, string | null> = { idle: null, busy: 'bg-ink-dim animat
 export function Games({ games, query, status, packs, onAction }: { games: GameEntry[]; query: string; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction }) {
   const lastPlayed = useSettings((s) => s.ui.lastPlayed)
   const hiddenIds = useSettings((s) => s.ui.hiddenGames)
+  const showAll = useSettings((s) => s.ui.showAllGames)
+  const detection = useDetection()
   const [showHidden, setShowHidden] = useState(false)
   const runningId = status?.game_id ?? null
   const searching = query.trim() !== ''
-  const { shown, hidden } = splitHidden(games, hiddenIds, runningId)
+  const { shown, hidden } = launcherGames(games, { detection, showAll, hidden: hiddenIds, runningId })
   const [first, ...others] = orderGames(shown, lastPlayed, runningId)
   const packOf = (game: GameEntry) => packs.find((p) => p.game_id === game.id) ?? null
   const hide = (game: GameEntry, hide: boolean) => {
@@ -41,7 +45,7 @@ export function Games({ games, query, status, packs, onAction }: { games: GameEn
   }
   const isHidden = (game: GameEntry) => hidden.includes(game)
   const shelf = searching
-    ? orderGames(games.filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: isHidden(game) }))
+    ? orderGames([...shown, ...hidden].filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: isHidden(game) }))
     : [...others.map((game) => ({ game, hidden: false })), ...(showHidden ? orderGames(hidden, lastPlayed, null).map((game) => ({ game, hidden: true })) : [])]
   return (
     <div className="@container flex flex-col gap-4">
