@@ -161,6 +161,11 @@ class Elevation(unittest.TestCase):
         with self.assertRaises(ValueError):
             mesh3d.fill_margins(np.full((2, 2), np.nan), 1, 0)
 
+    def test_margins_can_ease_down_over_a_longer_reach(self):
+        grid = np.array([[100, np.nan, np.nan, np.nan, np.nan]], dtype=np.float32)
+        mesh3d.fill_margins(grid, 100, -50, reach=400)
+        np.testing.assert_allclose(grid, [[100, 100 - 150 * 0.15625, 25, -50 + 150 * 0.15625, -50]])
+
     def test_gaps_are_bridged_without_a_step(self):
         grid = np.full((21, 50), np.nan, dtype=np.float32)
         grid[:, 0], grid[:, -1] = 0, 100
