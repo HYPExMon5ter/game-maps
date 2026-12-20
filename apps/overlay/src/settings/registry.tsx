@@ -9,8 +9,8 @@
 // oxlint-disable react/only-export-components
 
 import type { ComponentType } from 'react'
-import { addonControl } from '../addons/AddonToggle'
-import { ADDONS } from '../addons/registry'
+import { AddonsSetting } from '../addons/AddonsButton'
+import { ADDONS, hasAddons } from '../addons/registry'
 import type { GameEntry } from '../lib/backend'
 import { ON_LINUX } from '../lib/platform'
 import { ConnectionCheck } from '../ui/ConnectionCheck'
@@ -97,20 +97,17 @@ export const SETTINGS: SettingDef[] = [
   { id: 'show-silver', page: 'map', group: null, only: 'valheim', scope: 'game', label: 'Show silver without the wishbone', hint: 'Silver you pass shows on the map even if you never found it with a wishbone', keywords: 'ore vein buried spoiler', Control: gameToggle('showSilver') },
   { id: 'teleport-restricted', page: 'map', group: null, only: 'valheim', scope: 'game', label: 'Teleport with ores and metals', hint: 'Teleports take what portals refuse to carry', keywords: 'portal restricted items cheat', Control: gameToggle('teleportRestricted') },
 
-  // Add-ons, from their registry: off until turned on for a game.
-  ...ADDONS.map(
-    (addon): SettingDef => ({
-      id: `addon-${addon.id}`,
-      page: 'map',
-      group: 'Add-ons',
-      scope: 'game',
-      label: addon.name,
-      hint: addon.description,
-      keywords: 'addon add-on extension guide wiki journal plugin',
-      applies: (ctx) => !!ctx.game && addon.games.includes(ctx.game.id),
-      Control: addonControl(addon),
-    }),
-  ),
+  // Add-ons: one row, for the manager where they're installed and turned on. Found by their names too.
+  {
+    id: 'addons',
+    page: 'map',
+    group: 'Add-ons',
+    scope: 'game',
+    label: 'Add-ons',
+    keywords: `addon extension guide wiki journal plugin install remove ${ADDONS.map((a) => a.name).join(' ')}`,
+    applies: (ctx) => hasAddons(ctx.game?.id),
+    Control: AddonsSetting,
+  },
 
   // Playing
   { id: 'minimap', page: 'playing', group: 'Mini-map', scope: 'all', label: 'Show the mini-map', hint: 'Clicks go through it to the game', keywords: 'minimap hud radar overlay', Control: hudToggle('minimap') },

@@ -1,11 +1,12 @@
 // The games: the one that's running or was played last across the top, the others on a shelf
-// below it. Every game has a button for its map, with or without the game running. Games the
-// player doesn't play can be hidden, and shown again from the end of the shelf. A search shows
+// below it. Every game has a button for its map, with or without the game running, and one
+// for its add-ons where it has some. Games the player doesn't play can be hidden: they go to a
+// section of their own at the end, folded away, where they're shown again from. A search shows
 // only the games it finds, hidden ones too, all on the shelf.
 
-import { Download, Eye, EyeOff, Map as MapIcon, Play, Plug, Unplug } from 'lucide-react'
-import { useState, type CSSProperties } from 'react'
-import { AddonsMenu } from '../addons/AddonsMenu'
+import { ChevronDown, Download, Eye, EyeOff, Map as MapIcon, Play, Plug, SearchX, Unplug } from 'lucide-react'
+import { useId, useState, type CSSProperties } from 'react'
+import { AddonsButton } from '../addons/AddonsButton'
 import { t } from '../i18n'
 import { backend, type GameEntry, type PackStatus } from '../lib/backend'
 import { formatEnvironment } from '../lib/environment'
@@ -26,41 +27,117 @@ const MAX_FACES = 5
 
 const DOTS: Record<Tone, string | null> = { idle: null, busy: 'bg-ink-dim animate-pulse', ok: 'bg-live', error: 'bg-danger' }
 
-export function Games({ games, query, status, packs, onAction }: { games: GameEntry[]; query: string; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction }) {
+/** Hides a game from the launcher, or shows it again. */
+function setHidden(game: GameEntry, hide: boolean) {
+  const { ui, setUi } = useSettings.getState()
+  const others = ui.hiddenGames.filter((id) => id !== game.id)
+  setUi({ hiddenGames: hide ? [...others, game.id] : others })
+}
+
+export function Games({ games, query, status, packs, onAction, onClearSearch }: { games: GameEntry[]; query: string; status: LinkStatus | null; packs: PackStatus[]; onAction: RunAction; onClearSearch: () => void }) {
   const lastPlayed = useSettings((s) => s.ui.lastPlayed)
   const hiddenIds = useSettings((s) => s.ui.hiddenGames)
-  const [showHidden, setShowHidden] = useState(false)
   const runningId = status?.game_id ?? null
   const searching = query.trim() !== ''
   const { shown, hidden } = splitHidden(games, hiddenIds, runningId)
   const [first, ...others] = orderGames(shown, lastPlayed, runningId)
   const packOf = (game: GameEntry) => packs.find((p) => p.game_id === game.id) ?? null
-  const hide = (game: GameEntry, hide: boolean) => {
-    const { ui, setUi } = useSettings.getState()
-    setUi({ hiddenGames: hide ? [...ui.hiddenGames.filter((id) => id !== game.id), game.id] : ui.hiddenGames.filter((id) => id !== game.id) })
-  }
-  const isHidden = (game: GameEntry) => hidden.includes(game)
   const shelf = searching
-    ? orderGames(games.filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: isHidden(game) }))
-    : [...others.map((game) => ({ game, hidden: false })), ...(showHidden ? orderGames(hidden, lastPlayed, null).map((game) => ({ game, hidden: true })) : [])]
+    ? orderGames(games.filter((game) => matchesGame(game, query)), lastPlayed, runningId).map((game) => ({ game, hidden: hidden.includes(game) }))
+    : others.map((game) => ({ game, hidden: false }))
+  // Until the app has said which games there are, there's nothing to say about them.
+  if (!games.length) return null
   return (
-    <div className="@container flex flex-col gap-4">
-      {searching && !shelf.length && <p className="py-10 text-center text-body text-ink-dim">{t('No game matches “{{query}}”', { query: query.trim() })}</p>}
+    <div className="@container flex flex-col gap-5">
+      {searching && !shelf.length && (
+        <div className="grid justify-items-center gap-3 py-10 text-center">
+          <SearchX className="size-7 text-ink-dim" aria-hidden="true" />
+          <p className="text-body text-ink-dim">{t('No game matches “{{query}}”', { query: query.trim() })}</p>
+          <Button onClick={onClearSearch}>{t('Clear search')}</Button>
+        </div>
+      )}
       {first && !searching && <Hero key={first.id} game={first} status={status} pack={packOf(first)} onAction={onAction} />}
+      {!first && !searching && (
+        <div className="grid justify-items-center gap-1 rounded-card bg-well px-4 py-8 text-center">
+          <EyeOff className="mb-1 size-6 text-ink-dim" aria-hidden="true" />
+          <p className="text-name font-semibold">{t('Every game is hidden')}</p>
+          <p className="text-small text-ink-dim">{t('Show the ones you play again from Hidden games, below.')}</p>
+        </div>
+      )}
       {shelf.length > 0 && (
-        <ul aria-label={t('Other games')} className="grid gap-x-4 gap-y-3 @xl:grid-cols-[repeat(auto-fit,minmax(8.125rem,1fr))] @xl:gap-y-5">
-          {shelf.map(({ game, hidden }) => (
-            <Cover key={game.id} game={game} view={shelfView(game, packOf(game), lastPlayed[game.id])} hidden={hidden} onHide={(h) => hide(game, h)} onAction={onAction} />
-          ))}
-        </ul>
+        <section aria-labelledby="shelf-title" className="grid gap-3">
+          {/* Room on the right for what narrows the list down (game detection's "Show all games"). */}
+          <div className="flex min-h-8.5 flex-wrap items-center gap-x-4 gap-y-2">
+            <h2 id="shelf-title" className="text-body font-medium text-ink-dim">
+              {searching ? t('Games found') : t('Other games')}
+            </h2>
+          </div>
+          {/* Covers keep their size when there are few games, rather than growing to fill the row. */}
+          <ul className="grid gap-x-4 gap-y-3 @xl:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] @xl:gap-y-5 @6xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
+            {shelf.map(({ game, hidden }) => (
+              <Cover key={game.id} game={game} view={shelfView(game, packOf(game), lastPlayed[game.id])} hidden={hidden} onHide={(h) => setHidden(game, h)} onAction={onAction} />
+            ))}
+          </ul>
+        </section>
       )}
-      {hidden.length > 0 && !searching && (
-        <Button tone="plain" small className="self-center text-ink-dim" aria-expanded={showHidden} onClick={() => setShowHidden((s) => !s)}>
-          {showHidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          {showHidden ? t('Leave out hidden games') : t('Show hidden games ({{count}})', { count: hidden.length })}
-        </Button>
-      )}
+      {hidden.length > 0 && !searching && <HiddenGames games={orderGames(hidden, lastPlayed, null)} openAtFirst={!first} onAction={onAction} />}
     </div>
+  )
+}
+
+/** The games the player hid, folded away under their names; each can be shown again, or its map opened. */
+function HiddenGames({ games, openAtFirst, onAction }: { games: GameEntry[]; openAtFirst: boolean; onAction: RunAction }) {
+  const [open, setOpen] = useState(openAtFirst)
+  const list = useId()
+  return (
+    <section aria-labelledby={`${list}-title`} className="rounded-card border border-line">
+      <h2 id={`${list}-title`}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={list}
+          className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-card px-3.5 py-2 text-left transition-colors hover:bg-hover touch:min-h-14"
+          onClick={() => setOpen(!open)}
+        >
+          <EyeOff className="size-4 shrink-0 text-ink-dim" aria-hidden="true" />
+          <span className="shrink-0 text-name font-semibold">{t('Hidden games')}</span>
+          <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-well-strong px-1.5 text-small font-semibold tabular-nums">{games.length}</span>
+          {/* What's in it, while it's folded: in one line, cut short where there's no room. */}
+          <span className="min-w-0 flex-1 truncate text-small text-ink-dim">{!open && games.map((g) => g.name).join(', ')}</span>
+          <ChevronDown className={`size-4 shrink-0 text-ink-dim transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+      </h2>
+      {open && (
+        <div id={list} className="border-t border-line px-3.5 pt-2 pb-3">
+          <p className="pb-2 text-small text-ink-dim">{t("They're left out of the list above. A hidden game still shows while it's running.")}</p>
+          <ul className="grid gap-2 @2xl:grid-cols-2 @6xl:grid-cols-3">
+            {games.map((game) => (
+              <HiddenGame key={game.id} game={game} onAction={onAction} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function HiddenGame({ game, onAction }: { game: GameEntry; onAction: RunAction }) {
+  const portrait = artOf(game.id, 'portrait')
+  return (
+    <li className="flex min-w-0 items-center gap-3 rounded-field bg-well p-2">
+      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-control bg-well-strong" aria-hidden="true">
+        {portrait ? <img src={portrait} alt="" draggable={false} loading="lazy" className="size-full object-cover grayscale-[0.6]" /> : <b className="text-small">{game.name.slice(0, 2)}</b>}
+      </span>
+      <span className="min-w-0 flex-1 text-name leading-tight font-semibold break-words">{game.name}</span>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button small tone="plain" aria-label={t('Map of {{game}}', { game: game.name })} onClick={() => onAction(openMap(game))}>
+          {t('Map')}
+        </Button>
+        <Button small aria-label={t('Show {{game}} again', { game: game.name })} onClick={() => setHidden(game, false)}>
+          <Eye className="size-4" aria-hidden="true" /> {t('Show')}
+        </Button>
+      </div>
+    </li>
   )
 }
 
@@ -92,7 +169,8 @@ function Hero({ game, status, pack, onAction }: { game: GameEntry; status: LinkS
   const dot = DOTS[view.tone]
   return (
     <section aria-label={game.name} className="relative">
-      <div className="relative h-44 overflow-hidden rounded-card bg-well-strong @xl:aspect-[4/1] @xl:h-auto @xl:min-h-56 @xl:w-full">
+      {/* Wide and low; on a wide screen no higher than leaves room for the shelf below. */}
+      <div className="relative h-44 overflow-hidden rounded-card bg-well-strong @xl:aspect-[4/1] @xl:h-auto @xl:max-h-96 @xl:min-h-56 @xl:w-full">
         {hero && <img src={hero} alt="" draggable={false} className="absolute inset-0 size-full object-cover object-[50%_40%]" />}
         {logo ? (
           <img src={logo} alt="" draggable={false} className="absolute top-5 left-5 max-h-[38%] max-w-[45%] object-contain object-left-top drop-shadow-[0_2px_6px_rgb(0_0_0/0.5)] @xl:top-7 @xl:left-8 @xl:max-h-[46%] @xl:max-w-[26%]" />
@@ -118,7 +196,7 @@ function Hero({ game, status, pack, onAction }: { game: GameEntry; status: LinkS
         </div>
         {connected && <Faces />}
         <div className="flex flex-wrap items-center gap-2">
-          <AddonsMenu gameId={game.id} gameName={game.name} />
+          <AddonsButton gameId={game.id} gameName={game.name} labelled className={BIG} />
           {view.canDisconnect && (
             <IconButton label={t('Disconnect')} onClick={() => onAction(backend.disconnectGame)}>
               <Unplug className="size-4" />
@@ -190,12 +268,12 @@ function DataLine({ view, onInstall }: { view: ShelfView; onInstall: () => void 
 }
 
 /** A game on the shelf. In a narrow window it's a row, with its cover beside its name. `hidden`:
- * shown only while the player looks at the games they hid. */
+ * one the player hid, found by a search. */
 function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view: ShelfView; hidden: boolean; onHide: (hide: boolean) => void; onAction: RunAction }) {
   const portrait = artOf(game.id, 'portrait')
   const open = () => onAction(openMap(game))
   return (
-    <li className={`flex min-w-0 items-center gap-3 @xl:row-span-3 @xl:grid @xl:grid-rows-subgrid @xl:items-start @xl:gap-0 ${hidden ? 'opacity-60' : ''}`}>
+    <li className={`group relative flex min-w-0 items-center gap-3 @xl:row-span-3 @xl:grid @xl:grid-rows-subgrid @xl:items-start @xl:gap-0 ${hidden ? 'opacity-60' : ''}`}>
       <button
         type="button"
         // The button below says the same.
@@ -217,7 +295,7 @@ function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view
           <h3 className="text-name leading-tight font-semibold break-words">{game.name}</h3>
           <DataLine view={view} onInstall={() => onAction(install(game))} />
         </div>
-        <AddonsMenu gameId={game.id} gameName={game.name} className="text-ink-dim" />
+        <AddonsButton gameId={game.id} gameName={game.name} className="text-ink-dim" />
       </div>
       <div className="flex shrink-0 gap-1.5 whitespace-nowrap @xl:flex-wrap @xl:pt-2.5 @xl:[&>*]:flex-1">
         {view.missing && view.action ? (
@@ -234,7 +312,15 @@ function Cover({ game, view, hidden, onHide, onAction }: { game: GameEntry; view
             {t('Play')}
           </Button>
         )}
-        <IconButton label={hidden ? t('Show {{game}} again', { game: game.name }) : t('Hide {{game}}', { game: game.name })} className="text-ink-dim @xl:flex-none!" onClick={() => onHide(!hidden)}>
+        {/* On a cover, in its corner: the actions under it have only the room for two. Out of
+            the way until the cover is pointed at or reached, except on a touch screen. */}
+        <IconButton
+          label={hidden ? t('Show {{game}} again', { game: game.name }) : t('Hide {{game}}', { game: game.name })}
+          className={`text-ink-dim @xl:absolute @xl:top-1.5 @xl:right-1.5 @xl:bg-panel/85 @xl:text-ink @xl:shadow-[0_1px_4px_var(--color-shade)] @xl:hover:bg-panel ${
+            hidden ? '' : '@xl:opacity-0 @xl:group-hover:opacity-100 @xl:group-focus-within:opacity-100 touch:@xl:opacity-100'
+          }`}
+          onClick={() => onHide(!hidden)}
+        >
           {hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
         </IconButton>
       </div>

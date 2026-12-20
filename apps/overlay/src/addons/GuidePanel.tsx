@@ -2,7 +2,7 @@
 // first time it opens. Pages several add-ons bring (the same `id`) are shown once, and pages
 // that open no kind of entry (Favorites) come after those that do.
 
-import { ArrowLeft, Info, Loader2, X } from 'lucide-react'
+import { ArrowLeft, Info, Loader2, Puzzle, X } from 'lucide-react'
 import { Fragment, useCallback, useMemo, useRef, useState, type ComponentType } from 'react'
 import { t } from '../i18n'
 import { useControllerFocus } from '../lib/focusNav'
@@ -14,7 +14,7 @@ import { Popover } from '../ui/surfaces'
 import { addonBackend, guideNav } from './nav'
 import { entryOnPage, guidePages, pageToShow } from './pages'
 import { PartDownload } from './PartDownload'
-import { closeGuide, guideBack, showInGuide, useAddonsOn, useGuide, useLoadedAddons, usePartOf } from './state'
+import { closeGuide, guideBack, openAddonsManager, showInGuide, useAddonsOn, useGuide, useLoadedAddons, usePartOf } from './state'
 import type { AddonDef } from './types'
 
 export function GuidePanel({ game }: { game: GameDefinition }) {
@@ -57,6 +57,9 @@ export function GuidePanel({ game }: { game: GameDefinition }) {
             )
           })}
         </nav>
+        <IconButton label={t('Manage add-ons')} onClick={() => openAddonsManager(game.id)}>
+          <Puzzle className="size-5" />
+        </IconButton>
         {abouts.length > 0 && <About abouts={abouts} />}
         <button type="button" title={t('Close')} aria-label={t('Close')} className="flex h-8.5 touch:h-10 cursor-pointer items-center gap-1.5 rounded-control pr-1.5 pl-2 hover:bg-hover" onClick={closeGuide}>
           <X className="size-5" aria-hidden="true" />

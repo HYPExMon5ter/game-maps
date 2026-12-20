@@ -10,8 +10,9 @@ import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gameSettings } from '../settings/model'
 import { useSettings } from '../settings/store'
-import { installedPack, partState, useMapPacksValue, type PartState } from '../state/backendState'
-import { addonsOn, withAddon } from './registry'
+import { currentPack, installedPack, partState, useMapPacksValue, type PartState } from '../state/backendState'
+import { addonsSummary, dataParts, partsToRemove, withInstalled, withOn, withRemoved, type AddonsSummary } from './manage'
+import { addonsOn } from './registry'
 import type { AddonDef, AddonModule } from './types'
 
 const NONE: readonly string[] = []
@@ -27,6 +28,13 @@ export function useAddonsOn(gameId: string | null | undefined): AddonDef[] {
   return useMemo(() => addonsOn(gameId, ids), [gameId, ids])
 }
 
+/** A game's add-ons: all it has, those installed, on, and not installed yet. */
+export function useAddonsSummary(gameId: string | null | undefined): AddonsSummary {
+  // The same object while the game's settings don't change (see `gameSettings`).
+  const own = useSettings((s) => gameSettings(s.ui, gameId))
+  return useMemo(() => addonsSummary(gameId, own), [gameId, own])
+}
+
 /** Whether any add-on is on for a game, outside React. */
 export function anyAddonOn(gameId: string | null | undefined): boolean {
   return !!gameId && addonsOn(gameId, gameSettings(useSettings.getState().ui, gameId).addons).length > 0
@@ -38,18 +46,56 @@ export function usePartOf(gameId: string | null | undefined, addon: AddonDef): P
   return useMapPacksValue((packs) => (part ? partState(packs.find((p) => p.game_id === gameId), part) : { state: 'installed' }))
 }
 
+/** Parts asked for and not answered yet: one click shouldn't start a download twice. */
+const asked = new Set<string>()
+
 /** Downloads a game's data part, unless it's here or on its way. */
-export function fetchPart(gameId: string, part: string, state: PartState) {
-  if (state.state !== 'available') return
-  void backend.installMapExtra(gameId, part).catch((e: unknown) => logUiError(`could not download the ${part} data: ${String(e)}`))
+export function fetchPart(gameId: string, part: string, state: PartState = partState(currentPack(gameId), part)) {
+  const key = `${gameId}/${part}`
+  if (state.state !== 'available' || asked.has(key)) return
+  asked.add(key)
+  void backend
+    .installMapExtra(gameId, part)
+    .catch((e: unknown) => logUiError(`could not download the ${part} data: ${String(e)}`))
+    .finally(() => asked.delete(key))
 }
 
-/** Turns an add-on on or off for a game. Turning one on downloads its data if that isn't here. */
-export function setAddonOn(gameId: string, addon: AddonDef, on: boolean, part: PartState) {
+/** Installs add-ons for a game and turns them on, downloading the data they need once. Their
+ * warnings must have been agreed to. */
+export function installAddons(gameId: string, addons: readonly AddonDef[]) {
   const { ui, setGameSettings } = useSettings.getState()
-  setGameSettings(gameId, { addons: withAddon(gameSettings(ui, gameId).addons, addon.id, on) })
-  if (on && addon.dataPart) fetchPart(gameId, addon.dataPart, part)
+  setGameSettings(gameId, withInstalled(gameSettings(ui, gameId), addons.map((a) => a.id)))
+  for (const part of dataParts(addons)) fetchPart(gameId, part)
 }
+
+/** Removes add-ons from a game, and the data none of its other installed add-ons needs.
+ * Their favourites and recent entries stay, for when they're installed again. */
+export function removeAddons(gameId: string, addons: readonly AddonDef[]) {
+  const { ui, setGameSettings } = useSettings.getState()
+  const after = withRemoved(gameSettings(ui, gameId), addons.map((a) => a.id))
+  setGameSettings(gameId, after)
+  for (const part of partsToRemove(gameId, addons, after)) {
+    if (partState(currentPack(gameId), part).state !== 'installed') continue
+    void backend.removeMapExtra(gameId, part).catch((e: unknown) => logUiError(`could not remove the ${part} data: ${String(e)}`))
+  }
+}
+
+/** Turns installed add-ons of a game on or off. */
+export function setAddonsOn(gameId: string, addons: readonly AddonDef[], on: boolean) {
+  const { ui, setGameSettings } = useSettings.getState()
+  const own = gameSettings(ui, gameId)
+  setGameSettings(gameId, withOn(own, addons.map((a) => a.id), on))
+  // Data that went missing while it was off (a failed update) comes back.
+  if (on) for (const part of dataParts(addons)) fetchPart(gameId, part)
+}
+
+// The add-ons manager ------------------------------------------------------------------
+
+/** The game whose add-ons manager is open, in this window. */
+export const useAddonsManager = create<{ gameId: string | null }>(() => ({ gameId: null }))
+
+export const openAddonsManager = (gameId: string) => useAddonsManager.setState({ gameId })
+export const closeAddonsManager = () => useAddonsManager.setState({ gameId: null })
 
 // Code and data ----------------------------------------------------------------------
 

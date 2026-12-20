@@ -5,6 +5,7 @@
 import { AlertCircle, Check, X } from 'lucide-react'
 import { Activity, Children, lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { AddonsManagerHost } from '../addons/AddonsManager'
 import { GuideHost } from '../addons/GuideHost'
 import { closeGuide, useGuide, useGuideShown } from '../addons/state'
 import { t } from '../i18n'
@@ -247,6 +248,7 @@ export function FullMap() {
                 <TitleTab onMove={floating ? drag.move : undefined} onToggleFill={IS_MAP_WINDOW ? undefined : toggleFill} />
               </EdgeDrawer>
               <GuideHost />
+              <AddonsManagerHost />
               <CornerTab settingsOpen={settingsOpen} onSettings={() => setSettingsOpen(!settingsOpen)} />
               <LinkProblem />
               <LegendHandle open={legendOpen} onToggle={() => setLegendOpen(!legendOpen)} />
