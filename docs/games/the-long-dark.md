@@ -170,11 +170,13 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
   on its side. The ptarmigan's wings are left out: modelled, they're spread out flat.
 - A pin a few metres past the edge of its region's part of the island (a cave mouth,
   firewood beside it) goes just inside it, so that it's in its region there too; one further
-  out than `EDGE_REACH` (50 m) stays where it is (`tools/pins/tld.py`). Where two regions'
-  scenes overlap on the plane, one's ground lies under the other's part of the map: Crash
-  Mountain's reaches under Ash Canyon's, with its door to Ash Canyon's cave there. Moved onto
-  the nearest edge of their outline, its pins there jumped up to 500 m. Teleporting to such
-  a pin goes by the scene in its id, not the outline it lies in (see [Teleport](#teleport)).
+  out than `EDGE_REACH` (50 m) that's in another region's part stays where it is
+  (`tools/pins/tld.py`). Where two regions' scenes overlap on the plane, one's ground lies
+  under the other's part of the map: Crash Mountain's reaches under Ash Canyon's, with its
+  door to Ash Canyon's cave there, and Mountain Town's under Mystery Lake's. Moved onto the
+  nearest edge of their outline, those pins were up to 500 m from where the live position
+  shows a player standing by them; about 250 pins now stay put. Teleporting to such a pin
+  goes by the scene in its id, not the outline it lies in (see [Teleport](#teleport)).
 - The Desolation Point boat (`OBJ_Fulmar_Boat_Prefab`) has a storage door into Iron Road's
   lighthouse; it's pinned as an exit named for the boat, "Door (The Fulmar)"
   (`DOOR_OF`), and linked to the lighthouse's door back: among several ways back to the same

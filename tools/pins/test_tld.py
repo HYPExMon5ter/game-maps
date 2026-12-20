@@ -113,8 +113,16 @@ class Placement(unittest.TestCase):
         # Canyon's does over Crash Mountain's: the live position shows the player there.
         island = copy.deepcopy(ATLAS)
         island["scenes"]["LakeRegion"]["outline"] = [[1000, 1000], [1005, 1000], [1005, 1100], [1000, 1100]]
+        island["scenes"]["MarshRegion"]["outline"] = [[900, 1900], [1100, 1900], [1100, 2100], [900, 2100]]
         [hatchet] = find(build(atlas=island), "gear", "Hatchet")
         self.assertEqual((hatchet["position"]["x"], hatchet["position"]["z"]), (1010.0, 2010.0))
+
+    def test_what_is_far_past_a_regions_outline_in_no_other_region_goes_onto_its_edge(self):
+        # Else it'd be in no region's part of the map at all.
+        island = copy.deepcopy(ATLAS)
+        island["scenes"]["LakeRegion"]["outline"] = [[1000, 1000], [1005, 1000], [1005, 1100], [1000, 1100]]
+        [hatchet] = find(build(atlas=island), "gear", "Hatchet")
+        self.assertTrue(tld.inside(island["scenes"]["LakeRegion"]["outline"], hatchet["position"]["x"], hatchet["position"]["z"]))
 
     def test_the_transform_is_the_atlas_tools(self):
         east, north = tld.to_atlas({"offset": [5, 7], "rotation": 90}, 1.0, 0.0)

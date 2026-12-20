@@ -24,7 +24,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mapgen"))
-from tld_island import nearest_inside  # noqa: E402
+from tld_island import inside, nearest_inside  # noqa: E402
 
 
 def to_atlas(scene: dict, x: float, z: float) -> tuple[float, float]:
@@ -43,10 +43,11 @@ PREPPER = "PrepperCache"
 LINK_REACH = 40.0
 # Metres from a door within which the game's own map label of it is left out.
 LABEL_REACH = 30.0
-# Metres past the edge of its region's part of the island a pin is moved onto it, at most (a
-# cave mouth, firewood beside it). Further is where two regions' ground overlaps, as Crash
-# Mountain's does Ash Canyon's: the pin stays where it is, where the live position shows
-# the player standing on it, rather than on whatever edge is nearest, hundreds of metres off.
+# A pin past the edge of its region's part of the island is moved onto it (a cave mouth,
+# firewood beside it), unless it's further than this (metres) and in another region's part:
+# there the two regions' ground overlaps, as Crash Mountain's does Ash Canyon's, and the pin
+# stays where it is, where the live position shows the player standing on it, rather than on
+# whatever edge of its own part is nearest, hundreds of metres off.
 EDGE_REACH = 50.0
 # Doors on something that isn't a building, by the prefab in their path: what they're the door
 # of, the game's name for it. The Fulmar's storage door at Desolation Point leads to Cauldron
@@ -111,6 +112,10 @@ class Pins:
         # The game object each door pin is (`StorageDoor_A`).
         self.door_names: dict[str, str] = {}
 
+    def in_another(self, scene: str, east: float, north: float) -> bool:
+        """Whether a spot is in another region's part of the map than `scene`'s."""
+        return any(inside(entry["outline"], east, north) for name, entry in self.scenes.items() if name != scene and entry.get("outline"))
+
     def text(self, key: str, fallback: str = "") -> str:
         return self.strings.get(key, fallback).replace("\u2019", "'").strip() or fallback
 
@@ -129,7 +134,7 @@ class Pins:
         # firewood by it): they go on the edge, so they're in the scene there too.
         if entry.get("outline"):
             edge = nearest_inside(entry["outline"], east, north)
-            if math.dist(edge, (east, north)) <= EDGE_REACH:
+            if math.dist(edge, (east, north)) <= EDGE_REACH or not self.in_another(scene, east, north):
                 east, north = edge
         else:
             low_east, low_north, high_east, high_north = entry["bounds"]

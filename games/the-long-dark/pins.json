@@ -1458,9 +1458,9 @@
    "category": "bed",
    "name": "Bed",
    "position": {
-    "x": 14393.95,
+    "x": 14294.31,
     "y": 122.23,
-    "z": -1646.29
+    "z": -1582.93
    },
    "layer": "surface"
   },
@@ -24733,9 +24733,9 @@
    "category": "container",
    "name": "Cupboard",
    "position": {
-    "x": 14393.95,
+    "x": 14294.31,
     "y": 122.23,
-    "z": -1646.29
+    "z": -1582.93
    },
    "layer": "surface"
   },
@@ -61003,9 +61003,9 @@
    "category": "exit",
    "name": "To Anna Island -- Track Section 4",
    "position": {
-    "x": 14380.83,
+    "x": 14294.08,
     "y": 104.56,
-    "z": -1558.64
+    "z": -1584.57
    },
    "layer": "surface",
    "link": "exit:IslandATrackSection4:to-anna-island-track-section-5@2644,349"
@@ -61027,9 +61027,9 @@
    "category": "exit",
    "name": "To Anna Island -- Track Section 5",
    "position": {
-    "x": 14418.14,
+    "x": 14294.35,
     "y": 130.3,
-    "z": -1668.44
+    "z": -1582.86
    },
    "layer": "surface",
    "link": "exit:IslandATrackSection5:to-anna-island-track-section-4@2777,550"
@@ -87197,9 +87197,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4188.89,
+    "x": -4186.72,
     "y": -1.1,
-    "z": -427.14
+    "z": -678.99
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87209,9 +87209,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4187.2,
+    "x": -4185.01,
     "y": -1.07,
-    "z": -424.81
+    "z": -678.97
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87257,9 +87257,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4197.82,
+    "x": -4195.63,
     "y": -1.07,
-    "z": -424.11
+    "z": -679.07
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87281,9 +87281,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4146.3,
+    "x": -4144.16,
     "y": -1.15,
-    "z": -429.44
+    "z": -678.62
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87293,9 +87293,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4146.23,
+    "x": -4143.98,
     "y": -1.09,
-    "z": -417.82
+    "z": -678.62
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87305,9 +87305,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4115.85,
+    "x": -4114.39,
     "y": -1.18,
-    "z": -509.0
+    "z": -678.37
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87341,9 +87341,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4110.7,
+    "x": -4109.31,
     "y": -1.12,
-    "z": -517.25
+    "z": -678.32
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87353,9 +87353,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4109.42,
+    "x": -4108.45,
     "y": -1.11,
-    "z": -565.79
+    "z": -678.31
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87389,9 +87389,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4106.31,
+    "x": -4105.25,
     "y": -1.17,
-    "z": -555.24
+    "z": -678.29
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87413,9 +87413,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4106.26,
+    "x": -4105.6,
     "y": -1.14,
-    "z": -601.67
+    "z": -678.29
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -87425,9 +87425,9 @@
    "category": "gear",
    "name": "Coal",
    "position": {
-    "x": -4105.97,
+    "x": -4105.31,
     "y": -1.15,
-    "z": -601.19
+    "z": -678.29
    },
    "layer": "surface",
    "icon": "game:item-Coal"
@@ -120039,9 +120039,9 @@
    "category": "gear",
    "name": "Marine Flare",
    "position": {
-    "x": -4180.52,
+    "x": -4178.37,
     "y": -1.07,
-    "z": -429.3
+    "z": -678.92
    },
    "layer": "surface",
    "icon": "game:item-BlueFlare"
@@ -179964,9 +179964,9 @@
    "category": "landmark",
    "name": "To Anna Island Track Section 4",
    "position": {
-    "x": 14380.83,
+    "x": 14294.08,
     "y": 104.56,
-    "z": -1558.64
+    "z": -1584.57
    },
    "layer": "surface"
   },
@@ -179986,9 +179986,9 @@
    "category": "landmark",
    "name": "To Anna Island Track Section 5",
    "position": {
-    "x": 14418.14,
+    "x": 14294.35,
     "y": 130.3,
-    "z": -1668.44
+    "z": -1582.86
    },
    "layer": "surface"
   },
@@ -286213,9 +286213,9 @@
    "category": "plant",
    "name": "Reishi Mushroom",
    "position": {
-    "x": 14439.59,
+    "x": 14294.42,
     "y": 124.01,
-    "z": -1696.13
+    "z": -1582.77
    },
    "layer": "surface",
    "icon": "game:item-ReishiMushroom"
