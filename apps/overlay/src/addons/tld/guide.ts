@@ -123,6 +123,8 @@ export interface Requires {
   unlock?: boolean
   /** The skill it's made with (a `skills` id). */
   skill?: string
+  /** The level of `skill` it takes: a cooking pot's recipes (Tales from the Far Territory). */
+  skillLevel?: number
 }
 
 export interface GuideDecoration {

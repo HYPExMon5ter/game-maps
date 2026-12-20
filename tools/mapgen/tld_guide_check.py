@@ -26,6 +26,8 @@ import tld_companion  # noqa: E402
 import tld_game  # noqa: E402
 
 WEIGHT_TOLERANCE = 0.005  # kg: TLD-Companion rounds
+# TLD-Companion's water input is a bottle of it; the guide's is the water itself.
+SAME_INPUT = {"water500ml": "watersupplypotable"}
 
 
 def token(gear_id: str) -> str:
@@ -100,9 +102,12 @@ def walk(v):
 
 
 class Check:
-    def __init__(self, companion: Companion, guide: dict, en: dict[str, str], raw: dict, literals: set[str], scenes: set[str]):
+    def __init__(self, companion: Companion, guide: dict, en: dict[str, str], raw: dict, literals: set[str], scenes: set[str],
+                 tftft: bool = True):
+        """`tftft`: whether Tales from the Far Territory is installed; without it its items
+        and regions can't be checked, and are told apart."""
         self.c, self.guide, self.en, self.raw = companion, guide, en, raw
-        self.literals, self.scenes = literals, scenes
+        self.literals, self.scenes, self.tftft = literals, scenes, tftft
         self.items = {e["id"]: e for e in guide["items"]}
         self.notes = {e["id"]: e for e in guide["notes"]}
         self.gear_by_token = {token(g): g for g in raw["gear"]}
@@ -133,7 +138,7 @@ class Check:
                  f"The guide has {len(self.items)} items and {len(self.notes)} notes.", "")
         gone, outside, renamed, weights = [], [], [], []
         seen = set()
-        for e in base:
+        for e in base + (tftft if self.tftft else []):
             t = e["command"]["console_token"]
             gid = self.gear_by_token.get(t)
             if not gid:
@@ -155,7 +160,8 @@ class Check:
         self.table(["Console name", "Its name"], gone)
         self.out("### In TLD-Companion, left out of the guide", "",
                  "These are in the game's files but not in a Survival game (switched off in every Survival difficulty, story only, "
-                 "or without a name in the game's text), or their data is in Tales from the Far Territory, which this install doesn't have.", "")
+                 "or without a name in the game's text)"
+                 + ("." if self.tftft else ", or their data is in Tales from the Far Territory, which this install doesn't have."), "")
         self.table(["Prefab", "Its name"], outside)
         self.out("### Named differently", "", "TLD-Companion's English name against the game's.", "")
         self.table(["Prefab", "TLD-Companion", "Game"], renamed)
@@ -165,20 +171,31 @@ class Check:
         missing += [[f"`{g}`", self.text(e.get("title"))] for g, e in sorted(self.notes.items()) if g not in seen]
         self.out("### In the guide, not in TLD-Companion", "")
         self.table(["Prefab", "Name"], missing)
-        self.out("### Tales from the Far Territory", "",
-                 f"Not installed here (`tld_dlc/TFTFT` is missing), so none of TLD-Companion's {len(tftft)} items from it can be checked "
-                 "and the guide has none of them.", "")
+        if not self.tftft:
+            self.out("### Tales from the Far Territory", "",
+                     f"Not installed here (`tld_dlc/TFTFT` is missing), so none of TLD-Companion's {len(tftft)} items from it can be "
+                     "checked and the guide has none of them.", "")
 
     def recipes_section(self) -> None:
         theirs = self.c.recipes()
-        ours = {b: v for b, v in self.raw["blueprints"].items() if "decoration" not in v}
-        guide = {r["id"]: r for r in self.guide["recipes"] if r["kind"] == "craft"}
+        # A cooking pot's recipe (`RECIPE_`) goes by its dish's blueprint, as TLD-Companion has it.
+        ours, recipe_of = {}, {}
+        for b, v in self.raw["blueprints"].items():
+            if "decoration" in v:
+                continue
+            if v.get("dish"):
+                ours[v["m_DishBlueprint"]], recipe_of[v["m_DishBlueprint"]] = v["dish"], b
+            else:
+                ours[b] = v
+        guide = {r["id"]: r for r in self.guide["recipes"] if r["kind"] == "craft" or r["id"] in recipe_of.values()}
+        guide = {b: guide[recipe_of.get(b, b)] for b in ours if recipe_of.get(b, b) in guide}
         self.out("## Crafting", "",
-                 f"TLD-Companion has {len(theirs)} blueprints, the game {len(ours)} (not counting furnishing), "
-                 f"{len(guide)} of them in Survival. Matched by the blueprint's name.", "")
+                 f"TLD-Companion has {len(theirs)} blueprints, the game {len(ours)} (not counting furnishing, with the cooking "
+                 f"pot's dishes), {len(guide)} of them in Survival. Matched by the blueprint's name.", "")
         only_theirs = sorted(set(theirs) - set(ours))
         self.out("### In TLD-Companion, not in the game's files", "",
-                 "The `DISH_` blueprints are Tales from the Far Territory's cooking pot recipes; the others are its gear.", "")
+                 *([] if self.tftft else ["The `DISH_` blueprints are Tales from the Far Territory's cooking pot recipes; the others "
+                                          "are its gear.", ""]))
         self.table(["Blueprint", "Makes"], [[f"`{b}`", theirs[b]["makes"]] for b in only_theirs])
         self.out("### In the game's files, not in TLD-Companion", "")
         self.table(["Blueprint", "Makes", "In Survival"], [[f"`{b}`", f"`{ours[b].get('m_CraftedResultGear')}`", "yes" if b in guide else "no (story)"]
@@ -200,7 +217,8 @@ class Check:
             for m in t.get("materials", []):
                 e = self.c.by_entity.get(m.get("entity_id"))
                 label = m.get("labels", {}).get("en") or f"{m.get('entity_id')} ({m['quantity'].get('unit')})"
-                theirs_in[e["command"]["console_token"] if e else by_name.get(label.lower(), label)] = m["quantity"]["value"]
+                name = e["command"]["console_token"] if e else by_name.get(label.lower(), label)
+                theirs_in[SAME_INPUT.get(name, name)] = m["quantity"]["value"]
             if b in guide:  # the guide's inputs: a powder or liquid is the item that holds it
                 ours_in = {token(i["item"]): i.get("count", i.get("kg", i.get("liters"))) for i in guide[b]["inputs"]}
             else:
@@ -236,8 +254,8 @@ class Check:
             if theirs[p]["en"] != names.get(p):
                 diffs.append([f"`{p}`", "name", theirs[p]["en"], names.get(p)])
             theirs_in = sorted((i["en"], float(i["quantity"])) for i in t.get("ingredients", []))
-            ours_in = sorted((self.text(self.items[i["item"]]["name"]) if i["item"] in self.items else i["item"], float(i.get("count", 0)))
-                             for i in o["inputs"])
+            ours_in = sorted((self.text(self.items[i["item"]]["name"]) if i["item"] in self.items else i["item"],
+                              float(i.get("count", i.get("kg", i.get("liters", 0))))) for i in o["inputs"])
             if theirs_in != ours_in:
                 diffs.append([f"`{p}`", "ingredients", ", ".join(f"{n} ×{num(q)}" for n, q in theirs_in), ", ".join(f"{n} ×{num(q)}" for n, q in ours_in)])
         self.out("### Values that differ", "")
@@ -311,8 +329,8 @@ class Check:
                         if isinstance(o, dict) and "value" in o:
                             scene_rows.append([f"`{form['token']}`", f"`{o['value']}`", o.get("en", ""),
                                                "yes" if o["value"] in self.scenes or o["value"] in self.literals else "**no**"])
-        self.out("### Maps", "", "The scene loader's and the map commands' choices, checked against the game's scenes. The regions of "
-                 "Tales from the Far Territory aren't in this install, so they show as missing.", "")
+        self.out("### Maps", "", "The scene loader's and the map commands' choices, checked against the game's scenes."
+                 + ("" if self.tftft else " The regions of Tales from the Far Territory aren't in this install, so they show as missing."), "")
         self.table(["Command", "Value", "Its name", "In the game"], scene_rows)
         items = {e["command"]["console_token"]: e for e in self.c.items}
         bad = [[f"`{t}`", self.c.name(e), self.c.source(e)] for t, e in sorted(items.items()) if t not in self.gear_by_token]
@@ -351,8 +369,7 @@ def main() -> int:
     ap.add_argument("--doc", default=os.path.join(REPO, "docs", "research", "tld-guide-check.md"))
     args = ap.parse_args()
 
-    with open(os.path.join(args.game, tld_game.DATA, "StreamingAssets", "aa", "catalog.hash"), encoding="utf-8") as f:
-        version = f.read().strip()
+    version = tld_game.catalog_version(args.game)
     with open(os.path.join(args.out, "build", version, "guide-raw.json"), encoding="utf-8") as f:
         raw = json.load(f)
     with open(os.path.join(args.out, "guide", "guide.json"), encoding="utf-8") as f:
@@ -362,7 +379,7 @@ def main() -> int:
     meta = il2cpp_metadata.Metadata.open(os.path.join(args.game, tld_game.DATA, "il2cpp_data", "Metadata", "global-metadata.dat"))
     game = tld_game.Game.open(args.game, os.path.join(args.out, "build", version, "index.json"))
     scenes = {os.path.splitext(os.path.basename(p))[0] for p in game.scene_files}
-    check = Check(Companion(args.companion), guide, en, raw, set(meta.literals()), scenes)
+    check = Check(Companion(args.companion), guide, en, raw, set(meta.literals()), scenes, "TFTFT" in tld_game.dlc_folders(args.game))
     check.write(args.doc, guide.get("gameBuild", "?"))
     print(f"wrote {args.doc}")
     return 0
