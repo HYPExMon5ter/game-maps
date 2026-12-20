@@ -199,7 +199,8 @@
    "color": "#ffd54f",
    "icon": "builtin:backpack",
    "size": "small",
-   "visible": false
+   "visible": false,
+   "note": "Can be here. Survival rolls each game's loot by its difficulty, so many spots are empty."
   },
   {
    "id": "container",

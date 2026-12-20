@@ -115,6 +115,7 @@ function PinBody({ pin, head, onEdit }: { pin: Pin; head: React.ReactNode; onEdi
       <div ref={body} className="contents">
         <CardBody>
           {(pin.description || pin.sharedBy) && <PinText pin={pin} gameId={game.id} />}
+          {category?.note && !pin.custom && <p className="leading-relaxed text-ink-dim">{t(category.note)}</p>}
           {pin.link && <LinkTo pin={pin} />}
           {portals && <PortalLink pin={pin} others={portals} />}
           {hasPlans && <InsideList pin={pin} />}

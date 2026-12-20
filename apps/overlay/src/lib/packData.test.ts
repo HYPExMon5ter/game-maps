@@ -148,6 +148,7 @@ describe.each(Object.entries(definitions).map(([path, game]) => [game.id, game, 
     add(game.bagName)
     add(game.checklistName)
     for (const item of [...game.categories, ...game.maps, ...(game.biomes ?? []), ...(game.groups ?? []), ...game.categories.flatMap((c) => c.kindGroups ?? [])]) add(item.name)
+    for (const category of game.categories) add(category.note)
     for (const entry of game.checklist ?? []) {
       add(entry.name)
       add(entry.note)

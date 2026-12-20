@@ -43,7 +43,9 @@ PREPPER = "PrepperCache"
 LINK_REACH = 40.0
 # Metres from a door within which the game's own map label of it is left out.
 LABEL_REACH = 30.0
-GEAR_NOTE = "Can be here. Survival rolls each game's loot by its difficulty, so many spots are empty."
+# That a gear spawn is only where loot can be is the gear category's `note` in game.json: said
+# on each of thousands of pins, it slowed the app's search and made every one of them match
+# "loot" or "empty".
 
 # The game's map labels (`MapDetail.m_IconType`): 0 landmark, 1 small icon, 2 place name,
 # 3 something to harvest or search (a plant, body, container: pinned from the thing itself),
@@ -167,7 +169,7 @@ class Pins:
             elif kind == "gear":
                 if e["path"] not in collected:
                     item = gear_item(e["name"])
-                    self.add(scene, "gear", self.text(props["loc"], words(e["name"])), at, icon=self.icon(f"item-{item}"), description=GEAR_NOTE)
+                    self.add(scene, "gear", self.text(props["loc"], words(e["name"])), at, icon=self.icon(f"item-{item}"))
             elif kind == "collectible":
                 name = self.text(gear_names.get(e["path"], ""), COLLECTIBLE_TYPES.get(props["type"], "Collectible"))
                 snippet = self.text(props["text"]).split("\n")[0][:140]

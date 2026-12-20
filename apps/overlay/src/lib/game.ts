@@ -96,6 +96,9 @@ export interface Category {
   /** Headings for a split category with too many kinds for one list. Kinds in none of them
    * are listed under the category's own name. */
   kindGroups?: { name: string; kinds: string[] }[]
+  /** Shown on the card of each of its game pins, under the pin's own description: what's true
+   * of them all, said once rather than on each (where the search would find every one). */
+  note?: string
 }
 
 /** A pack may supply the game's ordered map symbols and colors for player markers. */

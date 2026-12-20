@@ -104,6 +104,7 @@ def labels(pack: str) -> list[str]:
         pins = json.load(f)["pins"]
     out = [game.get("checklistName")]
     out += [item["name"] for item in [*game["categories"], *game["maps"], *game.get("groups", []), *game.get("biomes", [])]]
+    out += [category.get("note") for category in game["categories"]]
     out += [t for entry in game.get("checklist", []) for t in (entry["name"], entry.get("note"))]
     out += [t for m in game["maps"] for a in m.get("areas", []) for t in (a["name"], a.get("travelWarning"))]
     for pin in pins:

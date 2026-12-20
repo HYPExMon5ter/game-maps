@@ -87,7 +87,9 @@ in the folder is generated and published as a map pack.
   (marked found by going inside, or when the game counts the place as discovered),
   `remembered` (pins the agent adds as the player passes them), `shape` (its badge),
   `size` (`small`, `normal` or `large`: how big its badge is, and which stays where badges
-  overlap), `kindGroups` (headings for a `split` category's kinds in the sidebar).
+  overlap), `kindGroups` (headings for a `split` category's kinds in the sidebar), `note`
+  (a line on the card of each of its pins, said once here rather than in thousands of pins'
+  descriptions, where the search would find them all).
 - `engine`: the game's engine, for whoever reads the file. The agent works that out from
   the process itself.
 
