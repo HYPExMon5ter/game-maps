@@ -58,36 +58,54 @@ STEAM_FULLY_INSTALLED = "4"
 # folder that gets published, {mappings} the game's type mappings, {oodle} an Oodle library.
 # The 3D view's models are packed by a script of the app's, which needs its packages.
 PACKER = ("model packer", ["bun", "install", "--frozen-lockfile", "--cwd", "apps/overlay"])
+
+
+def markers(game: str) -> tuple[str, list[str]]:
+    """The game's marker set, last: it uses the icons the steps before exported. Its drawn
+    icons are rasterized by a script of the app's, which needs its packages (`PACKER`)."""
+    return ("markers", ["{python}", "-I", "tools/mapgen/markers.py", game, "--game", "{install}", "--out", "{out}"])
+
+
 RECIPES: dict[str, list[tuple[str, list[str]]]] = {
     "valheim": [
+        PACKER,
         ("icons", ["{python}", "-I", "tools/mapgen/world_icons.py", "valheim", "--game", "{install}", "--out", "{out}"]),
+        markers("valheim"),
     ],
     "stranded-deep": [
+        PACKER,
         ("icons", ["{python}", "-I", "tools/mapgen/world_icons.py", "stranded-deep", "--game", "{install}", "--out", "{out}"]),
+        markers("stranded-deep"),
     ],
     "sunkenland": [
         PACKER,
         ("world export", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--export-world", "{data}/world.json"]),
         ("map", ["{python}", "-I", "tools/mapgen/sunkenland.py", "--game", "{install}", "--out", "{out}", "--locations", "{data}/world.json"]),
         ("pins", ["{python}", "-I", "tools/pins/sunkenland.py", "--out", "{out}", "{data}/world.json"]),
+        markers("sunkenland"),
     ],
     "enshrouded": [
+        PACKER,
         ("extract", ["cargo", "run", "--release", "--manifest-path", "tools/mapgen/enshrouded-extract/Cargo.toml", "--", "--game", "{install}", "export", "--out", "{data}"]),
         ("map", ["{python}", "-I", "tools/mapgen/enshrouded.py", "--data", "{data}", "--out", "{out}"]),
         ("pins", ["{python}", "-I", "tools/pins/enshrouded.py", "--out", "{out}", "{data}/world.json"]),
+        markers("enshrouded"),
     ],
     "subnautica-2": [
         PACKER,
         ("extract", ["dotnet", "run", "-c", "Release", "--project", "tools/mapgen/subnautica2-extract", "--", "--game", "{install}", "--mappings", "{mappings}", "--oodle", "{oodle}", "--out", "{data}"]),
         ("map", ["{python}", "-I", "tools/mapgen/subnautica2.py", "--data", "{data}", "--out", "{out}"]),
         ("pins", ["{python}", "-I", "tools/pins/subnautica2.py", "--out", "{out}", "{data}/world.json"]),
+        markers("subnautica-2"),
     ],
     # The layout stays the agent's (atlas.json) and the app's (game.json's projection): a
     # game update that adds a scene stops the map step until both are released anew.
     "the-long-dark": [
+        PACKER,
         ("world export", ["{python}", "-I", "tools/mapgen/tld.py", "--game", "{install}", "--work", "{data}/build", "--export-world", "{data}/world.json"]),
         ("map", ["{python}", "-I", "tools/mapgen/tld.py", "--game", "{install}", "--work", "{data}/build", "--out", "{out}", "--layout", "games/the-long-dark/atlas.json"]),
         ("pins", ["{python}", "-I", "tools/pins/tld.py", "--out", "{out}", "{data}/world.json"]),
+        markers("the-long-dark"),
     ],
 }
 

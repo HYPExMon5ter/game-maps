@@ -59,6 +59,36 @@ class SourceGamesTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "missing or unexpected"):
                 publish.build_pack(stage, archive)
 
+    def test_generated_world_pack_may_carry_its_marker_set(self):
+        with tempfile.TemporaryDirectory() as root:
+            stage = os.path.join(root, "valheim")
+            icons = os.path.join(stage, "icons")
+            folder = os.path.join(icons, "game")
+            os.makedirs(folder)
+            shutil.copyfile(os.path.join(publish.GAMES_DIR, "valheim", "game.json"), os.path.join(stage, "game.json"))
+
+            def write(path, value):
+                with open(os.path.join(stage, path), "w") as f:
+                    json.dump(value, f)
+
+            write("icons/kinds.json", {"Copper": "game:item-copperore"})
+            write("icons/creatures.json", {"enemy_eikthyr": "game:item-copperore"})
+            markers = {"categories": {"boss": "game:marker-boss", "copper": "game:item-marker-copper"},
+                       "player": "game:marker-player", "pointing": ["game:marker-player"]}
+            write("icons/markers.json", markers)
+            names = ["item-copperore", "item-marker-copper", "marker-boss", "marker-player"]
+            write("icons/game/index.json", names)
+            for name in names:
+                with open(os.path.join(folder, f"{name}.png"), "wb") as f:
+                    f.write(b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(publish.build_pack(stage, os.path.join(root, "pack.zip"))["files"], 8)
+
+            for bad in ({**markers, "friend": "game:icoMap_cave"}, {**markers, "pointing": ["game:marker-boss-x"]},
+                        {**markers, "categories": {**markers["categories"], "tin": "game:marker-tin"}}):
+                write("icons/markers.json", bad)
+                with self.assertRaises(SystemExit):
+                    publish.build_pack(stage, os.path.join(root, "pack.zip"))
+
     def test_missing_source_never_falls_back_to_games(self):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaisesRegex(SystemExit, "no maps found"):
@@ -71,7 +101,8 @@ class BuildPackTest(unittest.TestCase):
             game = os.path.join(tmp, "game")
             os.makedirs(os.path.join(game, "tiles", "3", "3"))
             os.makedirs(os.path.join(game, "build"))
-            for rel in ["game.json", "pins.json", "preview.png", "tiles/3/3/3.webp", "build/traversal.json"]:
+            os.makedirs(os.path.join(game, "markers"))
+            for rel in ["game.json", "pins.json", "preview.png", "tiles/3/3/3.webp", "build/traversal.json", "markers/cave.svg"]:
                 with open(os.path.join(game, rel), "wb") as f:
                     f.write(b"x")
             out = os.path.join(tmp, "pack.zip")
