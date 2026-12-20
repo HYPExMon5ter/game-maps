@@ -23,7 +23,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from models3d import Models  # noqa: E402
 from topdown import SUN, SHADOW_REACH, TopDownRenderer  # noqa: E402
-from unity_world import Assets, Hierarchy, _props, collect_renderers, read_material, read_mesh, read_texture_rgba, trs_matrix  # noqa: E402
+from unity_world import Assets, Hierarchy, MeshData, _props, collect_renderers, read_material, read_mesh, read_texture_rgba, trs_matrix  # noqa: E402
 
 TEXTURE_SIZE = 256
 GROUND_TEXTURE = 512
@@ -257,7 +257,7 @@ class Collector:
             key = (rd.mesh, rd.parts.start, rd.parts.stop, tuple(rd.materials), up)
             if key not in self.parts:
                 self.parts[key] = self._parts(md, rd, looks, up)
-            parts, low, high = self.parts[key]
+            parts, low, high, md = self.parts[key]
             if not parts:
                 continue
             # Whatever lies wholly outside the terrain is the backdrop.
@@ -289,25 +289,86 @@ class Collector:
         return self.models.material(layer, *mat[1:])
 
     def _parts(self, md, rd, looks, up):
+        """The submeshes' triangles with their looks, the bounds of the vertices they use and
+        the mesh they index: `md`, or a copy with the vertices that snow's edges add."""
         parts = []
         sides = iter(up)
+        mesh = md
         for tri, mat in zip(md.submeshes[rd.parts], looks):
             if mat is None or not len(tri):
                 continue
             if isinstance(mat[0], Snowy):
                 snowy, mat = mat
-                p = md.positions
-                normal = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
-                normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-                white = normal @ np.asarray(next(sides), np.float32) >= snowy.threshold
-                if white.any():
-                    parts.append((tri[white], snowy.snow))
-                tri = tri[~white]
+                mesh, white, bare = split_snow(mesh, tri, np.asarray(next(sides), np.float32), snowy.threshold)
+                if len(white):
+                    parts.append((white, snowy.snow))
+                tri = bare
                 if not len(tri):
                     continue
             parts.append((tri, mat))
-        used = md.positions[np.unique(np.concatenate([tri.reshape(-1) for tri, _ in parts]))] if parts else np.zeros((1, 3))
-        return parts, used.min(axis=0), used.max(axis=0)
+        used = mesh.positions[np.unique(np.concatenate([tri.reshape(-1) for tri, _ in parts]))] if parts else np.zeros((1, 3))
+        return parts, used.min(axis=0), used.max(axis=0), mesh
+
+
+def vertex_normals(positions: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """Smooth normals for a mesh that has none: the area-weighted normals of the faces
+    around each point, shared by the vertices that sit at that point (a mesh splits its
+    vertices where its texture does)."""
+    p = positions.astype(np.float64)
+    face = np.cross(p[triangles[:, 1]] - p[triangles[:, 0]], p[triangles[:, 2]] - p[triangles[:, 0]])
+    _, point = np.unique(np.round(p, 4), axis=0, return_inverse=True)
+    point = point.reshape(-1)
+    total = np.zeros((point.max() + 1, 3))
+    for corner in range(3):
+        np.add.at(total, point[triangles[:, corner]], face)
+    normals = total[point]
+    return (normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)).astype(np.float32)
+
+
+def split_snow(mesh: MeshData, triangles: np.ndarray, side: np.ndarray, threshold: float) -> tuple[MeshData, np.ndarray, np.ndarray]:
+    """A snow shader's triangles split into those under snow and those bare.
+
+    The shader decides per pixel, with the normal smoothed between the vertices': snow where
+    normal . `side` >= `threshold`. So the line between snow and rock runs across faces, where
+    that value, taken at the vertices and blended across a face, crosses the threshold, and
+    the faces it crosses are cut along it. Deciding per face instead leaves a faceted
+    patchwork of white and dark on smooth rock. Returns the mesh (a copy with the points
+    the cuts add, if any), the white triangles and the bare ones."""
+    normals = mesh.normals if mesh.normals is not None and len(mesh.normals) == len(mesh.positions) else None
+    if normals is None:
+        normals = vertex_normals(mesh.positions, triangles)
+    unit = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    value = unit @ side - threshold
+    signs = value[triangles] >= 0
+    count = signs.sum(axis=1)
+    white, bare = [triangles[count == 3]], [triangles[count == 0]]
+    cut = triangles[(count == 1) | (count == 2)]
+    if not len(cut):
+        return mesh, np.concatenate(white), np.concatenate(bare)
+    cut_signs = signs[(count == 1) | (count == 2)]
+    # Turn each cut face (keeping its winding) so the vertex alone on its side comes first.
+    alone = np.where(cut_signs.sum(axis=1) == 1, np.argmax(cut_signs, axis=1), np.argmin(cut_signs, axis=1))
+    order = (alone[:, None] + np.arange(3)) % 3
+    a, b, c = (np.take_along_axis(cut, order, axis=1)[:, i] for i in range(3))
+    # Where the value crosses zero on the edges a-b and a-c: the new points.
+    ta = value[a] / np.where(value[a] == value[b], 1.0, value[a] - value[b])
+    tc = value[a] / np.where(value[a] == value[c], 1.0, value[a] - value[c])
+    ta, tc = np.clip(ta, 0, 1)[:, None], np.clip(tc, 0, 1)[:, None]
+
+    def between(array: np.ndarray | None) -> np.ndarray | None:
+        if array is None:
+            return None
+        return np.concatenate([array, array[a] + ta * (array[b] - array[a]), array[a] + tc * (array[c] - array[a])]).astype(array.dtype)
+
+    n, k = len(mesh.positions), len(cut)
+    ab, ac = np.arange(n, n + k, dtype=np.uint32), np.arange(n + k, n + 2 * k, dtype=np.uint32)
+    tip = np.stack([a, ab, ac], axis=1).astype(np.uint32)
+    rest = np.concatenate([np.stack([ab, b, c], axis=1), np.stack([ab, c, ac], axis=1)]).astype(np.uint32)
+    lone_white = value[a] >= 0
+    white += [tip[lone_white], rest[np.tile(~lone_white, 2)]]
+    bare += [tip[~lone_white], rest[np.tile(lone_white, 2)]]
+    out = MeshData(between(mesh.positions), between(mesh.uv), mesh.submeshes, between(normals))
+    return out, np.concatenate(white).astype(np.uint32), np.concatenate(bare).astype(np.uint32)
 
 
 FOOTPRINT_STEPS = 5  # points across a model's footprint each way

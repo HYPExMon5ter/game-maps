@@ -248,6 +248,37 @@ class Surface3D(unittest.TestCase):
         self.assertEqual(len(collect_renderers(h, 0)), 2)
         self.assertEqual([r.path for r in collect_renderers(h, 0, shadow_casters=False)], ["Rock/Rock_LOD0"])
 
+    def test_snow_ends_across_a_face_where_its_smoothed_normal_turns_too_steep(self):
+        pos = np.array([[0, 0, 0], [0, 0, 2], [2, 0, 0]], np.float32)
+        uv = np.array([[0, 0], [0, 1], [1, 0]], np.float32)
+        normals = np.array([[0, 1, 0], [1, 0, 0], [1, 0, 0]], np.float32)  # the top's up, its sides steep
+        tri = np.array([[0, 1, 2]], np.uint32)
+        mesh, white, bare = surface.split_snow(surface.MeshData(pos, uv, [tri], normals), tri, np.array([0, 1, 0], np.float32), 0.5)
+
+        def area(t: np.ndarray) -> np.ndarray:
+            p = mesh.positions.astype(np.float64)
+            return np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+
+        # Halfway to the steep corners the value crosses the threshold: snow on a quarter.
+        self.assertEqual(len(white), 1)
+        self.assertEqual(len(bare), 2)
+        whole = area(tri)[0]
+        np.testing.assert_allclose(area(white).sum(axis=0), whole / 4, atol=1e-6)
+        np.testing.assert_allclose(area(bare).sum(axis=0), whole * 3 / 4, atol=1e-6)
+        self.assertTrue((area(np.concatenate([white, bare])) @ whole > 0).all())  # facing as before
+        np.testing.assert_allclose(mesh.uv[white[0]], [[0, 0], [0, 0.5], [0.5, 0]], atol=1e-6)
+
+    def test_a_mesh_without_normals_is_split_by_its_smoothed_faces(self):
+        # A low pyramid: its faces are steep enough for no snow, its smoothed top isn't.
+        pos = np.array([[0, 1, 0], [1, 0, 1], [1, 0, -1], [-1, 0, -1], [-1, 0, 1]], np.float32)
+        tri = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1]], np.uint32)
+        normals = surface.vertex_normals(pos, tri)
+        np.testing.assert_allclose(normals[0], [0, 1, 0], atol=1e-6)
+        mesh, white, bare = surface.split_snow(surface.MeshData(pos, None, [tri]), tri, np.array([0, 1, 0], np.float32), 0.9)
+        self.assertEqual(len(white), 4)  # a cap round the top on each face
+        self.assertEqual(len(bare), 8)
+        self.assertIsNone(mesh.uv)
+
     def test_outdoors_the_shade_is_blue_and_the_sunlit_ground_as_it_was(self):
         snow = np.full((1, 2, 3), 200, np.uint8)
         shade = np.array([[[255, 255, 0], [0, 128, 0]]], np.uint8)  # in the sun; in shade, half the sky

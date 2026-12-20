@@ -372,6 +372,7 @@ class MeshData:
     positions: np.ndarray  # (n, 3) float32
     uv: np.ndarray | None  # (n, 2) float32
     submeshes: list[np.ndarray] = field(default_factory=list)  # (m, 3) uint32 triangles each
+    normals: np.ndarray | None = None  # (n, 3) float32, the mesh's own, if it has them
 
 
 def _channels(assets: Assets, ref: tuple[str, int]):
@@ -439,7 +440,8 @@ def read_mesh(assets: Assets, ref: tuple[str, int]) -> MeshData | None:
         tri = indices[first : first + sm["indexCount"]]
         tri = tri[: len(tri) // 3 * 3].reshape(-1, 3) + np.uint32(sm.get("baseVertex", 0))
         subs.append(tri[(tri < count).all(axis=1)])
-    return MeshData(pos[:, :3], uv[:, :2] if uv is not None else None, subs)
+    normals = channel(CH_NORMAL)
+    return MeshData(pos[:, :3], uv[:, :2] if uv is not None else None, subs, normals[:, :3] if normals is not None else None)
 
 
 def _read_mesh_unitypy(assets: Assets, ref) -> MeshData | None:
@@ -453,7 +455,8 @@ def _read_mesh_unitypy(assets: Assets, ref) -> MeshData | None:
     pos = np.asarray(h.m_Vertices, dtype=np.float32)[:, :3]
     uv = np.asarray(h.m_UV0, dtype=np.float32)[:, :2] if h.m_UV0 else None
     subs = [np.asarray(t, dtype=np.uint32).reshape(-1, 3) for t in h.get_triangles()]
-    return MeshData(pos, uv, subs)
+    normals = np.asarray(h.m_Normals, dtype=np.float32)[:, :3] if h.m_Normals and len(h.m_Normals) == len(pos) else None
+    return MeshData(pos, uv, subs, normals)
 
 
 def read_skin(assets: Assets, ref: tuple[str, int]) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
