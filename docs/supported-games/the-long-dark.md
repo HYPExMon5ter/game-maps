@@ -56,7 +56,8 @@ Their buildings, bunkers, caves and mines have floor plans and are pinned like t
 map shows them whether you own the DLC or not; the game only takes you there if you do.
 
 Choose **3D** to see the island's hills, trees and buildings from the side. In 3D the
-ground goes smoothly from one region to the next where they meet, and at the island's edge
+ground goes smoothly from one region to the next where they meet, the few patches between
+regions that no region's ground reaches are land rather than water, and at the island's edge
 the land slopes down into the sea.
 
 <img src="../images/the-long-dark/surface-3d.webp" alt="The Pleasant Valley farmstead in 3D: the farmhouse, its silo and the barn" width="900">

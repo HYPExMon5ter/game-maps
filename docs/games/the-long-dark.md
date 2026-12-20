@@ -139,11 +139,16 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
 - An interior has no map art, so `tools/mapgen/tld_floorplan.py` draws it from above from
   its meshes, cut at the floor the doors are on, lit as the island is. Floors above are left
   out; their pins still show.
-- The island's tiles stop at zoom 10; the floor plans go three levels deeper, to 13.
-  `game.json` says so: the island's `maxNativeZoom` is 10 and the plans' box is one of the
-  tiles' `parts`, with 13 (`tld.map_tiles`, written by `update_game_json`). The app enlarges
-  the island's level 10 past it and asks for the plans' tiles only in their box, so the land
-  stays sharp after flying from a plan to a pin on it.
+- The canvas's level, 1 m a pixel, is zoom 10 on the 32.8 km square. The island goes two
+  levels deeper, to 25 cm a pixel at zoom 12 (`DEEP_ZOOMS`): each region is drawn onto 2048
+  px blocks of that level, kept on disk (`Deep`), and every level above, the canvas's
+  included, is shrunk from the one below, so every zoom is drawn alike. Zoom 12 is only
+  written within 150 m of the playable land (`DEEPEST_REACH`), where the ground isn't faded.
+  The floor plans go a level deeper still, to 13 (12.5 cm a pixel). `game.json` says so: the
+  island's `maxNativeZoom` is 12 and the plans' box is one of the tiles' `parts`, with 13
+  (`tld.map_tiles`, written by `update_game_json`). The app enlarges the island's deepest
+  level past it and asks for the plans' tiles only in their box, so the land stays sharp
+  after flying from a plan to a pin on it.
 - Some places are one of a few sets, picked when a game starts (`RandomSpawnObject`): The
   Coastal Highway's fishing huts are `Design/RandomSpawnStructures/RandomFishHuts`, four sets
   and one for old saves. The export takes every set. For the huts that's right: all the sets
@@ -164,7 +169,16 @@ Everything comes from the game's own Addressables bundles, read with UnityPy:
   drawn as modelled (`CREATURE_AS_MODELLED`): where the prefab leaves them, the cougar lies
   on its side. The ptarmigan's wings are left out: modelled, they're spread out flat.
 - A pin a few metres past the edge of its region's part of the island (a cave mouth,
-  firewood beside it) goes just inside it, so that it's in its region there too.
+  firewood beside it) goes just inside it, so that it's in its region there too; one further
+  out than `EDGE_REACH` (50 m) stays where it is (`tools/pins/tld.py`). Where two regions'
+  scenes overlap on the plane, one's ground lies under the other's part of the map: Crash
+  Mountain's reaches under Ash Canyon's, with its door to Ash Canyon's cave there. Moved onto
+  the nearest edge of their outline, its pins there jumped up to 500 m. Teleporting to such
+  a pin goes by the scene in its id, not the outline it lies in (see [Teleport](#teleport)).
+- The Desolation Point boat (`OBJ_Fulmar_Boat_Prefab`) has a storage door into Iron Road's
+  lighthouse; it's pinned as an exit named for the boat, "Door (The Fulmar)"
+  (`DOOR_OF`), and linked to the lighthouse's door back: among several ways back to the same
+  scene, the one through the same kind of object.
 - The 3D view has the island's ground (its heights and the bare ground's picture), the
   heights of what stands on it and the models of what's bigger than 2 m, with their own
   textures. Caves and mines in 3D are a part of their own (`underground` in `3d/index.json`),
@@ -194,6 +208,24 @@ Riken, Hibernia and the sea off Desolation Point:
   over everything below it, so it ends at the coast. Its colour is the ocean shader's
   `_Waterlowercolour` times its texture, a dark blue, and it hides 85 % of what's under it.
   Rivers and lakes are each region's own, only on its part of the island, and hide 60 %.
+- **Where the regions end.** Each region's terrain is a square, much larger than its part of
+  the island. Past the coast (`open_sea`: the territory's outside, joined to the map's edge)
+  its ground goes on for `GROUND_REACH` and sinks under the sea all the way by then, and it
+  sinks the same way over `EDGE_SINK` towards where its square ends, along a line that
+  wanders by `EDGE_WANDER` so the square's straight sides don't show (`kept_heights`); within
+  `HELD` of where players go it never sinks. What stood on ground that sank is left out, and
+  the sea is drawn over it. The sea shows what's under it the same however deep, so sunk
+  ground fades into the background colour as it goes under, fully `SUNK_FADE` down
+  (`fade_sunk`): its snow ended at its square's edge, a straight line through the sea off
+  Crash Mountain. Where two regions' grounds overlap, each one's share of a height falls off
+  over `SEAM_BLEND`, so they meet smoothly instead of in a wall.
+- **Between regions, inside the island**, a few patches no region's terrain reaches (four,
+  0.1 km² in all; the largest, 58,000 m², between Timberwolf Mountain, Mystery Lake and
+  Crash Mountain) are filled from the ground round them (`fill_inland`): heights and
+  pictures from `INLAND_MARGIN` cells round them, smoothed out from coarse to fine and eased
+  over `INLAND_RELAX` steps; the pictures' fringe of background colour `INLAND_SEAM` into
+  what was drawn is drawn anew too. They don't sink: inland, only the open sea makes ground
+  sink. They were pools of sea the game hasn't.
 - **The ground's pictures aren't faded** past the playable land (the 2D map's are): faded,
   the hills around the edges were grey.
 - **Steep slopes.** The view stretches the ground picture down a slope, so every speck on it
@@ -256,7 +288,10 @@ Still off:
 - The Blackrock mine's tunnels and Ice Cave A weren't compared with the game.
 - The seam walls are rock where the game has none: the regions' grounds still meet at
   different heights. Evening the heights out across a seam would leave the models by it
-  floating or buried. From above, the 2 m of rock past a wall's top is a thin dark line,
+  floating or buried. Where two regions' grounds meet without overlapping, `SEAM_BLEND`
+  has nothing to blend: by the filled patch between Timberwolf Mountain and Crash Mountain
+  such a wall runs 60 to 80 m high, under water before the patch was filled, and from above
+  it's a straight dark line. From above, the 2 m of rock past a wall's top is a thin dark line,
   and beside the dam's waterfall, where the ground's steepness comes and goes, short
   streaks of snow still run down between patches of rock.
 - The grain is the same snow everywhere, on rock, ice and roads too, and it repeats every
@@ -440,6 +475,10 @@ Members are all looked up by name; the list is at the top of the provider. Notes
 ## Teleport
 
 Within the scene the player is in, `PlayerManager.TeleportPlayer(position, rotation)`.
+
+Which scene a spot on the map is in: the pin's own, when the app sends it (a position
+target's `scene`, from the pin's id), else the region whose outline it's in. Where two
+regions overlap, a pin of one can lie in the other's outline.
 
 Into another scene, through a door or region exit of the scene the player is in
 (`LoadScene`: `m_SceneToLoad`, `Activate()`), as the player would go through it: the game
