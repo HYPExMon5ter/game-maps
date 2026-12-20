@@ -69,6 +69,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `link` | `connected`, `connecting`, `ready`, `error` or `waiting` (no game is running) |
 | `packs`, `update` | `mixed` for maps in every state of download; `available`, `downloading` or `error` for an update of the app |
 | `checks` | What's in the way of the game, such as `needs_admin,map_outdated` |
+| `installed`, `found-note` | The games found installed: `all` (the default), `none`, `failed`, or ids such as `valheim,the-long-dark`; `found-note` shows the one-time note about them |
 | `theme`, `lang`, `settings` | Saved settings; `settings` is JSON, as in `src/settings/model.ts` |
 | `still` | Nobody moves, for screenshots |
 | `dead` | You're dead: the game's death screen, where the mini-map hides and The Long Dark's console is refused |
