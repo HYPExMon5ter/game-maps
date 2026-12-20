@@ -43,6 +43,15 @@ PREPPER = "PrepperCache"
 LINK_REACH = 40.0
 # Metres from a door within which the game's own map label of it is left out.
 LABEL_REACH = 30.0
+# Metres past the edge of its region's part of the island a pin is moved onto it, at most (a
+# cave mouth, firewood beside it). Further is where two regions' ground overlaps, as Crash
+# Mountain's does Ash Canyon's: the pin stays where it is, where the live position shows
+# the player standing on it, rather than on whatever edge is nearest, hundreds of metres off.
+EDGE_REACH = 50.0
+# Doors on something that isn't a building, by the prefab in their path: what they're the door
+# of, the game's name for it. The Fulmar's storage door at Desolation Point leads to Cauldron
+# Island's lighthouse.
+DOOR_OF = {"OBJ_Fulmar_Boat_Prefab": "GAMEPLAY_FulmarBoatIcon"}
 # That a gear spawn is only where loot can be is the gear category's `note` in game.json: said
 # on each of thousands of pins, it slowed the app's search and made every one of them match
 # "loot" or "empty".
@@ -99,6 +108,8 @@ class Pins:
         self.pins: dict[str, dict] = {}
         # Door pins: id -> (scene, target, arrival, local x, z).
         self.doors: dict[str, tuple[str, str, str, float, float]] = {}
+        # The game object each door pin is (`StorageDoor_A`).
+        self.door_names: dict[str, str] = {}
 
     def text(self, key: str, fallback: str = "") -> str:
         return self.strings.get(key, fallback).replace("\u2019", "'").strip() or fallback
@@ -117,7 +128,9 @@ class Pins:
         # A few things are just past the edge of the scene's part of the map (a cave mouth,
         # firewood by it): they go on the edge, so they're in the scene there too.
         if entry.get("outline"):
-            east, north = nearest_inside(entry["outline"], east, north)
+            edge = nearest_inside(entry["outline"], east, north)
+            if math.dist(edge, (east, north)) <= EDGE_REACH:
+                east, north = edge
         else:
             low_east, low_north, high_east, high_north = entry["bounds"]
             east, north = min(max(east, low_east), high_east), min(max(north, low_north), high_north)
@@ -190,7 +203,11 @@ class Pins:
         props = e["props"]
         target = props["target"]
         here, there = self.scenes[scene], self.scenes[target]
-        if target.startswith(PREPPER) and here["kind"] == "region":
+        # Out in a region (inside, the same door is an exit like the others).
+        of = next((key for prefab, key in DOOR_OF.items() if prefab in e.get("path", "").split("/")), None) if here["kind"] == "region" else None
+        if of:
+            category, name = "exit", f"{self.text('GAMEPLAY_Door', 'Door')} ({self.text(of)})"
+        elif target.startswith(PREPPER) and here["kind"] == "region":
             category, name = "prepper", "Prepper Cache Hatch"
         elif here["kind"] == "region" and there["kind"] == "interior" and not self.world["scenes"][target]["outdoors"]:
             category, name = ("cave" if UNDERGROUND.search(target) else "building"), there["name"]
@@ -201,6 +218,7 @@ class Pins:
         pin_id = self.add(scene, category, name, e["position"])
         x, _, z = e["position"]
         self.doors[pin_id] = (scene, target, props["arrival"], x, z)
+        self.door_names[pin_id] = e["name"]
 
     def label(self, scene: str, e: dict, door_spots: list[list[float]]) -> None:
         props, at = e["props"], e["position"]
@@ -240,8 +258,10 @@ class Pins:
         return [(e["position"][0], e["position"][2]) for e in self.world["scenes"][scene]["entries"] if e["kind"] == "arrival" and e["name"] == name]
 
     def link(self) -> None:
-        """Each door's link: the door back nearest where it lets the player out, or the only
-        door back when the game names an arrival the scene doesn't have (prepper caches). An
+        """Each door's link: the door back nearest where it lets the player out, or, when the
+        game names an arrival the scene doesn't have (prepper caches, the Fulmar's storage
+        door), the only door back or the one that's the same object (the boat's door, on the
+        boat moored in the lighthouse's cave). An
         interior several regions lead into (a trailer, a prepper cache) is one scene whose
         way out the game sends to the region the player came from: its doors out count as
         the way back to each of them."""
@@ -256,6 +276,8 @@ class Pins:
                 candidates = out_of.get(target, [])
             spots = self.arrivals(target, arrival)
             if not spots:
+                if len(candidates) > 1:
+                    candidates = [c for c in candidates if self.door_names[c] == self.door_names[pin_id]]
                 if len(candidates) == 1:
                     self.pins[pin_id]["link"] = candidates[0]
                 continue
