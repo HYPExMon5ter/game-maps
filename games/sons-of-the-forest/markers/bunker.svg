@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A bunker: a door into the ground under a concrete hood. -->
+  <path fill="#fff" fill-rule="evenodd" d="M6 50C6 29 18 16 32 16s26 13 26 34zm19 0h14V37c0-4-3-7-7-7s-7 3-7 7z"/>
+  <path fill="#fff" d="M2 50h60v7H2z"/>
+</svg>

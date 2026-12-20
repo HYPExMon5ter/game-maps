@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Plants to forage: a sprout with two leaves. -->
+  <g fill="#fff">
+    <path d="M30 60V30h4v30z"/>
+    <path d="M31 36C19 38 7 29 5 14c15 0 25 9 26 22z"/>
+    <path d="M33 31c1-15 12-25 27-25 0 15-11 25-27 25z"/>
+  </g>
+</svg>

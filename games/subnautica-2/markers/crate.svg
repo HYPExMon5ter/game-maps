@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A supply crate with its clasps. -->
+  <path fill="#fff" fill-rule="evenodd" d="M6 16h52v40H6zm0 12v4h52v-4zm20-4v12h12V24z"/>
+  <path fill="#fff" d="M16 8h32l4 6H12z"/>
+</svg>

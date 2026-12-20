@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Another container: a chest with its lock. -->
+  <path fill="#fff" d="M6 26C6 15 17 9 32 9s26 6 26 17z"/>
+  <path fill="#fff" fill-rule="evenodd" d="M6 30h52v26H6zm22 0v11h8V30z"/>
+</svg>

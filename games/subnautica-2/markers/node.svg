@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A resource node: a cluster of crystals. -->
+  <g fill="#fff">
+    <path d="M26 58l-6-34 10-20 10 20-6 34z"/>
+    <path d="M14 58L6 36l6-10 8 10 2 22z"/>
+    <path d="M50 58l8-22-6-10-8 10-2 22z"/>
+  </g>
+</svg>

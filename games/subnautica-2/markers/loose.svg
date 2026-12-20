@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A loose item to pick up: a hand reaching for it. -->
+  <g fill="#fff">
+    <path d="M32 4l10 10-10 10-10-10z"/>
+    <path d="M6 40c4-4 10-4 14-2l10 4h10c3 0 3 6 0 6H28v2h16l12-8c4-2 7 2 4 5L46 58H22L6 52z"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A teleporter: a pad with its beam rising. -->
+  <g fill="#fff">
+    <path d="M6 50c0-5 12-8 26-8s26 3 26 8-12 8-26 8S6 55 6 50z"/>
+    <path d="M14 44V14h8v28zM42 42V14h8v30z"/>
+    <path d="M27 8h10v34H27z"/>
+  </g>
+</svg>

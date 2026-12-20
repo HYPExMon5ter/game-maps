@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The player: the game's own arrow (`map_marker`), drawn large enough to show. -->
+  <path fill="#fff" d="M32 4l20 54-20-12-20 12z"/>
+</svg>

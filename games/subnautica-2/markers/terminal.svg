@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A terminal: a screen on a stand with a prompt. -->
+  <path fill="#fff" fill-rule="evenodd" d="M4 8h56v38H4zm6 6v26h44V14zm6 6l8 6-8 6v-4l4-2-4-2zm12 10h12v4H28z"/>
+  <path fill="#fff" d="M26 46h12v6h8v6H18v-6h8z"/>
+</svg>

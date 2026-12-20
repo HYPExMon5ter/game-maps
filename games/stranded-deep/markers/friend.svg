@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Another player: a castaway. -->
+  <g fill="#fff">
+    <circle cx="32" cy="16" r="11"/>
+    <path d="M12 60c0-18 9-28 20-28s20 10 20 28z"/>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A companion to recruit: a survivor beside you. -->
+  <g fill="#fff">
+    <circle cx="24" cy="18" r="10"/>
+    <path d="M4 60c0-16 8-26 20-26s20 10 20 26z"/>
+    <circle cx="46" cy="22" r="8"/>
+    <path d="M46 34c9 0 15 8 15 22H47c0-8-2-15-7-20 2-1 4-2 6-2z"/>
+  </g>
+</svg>

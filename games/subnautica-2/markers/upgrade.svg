@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- An upgrade: a chevron pointing up over a module. -->
+  <g fill="#fff">
+    <path d="M32 4l24 24h-14v6H22v-6H8z"/>
+    <path d="M10 40h44v6H10zM10 52h44v6H10z"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Clay and stone: a pick over a rock. -->
+  <g fill="#fff">
+    <path d="M4 60l7-16 15-6 12 5 9-3 13 8 0 12z"/>
+    <path d="M8 18C18 6 36 3 52 9l-3 6C36 11 22 13 12 23z"/>
+    <path d="M31 9l6-2 9 26-6 2z"/>
+  </g>
+</svg>

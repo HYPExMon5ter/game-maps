@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Radiation: the trefoil. -->
+  <g fill="#fff">
+    <circle cx="32" cy="32" r="5.5"/>
+    <path d="M18.5 8.62A27 27 0 0 1 45.5 8.62L36.5 24.21A9 9 0 0 0 27.5 24.21z"/>
+    <path d="M59 32A27 27 0 0 1 45.5 55.38L36.5 39.79A9 9 0 0 0 41 32z"/>
+    <path d="M18.5 55.38A27 27 0 0 1 5 32H23A9 9 0 0 0 27.5 39.79z"/>
+  </g>
+</svg>
