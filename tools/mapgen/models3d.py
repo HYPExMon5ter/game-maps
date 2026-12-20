@@ -137,6 +137,16 @@ class Models:
         if self._models[key] is not None and len(matrices):
             self._copies.setdefault(key, []).append(np.asarray(matrices, dtype="<f4").reshape(-1, 12))
 
+    def keep(self, where: Callable[[np.ndarray], np.ndarray]) -> None:
+        """Leaves out the copies that `where` says no to, given where they are ([n, 3])."""
+        for key, copies in list(self._copies.items()):
+            together = np.concatenate(copies)
+            left = together[np.asarray(where(together[:, 3::4]), bool)]
+            if len(left):
+                self._copies[key] = [left]
+            else:
+                del self._copies[key]
+
     def _put(self, array: np.ndarray, dtype: str) -> int:
         offset = self._file.tell()
         self._file.write(np.ascontiguousarray(array, dtype=dtype).tobytes())

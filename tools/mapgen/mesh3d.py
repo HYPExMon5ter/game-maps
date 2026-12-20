@@ -562,16 +562,16 @@ def without_streaks(picture: np.ndarray, height: np.ndarray, per_pixel: float, s
     return picture
 
 
-def fill_margins(grid: np.ndarray, cell: float, level: float, reach: float = 200.0) -> None:
+def fill_margins(grid: np.ndarray, cell: float, level: float) -> None:
     """Extend the sampled terrain into blank margins, easing to the map's base
-    level over `reach` metres instead of leaving a cliff along a rectangular seam."""
+    level over 200 metres instead of leaving a cliff along a rectangular seam."""
     missing = np.isnan(grid)
     if not missing.any():
         return
     if missing.all() or not np.isfinite(level):
         raise ValueError("no terrain samples inside the map")
     distance, nearest = ndimage.distance_transform_edt(missing, return_indices=True)
-    taper = np.clip(1 - distance[missing] * cell / reach, 0, 1)
+    taper = np.clip(1 - distance[missing] * cell / 200, 0, 1)
     edge = grid[nearest[0][missing], nearest[1][missing]]
     grid[missing] = level + (edge - level) * taper * taper * (3 - 2 * taper)
 

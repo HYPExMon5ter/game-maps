@@ -324,19 +324,71 @@ class Surface3D(unittest.TestCase):
         self.assertTrue((ground[:, 9:] == -1).all())  # past the reach
         self.assertTrue((ground[9:, 6:] == -1).all())  # south of the terrain
 
-    def test_past_the_islands_edge_the_ground_sinks_to_the_sea_bed(self):
+    def test_ground_sinks_past_the_islands_edge_and_towards_where_none_is_drawn(self):
         canvas = self.heights_canvas(50)  # 4 m cells, from (-100, -100)
         owner = np.full((25, 25), -1, np.int16)
         owner[:, 1:6] = 0  # the island: 40 m from 8 m in
-        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, *(np.zeros((25, 25), np.float32),) * 2, owner, np.zeros((25, 25), np.float32))
-        heights = np.full((50, 50), 100.0, np.float32)
-        with unittest.mock.patch.object(tld, "GROUND_REACH", 80.0):
-            tld.sink_past_island(heights, canvas, land, -50.0)
-        row = heights[25]
-        np.testing.assert_allclose(row[3:11], 100.0)  # on the island
-        self.assertLess(row[1], 100.0)  # west of it too
-        self.assertTrue((np.diff(row[10:]) <= 1e-4).all())  # down and down past it
-        np.testing.assert_allclose(row[31:], -50.0)  # all of the way 80 m past it
+        far = np.full((25, 25), np.inf, np.float32)  # from where players go
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, far, far, owner, np.zeros((25, 25), np.float32))
+        drawn = np.ones((50, 50), bool)
+        drawn[40:] = False  # the southmost 40 m: no region's ground
+        with (unittest.mock.patch.object(tld, "GROUND_REACH", 80.0), unittest.mock.patch.object(tld, "EDGE_SINK", 40.0),
+              unittest.mock.patch.object(tld, "EDGE_WANDER", 1e-3)):
+            kept = tld.kept_heights(canvas, land, drawn)
+        row = kept[25]
+        np.testing.assert_allclose(row[3:11], 1.0)  # on the island
+        self.assertLess(row[1], 1.0)  # west of it too
+        self.assertTrue((np.diff(row[10:]) <= 1e-6).all())  # down and down past it
+        np.testing.assert_allclose(row[31:], 0.0)  # all of the way 80 m past it
+        column = kept[:, 6]
+        np.testing.assert_allclose(column[1:30], 1.0)  # (the territory is read inside its cells)
+        self.assertTrue(0.0 < column[37] < column[34] < 1.0)  # towards where none is drawn
+        np.testing.assert_allclose(column[40:], 0.0)
+
+    def test_the_sunk_edge_wanders_and_spares_where_players_go(self):
+        canvas = self.heights_canvas(100)  # 2 m cells, from (-100, -100)
+        owner = np.zeros((25, 25), np.int16)
+        far = np.full((25, 25), np.inf, np.float32)
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, far, far, owner, np.zeros((25, 25), np.float32))
+        drawn = np.ones((100, 100), bool)
+        drawn[:, 80:] = False  # none drawn east of 60 m
+        with unittest.mock.patch.object(tld, "EDGE_SINK", 60.0), unittest.mock.patch.object(tld, "EDGE_WANDER", 10.0):
+            kept = tld.kept_heights(canvas, land, drawn)
+            shore = (kept[10:90] > 0.5).sum(axis=1)  # how far east each row stays up
+            self.assertGreater(int(np.ptp(shore)), 4)  # not one straight line
+            far[...] = 0.0  # players go everywhere, right up to where none is drawn
+            held = tld.kept_heights(canvas, land, drawn)
+        np.testing.assert_allclose(held[5:-5, 5:80], 1.0)  # (the grid is read inside its cells)
+
+    def test_ground_is_drawn_where_both_pictures_are_but_for_specks_of_the_backgrounds_colour(self):
+        bare = np.full((80, 80, 3), 120, np.uint8)
+        bare[:, 60:] = tld.BACKGROUND  # where no region drew
+        bare[40:42, 20:22] = tld.BACKGROUND  # a speck of dark rock
+        overview = np.full((40, 40, 3), 120, np.uint8)
+        overview[:10] = tld.BACKGROUND
+        overview[30, 5] = np.asarray(tld.BACKGROUND) + 1  # near it, but not it
+        drawn = tld.painted(SimpleNamespace(bare=bare, overview=overview), 40)
+        self.assertTrue(drawn[10:, :30].all())
+        self.assertFalse(drawn[:10].any())
+        self.assertFalse(drawn[:, 30:].any())
+
+    def test_the_sea_is_also_where_the_ground_was_sunk(self):
+        cell = 64.0
+        owner = np.zeros((12, 12), np.int16)
+        owner[:, 6:] = 1  # B, with no sea of its own
+        blank = np.zeros((12, 12), np.float32)
+        land = tld.Territory(island.Grid(0.0, 0.0, cell, 12), ["A", "B"], owner, blank, blank, owner, blank)
+        water = tld.Water(land)
+        water.add(0, np.full((1, 3, 3), 5.0), "sea", (0.2, 0.3, 0.4))
+        sunk = np.zeros((48, 48), bool)  # 16 m cells over the territory's 768 m
+        sunk[:, 40:] = True  # B's eastmost 128 m
+        positions, faces = water.sea(0.0, 0.0, 12 * cell, sunk)
+        middle = positions[faces].mean(axis=1)
+        self.assertTrue((middle[:, 0] < 6 * cell).sum() > 0)  # A's sea
+        b = middle[middle[:, 0] > 6 * cell]
+        self.assertTrue(len(b) and (b[:, 0] > 10 * cell - 1).all())  # and only B's sunk ground
+        positions, faces = water.sea(0.0, 0.0, 12 * cell)
+        self.assertFalse((positions[faces].mean(axis=1)[:, 0] > 6 * cell).any())  # none on B unsunk
 
     def test_the_deep_level_reads_across_its_blocks_with_the_background_where_none_is_drawn(self):
         with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(tld, "DEEP_BLOCK", 256):

@@ -41,8 +41,8 @@ starts on the map. A way through a cave or mine is shorter or longer on the map 
 in the game.
 
 Choose **3D** to see the island's hills, trees and buildings from the side. In 3D the
-ground goes smoothly from one region to the next where they meet, and past the island's
-edge the mountains round each region rise as they do in the game.
+ground goes smoothly from one region to the next where they meet, and at the island's edge
+the land slopes down into the sea.
 
 <img src="../images/the-long-dark/surface-3d.webp" alt="The Pleasant Valley farmstead in 3D: the farmhouse, its silo and the barn" width="900">
 
