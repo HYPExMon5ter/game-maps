@@ -163,6 +163,8 @@ function rowsOf(category: Category, items: FilterItem[]): FilterRow[] {
 function itemsOf(category: Category, pins: Pin[], found: ReadonlySet<string>): FilterItem[] {
   const count = (items: Map<string, FilterItem>, key: string, label: string, pin: Pin) => {
     const item = items.get(key) ?? { key, category, label, icon: pin.icon, color: pin.color, total: 0, found: 0 }
+    // It looks like its first pin with a picture: one without (merged in, say) mustn't hide the rest's.
+    if (!item.icon && pin.icon) Object.assign(item, { icon: pin.icon, color: pin.color })
     item.total++
     if (found.has(pin.id)) item.found++
     items.set(key, item)
