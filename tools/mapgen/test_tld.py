@@ -266,6 +266,28 @@ class Scenes(unittest.TestCase):
         self.assertEqual(names["LakeCaveB"], "Lake Cave B")
         self.assertEqual(names["AshCaveB"], "Ash Cave B")
 
+    def test_a_kept_name_stays_and_new_scenes_are_named_around_it(self):
+        sample = world({
+            "LakeRegion": ("LAKE", ["LakeCaveA", "WoodCabinA", "HubCave"]),
+            "MarshRegion": ("MARSH", ["WoodCabinAIronRoad", "LakeCabinAIronRoad", "HubCave"]),
+            "AshRegion": ("ASH", ["HubCave"]),
+            "LakeCaveA": ("CAVE", []), "WoodCabinA": ("CABIN", []), "HubCave": ("CAVE", []),
+            "WoodCabinAIronRoad": ("CABIN", []), "LakeCabinAIronRoad": ("CABIN", []),
+        }, ("LakeRegion", "MarshRegion", "AshRegion"))
+        sample["strings"]["ASH"] = "Ash Canyon"
+        regions = {**tld.interior_regions(sample), "HubCave": "MarshRegion"}
+        # Kept, though a new cave would now make it "Cave (Mystery Lake)".
+        kept = {"LakeRegion": "Mystery Lake", "LakeCaveA": "Cave", "WoodCabinA": "Wood Cabin A"}
+        names = tld.scene_names(sample, regions, kept)
+        self.assertEqual({s: names[s] for s in kept}, kept)
+        # Three regions lead in: named for the one it's in.
+        self.assertEqual(names["HubCave"], "Cave (Forlorn Muskeg)")
+        # A DLC's copy of a scene: its name in words, without the DLC, and with its region
+        # where that's another scene's.
+        self.assertEqual(names["WoodCabinAIronRoad"], "Wood Cabin A (Forlorn Muskeg)")
+        self.assertEqual(names["LakeCabinAIronRoad"], "Lake Cabin A")
+        self.assertEqual(len(set(names.values())), len(names))
+
     def test_gear_pictures_are_named_by_item(self):
         self.assertEqual(tld.gear_item("GEAR_Hatchet (3)"), "Hatchet")
         self.assertEqual(tld.gear_item("GEAR_FlareA_2"), "FlareA")

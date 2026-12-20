@@ -246,30 +246,42 @@ def display_name(world: dict, scene: str) -> str:
     return world["strings"].get(key, scene).replace("\u2019", "'").strip()
 
 
-def scene_names(world: dict, regions: dict[str, str]) -> dict[str, str]:
+def scene_names(world: dict, regions: dict[str, str], kept: dict[str, str] | None = None) -> dict[str, str]:
     """A unique name for every scene: the game's. Where several interiors share one ("Cave",
     "Trailer"), the first of these no other scene has: with the one or two regions that
     lead in ("Cave (Forlorn Muskeg)", "Cave (Bleak Inlet – Forlorn Muskeg)"); with the
-    letter the scene's name ends with ("Trailer B"); the scene's name in words ("Lake Cabin D")."""
+    region it's in, where more lead in; with the letter the scene's name ends with ("Trailer
+    B"); the scene's name in words ("Lake Cabin D"); that with its region. `kept`: names a
+    kept atlas has, which stay as they are, as pins' ids are made from them."""
     into = doors_into(world)
     game_names = {scene: display_name(world, scene) for scene in world["scenes"]}
 
     order = region_order(world)
+    # Suffixes of scenes made again for a mode or a DLC (`LakeCabinDIronRoad`).
+    copy = re.compile(r"(Survival|IronRoad)$")
 
     def with_region(scene: str) -> str | None:
         between = sorted({r for r in into[scene] if r in world["regions"]} | {regions[scene]}, key=order.index)
         return f"{game_names[scene]} ({' – '.join(display_name(world, r) for r in between)})" if len(between) <= 2 else None
 
+    def in_region(scene: str) -> str:
+        return f"{game_names[scene]} ({display_name(world, regions[scene])})"
+
     def with_letter(scene: str) -> str | None:
-        m = re.search(r"([A-Z]\d*)(Survival)?$", scene)
+        m = re.search(r"([A-Z]\d*)$", copy.sub("", scene))
         return f"{game_names[scene]} {m.group(1)}" if m else None
 
     def in_words(scene: str) -> str:
-        return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", scene.removesuffix("Survival"))
+        return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", copy.sub("", scene))
 
-    out = {s: n for s, n in game_names.items() if s in world["regions"] or Counter(game_names.values())[n] == 1}
+    def in_words_and_region(scene: str) -> str:
+        return f"{in_words(scene)} ({display_name(world, regions[scene])})"
+
+    out = {s: n for s, n in (kept or {}).items() if s in game_names}
+    shared, taken = Counter(game_names.values()), set(out.values())
+    out |= {s: n for s, n in game_names.items() if s not in out and (s in world["regions"] or (shared[n] == 1 and n not in taken))}
     left = sorted(s for s in game_names if s not in out)
-    for candidate in (with_region, with_letter, in_words):
+    for candidate in (with_region, in_region, with_letter, in_words, in_words_and_region):
         tried = {s: candidate(s) for s in left}
         counts = Counter([*out.values(), *(n for n in tried.values() if n)])
         for scene, name in tried.items():
@@ -1267,7 +1279,7 @@ def main() -> None:
             keep = json.load(f)
         kept_frame = projection_frame(os.path.join(args.out, "game.json"))
     regions_of = interior_regions(world, {s: e["region"] for s, e in keep["scenes"].items() if e.get("region")} if keep else None)
-    names = scene_names(world, regions_of)
+    names = scene_names(world, regions_of, {s: e["name"] for s, e in keep["scenes"].items()} if keep else None)
     plan_dir = os.path.join(work, "plans")
     plans = render_plans(game, world, plan_dir, args.workers)
     failed = sorted(s for s, p in plans.items() if not p.get("bounds"))
