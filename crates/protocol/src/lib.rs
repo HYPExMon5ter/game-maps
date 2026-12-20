@@ -653,11 +653,16 @@ pub enum TeleportTarget {
     /// itself (terrain/raycast), so the map can teleport to pins without a known Y.
     /// `layer` is what's at that position: a surface spot can be within a cave's bounds,
     /// and only the app knows which it is. Snapping always means the surface.
+    /// `scene` is the part of the world a pin there belongs to, as the pin's id names it,
+    /// for a game whose parts' areas overlap on the map (The Long Dark's regions): the
+    /// spot is that part's, whichever area the map shows there.
     Position {
         position: Vec3,
         snap_to_ground: bool,
         #[serde(default)]
         layer: WorldLayer,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scene: Option<String>,
     },
     /// Another player's or a companion marker's current position.
     Player { id: String },
@@ -1178,7 +1183,7 @@ mod tests {
             AppMessage::Controller { to_map: true, opens_map: false },
             AppMessage::Teleport {
                 request_id: 1,
-                target: TeleportTarget::Position { position: Vec3::new(1.0, 0.0, 2.0), snap_to_ground: true, layer: WorldLayer::Caves },
+                target: TeleportTarget::Position { position: Vec3::new(1.0, 0.0, 2.0), snap_to_ground: true, layer: WorldLayer::Caves, scene: Some("LakeRegion".into()) },
             },
             AppMessage::GamePing { request_id: 3, position: Vec3::ZERO },
             AppMessage::SurveyResource { request_id: 4, world: "park".into(), row: Some("PIneconePiece".into()) },

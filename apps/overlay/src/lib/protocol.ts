@@ -317,7 +317,8 @@ export type TeleportNote =
   | { kind: 'loading_area'; destination: string }
 
 export type TeleportTarget =
-  | { kind: 'position'; position: Vec3; snap_to_ground: boolean; layer?: WorldLayer }
+  /** `scene`: the part of the world a pin belongs to, as its id names it (see the agent's `TeleportTarget`). */
+  | { kind: 'position'; position: Vec3; snap_to_ground: boolean; layer?: WorldLayer; scene?: string }
   | { kind: 'player'; id: string }
 
 /** `ready`: the game is running but not connected (manual hooking, or disconnected). */

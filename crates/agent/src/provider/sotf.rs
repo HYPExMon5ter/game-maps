@@ -725,7 +725,7 @@ impl Provider for SonsOfTheForest {
             return Err("not in a world".into());
         }
         let (mut dest, underground) = match target {
-            TeleportTarget::Position { position, snap_to_ground, layer } => {
+            TeleportTarget::Position { position, snap_to_ground, layer, .. } => {
                 let mut p = to_unity(*position);
                 if *snap_to_ground {
                     p.y = self.ground_height(cx, p).ok_or("could not sample ground height here")? + GROUND_CLEARANCE;
