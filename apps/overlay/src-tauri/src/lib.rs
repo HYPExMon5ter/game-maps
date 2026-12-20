@@ -8,6 +8,7 @@ mod console;
 mod files;
 mod fog;
 mod games;
+mod installs;
 mod launcher;
 mod link;
 mod map_window;
@@ -793,6 +794,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().args([BACKGROUND_ARG]).build())
         .manage(OverlayState::default())
         .manage(RequestedMap::default())
+        .manage(installs::Installs::default())
         .manage(Updates::default())
         .manage(checks::FullscreenWatch::default())
         .register_asynchronous_uri_scheme_protocol("gamemaps", |ctx, request, responder| {
@@ -833,6 +835,8 @@ pub fn run() {
 
             let link = AgentLink::start(handle.clone(), LinkConfig { games: registry.clone(), agent: AgentHost::new(agent) });
             app.manage(link);
+            // On a thread of its own: the launcher asks for it when it's there.
+            installs::start(&handle, registry.clone());
             app.manage(Registry(registry));
             // The launcher and the map key do all the tray does, so it isn't worth stopping for.
             if let Err(e) = build_tray(app) {
@@ -932,6 +936,9 @@ pub fn run() {
             fog::save_fog,
             fog::delete_fog,
             fog::delete_unsaved_fog,
+            installs::installed_games,
+            installs::add_game_folder,
+            installs::remove_game_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Game Maps")

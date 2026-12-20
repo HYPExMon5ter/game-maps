@@ -5,11 +5,13 @@ use std::sync::LazyLock;
 
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_opener::OpenerExt as _;
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::{CloseHandle, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD};
+use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
+use windows::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, OpenProcess, OpenProcessToken, SetThreadPriority, PROCESS_QUERY_LIMITED_INFORMATION, THREAD_PRIORITY_BELOW_NORMAL,
@@ -154,6 +156,33 @@ pub fn open_url<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<(), String>
 /// Shows a folder in the file manager.
 pub fn open_folder<R: Runtime>(app: &AppHandle<R>, folder: &std::path::Path) -> Result<(), String> {
     app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Where Steam is, as it wrote down for this user the last time it ran.
+pub fn steam_path() -> Option<PathBuf> {
+    let mut buffer = [0u16; 1024];
+    let mut size = size_of_val(&buffer) as u32;
+    let found = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Valve\Steam"), w!("SteamPath"), RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr().cast()), Some(&mut size)) };
+    found.is_ok().then(|| {
+        let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        PathBuf::from(String::from_utf16_lossy(&buffer[..len]))
+    })
+}
+
+/// The root of each drive in this computer or plugged into it: not network drives, which
+/// can take long to answer, nor CD drives.
+pub fn local_drives() -> Vec<PathBuf> {
+    let present = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| present & (1 << i) != 0)
+        .map(|i| format!("{}:\\", char::from(b'A' + i)))
+        .filter(|root| {
+            let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+            let kind = unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) };
+            kind == DRIVE_FIXED || kind == DRIVE_REMOVABLE
+        })
+        .map(PathBuf::from)
+        .collect()
 }
 
 #[cfg(test)]

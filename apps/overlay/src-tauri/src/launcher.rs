@@ -8,6 +8,8 @@ use crate::platform;
 pub const WINDOW_LABEL: &str = "launcher";
 
 pub fn show(app: &AppHandle) {
+    // A game may have been installed or removed since the launcher was last open.
+    crate::installs::look_again(app);
     let window = match app.get_webview_window(WINDOW_LABEL) {
         Some(window) => Ok(window),
         None => crate::create_window(app, WINDOW_LABEL),
