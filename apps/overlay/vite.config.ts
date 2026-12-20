@@ -67,6 +67,7 @@ export default defineConfig({
     rolldownOptions: { input: { overlay: 'index.html', launcher: 'launcher.html' } },
   },
   worker: { format: 'es' },
-  // Style sheets are empty in tests unless asked for: one compares the colours in it.
-  test: { environment: 'node', css: { include: /index\.css/ } },
+  // Style sheets are empty in tests unless asked for: tests read the colours in
+  // index.css and what each game's look sheet loads.
+  test: { environment: 'node', css: { include: /(index|look)\.css/ } },
 })
