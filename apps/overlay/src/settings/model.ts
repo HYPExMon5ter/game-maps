@@ -82,6 +82,9 @@ export interface GameSettings {
   guideRecent: string[]
   /** The Long Dark's console: what was run last, the latest first (see `addons/tld/console`). */
   consoleRecent: ConsoleAction[]
+  /** Which of the map pack's looks the player's own marker has (`MarkerSet.players`); null: the
+   * pack's own player marker. */
+  playerMarker: string | null
 }
 
 /** Someone the player always accepts requests from: who their app says they are, and the
@@ -191,6 +194,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   guideFavorites: [],
   guideRecent: [],
   consoleRecent: [],
+  playerMarker: null,
 }
 
 /** A map panel in the middle of the screen, `scale` of its size. */

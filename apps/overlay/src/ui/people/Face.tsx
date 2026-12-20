@@ -4,10 +4,13 @@
 import { Check, Heart, Minus, Users, X } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { iconStyle, iconUrl } from '../../lib/game'
+import { isMarkerArt } from '../../lib/markerSet'
 import { luminance } from '../../lib/theme/colors'
 import { isOpen, type Move } from '../../lib/party/party'
-import { lettersOf, type Person } from '../../lib/party/people'
-import { selectPortrait, useStore } from '../../state/store'
+import { lettersOf, YOU, type Person } from '../../lib/party/people'
+import { gameSettings } from '../../settings/model'
+import { useSettings } from '../../settings/store'
+import { selectPlayerMarker, selectPortrait, useStore } from '../../state/store'
 
 /** Smaller than this, there's only room for one letter and no marks. */
 const SMALL = 30
@@ -31,11 +34,21 @@ function Disc({ size, background, className = '', children }: { size: number; ba
   )
 }
 
-export function Face({ person, size = 44, move, there, gone }: { person: Person; size?: number; move?: Move; there?: boolean; gone?: boolean }) {
+/**
+ * `onMap`: where the face stands for them on a map, where a player without a portrait has the
+ * game's own marker in it rather than their letters (their name is beside it).
+ */
+export function Face({ person, size = 44, move, there, gone, onMap }: { person: Person; size?: number; move?: Move; there?: boolean; gone?: boolean; onMap?: boolean }) {
   const gameId = useStore((s) => s.game?.id)
-  const portrait = useStore(selectPortrait(person.character))
+  const picked = useSettings((s) => gameSettings(s.ui, gameId).playerMarker)
+  const portrait = useStore((s) => selectPortrait(person.character)(s) ?? (onMap && person.kind === 'player' ? selectPlayerMarker(person.id === YOU, picked)(s) : undefined))
+  const turns = useStore((s) => !!portrait && !!s.game?.markerSet?.pointing.includes(portrait))
   const url = gameId && portrait ? iconUrl(gameId, portrait) : null
   const small = size < SMALL
+  const style = portrait ? iconStyle(portrait) : null
+  const contained = style === 'tinted' || (!!portrait && isMarkerArt(portrait))
+  // A white marker goes dark on a light colour, as letters do.
+  const dark = style === 'marker' && lettersColor(person.color) === LETTERS_DARK
   return (
     <Disc size={size} background={gone ? `color-mix(in srgb, ${person.color} 22%, #a3afa8)` : person.color}>
       {url ? (
@@ -43,7 +56,7 @@ export function Face({ person, size = 44, move, there, gone }: { person: Person;
           src={url}
           alt=""
           draggable={false}
-          className={`absolute rounded-full ${iconStyle(portrait!) === 'tinted' ? 'inset-[12%] size-[76%] object-contain drop-shadow-[0_0_1px_rgb(0_0_0/0.55)]' : 'inset-0 size-full object-cover'} ${gone ? 'brightness-75 grayscale' : ''}`}
+          className={`absolute ${contained ? 'inset-[12%] size-[76%] object-contain drop-shadow-[0_0_1px_rgb(0_0_0/0.55)]' : 'inset-0 size-full rounded-full object-cover'} ${dark ? 'brightness-[0.1]' : ''} ${turns ? 'map-face-turns' : ''} ${gone ? 'brightness-75 grayscale' : ''}`}
         />
       ) : (
         <b className="absolute inset-0 grid place-items-center leading-none font-bold" style={{ fontSize: Math.max(12, size * 0.4), color: gone ? LETTERS_DARK : lettersColor(person.color) }}>

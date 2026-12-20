@@ -40,10 +40,10 @@ function hasTracker(markers: Marker[] | undefined, name: string): boolean {
 }
 
 /** Every other player and companion, without making a list of them: asked with every snapshot. */
-export function eachMover(snapshot: WorldSnapshot | null, visit: (id: string, name: string, kind: 'player' | 'companion', color: string, position: Vec3, character?: string) => void) {
+export function eachMover(snapshot: WorldSnapshot | null, visit: (id: string, name: string, kind: 'player' | 'companion', color: string, position: Vec3, character?: string, forward?: Vec3 | null) => void) {
   if (!snapshot) return
   const { others, markers, creatures } = snapshot
-  for (const o of others) visit(o.id, o.name, 'player', o.color ? `rgb(${o.color[0]},${o.color[1]},${o.color[2]})` : DEFAULT_PLAYER_COLOR, o.position, o.character ?? undefined)
+  for (const o of others) visit(o.id, o.name, 'player', o.color ? `rgb(${o.color[0]},${o.color[1]},${o.color[2]})` : DEFAULT_PLAYER_COLOR, o.position, o.character ?? undefined, o.forward)
   if (markers) for (const m of markers) if (m.kind === 'companion') visit(m.id, companionName(m), 'companion', COMPANION_COLOR, m.position, companionName(m))
   if (!creatures) return
   for (const c of creatures) {

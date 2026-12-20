@@ -5,6 +5,7 @@
 import { Marker, type Map as MlMap } from 'maplibre-gl'
 import { eachMover } from '../lib/movers'
 import type { Vec3, WorldSnapshot } from '../lib/protocol'
+import type { IconStyle } from '../lib/game'
 import { bearingOf, toLngLat, type Projection } from '../lib/projection'
 
 const ARROW = '<path d="M17 4 L26 27 L17 21.5 L8 27 Z" fill="currentColor" stroke="#fff" stroke-width="2" stroke-linejoin="round" />'
@@ -24,22 +25,39 @@ function localElement(): HTMLElement {
   return el
 }
 
-/** `tinted`: white artwork with a dark outline, to be shown in the player's colour. */
+/**
+ * `look`: how the picture is drawn (see `iconStyle`). `tinted`: white artwork with a dark
+ * outline, to be shown in the player's colour. `marker`: one of the game's own player markers,
+ * as it is, inside the ring; `turns` when it points the way they look (an arrow).
+ */
 export interface Portrait {
   url: string
-  tinted: boolean
+  look: IconStyle
+  marker?: boolean
+  turns?: boolean
+}
+
+/** Whose picture: the player's, another player's, or a companion's (null). */
+export type PortraitOf = (character: string | null, player: 'you' | 'friend' | null) => Portrait | null
+
+/** The game's own arrow for the player, in place of the app's: it turns with the marker. */
+function pointerArt(url: string): SVGImageElement {
+  const image = document.createElementNS('http://www.w3.org/2000/svg', 'image')
+  image.setAttribute('href', url)
+  for (const [k, v] of [['x', '1'], ['y', '1'], ['width', '32'], ['height', '32']]) image.setAttribute(k, v)
+  return image
 }
 
 /** A portrait on a dark disc, ringed in the player's colour. */
-function faceElement({ url, tinted }: Portrait, size: number): HTMLElement {
+function faceElement({ url, look, marker }: Portrait, size: number): HTMLElement {
   const el = document.createElement('div')
-  el.className = 'player-face'
+  el.className = marker ? 'player-face player-face-marker' : 'player-face'
   el.style.width = el.style.height = `${size}px`
   const img = document.createElement('img')
   img.src = url
   img.alt = ''
   img.draggable = false
-  if (!tinted) {
+  if (look !== 'tinted') {
     el.append(img)
     return el
   }
@@ -77,24 +95,38 @@ interface LocalMarker {
   marker: Marker
   /** The player's portrait, over the pointer and not turning with it. */
   face: Marker | null
-  character: string | null
+  /** Undefined until the first snapshot has said who the player is. */
+  character: string | null | undefined
   lng: number
   lat: number
   heading: number | null
   tint: number | null
 }
 
+interface RemoteMarker {
+  marker: Marker
+  name: string
+  color: string
+  character?: string
+  lng: number
+  lat: number
+  seen: number
+  /** Their game's arrow, which turns the way they look; null for a picture that stays up. */
+  turning: HTMLImageElement | null
+  turn: number | null
+}
+
 export class PlayerMarkers {
   #map: MlMap
   #projection: Projection
   #local: LocalMarker | null = null
-  #remote = new Map<string, { marker: Marker; name: string; color: string; character?: string; lng: number; lat: number; seen: number }>()
+  #remote = new Map<string, RemoteMarker>()
   /** Counts updates: markers the last one didn't mention have gone. */
   #update = 0
-  #portrait: (character: string) => Portrait | null
+  #portrait: PortraitOf
 
-  /** `portrait`: the picture of a character, if there is one. */
-  constructor(map: MlMap, projection: Projection, portrait: (character: string) => Portrait | null) {
+  /** `portrait`: the picture of someone, if there is one. */
+  constructor(map: MlMap, projection: Projection, portrait: PortraitOf) {
     this.#map = map
     this.#projection = projection
     this.#portrait = portrait
@@ -108,7 +140,7 @@ export class PlayerMarkers {
       if (!this.#local) {
         const marker = new Marker({ element: localElement(), rotationAlignment: 'map' }).setLngLat(ll).addTo(this.#map)
         if (heading !== null) marker.setRotation(heading)
-        this.#local = { marker, face: null, character: null, lng: ll.lng, lat: ll.lat, heading, tint: null }
+        this.#local = { marker, face: null, character: undefined, lng: ll.lng, lat: ll.lat, heading, tint: null }
       } else {
         if (Math.abs(this.#local.lng - ll.lng) > POS_EPS || Math.abs(this.#local.lat - ll.lat) > POS_EPS) {
           this.#local.marker.setLngLat(ll)
@@ -149,9 +181,15 @@ export class PlayerMarkers {
   #setFace(local: LocalMarker, character: string | null) {
     local.character = character
     local.face?.remove()
-    const portrait = character && this.#portrait(character)
+    const portrait = this.#portrait(character, 'you')
+    const g = local.marker.getElement().querySelector('g')!
+    if (portrait?.turns) {
+      local.face = null
+      g.replaceChildren(pointerArt(portrait.url))
+      return
+    }
     local.face = portrait ? new Marker({ element: faceElement(portrait, REMOTE_FACE), className: 'player-face-local' }).setLngLat([local.lng, local.lat]).addTo(this.#map) : null
-    local.marker.getElement().querySelector('g')!.innerHTML = portrait ? POINTER : ARROW
+    g.innerHTML = portrait ? POINTER : ARROW
   }
 
   #removeLocal() {
@@ -160,7 +198,7 @@ export class PlayerMarkers {
     this.#local = null
   }
 
-  #place = (id: string, name: string, _kind: string, color: string, position: Vec3, character?: string) => {
+  #place = (id: string, name: string, kind: 'player' | 'companion', color: string, position: Vec3, character?: string, forward?: Vec3 | null) => {
     const ll = toLngLat(this.#projection, position)
     let entry = this.#remote.get(id)
     if (entry && (entry.name !== name || entry.color !== color || entry.character !== character)) {
@@ -168,13 +206,24 @@ export class PlayerMarkers {
       entry = undefined
     }
     if (!entry) {
-      const marker = new Marker({ element: remoteElement(name, color, (character && this.#portrait(character)) || null) }).setLngLat(ll).addTo(this.#map)
-      entry = { marker, name, color, character, lng: ll.lng, lat: ll.lat, seen: this.#update }
+      const portrait = this.#portrait(character ?? null, kind === 'player' ? 'friend' : null)
+      const marker = new Marker({ element: remoteElement(name, color, portrait) }).setLngLat(ll).addTo(this.#map)
+      const turning = portrait?.turns ? marker.getElement().querySelector('img') : null
+      entry = { marker, name, color, character, lng: ll.lng, lat: ll.lat, seen: this.#update, turning, turn: null }
       this.#remote.set(id, entry)
     } else if (Math.abs(entry.lng - ll.lng) > POS_EPS || Math.abs(entry.lat - ll.lat) > POS_EPS) {
       entry.marker.setLngLat(ll)
       entry.lng = ll.lng
       entry.lat = ll.lat
+    }
+    // Their arrow, the way they look on the map as it's turned now.
+    const heading = entry.turning && forward ? bearingOf(this.#projection, forward) : null
+    if (entry.turning && heading !== null) {
+      const turn = heading - this.#map.getBearing()
+      if (entry.turn === null || Math.abs(entry.turn - turn) > ROT_EPS) {
+        entry.turning.style.rotate = `${turn}deg`
+        entry.turn = turn
+      }
     }
     entry.seen = this.#update
   }

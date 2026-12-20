@@ -8,6 +8,7 @@ import { NO_PADDING, usablePadding, type Insets } from '../lib/layout'
 import { events } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { GAME_MARKERS_CATEGORY, iconStyle, iconUrl, tileUrl, type GameDefinition, type GameMap, type MapArea } from '../lib/game'
+import { isMarkerArt } from '../lib/markerSet'
 import { t, useLanguage } from '../i18n'
 import { pinName } from '../i18n/pins'
 import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../lib/markers'
@@ -36,7 +37,7 @@ import { useMapUi } from '../state/mapUi'
 import { useTrailStore } from '../state/trail'
 import { IS_MAP_WINDOW } from '../lib/view'
 import { pinRanks, shownPins, type PinLook, type ShownPin } from '../lib/filters'
-import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPortrait, selectViewLayer, useStore } from '../state/store'
+import { EMPTY_USER_DATA, isCategoryVisible, selectAllPins, selectPlayerMarker, selectPortrait, selectViewLayer, useStore } from '../state/store'
 import { badgeKey, ensureBadge, withBadges } from './badges'
 import { areaZoomHandle, fitMapHandle, mapHandle, OUTSIDE_STEPS, setMapHandle } from './handle'
 import { chooseAt, featureAt, pointAt, tappedAt } from './hit'
@@ -1102,11 +1103,14 @@ function useTrailLine(map: MlMap | null) {
   }, [map, gameMap, shown, layer])
 }
 
-function portraitOf(character: string): Portrait | null {
+/** A player's or companion's picture: their character's, else for a player the game's own marker. */
+function portraitOf(character: string | null, player: 'you' | 'friend' | null): Portrait | null {
   const s = useStore.getState()
-  const icon = selectPortrait(character)(s)
+  const picked = player === 'you' ? gameSettings(useSettings.getState().ui, s.game?.id).playerMarker : null
+  const icon = selectPortrait(character)(s) ?? (player ? selectPlayerMarker(player === 'you', picked)(s) : undefined)
   const url = s.game && icon ? iconUrl(s.game.id, icon) : null
-  return icon && url ? { url, tinted: iconStyle(icon) === 'tinted' } : null
+  if (!icon || !url) return null
+  return { url, look: iconStyle(icon), marker: isMarkerArt(icon), turns: !!s.game?.markerSet?.pointing.includes(icon) }
 }
 
 /** In 3D, people are where they are, which may be far above the ground: swimming or flying. */
@@ -1117,6 +1121,8 @@ function useMiniPlayers(map: MlMap | null, active: boolean) {
   const gameMap = useStore((s) => s.map)
   // They can arrive after the first markers.
   const pictures = useStore((s) => s.creatureIcons)
+  const markerSet = useStore((s) => s.game?.markerSet)
+  const picked = useGameSetting(useStore((s) => s.game?.id), 'playerMarker')
   const markers = useRef<PlayerMarkers | null>(null)
 
   // Kept while the map is out of sight, so they're there the moment it's back.
@@ -1128,14 +1134,14 @@ function useMiniPlayers(map: MlMap | null, active: boolean) {
       pm.remove()
       markers.current = null
     }
-  }, [map, gameMap, pictures])
+  }, [map, gameMap, pictures, markerSet, picked])
 
   useEffect(() => {
     const pm = markers.current // made by the effect above for the same map
     if (!map || !gameMap || !pm || !active) return
     pm.update(useStore.getState().snapshot)
     return onSnapshotFrame(() => pm.update(useStore.getState().snapshot))
-  }, [map, gameMap, active, pictures])
+  }, [map, gameMap, active, pictures, markerSet, picked])
 }
 
 /** Space kept around a building's floor plan on the mini-map. */

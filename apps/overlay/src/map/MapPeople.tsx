@@ -271,7 +271,7 @@ function PieceFaces({ piece, people, open, picked, uiScale }: { piece: Piece; pe
       <span style={{ zoom: uiScale }} className="relative grid place-items-center">
         {one && <i className="map-face-cone" style={{ color: person.color }} />}
         {edge && <i className="map-face-pointer" />}
-        {one ? <Face person={person} size={edge ? 30 : isYou ? 42 : 38} move={move} /> : <ManyFaces people={people} size={edge ? 32 : 42} />}
+        {one ? <Face person={person} size={edge ? 30 : isYou ? 42 : 38} move={move} onMap /> : <ManyFaces people={people} size={edge ? 32 : 42} />}
         <b className="map-face-name">{one ? (isYou ? t('You') : <><bdi>{person.name}</bdi>{person.nth !== null && ` ${person.nth}`}</>) : edge ? t('{{count}} people', { count: people.length }) : `${personLabel(person)} +${people.length - 1}`}</b>
       </span>
     </button>
