@@ -246,8 +246,9 @@ function connectFriends() {
   }
 }
 
-/** Something behind what's drawn over the game. */
+/** Something behind what's drawn over the game. The launcher is a window of its own. */
 function showBehind() {
+  if (location.pathname.includes('launcher')) return
   document.documentElement.style.background = options.behind ? `center / cover url("${options.behind}")` : 'linear-gradient(#7d97a6, #a9b49b 45%, #3f4a35)'
 }
 
