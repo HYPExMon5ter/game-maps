@@ -9,6 +9,7 @@
 
 import { areaAt, areaNamed, interiors, regionOf } from './areas'
 import type { MapArea, Pin } from './game'
+import { pinById } from './lookup'
 import type { Axis, Projection } from './projection'
 import type { Vec3 } from './protocol'
 
@@ -18,6 +19,28 @@ type Axes = Pick<Projection, 'east' | 'north'>
 export function sceneOf(id: string): string | null {
   const parts = id.split(':')
   return parts.length >= 3 && parts[1] ? parts[1] : null
+}
+
+const NONE: readonly Pin[] = []
+/** Each pin list's pins by the scene their ids name, worked out once per list: reading every id
+ * of a map's thousands of pins took a few milliseconds a building. */
+const scenes = new WeakMap<readonly Pin[], Map<string, Pin[]>>()
+
+/** The pins of `pins` whose ids name `scene`, in their order. */
+function pinsOfScene(pins: readonly Pin[], scene: string): readonly Pin[] {
+  let by = scenes.get(pins)
+  if (!by) {
+    by = new Map()
+    for (const pin of pins) {
+      const of = sceneOf(pin.id)
+      if (of === null) continue
+      const list = by.get(of)
+      if (list) list.push(pin)
+      else by.set(of, [pin])
+    }
+    scenes.set(pins, by)
+  }
+  return by.get(scene) ?? NONE
 }
 
 /** A building or cave's floor plan, and what's on it. */
@@ -35,7 +58,7 @@ const holds = (area: MapArea, p: Axes, pin: Pin) => {
 /** The floor plan `pin` (a building, a cave...) leads into, if the map has one. */
 export function interiorOf(pin: Pin, pins: readonly Pin[], areas: readonly MapArea[] | undefined, p: Axes): Interior | null {
   if (!areas?.length) return null
-  const to = pin.link ? pins.find((x) => x.id === pin.link) : undefined
+  const to = pin.link ? pinById(pins, pin.link) : undefined
   let area: MapArea | undefined
   let inside: Pin[] = []
   if (to) {
@@ -44,7 +67,7 @@ export function interiorOf(pin: Pin, pins: readonly Pin[], areas: readonly MapAr
     if (!there?.parent || !areaNamed(areas, there.parent) || there === areaAt(areas, p, pin.position)) return null
     area = there
     const scene = sceneOf(to.id)
-    inside = scene ? pins.filter((x) => !x.custom && sceneOf(x.id) === scene) : []
+    inside = scene ? pinsOfScene(pins, scene).filter((x) => !x.custom) : []
   } else {
     const region = regionOf(areas, areaAt(areas, p, pin.position))
     area = areas.find((a) => a.name === pin.name && a.parent !== undefined && a.parent === region?.name)
@@ -62,10 +85,11 @@ export function interiorOf(pin: Pin, pins: readonly Pin[], areas: readonly MapAr
  * it). One floor plan can serve several houses: the door nearest `near`, else the first.
  */
 export function doorOutside(scene: string, pins: readonly Pin[], apart: ReadonlySet<string>, near: Vec3 | null, p: Axes): Pin | undefined {
-  const inside = new Set(pins.filter((x) => sceneOf(x.id) === scene).map((x) => x.id))
+  const inside = new Set(pinsOfScene(pins, scene).map((x) => x.id))
   const doors = pins.filter((x) => {
+    if (!x.link || !inside.has(x.link)) return false
     const from = sceneOf(x.id)
-    return !!x.link && inside.has(x.link) && from !== null && from !== scene && !apart.has(from)
+    return from !== null && from !== scene && !apart.has(from)
   })
   return nearestDoor(doors, near, p)
 }

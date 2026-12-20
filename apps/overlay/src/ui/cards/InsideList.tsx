@@ -30,7 +30,11 @@ export function InsideList({ pin }: { pin: Pin }) {
     if (!interior || !game) return []
     const order = game.categories.map((c) => c.id)
     const by = new Map<string, Pin[]>()
-    for (const p of interior.pins) by.set(p.category, [...(by.get(p.category) ?? []), p])
+    for (const p of interior.pins) {
+      const list = by.get(p.category)
+      if (list) list.push(p)
+      else by.set(p.category, [p])
+    }
     return [...by.entries()].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([id, pins]) => ({ category: game.categories.find((c) => c.id === id), id, pins, names: tally(pins, pinName) }))
   }, [interior, game])
   if (!interior || !game) return null
