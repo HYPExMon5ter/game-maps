@@ -568,7 +568,7 @@ impl Valheim {
             return None;
         }
         let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None })
+        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None })
     }
 
     /// `ZNet` and the world that's loaded right now.

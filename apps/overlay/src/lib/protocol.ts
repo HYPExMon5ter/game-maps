@@ -39,6 +39,8 @@ export interface LocalPlayer {
   color?: [number, number, number] | null
   /** Which of the game's characters they are (a key of `GameDefinition.playerIcons`). */
   character?: string | null
+  /** The part of the world they're in, where parts overlap on the map (The Long Dark's regions). */
+  scene?: string | null
 }
 
 /** A walking route from the game's navigation mesh (or the app's cave grids). */

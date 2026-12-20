@@ -663,7 +663,7 @@ impl Sunkenland {
         }
         // The player transform yaws with the camera (the game's own map uses it).
         let forward = cx.unity.rotation(cx.rt, transform).ok().map(|q| to_proto(q.forward()));
-        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None })
+        Some(LocalPlayer { position, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None })
     }
 
     /// Display name of an object, cached for [`NAME_REFRESH`].

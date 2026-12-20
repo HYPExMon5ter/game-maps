@@ -889,7 +889,7 @@ pub(crate) mod tests {
         unsafe fn snapshot(&mut self, _cx: &(), frame: u64) -> WorldSnapshot {
             WorldSnapshot {
                 frame,
-                local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None }),
+                local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None }),
                 world: Some(GameWorld { id: "world-1".into(), name: None, kind: WorldKind::SinglePlayer }),
                 ..Default::default()
             }
