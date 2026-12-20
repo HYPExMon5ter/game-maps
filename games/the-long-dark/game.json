@@ -6386,7 +6386,7 @@
     "url": "tiles/surface/{z}/{x}/{y}.webp",
     "tileSize": 256,
     "minNativeZoom": 3,
-    "maxNativeZoom": 9,
+    "maxNativeZoom": 11,
     "maxZoom": 14,
     "parts": [
      {

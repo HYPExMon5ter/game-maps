@@ -31,15 +31,18 @@ pinned.**
 The map is the island seen from above, drawn from the game's own world: its snow, ice,
 forests, roads, rocks and buildings, in the game's own colours. Each region joins the ones
 next to it where its roads and paths lead into them, so you see the whole island at once.
-Ground the game doesn't let you reach is greyed. Pick a region from the list at the top of
-the map to go to it.
+Ground the game doesn't let you reach is greyed. Zoomed all the way in, the land you can
+walk on shows a quarter of a metre a pixel: footpaths, fallen logs, fences and the grain of
+the snow. Pick a region from the list at the top of the map to go to it.
 
 The regions were made one at a time, so they don't fit together exactly: where two meet,
 the land can jump a little, and an exit is up to about 90 m from where the next region
 starts on the map. A way through a cave or mine is shorter or longer on the map than it is
 in the game.
 
-Choose **3D** to see the island's hills, trees and buildings from the side.
+Choose **3D** to see the island's hills, trees and buildings from the side. In 3D the
+ground goes smoothly from one region to the next where they meet, and past the island's
+edge the mountains round each region rise as they do in the game.
 
 <img src="../images/the-long-dark/surface-3d.webp" alt="The Pleasant Valley farmstead in 3D: the farmhouse, its silo and the barn" width="900">
 

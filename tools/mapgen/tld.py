@@ -27,9 +27,12 @@ names, for `tools/pins/tld.py`. Steps whose input hasn't changed are kept in `--
 (default `<out>/build`), by the game's catalog version.
 
 Tiles: the atlas is a square on Web Mercator tile (3, 3, 3), its side chosen so the
-island's level is `REGION_MPP` metres a pixel; interiors get `PLAN_ZOOMS` more zoom levels,
-tiles only where they are (the app enlarges the level above elsewhere). The 3D view gets
-the ground's heights, the bare ground's picture and the models that stand on it.
+canvas's level is `REGION_MPP` metres a pixel. The island goes `DEEP_ZOOMS` levels past
+it: too big to hold at once, that's drawn region by region in blocks kept on disk (`Deep`),
+and every level from there out, the canvas's too, is shrunk from it. Interiors get
+`PLAN_ZOOMS` more zoom levels than the canvas, tiles only where they are (the app enlarges
+the level above elsewhere). The 3D view gets the ground's heights, the bare ground's
+picture and the models that stand on it.
 """
 from __future__ import annotations
 
@@ -64,9 +67,16 @@ from unity_world import Hierarchy  # noqa: E402
 MAP_ID = "great-bear"
 MAP_NAME = "Great Bear Island"
 TILE_ZOOM, TILE_X, TILE_Y = 3, 3, 3
-REGION_MPP = 1.0  # metres a pixel of the island's level
+REGION_MPP = 1.0  # metres a pixel of the canvas's level: the 3D view's ground pictures
 RENDER_SCALE = 2  # regions are drawn this many times sharper, then shrunk: no jagged edges
-PLAN_ZOOMS = 3  # levels past it, for the floor plans
+# The island's levels past the canvas's: at 25 cm a pixel the game's snow, paths, logs and
+# roofs are sharper than Grounded 2's map (33 cm, from a painting enlarged four times). They're
+# drawn in blocks of `DEEP_BLOCK` pixels, read back with `DEEP_MARGIN` more around them when
+# they're shrunk, so no block's edge shows. Their tiles are kept at `DEEP_QUALITY`, past which
+# a tile grows faster than it gains: from 75 to 80 a quarter more bytes for 1.4 dB, from 80 to
+# 85 another quarter for 1.6 dB, most of it on the snow's grain.
+DEEP_ZOOMS, DEEP_BLOCK, DEEP_MARGIN, DEEP_QUALITY = 2, 2048, 32, 80
+PLAN_ZOOMS = 3  # levels past the canvas's, for the floor plans
 PLAN_MPP = 0.125  # metres a pixel plans are drawn at (resampled to their level's)
 EXTRA_ZOOM = 2  # how far the app may enlarge the closest level
 MARGIN = 300.0  # metres of background around everything
@@ -74,8 +84,23 @@ BACKGROUND = (33, 40, 47)  # the sea, and the mountains between regions no one w
 # Ground past where a player can go fades: from this far past the region's playable land
 # (metres), to `FADED` of the way to grey this far.
 FADE_FROM, FADE_TO, FADED = 150.0, 450.0, 0.45
+# The island's deepest level is only written this far (metres) from the playable land: past
+# it the ground fades, the level above shows as much, and it'd be a fifth of the deepest's tiles.
+DEEPEST_REACH = FADE_FROM
 COAST = 40.0  # metres over which the island's edge fades into the background
 DEM_SIZE = 4096  # samples a side of the 3D view's heights
+# The 3D view's ground goes on past the island's edge, each region's own as far as this
+# (metres) and its terrain go: the game's mountains round it, where the island's edge was a
+# wall down to the lowest sea bed. On the way it sinks to that sea bed, all of the way by
+# `GROUND_REACH`, so the island ends in slopes down into the sea that follow its edge: at its
+# full height a region's terrain ended in the straight sides of its square. Past every
+# region's terrain it eases down over `MARGIN_EASE` metres.
+GROUND_REACH, MARGIN_EASE = 1000.0, 600.0
+# Where two regions' ground meets, each region's share of a height falls off over about
+# twice this (metres, a Gaussian's sigma): the regions were made one at a time, and their
+# grounds meet at different heights, where one picked a cell's height or the other's was a
+# wall up to tens of metres high.
+SEAM_BLEND = 20.0
 # A model stands in the 3D view in the region whose part of the island has this much of its
 # footprint; a landmark this long (metres), such as the dam's walls, with less. Each region's
 # scene has its own copies of what's by its edges, and that keeps one of them.
@@ -372,6 +397,8 @@ class Territory:
     owner: np.ndarray
     distance: np.ndarray  # metres to the owner's playable land
     coast: np.ndarray  # metres to the island's edge
+    ground: np.ndarray  # whose ground the 3D view shows (`ground_reach`), as `owner` numbers them
+    ground_edge: np.ndarray  # metres to the edge of that
 
 
 def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float]]) -> Territory:
@@ -383,8 +410,34 @@ def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float
     lo, hi = placed.min(axis=0) - reach, placed.max(axis=0) + reach
     grid = island.Grid(float(lo[0]), float(lo[1]), island.TERRITORY_CELL, int(math.ceil(float((hi - lo).max()) / island.TERRITORY_CELL)))
     owner, distance = island.territories(slots, lands, {r: tuple(g) for r, g in grounds.items()}, grid)
+    # Room round it for the 3D view's ground past the island's edge, in whole cells, so the
+    # island's own cells stay where they are.
+    pad = math.ceil(GROUND_REACH / grid.cell)
+    owner = np.pad(owner, pad, constant_values=-1)
+    distance = np.pad(distance, pad, constant_values=np.inf)
+    grid = island.Grid(grid.min_east - pad * grid.cell, grid.min_north - pad * grid.cell, grid.cell, grid.size + 2 * pad)
     coast = ndimage.distance_transform_edt(owner >= 0).astype(np.float32) * grid.cell
-    return Territory(grid, sorted(slots), owner, distance, coast)
+    names = sorted(slots)
+    ground = ground_reach(owner, grid, [slots[n] for n in names], [grounds[n] for n in names])
+    edge = ndimage.distance_transform_edt(ground >= 0).astype(np.float32) * grid.cell
+    return Territory(grid, names, owner, distance, coast, ground, edge)
+
+
+def ground_reach(owner: np.ndarray, grid: island.Grid, slots: list[dict], grounds: list[list[float]]) -> np.ndarray:
+    """Which region's ground the 3D view shows in each cell of `grid` (-1: none): the
+    island's own (`owner`), and past its edge the nearest region's, as far as `GROUND_REACH`
+    and that region's terrain (`grounds`, its local min x, min z, max x, max z) go."""
+    from scipy import ndimage
+
+    outside = owner < 0
+    distance, (rows, cols) = ndimage.distance_transform_edt(outside, return_indices=True)
+    reached = np.where(outside & (distance * grid.cell <= GROUND_REACH), owner[rows, cols], owner)
+    east, north = grid.centres()
+    for i, (slot, (x0, z0, x1, z1)) in enumerate(zip(slots, grounds)):
+        mine = np.flatnonzero((reached == i) & outside)
+        x, z = island.rotate(east.flat[mine] - slot["offset"][0], north.flat[mine] - slot["offset"][1], -slot["rotation"])
+        reached.flat[mine[(x < x0) | (x > x1) | (z < z0) | (z > z1)]] = -1
+    return reached
 
 
 def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str], names: dict[str, str], grounds: dict[str, list[float]],
@@ -445,7 +498,7 @@ def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str],
 
 def frame(scenes: dict) -> tuple[float, float, float, int]:
     """The square the map covers (min east, min north, side, in whole metres) and its levels
-    past the first: the island's level is `TILE_ZOOM` + that, at `REGION_MPP` metres a
+    past the first: the canvas's level is `TILE_ZOOM` + that, at `REGION_MPP` metres a
     pixel. The side is whatever that makes it: tiles with nothing on them aren't written."""
     boxes = np.array([s["bounds"] for s in scenes.values()])
     lo, hi = boxes[:, :2].min(axis=0) - MARGIN, boxes[:, 2:].max(axis=0) + MARGIN
@@ -463,8 +516,10 @@ def projection_frame(game_json: str) -> tuple[float, float, float, int] | None:
         maps = json.load(f).get("maps") or []
     if not maps:
         return None
-    p, t = maps[0]["projection"], maps[0]["tiles"]
-    return p["minEast"], p["minNorth"], p["maxEast"] - p["minEast"], t["maxNativeZoom"] - TILE_ZOOM
+    p = maps[0]["projection"]
+    side = p["maxEast"] - p["minEast"]
+    # From the side, not the tiles: how deep they go has changed, the canvas's sharpness hasn't.
+    return p["minEast"], p["minNorth"], side, round(math.log2(side / (tiles.TILE * REGION_MPP)))
 
 
 def inside(scenes: dict, framed: tuple[float, float, float, int]) -> bool:
@@ -476,29 +531,79 @@ def inside(scenes: dict, framed: tuple[float, float, float, int]) -> bool:
 # --- the island's pictures ------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Frame:
+    """Where a north-up picture is on the atlas: its west and north edges, metres a pixel and
+    its size in pixels."""
+
+    west: float
+    north: float
+    mpp: float
+    width: int
+    height: int
+
+    def box(self, bounds) -> tuple[int, int, int, int]:
+        """The pixels that `bounds` (west, south, east, north) covers: columns u0..u1, rows
+        v0..v1."""
+        u0, u1 = max(0, math.floor((bounds[0] - self.west) / self.mpp)), min(self.width, math.ceil((bounds[2] - self.west) / self.mpp))
+        v0, v1 = max(0, math.floor((self.north - bounds[3]) / self.mpp)), min(self.height, math.ceil((self.north - bounds[1]) / self.mpp))
+        return u0, v0, u1, v1
+
+    def centres(self, box) -> tuple[np.ndarray, np.ndarray]:
+        """East and north of the centres of pixels `box`."""
+        u0, v0, u1, v1 = box
+        east = (self.west + (np.arange(u0, u1, dtype=np.float64) + 0.5) * self.mpp).astype(np.float32)
+        north = (self.north - (np.arange(v0, v1, dtype=np.float64) + 0.5) * self.mpp).astype(np.float32)
+        return np.meshgrid(east, north)
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        return self.west, self.north - self.height * self.mpp, self.west + self.width * self.mpp, self.north
+
+
+class Heights:
+    """A height grid of the map's square, row 0 north, that regions are added to each with
+    its share of every cell (`add_heights`): where two regions meet, the ground goes from one's
+    height to the other's."""
+
+    def __init__(self, size: int):
+        self.total = np.zeros((size, size), np.float32)
+        self.weight = np.zeros((size, size), np.float32)
+
+    @property
+    def size(self) -> int:
+        return self.total.shape[0]
+
+    def heights(self) -> np.ndarray:
+        """Each cell's height, NaN where no region has ground."""
+        return np.divide(self.total, self.weight, out=np.full(self.total.shape, np.nan, np.float32), where=self.weight > 0)
+
+
 @dataclass
 class Canvas:
-    """The island's level and what the 3D view takes from it: the bare ground, as sharp as the
-    level, and the island with everything on it (`overview`, for the 3D view from afar) at
-    half its sharpness, both not faded past the playable land, and the heights of its top
-    (`terrain`) and of the ground (`ground`), row 0 north."""
+    """What the 3D view takes from the island: the bare ground at the canvas's level
+    (`REGION_MPP`), and the ground with everything on it (`overview`, for the 3D view from
+    afar) at half its sharpness, both not faded past the playable land, and the heights of
+    its top (`terrain`) and of the ground (`ground`)."""
 
     min_east: float
     min_north: float
     side: float
-    image: np.ndarray
     bare: np.ndarray
     overview: np.ndarray
-    terrain: np.ndarray
-    ground: np.ndarray
+    terrain: Heights
+    ground: Heights
 
     @classmethod
     def blank(cls, min_east: float, min_north: float, side: float, px: int) -> Canvas:
         def picture(n: int) -> np.ndarray:
             return np.full((n, n, 3), BACKGROUND, np.uint8)
 
-        return cls(min_east, min_north, side, picture(px), picture(px), picture(px // 2),
-                   np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32), np.full((DEM_SIZE, DEM_SIZE), np.nan, np.float32))
+        return cls(min_east, min_north, side, picture(px), picture(px // 2), Heights(DEM_SIZE), Heights(DEM_SIZE))
+
+    def frame(self, n: int) -> Frame:
+        """The frame of an n-pixel picture of the map's square."""
+        return Frame(self.min_east, self.min_north + self.side, self.side / n, n, n)
 
 
 @dataclass
@@ -512,24 +617,82 @@ class Local:
     mpp: float
 
 
-def _box(target: np.ndarray, canvas: Canvas, bounds) -> tuple[int, int, int, int]:
-    """The pixels of `target` (covering the canvas's square) that `bounds` (west, south,
-    east, north) covers: columns u0..u1, rows v0..v1."""
-    n = target.shape[0]
-    mpp = canvas.side / n
-    top = canvas.min_north + canvas.side
-    u0, u1 = max(0, math.floor((bounds[0] - canvas.min_east) / mpp)), min(n, math.ceil((bounds[2] - canvas.min_east) / mpp))
-    v0, v1 = max(0, math.floor((top - bounds[3]) / mpp)), min(n, math.ceil((top - bounds[1]) / mpp))
-    return u0, v0, u1, v1
+class Deep:
+    """The island's deepest level, too big to hold at once: blocks of `DEEP_BLOCK` pixels a
+    side, kept as files in `folder` (made anew), RGB with an alpha that says what's drawn. A
+    block that has nothing drawn yet is the background."""
 
+    def __init__(self, folder: str, min_east: float, min_north: float, side: float, levels: int):
+        if os.path.isdir(folder):
+            shutil.rmtree(folder)
+        os.makedirs(folder)
+        self.folder = folder
+        self.px = tiles.TILE * 2**levels
+        self.count = self.px // DEEP_BLOCK
+        self.mpp = side / self.px
+        self.west, self.north = min_east, min_north + side
+        self._kept: dict[tuple[int, int], np.ndarray] = {}  # the latest blocks read, oldest first
+        self._keep = 2 * self.count + 4  # two rows of blocks and a few: what `read` goes over
 
-def _centres(canvas: Canvas, n: int, box) -> tuple[np.ndarray, np.ndarray]:
-    """East and north of the centres of pixels `box` of an n-pixel picture of the canvas."""
-    mpp = canvas.side / n
-    u0, v0, u1, v1 = box
-    east = (canvas.min_east + (np.arange(u0, u1, dtype=np.float64) + 0.5) * mpp).astype(np.float32)
-    north = (canvas.min_north + canvas.side - (np.arange(v0, v1, dtype=np.float64) + 0.5) * mpp).astype(np.float32)
-    return np.meshgrid(east, north)
+    def frame(self, bx: int, by: int) -> Frame:
+        return Frame(self.west + bx * DEEP_BLOCK * self.mpp, self.north - by * DEEP_BLOCK * self.mpp, self.mpp, DEEP_BLOCK, DEEP_BLOCK)
+
+    def over(self, bounds) -> list[tuple[int, int]]:
+        """The blocks that `bounds` (west, south, east, north) touches."""
+        span = DEEP_BLOCK * self.mpp
+        x0, x1 = max(0, math.floor((bounds[0] - self.west) / span)), min(self.count - 1, math.floor((bounds[2] - self.west) / span))
+        y0, y1 = max(0, math.floor((self.north - bounds[3]) / span)), min(self.count - 1, math.floor((self.north - bounds[1]) / span))
+        return [(bx, by) for by in range(y0, y1 + 1) for bx in range(x0, x1 + 1)]
+
+    def _path(self, bx: int, by: int) -> str:
+        return os.path.join(self.folder, f"{bx}_{by}.npy")
+
+    def drawn(self) -> list[tuple[int, int]]:
+        """The blocks something's drawn on, row by row."""
+        found = [tuple(int(v) for v in name[:-4].split("_")) for name in os.listdir(self.folder) if name.endswith(".npy")]
+        return sorted(found, key=lambda b: (b[1], b[0]))
+
+    def get(self, bx: int, by: int) -> np.ndarray:
+        """A block, RGBA: changing it changes nothing until it's `put` back."""
+        return self._block(bx, by).copy()
+
+    def _block(self, bx: int, by: int) -> np.ndarray:
+        key = (bx, by)
+        if key in self._kept:
+            self._kept[key] = self._kept.pop(key)
+            return self._kept[key]
+        path = self._path(bx, by)
+        if os.path.exists(path):
+            block = np.load(path)
+        else:
+            block = np.zeros((DEEP_BLOCK, DEEP_BLOCK, 4), np.uint8)
+            block[..., :3] = BACKGROUND
+        self._kept[key] = block
+        while len(self._kept) > self._keep:
+            self._kept.pop(next(iter(self._kept)))
+        return block
+
+    def put(self, bx: int, by: int, block: np.ndarray) -> None:
+        np.save(self._path(bx, by), block)
+        self._kept[(bx, by)] = block
+
+    def read(self, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
+        """Pixels x0..x1, y0..y1 of the level (RGBA), the background past its edges."""
+        out = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
+        out[..., :3] = BACKGROUND
+        for by in range(max(0, y0 // DEEP_BLOCK), min(self.count, -(-y1 // DEEP_BLOCK))):
+            for bx in range(max(0, x0 // DEEP_BLOCK), min(self.count, -(-x1 // DEEP_BLOCK))):
+                if not os.path.exists(self._path(bx, by)):
+                    continue
+                block = self._block(bx, by)
+                a0, b0 = max(x0, bx * DEEP_BLOCK), max(y0, by * DEEP_BLOCK)
+                a1, b1 = min(x1, (bx + 1) * DEEP_BLOCK), min(y1, (by + 1) * DEEP_BLOCK)
+                out[b0 - y0:b1 - y0, a0 - x0:a1 - x0] = block[b0 - by * DEEP_BLOCK:b1 - by * DEEP_BLOCK, a0 - bx * DEEP_BLOCK:a1 - bx * DEEP_BLOCK]
+        return out
+
+    def discard(self) -> None:
+        self._kept.clear()
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 def _sample(field: np.ndarray, grid: island.Grid, east, north, order: int = 1, outside: float = 0.0) -> np.ndarray:
@@ -540,14 +703,14 @@ def _sample(field: np.ndarray, grid: island.Grid, east, north, order: int = 1, o
     return ndimage.map_coordinates(field, [rows, cols], order=order, mode="constant", cval=outside)
 
 
-def warp(local: Local, slot: dict, canvas: Canvas, n: int, box) -> np.ndarray:
-    """A scene's picture turned and moved onto pixels `box` of an n-pixel picture of the
-    canvas, drawn `RENDER_SCALE` times sharper and shrunk."""
+def warp(local: Local, slot: dict, frame: Frame, box) -> np.ndarray:
+    """A scene's picture turned and moved onto pixels `box` of a picture in `frame`, drawn
+    `RENDER_SCALE` times sharper and shrunk."""
     u0, v0, u1, v1 = box
-    mpp = canvas.side / n
+    mpp = frame.mpp
     fine = mpp / RENDER_SCALE
-    west = canvas.min_east + u0 * mpp
-    north = canvas.min_north + canvas.side - v0 * mpp
+    west = frame.west + u0 * mpp
+    north = frame.north - v0 * mpp
     t = math.radians(slot["rotation"])
     c, s = math.cos(t), math.sin(t)
     oe, on = slot["offset"]
@@ -562,26 +725,29 @@ def warp(local: Local, slot: dict, canvas: Canvas, n: int, box) -> np.ndarray:
     return np.asarray(picture.reduce(RENDER_SCALE))
 
 
-def lay_down(target: np.ndarray, colour: np.ndarray, canvas: Canvas, box, land: Territory, soft: np.ndarray, faded: bool = True) -> None:
-    """Puts a region's warped picture (with its alpha) on `target` where it's the region's
-    (`soft` above a half) and drawn, `faded` where it's past the playable land, and faded
-    into the background at the island's edge."""
+def lay_down(target: np.ndarray, colour: np.ndarray, frame: Frame, box, grid: island.Grid, soft: np.ndarray, edge: np.ndarray,
+             distance: np.ndarray | None = None) -> np.ndarray:
+    """Puts a region's warped picture (with its alpha) on `target` (in `frame`) where it's
+    the region's (`soft`, on `grid`, above a half) and drawn, faded into the background where
+    it's less than `COAST` from the `edge` of what's shown (metres, on `grid`), and with a
+    `distance` from the playable land (metres, on `grid`), faded past that. Which pixels of
+    `box` it put down."""
     u0, v0, u1, v1 = box
-    east, north = _centres(canvas, target.shape[0], box)
-    mine = (_sample(soft, land.grid, east, north) > 0.5) & (colour[..., 3] > 127)
+    east, north = frame.centres(box)
+    mine = (_sample(soft, grid, east, north) > 0.5) & (colour[..., 3] > 127)
     colour = colour[..., :3]
     if not mine.any():
-        return
-    coast = _sample(land.coast, land.grid, east, north)[mine]
+        return mine
+    coast = _sample(edge, grid, east, north)[mine]
     c = colour[mine].astype(np.float32)
-    if faded:
-        far = np.minimum(land.distance, 4 * FADE_TO)
-        distance = _sample(far, land.grid, east, north, outside=4 * FADE_TO)[mine]
-        fade = (np.clip((distance - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1) * FADED)[:, None]
+    if distance is not None:
+        far = _sample(np.minimum(distance, 4 * FADE_TO), grid, east, north, outside=4 * FADE_TO)[mine]
+        fade = (np.clip((far - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1) * FADED)[:, None]
         c = c * (1 - fade) + c.mean(axis=1, keepdims=True) * 0.85 * fade
-    edge = np.clip(coast / COAST, 0, 1)[:, None]
-    c = np.asarray(BACKGROUND, np.float32) * (1 - edge) + c * edge
+    rim = np.clip(coast / COAST, 0, 1)[:, None]
+    c = np.asarray(BACKGROUND, np.float32) * (1 - rim) + c * rim
     target[v0:v1, u0:u1][mine] = np.clip(c, 0, 255).astype(np.uint8)
+    return mine
 
 
 def block_heights(heights: np.ndarray, k: int) -> np.ndarray:
@@ -595,23 +761,32 @@ def block_heights(heights: np.ndarray, k: int) -> np.ndarray:
     return np.divide(np.where(known, cells, 0).sum(axis=(1, 3)), count, out=np.full(count.shape, np.nan, np.float32), where=count > 0).astype(np.float32)
 
 
-def lay_heights(target: np.ndarray, local: Local, slot: dict, canvas: Canvas, land: Territory, index: int) -> None:
-    """A region's heights onto a height grid of the canvas, where it's the region's."""
+def add_heights(target: Heights, local: Local, slot: dict, canvas: Canvas, grid: island.Grid, share: np.ndarray, bounds) -> None:
+    """A region's heights (`local`) onto `target`, each cell with the region's `share` of it
+    (on `grid`) wherever the region has ground, over `bounds` (west, south, east, north).
+
+    They're averaged over squares the size of a cell and read between them, which is what a
+    grid turned on the atlas needs: the nearest square's height steps up and down a slope
+    across a turned region, a crosshatch of steps as high as the slope over a few metres."""
     from scipy import ndimage
 
-    k = max(1, round(canvas.side / target.shape[0] / local.mpp))
+    frame = canvas.frame(target.size)
+    k = max(1, round(frame.mpp / local.mpp))
     heights = block_heights(local.picture, k)
     mpp = local.mpp * k
-    bounds = np.array(island.outline_box(land.owner == index, land.grid))
-    box = _box(target, canvas, bounds)
-    east, north = _centres(canvas, target.shape[0], box)
-    mine = _sample((land.owner == index).astype(np.float32), land.grid, east, north, order=0) > 0.5
+    box = frame.box(bounds)
+    east, north = frame.centres(box)
+    weight = _sample(share, grid, east, north)
     x, z = island.rotate(east - slot["offset"][0], north - slot["offset"][1], -slot["rotation"])
-    found = ndimage.map_coordinates(heights, [(local.north - z) / mpp - 0.5, (x - local.west) / mpp - 0.5], order=0, mode="constant", cval=np.nan)
+    at = [(local.north - z) / mpp - 0.5, (x - local.west) / mpp - 0.5]
+    known = np.isfinite(heights)
+    total = ndimage.map_coordinates(np.where(known, heights, 0).astype(np.float32), at, order=1, mode="constant", cval=0.0)
+    cover = ndimage.map_coordinates(known.astype(np.float32), at, order=1, mode="constant", cval=0.0)
+    # Where under half of what's read between is known, it's past the region's ground.
+    keep = (cover > 0.5) & (weight > 1e-3)
     u0, v0, u1, v1 = box
-    here = target[v0:v1, u0:u1]
-    keep = mine & np.isfinite(found)
-    here[keep] = found[keep]
+    target.total[v0:v1, u0:u1][keep] += weight[keep] * total[keep] / cover[keep]
+    target.weight[v0:v1, u0:u1][keep] += weight[keep]
 
 
 def _drawn(colour: np.ndarray, heights: np.ndarray) -> np.ndarray:
@@ -635,19 +810,42 @@ def stands_in(owned: np.ndarray, grid: island.Grid, footprint: np.ndarray) -> bo
     return share >= STANDS_SHARE or (longest >= LANDMARK and share >= LANDMARK_SHARE)
 
 
-def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float], land: Territory, canvas: Canvas,
+def local_rect(bounds, slot: dict, within) -> tuple[float, float, float, float] | None:
+    """What `bounds` (west, south, east, north on the atlas) covers in a scene's own
+    coordinates (min x, min z, max x, max z), within `within` (the same), or None if nothing."""
+    corners = np.array([[bounds[0], bounds[1]], [bounds[2], bounds[1]], [bounds[0], bounds[3]], [bounds[2], bounds[3]]])
+    x, z = island.rotate(corners[:, 0] - slot["offset"][0], corners[:, 1] - slot["offset"][1], -slot["rotation"])
+    rect = (max(float(x.min()), within[0]), max(float(z.min()), within[1]), min(float(x.max()), within[2]), min(float(z.max()), within[3]))
+    return rect if rect[0] < rect[2] and rect[1] < rect[3] else None
+
+
+def owns_some(owned: np.ndarray, grid: island.Grid, bounds) -> bool:
+    """Whether any cell of `owned` (on `grid`) is in `bounds` (west, south, east, north), or
+    a cell beside them."""
+    r0, c0 = grid.cell_of(bounds[0], bounds[3])
+    r1, c1 = grid.cell_of(bounds[2], bounds[1])
+    return bool(owned[max(0, int(r0) - 1):max(0, int(r1) + 2), max(0, int(c0) - 1):max(0, int(c1) + 2)].any())
+
+
+def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float], land: Territory, canvas: Canvas, deep: Deep,
                 models: Models, textures: surface.Textures, water: Water) -> None:
-    """A region drawn from its scene, onto the canvas where it's the region's."""
+    """A region drawn from its scene: onto the deep level where the island is the region's,
+    and onto the canvas's pictures and heights for the 3D view where its ground is shown."""
     from scipy import ndimage
 
     index = land.names.index(region)
     owned = land.owner == index
     soft = ndimage.gaussian_filter(owned.astype(np.float32), 1.0)
     bounds = island.outline_box(owned, land.grid)
-    # What that is in the scene's own coordinates, within its ground.
-    corners = np.array([[bounds[0], bounds[1]], [bounds[2], bounds[1]], [bounds[0], bounds[3]], [bounds[2], bounds[3]]])
-    x, z = island.rotate(corners[:, 0] - slot["offset"][0], corners[:, 1] - slot["offset"][1], -slot["rotation"])
-    rect = (max(float(x.min()), ground[0]), max(float(z.min()), ground[1]), min(float(x.max()), ground[2]), min(float(z.max()), ground[3]))
+    # The 3D view's ground goes on past the island's edge: there it shows the region with
+    # everything on it, as nothing stands there.
+    reached = land.ground == index
+    reached_soft = ndimage.gaussian_filter(reached.astype(np.float32), 1.0)
+    beyond = ndimage.gaussian_filter((reached & (land.owner < 0)).astype(np.float32), 1.0)
+    share = ndimage.gaussian_filter(reached.astype(np.float32), SEAM_BLEND / land.grid.cell)
+    shown = island.outline_box(reached, land.grid)
+    blended = (shown[0] - 3 * SEAM_BLEND, shown[1] - 3 * SEAM_BLEND, shown[2] + 3 * SEAM_BLEND, shown[3] + 3 * SEAM_BLEND)
+    rect = local_rect(blended, slot, ground)
 
     def standing_here(footprint: np.ndarray) -> bool:
         return stands_in(owned, land.grid, footprint)
@@ -657,7 +855,7 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
     for triangles, kind, colour in drawn.water:
         water.add(index, triangles, kind, colour)
     try:
-        mpp = canvas.side / canvas.image.shape[0]
+        mpp = canvas.side / canvas.bare.shape[0]
         rgb, heights, light = surface.render(drawn, mpp / RENDER_SCALE, rect)
         north = rect[1] + rgb.shape[0] * mpp / RENDER_SCALE
         colour = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, mpp / RENDER_SCALE)
@@ -667,14 +865,107 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
         bare = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), rect[0], north, mpp / RENDER_SCALE)
         floor = Local(heights, rect[0], north, mpp / RENDER_SCALE)
         del rgb, light
+        blocks = draw_deep(drawn, deep, slot, local_rect(bounds, slot, ground), owned, soft, land)
     finally:
         drawn.renderer.release()
+    log(f"    {blocks} blocks of the deep level")
     # The 3D view shows the ground as it is: faded, it'd be grey hills.
-    for target, picture, faded in ((canvas.image, colour, True), (canvas.bare, bare, False), (canvas.overview, colour, False)):
-        box = _box(target, canvas, bounds)
-        lay_down(target, warp(picture, slot, canvas, target.shape[0], box), canvas, box, land, soft, faded)
-    lay_heights(canvas.terrain, tops, slot, canvas, land, index)
-    lay_heights(canvas.ground, floor, slot, canvas, land, index)
+    for target, picture, mask, box_of in ((canvas.bare, colour, beyond, shown), (canvas.bare, bare, soft, bounds), (canvas.overview, colour, reached_soft, shown)):
+        frame = canvas.frame(target.shape[0])
+        box = frame.box(box_of)
+        lay_down(target, warp(picture, slot, frame, box), frame, box, land.grid, mask, land.ground_edge)
+    add_heights(canvas.terrain, tops, slot, canvas, land.grid, share, blended)
+    add_heights(canvas.ground, floor, slot, canvas, land.grid, share, blended)
+
+
+def draw_deep(drawn: surface.Drawn, deep: Deep, slot: dict, rect, owned: np.ndarray, soft: np.ndarray, land: Territory) -> int:
+    """A region onto the deep level's blocks where the island is its own, each drawn in
+    its scene's coordinates over just what the block covers. How many blocks it drew on."""
+    if rect is None:
+        return 0
+    count = 0
+    fine = deep.mpp / RENDER_SCALE
+    for bx, by in deep.over(island.outline_box(owned, land.grid)):
+        frame = deep.frame(bx, by)
+        if not owns_some(owned, land.grid, frame.bounds):
+            continue
+        # A metre more all round, for what the warp reads beside its edge.
+        margin = (frame.bounds[0] - 1.0, frame.bounds[1] - 1.0, frame.bounds[2] + 1.0, frame.bounds[3] + 1.0)
+        here = local_rect(margin, slot, rect)
+        if here is None:
+            continue
+        rgb, heights, light = surface.render(drawn, fine, here)
+        picture = Local(_drawn(surface.lit(rgb, light, surface.OUTDOOR_SHADE), heights), here[0], here[1] + rgb.shape[0] * fine, fine)
+        del rgb, heights, light
+        block = deep.get(bx, by)
+        box = (0, 0, frame.width, frame.height)
+        mine = lay_down(block[..., :3], warp(picture, slot, frame, box), frame, box, land.grid, soft, land.coast, land.distance)
+        if mine.any():
+            block[..., 3][mine] = 255
+            deep.put(bx, by, block)
+            count += 1
+    return count
+
+
+def write_deep(deep: Deep, base: np.ndarray, folder: str, canvas_zoom: int, land: Territory) -> int:
+    """The deep level's tiles and every level between it and the canvas's (absolute zoom
+    `canvas_zoom`) into `folder` (`<zoom>/<x>/<y>.webp`), each shrunk from the one below,
+    only where something's drawn, the deepest only near the playable land (`DEEPEST_REACH`);
+    and the canvas's level, `base` (changed in place), shrunk from them too, so that every
+    level is drawn alike. How many tiles it wrote."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    side = tiles.TILE
+    pad = DEEP_MARGIN
+    written = 0
+    near = (land.owner >= 0) & (land.distance <= DEEPEST_REACH)
+
+    def save(picture: Image.Image, path: str) -> None:
+        picture.save(path, "WEBP", quality=DEEP_QUALITY, method=4)
+
+    with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, 16)) as pool:
+        futures = []
+        for bx, by in deep.drawn():
+            # The block with a margin, so its edges shrink as the rest does.
+            x0, y0 = bx * DEEP_BLOCK - pad, by * DEEP_BLOCK - pad
+            raw = deep.read(x0, y0, x0 + DEEP_BLOCK + 2 * pad, y0 + DEEP_BLOCK + 2 * pad)
+            level, drawn = Image.fromarray(np.ascontiguousarray(raw[..., :3])), raw[..., 3] > 0
+            u0, v0 = bx * DEEP_BLOCK, by * DEEP_BLOCK
+            n, margin = DEEP_BLOCK, pad
+            for step in range(DEEP_ZOOMS, -1, -1):
+                zoom = canvas_zoom + step
+                count = n // side
+                if step == DEEP_ZOOMS:
+                    # Only the deepest is ever enlarged: its tiles' facing edges meet.
+                    tiles.match_tile_edges(level, side, first=margin)
+                if step == 0:
+                    v0, u0 = by * count * side, bx * count * side
+                    base[v0:v0 + n, u0:u0 + n] = np.asarray(level)[margin:margin + n, margin:margin + n]
+                    break
+                tx0, ty0 = TILE_X * 2 ** (zoom - TILE_ZOOM) + bx * count, TILE_Y * 2 ** (zoom - TILE_ZOOM) + by * count
+                for i in range(count):
+                    column = os.path.join(folder, str(zoom), str(tx0 + i))
+                    for j in range(count):
+                        u, v = margin + i * side, margin + j * side
+                        if not drawn[v:v + side, u:u + side].any():
+                            continue
+                        if step == DEEP_ZOOMS:
+                            west, north = deep.west + (u0 + i * side) * deep.mpp, deep.north - (v0 + j * side) * deep.mpp
+                            if not owns_some(near, land.grid, (west, north - side * deep.mpp, west + side * deep.mpp, north)):
+                                continue
+                        os.makedirs(column, exist_ok=True)
+                        futures.append(pool.submit(save, level.crop((u, v, u + side, v + side)), os.path.join(column, f"{ty0 + j}.webp")))
+                        written += 1
+                # Lanczos: sharp and without shimmer, where a box filter's would blur and every
+                # other pixel's would flicker as the map moves.
+                level = level.resize((level.width // 2, level.height // 2), Image.LANCZOS)
+                drawn = drawn.reshape(drawn.shape[0] // 2, 2, drawn.shape[1] // 2, 2).any(axis=(1, 3))
+                n, margin = n // 2, margin // 2
+            while len(futures) > 4096:
+                futures.pop(0).result()
+        for future in futures:
+            future.result()
+    return written
 
 
 def scaled(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -703,7 +994,8 @@ def lay_plans(base: Image.Image, scenes: dict, plans: dict[str, dict], plan_dir:
 def write_plan_tiles(base: Image.Image, scenes: dict, plans: dict[str, dict], plan_dir: str, out: str, origin: tuple[float, float],
                      side: float, levels: int) -> int:
     """The floor plans' levels: tiles only where an interior is, each the island's level
-    enlarged with the plans drawn sharp on top."""
+    enlarged (or the island's own deeper tile, if it has one) with the plans drawn sharp on
+    top."""
     top = origin[1] + side
     pictures = {}
     for scene, entry in scenes.items():
@@ -728,14 +1020,19 @@ def write_plan_tiles(base: Image.Image, scenes: dict, plans: dict[str, dict], pl
             sized[scene] = scaled(picture, size)
         source = tiles.TILE / 2**step  # base pixels a tile covers
         for (tx, ty), here in sorted(wanted.items()):
-            tile = base.crop((round(tx * source), round(ty * source), round((tx + 1) * source), round((ty + 1) * source))).resize((tiles.TILE, tiles.TILE), Image.BICUBIC)
+            folder = os.path.join(out, "tiles", "surface", str(zoom), str(TILE_X * n + tx))
+            path = os.path.join(folder, f"{TILE_Y * n + ty}.webp")
+            if os.path.exists(path):
+                with Image.open(path) as deeper:
+                    tile = deeper.convert("RGB")
+            else:
+                tile = base.crop((round(tx * source), round(ty * source), round((tx + 1) * source), round((ty + 1) * source))).resize((tiles.TILE, tiles.TILE), Image.BICUBIC)
             for scene in here:
                 b = scenes[scene]["bounds"]
                 x, y = round((b[0] - origin[0]) / mpp) - tx * tiles.TILE, round((top - b[3]) / mpp) - ty * tiles.TILE
                 tile.paste(sized[scene], (x, y), sized[scene])
-            folder = os.path.join(out, "tiles", "surface", str(zoom), str(TILE_X * n + tx))
             os.makedirs(folder, exist_ok=True)
-            tile.save(os.path.join(folder, f"{TILE_Y * n + ty}.webp"), "WEBP", quality=88, method=4)
+            tile.save(path, "WEBP", quality=88, method=4)
             written += 1
     return written
 
@@ -744,18 +1041,18 @@ def write_plan_tiles(base: Image.Image, scenes: dict, plans: dict[str, dict], pl
 
 
 def map_tiles(scenes: dict, plans: dict[str, dict], levels: int) -> dict:
-    """The map's `tiles` in game.json. The island's pictures stop at its level, and the floor
-    plans', `PLAN_ZOOMS` deeper, are a part of their own (`parts`) around every interior with a
+    """The map's `tiles` in game.json. The island's pictures stop at the deep level, and the
+    floor plans', deeper, are a part of their own (`parts`) around every interior with a
     plan: one source to the plans' depth would have the app ask for island tiles that aren't
     there, and show nothing in their place."""
-    island_top = TILE_ZOOM + levels
+    island_top, plans_top = TILE_ZOOM + levels + DEEP_ZOOMS, TILE_ZOOM + levels + PLAN_ZOOMS
     source = {"url": "tiles/surface/{z}/{x}/{y}.webp", "tileSize": tiles.TILE, "minNativeZoom": TILE_ZOOM,
-              "maxNativeZoom": island_top, "maxZoom": island_top + PLAN_ZOOMS + EXTRA_ZOOM}
+              "maxNativeZoom": island_top, "maxZoom": plans_top + EXTRA_ZOOM}
     drawn = [e["bounds"] for s, e in scenes.items() if e["kind"] == "interior" and plans.get(s, {}).get("bounds")]
-    if drawn:
+    if drawn and plans_top > island_top:
         source["parts"] = [{"minEast": min(b[0] for b in drawn), "maxEast": max(b[2] for b in drawn),
                             "minNorth": min(b[1] for b in drawn), "maxNorth": max(b[3] for b in drawn),
-                            "maxNativeZoom": island_top + PLAN_ZOOMS}]
+                            "maxNativeZoom": plans_top}]
     return source
 
 
@@ -1026,28 +1323,45 @@ def detail_rgba(grain: np.ndarray, ground: float) -> np.ndarray:
     return rgba
 
 
-def write_3d(canvas: Canvas, out: str, levels: int, models: Models, textures: surface.Textures, water: Water,
+def sink_past_island(heights: np.ndarray, canvas: Canvas, land: Territory, level: float) -> None:
+    """Heights (a grid of the map's square, row 0 north) past the island's edge brought down
+    towards `level` the further past it they are, all of the way by `GROUND_REACH`."""
+    from scipy import ndimage
+
+    past = ndimage.distance_transform_edt(land.owner < 0).astype(np.float32) * land.grid.cell
+    frame = canvas.frame(heights.shape[0])
+    east, north = frame.centres((0, 0, frame.width, frame.height))
+    # Off the territory's grid is further than the reach.
+    t = 1.0 - np.clip(_sample(past, land.grid, east, north, outside=GROUND_REACH) / GROUND_REACH, 0.0, 1.0)
+    heights[...] = level + (heights - level) * (t * t * (3.0 - 2.0 * t))
+
+
+def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Models, textures: surface.Textures, water: Water,
              snow: np.ndarray | None) -> None:
     """The ground's heights and pictures, the heights of what's on it, the models that stand
     on it and the water. Only the keys this writes change in `3d/index.json`. `snow`: what
     the ground's detail up close is made of (`snow()`), if anything."""
-    level = float(np.nanmin(canvas.ground))
+    ground, tops = canvas.ground.heights(), canvas.terrain.heights()
+    shown = np.isfinite(ground)
+    level = float(np.nanmin(ground))
     max_zoom = TILE_ZOOM + (DEM_SIZE // mesh3d.DEM_TILE).bit_length() - 1
-    known = np.where(np.isfinite(canvas.ground), canvas.ground, level)
+    for heights in (ground, tops):
+        sink_past_island(heights, canvas, land, level)
+        # Past every region's terrain, down to the lowest ground gently enough not to be a wall.
+        mesh3d.fill_margins(heights, canvas.side / DEM_SIZE, level, reach=MARGIN_EASE)
     for picture in (canvas.bare, canvas.overview):
-        even_slopes(picture, known, canvas.side / picture.shape[0])
+        even_slopes(picture, ground, canvas.side / picture.shape[0])
     ground_zoom = TILE_ZOOM + (canvas.bare.shape[0] // GROUND_TILE).bit_length() - 1
     detail = None
     if snow is not None:
-        step = canvas.bare.shape[0] // canvas.ground.shape[0]
-        brightness = float(np.median(canvas.bare[::step, ::step][np.isfinite(canvas.ground)].mean(axis=1)))
+        step = canvas.bare.shape[0] // ground.shape[0]
+        brightness = float(np.median(canvas.bare[::step, ::step][shown].mean(axis=1)))
         detail = write_detail(snow, out, canvas.side, ground_zoom, brightness)
     # The bare ground for the two closest levels: at 1 m a pixel, the game's own snow and
     # paths up close, where 2 m was a smear; further out the overview.
-    write_ground(Image.fromarray(canvas.bare), Image.fromarray(canvas.overview), canvas.ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X,
+    write_ground(Image.fromarray(canvas.bare), Image.fromarray(canvas.overview), ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X,
                  TILE_Y, max_zoom, bare_zooms=2, detail=detail)
-    mesh3d.fill_margins(canvas.terrain, canvas.side / DEM_SIZE, level)
-    terrain = mesh3d.write_terrain(canvas.terrain, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
+    terrain = mesh3d.write_terrain(tops, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
     mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side))
     models.write(textures.layers, out, MAP_ID, surface.look())
 
@@ -1208,28 +1522,40 @@ def main() -> None:
     update_game_json(args.out, layout["scenes"], plans, (min_east, min_north), side, levels)
 
     canvas = Canvas.blank(min_east, min_north, side, tiles.TILE * 2**levels)
+    deep = Deep(os.path.join(work, "deep"), min_east, min_north, side, levels + DEEP_ZOOMS)
     models, textures, water = Models(surface.SMALLEST_MODEL, leaves=LEAVES), surface.Textures(), Water(land)
     for region in region_order(world):
         log(f"  {region}")
         # Each region loads its own bundles, so they are let go before the next one: kept for
         # the whole island they come to more memory than most machines have.
-        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, models, textures, water)
+        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, deep, models, textures, water)
     log(f"island drawn ({time.time() - started:.0f} s)")
-    base = Image.fromarray(canvas.image)
-    canvas.image = None
-    lay_plans(base, layout["scenes"], plans, plan_dir, (min_east, min_north), side)
-    previews(base, args.out)
-    write_3d(canvas, args.out, levels, models, textures, water, snow(game.assets(), world))
+    write_3d(canvas, land, args.out, levels, models, textures, water, snow(game.assets(), world))
     canvas.bare = canvas.overview = None  # a gigabyte the map's own tiles need more
     log(f"3D view: ground, heights and models ({time.time() - started:.0f} s)")
     tiles_dir = os.path.join(args.out, "tiles")
     if os.path.isdir(tiles_dir):
         shutil.rmtree(tiles_dir)
+    # The deep levels' tiles wait beside the others', which are written to a folder of their own.
+    deep_dir = os.path.join(work, "deep-tiles")
+    if os.path.isdir(deep_dir):
+        shutil.rmtree(deep_dir)
+    picture = np.full((tiles.TILE * 2**levels, tiles.TILE * 2**levels, 3), BACKGROUND, np.uint8)
+    deep_count = write_deep(deep, picture, deep_dir, TILE_ZOOM + levels, land)
+    deep.discard()
+    base = Image.fromarray(picture)
+    del picture
+    lay_plans(base, layout["scenes"], plans, plan_dir, (min_east, min_north), side)
+    previews(base, args.out)
     reference = base.copy()
     lo, hi = tiles.write_tiles(base, args.out, TILE_ZOOM, TILE_X, TILE_Y)
+    for zoom in os.listdir(deep_dir):
+        os.replace(os.path.join(deep_dir, zoom), os.path.join(tiles_dir, "surface", zoom))
+    os.rmdir(deep_dir)
     count = write_plan_tiles(reference, layout["scenes"], plans, plan_dir, args.out, (min_east, min_north), side, levels)
     tiles.write_tiles_meta(args.out, {"surface": (lo, hi + PLAN_ZOOMS)}, TILE_ZOOM, TILE_X, TILE_Y)
-    log(f"tiles: z{lo}..{hi}, and {count} floor plan tiles to z{hi + PLAN_ZOOMS} ({time.time() - started:.0f} s)")
+    log(f"tiles: z{lo}..{hi + DEEP_ZOOMS} ({deep_count} past z{hi}), and {count} floor plan tiles to z{hi + PLAN_ZOOMS} "
+        f"({time.time() - started:.0f} s)")
     sprites_n, gear_n, creature_n = export_icons(game, world, args.out)
     log(f"icons: {sprites_n} map sprites, {gear_n} gear pictures, {creature_n} creatures ({time.time() - started:.0f} s)")
 

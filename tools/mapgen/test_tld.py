@@ -232,7 +232,7 @@ def territory(owner: np.ndarray, cell: float = 8.0) -> tld.Territory:
     """A territory whose grid starts at (0, 0), `owner` row 0 at the north."""
     grid = island.Grid(0.0, 0.0, cell, owner.shape[0])
     blank = np.zeros(owner.shape, np.float32)
-    return tld.Territory(grid, ["A", "B"], owner.astype(np.int16), blank, blank)
+    return tld.Territory(grid, ["A", "B"], owner.astype(np.int16), blank, blank, owner.astype(np.int16), blank)
 
 
 class Surface3D(unittest.TestCase):
@@ -278,6 +278,81 @@ class Surface3D(unittest.TestCase):
         self.assertEqual(len(white), 4)  # a cap round the top on each face
         self.assertEqual(len(bare), 8)
         self.assertIsNone(mesh.uv)
+
+    @staticmethod
+    def heights_canvas(cells: int) -> tld.Canvas:
+        """A 200 m square from (-100, -100) with `cells` height cells a side."""
+        none = np.zeros((1, 1, 3), np.uint8)
+        return tld.Canvas(-100.0, -100.0, 200.0, none, none, tld.Heights(cells), tld.Heights(cells))
+
+    def test_a_turned_regions_slope_comes_out_even_not_in_steps(self):
+        canvas = self.heights_canvas(50)  # 4 m cells
+        x = np.arange(400, dtype=np.float32) - 199.5  # the scene's own 1 m pixels, from x -200
+        local = tld.Local(np.tile(0.5 * x, (400, 1)), -200.0, 200.0, 1.0)  # 1 m up every 2 m east
+        slot = {"rotation": 30.0, "offset": (0.0, 0.0)}
+        grid = island.Grid(-100.0, -100.0, 8.0, 25)
+        tld.add_heights(canvas.ground, local, slot, canvas, grid, np.ones((25, 25), np.float32), (-100, -100, 100, 100))
+        heights = canvas.ground.heights()
+        east, north = canvas.frame(50).centres((0, 0, 50, 50))
+        own_x, _ = island.rotate(east, north, -30.0)
+        np.testing.assert_allclose(heights[2:-2, 2:-2], 0.5 * own_x[2:-2, 2:-2], atol=1e-3)
+
+    def test_two_regions_heights_go_from_one_to_the_other_where_they_meet(self):
+        canvas = self.heights_canvas(50)
+        grid = island.Grid(-100.0, -100.0, 8.0, 25)
+        towards_east = np.tile(np.linspace(0, 1, 25, dtype=np.float32), (25, 1))
+        slot = {"rotation": 0.0, "offset": (0.0, 0.0)}
+        for height, share in ((0.0, 1 - towards_east), (10.0, towards_east)):
+            local = tld.Local(np.full((400, 400), height, np.float32), -200.0, 200.0, 1.0)
+            tld.add_heights(canvas.ground, local, slot, canvas, grid, share, (-100, -100, 100, 100))
+        row = canvas.ground.heights()[25, 1:-1]  # the shares are read inside their grid's cells
+        self.assertTrue(np.isfinite(row).all())
+        self.assertTrue((np.diff(row) >= 0).all())
+        self.assertLess(np.diff(row).max(), 0.5)  # a ramp, not a wall
+        self.assertLess(float(row[0]), 0.5)
+        self.assertGreater(float(row[-1]), 9.5)
+
+    def test_past_the_islands_edge_the_ground_is_the_nearest_regions_where_its_terrain_reaches(self):
+        owner = np.full((12, 12), -1, np.int16)
+        owner[:, :6] = 0
+        grid = island.Grid(0.0, 0.0, 100.0, 12)
+        slot = {"rotation": 0.0, "offset": (0.0, 0.0)}
+        with unittest.mock.patch.object(tld, "GROUND_REACH", 300.0):
+            ground = tld.ground_reach(owner, grid, [slot], [[0.0, 300.0, 1200.0, 1200.0]])
+        self.assertTrue((ground[:, :6] == 0).all())  # the island's own, wherever its terrain is
+        self.assertTrue((ground[:9, 6:9] == 0).all())  # within reach and the terrain
+        self.assertTrue((ground[:, 9:] == -1).all())  # past the reach
+        self.assertTrue((ground[9:, 6:] == -1).all())  # south of the terrain
+
+    def test_past_the_islands_edge_the_ground_sinks_to_the_sea_bed(self):
+        canvas = self.heights_canvas(50)  # 4 m cells, from (-100, -100)
+        owner = np.full((25, 25), -1, np.int16)
+        owner[:, 1:6] = 0  # the island: 40 m from 8 m in
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, *(np.zeros((25, 25), np.float32),) * 2, owner, np.zeros((25, 25), np.float32))
+        heights = np.full((50, 50), 100.0, np.float32)
+        with unittest.mock.patch.object(tld, "GROUND_REACH", 80.0):
+            tld.sink_past_island(heights, canvas, land, -50.0)
+        row = heights[25]
+        np.testing.assert_allclose(row[3:11], 100.0)  # on the island
+        self.assertLess(row[1], 100.0)  # west of it too
+        self.assertTrue((np.diff(row[10:]) <= 1e-4).all())  # down and down past it
+        np.testing.assert_allclose(row[31:], -50.0)  # all of the way 80 m past it
+
+    def test_the_deep_level_reads_across_its_blocks_with_the_background_where_none_is_drawn(self):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(tld, "DEEP_BLOCK", 256):
+            deep = tld.Deep(os.path.join(folder, "deep"), 0.0, 0.0, 512.0, 1)  # 2 x 2 blocks of 256
+            block = deep.get(1, 0)
+            block[...] = (200, 100, 50, 255)
+            deep.put(1, 0, block)
+            self.assertEqual(deep.drawn(), [(1, 0)])
+            self.assertEqual(deep.over((300.0, 300.0, 310.0, 500.0)), [(1, 0)])
+            piece = deep.read(250, 250, 262, 262)
+            np.testing.assert_array_equal(piece[0, -1], (200, 100, 50, 255))
+            np.testing.assert_array_equal(piece[0, 0, :3], tld.BACKGROUND)
+            np.testing.assert_array_equal(piece[-1, -1, :3], tld.BACKGROUND)  # block (1, 1): none drawn
+            self.assertEqual(deep.read(-4, 0, 2, 2)[0, 0, 3], 0)
+            deep.discard()
+            self.assertFalse(os.path.exists(os.path.join(folder, "deep")))
 
     def test_outdoors_the_shade_is_blue_and_the_sunlit_ground_as_it_was(self):
         snow = np.full((1, 2, 3), 200, np.uint8)
@@ -329,7 +404,8 @@ class Surface3D(unittest.TestCase):
         owner[:, 4:8] = 1  # B, without one
         owner[4:8, 9:11] = 2  # C, at 45 m, with sea all round it
         owner[1:3, 1:3] = -1  # a gap inside A, not out at sea
-        land = tld.Territory(island.Grid(0.0, 0.0, cell, 12), ["A", "B", "C"], owner.astype(np.int16), *(np.zeros((12, 12), np.float32),) * 2)
+        blank = np.zeros((12, 12), np.float32)
+        land = tld.Territory(island.Grid(0.0, 0.0, cell, 12), ["A", "B", "C"], owner.astype(np.int16), blank, blank, owner.astype(np.int16), blank)
         water = tld.Water(land)
         for region, height in ((0, 15.0), (2, 45.0)):
             water.add(region, np.full((1, 3, 3), height), "sea", (0.2, 0.3, 0.4))
@@ -439,7 +515,8 @@ class Pack(unittest.TestCase):
     def test_the_island_stops_at_its_level_and_the_floor_plans_go_deeper_off_it(self):
         drawn = {k for k, s in self.scenes.items() if s["kind"] == "interior"}
         source = tld.map_tiles(self.scenes, {k: {"bounds": [0, 0, 1, 1]} for k in drawn}, 6)
-        self.assertEqual((source["minNativeZoom"], source["maxNativeZoom"]), (tld.TILE_ZOOM, tld.TILE_ZOOM + 6))
+        self.assertEqual((source["minNativeZoom"], source["maxNativeZoom"]), (tld.TILE_ZOOM, tld.TILE_ZOOM + 6 + tld.DEEP_ZOOMS))
+        self.assertGreater(tld.PLAN_ZOOMS, tld.DEEP_ZOOMS)
         [part] = source["parts"]
         self.assertEqual(part["maxNativeZoom"], tld.TILE_ZOOM + 6 + tld.PLAN_ZOOMS)
         self.assertEqual(source["maxZoom"], part["maxNativeZoom"] + tld.EXTRA_ZOOM)
@@ -455,7 +532,7 @@ class Pack(unittest.TestCase):
         with open(os.path.join(os.path.dirname(ATLAS_JSON), "game.json"), encoding="utf-8") as f:
             tiles_ = json.load(f)["maps"][0]["tiles"]
         _, _, side, levels = tld.projection_frame(os.path.join(os.path.dirname(ATLAS_JSON), "game.json"))
-        self.assertEqual(tld.TILE_ZOOM + levels, tiles_["maxNativeZoom"])
+        self.assertEqual(tld.TILE_ZOOM + levels + tld.DEEP_ZOOMS, tiles_["maxNativeZoom"])
         self.assertEqual(side / (256 * 2**levels), tld.REGION_MPP)
 
 
