@@ -63,7 +63,7 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 | `look`, `pitch` | Which way you face, and how far you look down (up when less than 0), in degrees |
 | `behind` | A picture's address, to see what's over the game on top of it |
 | `screen` | `desktop`, `handheld` or `tv` |
-| `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink) |
+| `clock`, `palette` | `21:40`; `ff9d2e,2a1c12,f3e3c8` (accent, surface, ink), sent as the game's own colours over its look |
 | `progress` | Milestones reached, by the keys of the game's checklist: `defeated_eikthyr,defeated_gdking` |
 | `mode` | `open`, `pinned` (what's drawn over the game) or `hidden` |
 | `link` | `connected`, `connecting`, `ready`, `error` or `waiting` (no game is running) |
@@ -431,7 +431,12 @@ out of both games' icon packs.
    reflection lookups and system queries from `keen-runtime`, and read the game at the entry
    of systems watched with `KeenEngine::watch` (see [Enshrouded](games/enshrouded.md#engine)).
    Without a provider, the game works as a static map.
-5. Publish its map pack and release the app. The launcher lists the game automatically.
-6. Add its page to `docs/supported-games/`, with screenshots in `docs/images/<id>/`, and
+5. Give it a look (see [Game looks](architecture.md#game-looks)): an entry in
+   `apps/overlay/src/lib/theme/looks.ts` with its colour seeds, pin frame and style sheet, and
+   `lib/theme/looks/<id>/look.css` with its fonts (OFL or similar, woff2, with their licence
+   beside them) and grain. `bun run test` checks that its text reads in both modes, that its
+   sheet only styles its own game, and that it stays small.
+6. Publish its map pack and release the app. The launcher lists the game automatically.
+7. Add its page to `docs/supported-games/`, with screenshots in `docs/images/<id>/`, and
    add it to [Supported games](supported-games/index.md) and the GitHub topics. Don't
    put the page under `games/<id>/`: map packs include what's in there.

@@ -214,6 +214,48 @@ in-game hotkey. The agent reports which of these it supports when it connects.
 Providers can also report creatures around the player and the multiplayer session
 (which turns on playing together).
 
+## Game looks
+
+Each game has a look: the same layout everywhere, dressed as the game (`apps/overlay/src/lib/theme`).
+
+- **Colours** are seeds, `{ surface, ink, accent, ornament }` for dark and for light, in
+  `lib/theme/looks.ts`. `themeColors` makes the whole set from them as it does from the palette
+  a game reports, so every look meets WCAG AA, which `theme.test.ts` checks for each game and
+  mode. `chooseTheme` picks the dark or light seed by the player's choice (or the game's clock),
+  and with **Match the game** puts what the game sends over it: the look keeps what the game
+  doesn't send. `ornament` is for decoration only, never text.
+- **Everything else** is a style sheet per game, `lib/theme/looks/<id>/look.css`, whose rules
+  are all under `html[data-look='<id>']` (a test checks it). It sets the shared tokens of
+  `index.css`: `--font-display` and `--font-sans`, `--title-case` and `--title-tracking`, the
+  `--radius-*` (the full map's sheet and tabs follow `--radius-panel`), `--texture` (the grain of
+  every piece of paper), `--ornament` (backgrounds drawn on cards and popovers: corners,
+  brackets, rivets), `--surface-rule` (a second rule inside the edge), `--shadow-surface`,
+  `--shadow-sheet` and `--art-strength` (how much of the game's banner glows behind the
+  launcher).
+- **Showing one** costs no React render: `watchTheme` sets `data-look`, `data-theme` and the
+  colours on `<html>`, for the map's game or, in the launcher, the one `showLook` is given (the
+  running or last played game). A look's sheet, fonts and grain load the first time that game
+  is shown, and nothing of another game's loads at all.
+- **Weight**: fonts are woff2 subsets by script (Latin, Latin Extended, Cyrillic where the font
+  has it; Chinese and missing scripts fall back to the app's letters), up to 39 KB a file; a
+  grain is 12–39 KB (Grounded 2 and Subnautica 2 have none). A look is under 160 KB in all
+  (checked), loaded from the app itself. The only game art a look uses is the launcher's
+  banner, which is already in the app, so map packs carry nothing for it. Fonts are OFL or
+  public domain, their licences beside them; The Long Dark's fonts and paper are
+  TLD-Companion's, used with its author's permission.
+
+### Pin frames
+
+A look frames its map's pins: `MarkerFrame` in `looks.ts`, drawn by `renderBadge` in
+`map/badges.ts`, which gets it with `frameOf(gameId)`. The frame is what's around the picture:
+the outer `edge`, the `rim` inside it, the `fill`, how round a shape's corners are, a shadow or
+glow, a bevel, and the colour that marks the open pin (`focus`). The category's colour shows as
+the fill or as the rim (`'category'`); the symbol in it takes the category's colour, made to
+stand out on the fill by 3:1, or black or white (`glyph`). The badge's shape stays the
+category's, and the picture inside is drawn as before: which picture and how it's tinted belong
+to the markers, not the look. The game's own map symbols (`symbol`, `tinted`, waypoints) keep
+their own frames.
+
 ## Add-ons
 
 An add-on is an optional part of a game's map that a player turns on: The Long Dark's field
