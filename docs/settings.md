@@ -26,8 +26,9 @@ window, choose the game under **For**. A few settings only show for the game the
   open by default, to bring friends along or go somewhere else.
 - **Exploring**: [places you haven't been to](map.md#unexplored-places), your trail
   (where you've walked since the app started), starting over, and your pins as a file.
-- **Add-ons**: the game's [add-ons](map.md#add-ons), each on or off. Also in the launcher,
-  behind the puzzle button next to the game.
+- **Add-ons**: for games that have [add-ons](map.md#add-ons), which are on, and **Manage
+  add-ons** to install, remove and turn them on or off. Also in the launcher, behind the
+  game's **Add-ons** button.
 
 ## Colors
 

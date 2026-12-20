@@ -25,9 +25,11 @@ Game Maps is connected, the time in the game and the faces of who's playing with
   date.
 - **Play:** starts the game through Steam. **Connect** attaches to a game that's running when
   Game Maps doesn't connect by itself.
-- **Hide** (the crossed-out eye): leaves out a game you don't play. **Show hidden games**
-  under the games brings them back to show again. A hidden game still shows while it's
-  running.
+- **Add-ons:** for a game that has [add-ons](map.md#add-ons), installs and turns them on
+  or off. The number on it is how many are on.
+- **Hide** (the crossed-out eye): leaves out a game you don't play. Hidden games go to
+  **Hidden games** under the others, closed until you open it; there, **Show** brings a game
+  back and **Map** opens its map. A hidden game still shows at the top while it's running.
 
 Updates, setup problems and errors show above the games, each with what to do about it.
 
