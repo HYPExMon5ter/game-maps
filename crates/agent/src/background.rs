@@ -12,7 +12,7 @@
 //! (`focus`), which a paused game still runs: the map can take the focus before a tick sees
 //! it coming, and the game is paused by then.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 use unity_runtime::Runtime;
@@ -29,8 +29,8 @@ struct Calls {
 static CALLS: OnceLock<Calls> = OnceLock::new();
 /// The game's main thread, from its first tick.
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
-/// `runInBackground` is on because of the app: the game's own setting was off.
-static TURNED_ON: AtomicBool = AtomicBool::new(false);
+/// Where things stand (`State` as a number).
+static STATE: AtomicU8 = AtomicU8::new(State::Idle as u8);
 
 /// Resolves `Application.runInBackground`. Whether the game can be kept running.
 pub fn install(rt: &Runtime) -> bool {
@@ -46,6 +46,29 @@ pub fn install(rt: &Runtime) -> bool {
     CALLS.set(calls).is_ok()
 }
 
+/// Where things stand with `runInBackground`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum State {
+    /// No Game Maps window is in front.
+    Idle = 0,
+    /// One is, and the app turned it on: the game's own setting was off.
+    TurnedOn = 1,
+    /// One is, and the game has it on itself: left alone, and not asked again (the message
+    /// hooks run many times a frame) until the app has been in front anew.
+    GamesOwn = 2,
+}
+
+impl State {
+    fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Self::TurnedOn,
+            2 => Self::GamesOwn,
+            _ => Self::Idle,
+        }
+    }
+}
+
 /// What to do with `runInBackground`.
 #[derive(Debug, PartialEq, Eq)]
 enum Change {
@@ -56,13 +79,15 @@ enum Change {
     None,
 }
 
-/// `app_in_front`: a Game Maps window is in front. `turned_on`: the app turned it on.
-/// `games_own`: asked only when it's to be turned on, as the game may have it on itself.
-fn change(app_in_front: bool, turned_on: bool, games_own: impl FnOnce() -> bool) -> Change {
-    match (app_in_front, turned_on) {
-        (true, false) if !games_own() => Change::On,
-        (false, true) => Change::Back,
-        _ => Change::None,
+/// What to do, and where that leaves things. `app_in_front`: a Game Maps window is in front.
+/// `games_own`: asked only as the app comes in front, as the game may have it on itself.
+fn change(app_in_front: bool, state: State, games_own: impl FnOnce() -> bool) -> (Change, State) {
+    match (app_in_front, state) {
+        (true, State::Idle) if games_own() => (Change::None, State::GamesOwn),
+        (true, State::Idle) => (Change::On, State::TurnedOn),
+        (false, State::TurnedOn) => (Change::Back, State::Idle),
+        (false, _) => (Change::None, State::Idle),
+        (true, kept) => (Change::None, kept),
     }
 }
 
@@ -93,21 +118,15 @@ pub fn on_pump() {
 
 fn sync() {
     let Some(calls) = CALLS.get() else { return };
-    let turned_on = TURNED_ON.load(Ordering::Relaxed);
+    let state = State::from_u8(STATE.load(Ordering::Relaxed));
     // SAFETY: on the game's main thread, with the icalls' own signatures.
-    match change(crate::focus::app_in_front(), turned_on, || unsafe {
-        (calls.get)()
-    }) {
-        Change::On => {
-            unsafe { (calls.set)(true) };
-            TURNED_ON.store(true, Ordering::Relaxed);
-        }
-        Change::Back => {
-            unsafe { (calls.set)(false) };
-            TURNED_ON.store(false, Ordering::Relaxed);
-        }
+    let (todo, next) = change(crate::focus::app_in_front(), state, || unsafe { (calls.get)() });
+    match todo {
+        Change::On => unsafe { (calls.set)(true) },
+        Change::Back => unsafe { (calls.set)(false) },
         Change::None => {}
     }
+    STATE.store(next as u8, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -116,15 +135,24 @@ mod tests {
 
     #[test]
     fn turned_on_only_while_the_app_is_in_front_and_given_back_after() {
-        assert_eq!(change(true, false, || false), Change::On);
-        assert_eq!(change(true, true, || unreachable!()), Change::None);
-        assert_eq!(change(false, true, || unreachable!()), Change::Back);
-        assert_eq!(change(false, false, || unreachable!()), Change::None);
+        assert_eq!(change(true, State::Idle, || false), (Change::On, State::TurnedOn));
+        assert_eq!(change(true, State::TurnedOn, || unreachable!()), (Change::None, State::TurnedOn));
+        assert_eq!(change(false, State::TurnedOn, || unreachable!()), (Change::Back, State::Idle));
+        assert_eq!(change(false, State::Idle, || unreachable!()), (Change::None, State::Idle));
     }
 
     #[test]
-    fn a_game_that_runs_in_the_background_itself_is_left_alone() {
-        assert_eq!(change(true, false, || true), Change::None);
-        assert_eq!(change(false, false, || unreachable!()), Change::None);
+    fn a_game_that_runs_in_the_background_itself_is_left_alone_and_asked_once() {
+        assert_eq!(change(true, State::Idle, || true), (Change::None, State::GamesOwn));
+        assert_eq!(change(true, State::GamesOwn, || unreachable!()), (Change::None, State::GamesOwn));
+        // Asked again the next time the app comes in front.
+        assert_eq!(change(false, State::GamesOwn, || unreachable!()), (Change::None, State::Idle));
+    }
+
+    #[test]
+    fn states_survive_the_atomic() {
+        for state in [State::Idle, State::TurnedOn, State::GamesOwn] {
+            assert_eq!(State::from_u8(state as u8), state);
+        }
     }
 }
