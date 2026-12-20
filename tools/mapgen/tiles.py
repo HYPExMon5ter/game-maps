@@ -38,16 +38,20 @@ def resize(img: Image.Image, side: int) -> Image.Image:
     return img.resize((side, side), Image.LANCZOS)
 
 
-def match_tile_edges(level: Image.Image, side: int = TILE) -> None:
+def match_tile_edges(level: Image.Image, side: int = TILE, first: int | None = None) -> None:
     """MapLibre clamps the texture at a tile's edge. At high magnification the
     two facing pixel centers can become a hard line. Give them their shared
-    midpoint, including at four-way crossings. Work in premultiplied color."""
+    midpoint, including at four-way crossings. Work in premultiplied color.
+
+    `first`: the first edge, in pixels from the picture's left and top, for a piece of a
+    level with a margin around its tiles (default: the first tile's right and bottom)."""
     width, height = level.size
-    for x in range(side, width, side):
+    first = side if first is None else max(first, 1)
+    for x in range(first, width, side):
         edge = Image.blend(level.crop((x - 1, 0, x, height)), level.crop((x, 0, x + 1, height)), 0.5)
         level.paste(edge, (x - 1, 0))
         level.paste(edge, (x, 0))
-    for y in range(side, height, side):
+    for y in range(first, height, side):
         edge = Image.blend(level.crop((0, y - 1, width, y)), level.crop((0, y, width, y + 1)), 0.5)
         level.paste(edge, (0, y - 1))
         level.paste(edge, (0, y))

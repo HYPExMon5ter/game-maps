@@ -46,6 +46,15 @@ class Collecting(unittest.TestCase):
         self.assertEqual(self.models._models["square"]["vertices"], 4)
         self.assertEqual(sum(len(c) for c in self.models._copies["square"]), 3)
 
+    def test_copies_can_be_left_out_by_where_they_are(self):
+        moved = STILL.copy()
+        moved[:, 3] = (5.0, 1.0, -2.0)
+        self.models.add("square", np.stack([STILL, moved]), lambda: (SQUARE, None, [(FACES, 0)]))
+        self.models.add("other", STILL[None], lambda: (SQUARE, None, [(FACES, 0)]))
+        self.models.keep(lambda at: at[:, 0] > 1.0)
+        np.testing.assert_array_equal(np.concatenate(self.models._copies["square"]), moved.reshape(1, 12))
+        self.assertNotIn("other", self.models._copies)
+
     def test_a_model_with_nothing_to_show_is_left_out(self):
         self.models.add("nothing", STILL[None], lambda: (SQUARE, None, [(FACES[:0], 0)]))
         self.assertIsNone(self.models._models["nothing"])

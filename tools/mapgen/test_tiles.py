@@ -86,6 +86,15 @@ class DetailTilesTest(unittest.TestCase):
         self.assertEqual(level.getpixel((254, 254)), (0, 0, 0, 0))
         self.assertEqual(level.convert("RGBA").getpixel((255, 40))[:3], (255, 255, 255))
 
+    def test_a_piece_of_a_level_with_a_margin_meets_at_its_tiles_edges(self):
+        im = Image.new("RGBA", (300, 40), "white")
+        im.paste((0, 0, 0, 255), (0, 0, 22, 40))  # a tile's last pixels, in a 22 pixel margin
+        level = im.convert("RGBa")
+        match_tile_edges(level, first=22)
+        self.assertEqual(level.getpixel((21, 5)), level.getpixel((22, 5)))
+        self.assertEqual(level.getpixel((20, 5)), (0, 0, 0, 255))
+        self.assertEqual(level.getpixel((23, 5)), (255, 255, 255, 255))
+
     def test_sharpening_preserves_the_shoreline(self):
         image = Image.new("RGBA", (16, 16), (240, 160, 40, 127))
         image.paste((20, 30, 40, 255), (0, 0, 8, 16))
