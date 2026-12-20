@@ -213,7 +213,7 @@ export function FullMap() {
 
   return (
     <div className="relative h-full w-full">
-      <div ref={panelRef} className="absolute overflow-hidden bg-panel text-ink shadow-[0_12px_50px_var(--color-shade)]" style={{ ...rect, opacity, borderRadius: fills ? 0 : 20 * uiScale }}>
+      <div ref={panelRef} className="sheet absolute overflow-hidden bg-panel text-ink" style={{ ...rect, opacity, borderRadius: fills ? 0 : `calc(var(--radius-panel) * ${uiScale})` }}>
         <Activity mode={shown ? 'visible' : 'hidden'}>
           {legendShown && (
             <div data-interface data-area="sidebar" className="absolute inset-y-0 left-0" style={{ width: LEGEND * uiScale }}>
@@ -231,7 +231,7 @@ export function FullMap() {
           )}
         </Activity>
 
-        <div ref={mapArea} className="absolute bg-well" style={{ left, right, top: INSET * uiScale, bottom: INSET * uiScale, borderRadius: 13 * uiScale }}>
+        <div ref={mapArea} className="absolute bg-well" style={{ left, right, top: INSET * uiScale, bottom: INSET * uiScale, borderRadius: `calc(var(--radius-panel) * ${0.65 * uiScale})` }}>
           {/* Only the map is cut to the frame's curve. What reaches in from its edges reaches a
               little past it, onto the paper, so no map shows at the seam at any scale. */}
           <div className="absolute inset-0 overflow-hidden rounded-[inherit]">

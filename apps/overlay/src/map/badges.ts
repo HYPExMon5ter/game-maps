@@ -3,7 +3,8 @@
 
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import { iconStyle, iconUrl, type BadgeShape } from '../lib/game'
-import { luminance } from '../lib/theme/colors'
+import { legibleOn, luminance } from '../lib/theme/colors'
+import { frameOf, type FrameColor } from '../lib/theme/looks'
 
 const SIZE = 44 // logical px; drawn at 2x for crisp HiDPI rendering
 const RATIO = 2
@@ -137,12 +138,14 @@ function traceBadge(ctx: CanvasRenderingContext2D, px: number, r: number, shape:
 const DARK = '#16202d'
 /** Behind an item's picture, which has colours of its own. */
 const PAPER = '#f7f9f4'
-/** Around every badge, against any ground. */
-const EDGE = 'rgba(8,14,11,0.82)'
-/** How round the corners of a badge are, as a share of its size. */
-const ROUNDED = 0.26
 
-/** Renders a badge. */
+/** A frame's colour for a pin of `color`. */
+const paint = (c: FrameColor, color: string) => (c === 'category' ? color : c)
+
+/** `color` see-through, for a glow (#rrggbb in, rgba out). */
+const glow = (color: string) => (/^#[0-9a-f]{6}$/i.test(color) ? `${color}99` : color)
+
+/** Renders a badge, framed as the game's look frames them (`frameOf`). */
 export async function renderBadge(gameId: string, color: string, iconRef: string, shape: BadgeShape = 'circle'): Promise<ImageData> {
   const url = iconUrl(gameId, iconRef)
   const img = url ? await loadImage(url) : null
@@ -155,12 +158,15 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
     else drawSymbol(ctx, img, 0, 0, px, style === 'tinted' ? color : '#ffffff')
     return ctx.getImageData(0, 0, px, px)
   }
+  const frame = frameOf(gameId)
   /** The category's colour is the ring of an item, which has colours of its own. */
   const ringed = !!img && style === 'item'
+  const fill = ringed ? PAPER : paint(frame.fill, color)
+  const ink = frame.glyph === 'contrast' || frame.fill === 'category' ? glyphColor(fill) : legibleOn(color, fill, 3)
   // What's drawn around it needs the room, and the diamond's points a little more.
-  const r = px / 2 - (shape === 'circle' ? 3.5 : 5) * RATIO
-  const corner = shape === 'circle' ? 0 : r * ROUNDED
-  const path = () => traceBadge(ctx, px, r - corner / 2, shape)
+  const r = px / 2 - (frame.edgeWidth / 2 + (shape === 'circle' ? 1 : 2.5) + (frame.shadow ? 1 : 0)) * RATIO
+  const corner = shape === 'circle' ? 0 : r * frame.rounding
+  const path = (inset = 0) => traceBadge(ctx, px, r - corner / 2 - inset, shape)
   const stroke = (width: number, strokeStyle: string) => {
     ctx.lineWidth = corner + width * RATIO
     ctx.strokeStyle = strokeStyle
@@ -168,14 +174,27 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
     ctx.stroke()
   }
   ctx.lineJoin = 'round'
-  stroke(5, EDGE)
-  stroke(ringed ? 3 : 2.6, ringed ? color : '#ffffff')
-  ctx.fillStyle = ringed ? PAPER : color
-  if (corner) stroke(0, ctx.fillStyle)
+  if (frame.shadow) {
+    ctx.save()
+    const shade = paint(frame.shadow.color, color)
+    Object.assign(ctx, { shadowBlur: frame.shadow.blur * RATIO, shadowOffsetY: frame.shadow.y * RATIO, shadowColor: frame.shadow.color === 'category' ? glow(shade) : shade })
+    stroke(frame.edgeWidth, frame.edge)
+    ctx.restore()
+  }
+  stroke(frame.edgeWidth, frame.edge)
+  stroke(ringed ? 3 : frame.rimWidth, ringed ? color : paint(frame.rim, color))
+  ctx.fillStyle = fill
+  if (corner) stroke(0, fill)
   path()
   ctx.fill()
+  if (frame.bevel && !ringed) {
+    ctx.lineWidth = RATIO
+    ctx.strokeStyle = frame.bevel
+    path(1.5 * RATIO)
+    ctx.stroke()
+  }
   if (!img) {
-    drawPinGlyph(ctx, px, glyphColor(color))
+    drawPinGlyph(ctx, px, ink)
     return ctx.getImageData(0, 0, px, px)
   }
 
@@ -191,7 +210,7 @@ export async function renderBadge(gameId: string, color: string, iconRef: string
   const w = img.width * scale
   const h = img.height * scale
   if (picture || ringed) ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
-  else drawTinted(ctx, img, (px - w) / 2, (px - h) / 2, w, h, glyphColor(color))
+  else drawTinted(ctx, img, (px - w) / 2, (px - h) / 2, w, h, ink)
   ctx.restore()
   // Its colour goes around a picture once more, over the picture's own edge.
   if (picture) {

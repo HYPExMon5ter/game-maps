@@ -32,15 +32,21 @@ window, choose the game under **For**. A few settings only show for the game the
 
 ## Colors
 
-**Colors** has four choices:
+Each game has a look of its own, after the game's menus: its colors, letters, the grain of its
+panels, their corners and trims, and the frames of the pins on its map. The map and the
+launcher are laid out the same in every game, so everything is where you expect it. The
+launcher takes the look of the game that's running, or that you played last.
+
+Every look comes dark and light. **Colors** has four choices:
 
 - **Match the game** (the default): the colors the game uses for its own menus where it reports
-  them, and otherwise light by day and dark at night, by the game's clock.
+  them (Grounded 2 does), over its look, and otherwise its look's light colors by day and dark
+  ones at night, by the game's clock.
 - **Light by day, dark at night**.
 - **Always dark**.
 - **Always light**.
 
-Text stays readable whatever colors a game sends.
+Text stays readable whatever colors a game sends, and in every look.
 
 <table>
 <tr>

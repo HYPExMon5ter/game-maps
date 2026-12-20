@@ -1,0 +1,50 @@
+/* The Long Dark, after TLD-Companion's journal (by XAHTEP, used with permission): its fonts,
+   which the guide uses too (NeverSmile for titles, SIL Open Font License; Golos Text for the
+   rest, SIL Open Font License; their notices in `addons/tld/assets/licenses/`), its paper, and
+   a ruled box like the journal's. */
+
+@font-face {
+  font-family: 'Look NeverSmile';
+  font-weight: 100 900;
+  font-display: block;
+  size-adjust: 112%;
+  src: url('../../../../addons/tld/assets/NeverSmile.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Look Golos';
+  font-weight: 100 520;
+  font-display: block;
+  src: url('../../../../addons/tld/assets/GolosText-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Look Golos';
+  font-weight: 521 900;
+  font-display: block;
+  src: url('../../../../addons/tld/assets/GolosText-DemiBold.woff2') format('woff2');
+}
+
+html[data-look='the-long-dark'] {
+  --font-sans: 'Look Golos', Commissioner, 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans SC', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-display: 'Look NeverSmile', var(--font-sans);
+  --title-tracking: 0.01em;
+
+  --radius-control: 4px;
+  --radius-field: 4px;
+  --radius-popover: 6px;
+  --radius-card: 8px;
+  --radius-panel: 10px;
+
+  --texture: url('./texture.webp');
+  --texture-size: 288px;
+  --art-strength: 0.55;
+
+  /* The journal's box: a rule, and another a little inside it. */
+  --surface-rule: 1px solid color-mix(in srgb, var(--color-ornament) 55%, transparent);
+  --surface-rule-offset: -5px;
+  --shadow-surface: 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 0 0 1.5px color-mix(in srgb, var(--color-ornament) 80%, transparent), 0 10px 30px var(--color-shade);
+}
+
+html[data-look='the-long-dark'][data-theme='light'] {
+  --art-strength: 0.3;
+  --shadow-surface: 0 0 0 1px rgb(43 36 27 / 0.3), inset 0 0 0 1.5px var(--color-ornament), 0 10px 30px var(--color-shade);
+}
