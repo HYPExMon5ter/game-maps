@@ -354,6 +354,10 @@ const commands: Record<string, (args: any) => unknown> = {
   get_map_packs: packs,
   install_map_pack: ({ gameId }: { gameId: string }) => void download(gameId),
   install_map_extra: ({ gameId, extra }: { gameId: string; extra: string }) => void downloadExtra(gameId, extra),
+  remove_map_extra: ({ gameId, extra }: { gameId: string; extra: string }) => {
+    extraDownloads[`${gameId}/${extra}`] = { installed: null, downloading: null, error: null }
+    tell('map-packs', packs())
+  },
   get_setup_checks: setupChecks,
   get_update_state: updateState,
   get_autostart: () => false,

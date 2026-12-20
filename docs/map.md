@@ -77,12 +77,20 @@ In games with floor plans (The Long Dark), the card of a building, cave or mine 
 
 ## Add-ons
 
-Some games have add-ons: extra parts of the map you can turn on. The Long Dark has a
+Some games have add-ons: extra parts of the map you can install. The Long Dark has a
 **Field guide** of its items, **Crafting & cooking**, a **Survival reference** (afflictions,
 skills and feats), a **Notes reader** and a **Console** that changes the game, as its
-developer console does. Turn them on with the puzzle button next to the game
-in the launcher, or under Settings, Map, Add-ons. The first one you turn on downloads the
-game's guide data. They're all off at first, and while they're off nothing of them loads.
+developer console does. Games with add-ons have an **Add-ons** button on their card in the
+launcher; on the map, the add-ons are under Settings, Map, Add-ons, behind the puzzle button
+in the guide, and behind a puzzle button at the top of the map until you install one.
+
+The add-ons window says what each one does and how much it downloads. **Install** downloads
+what it needs and turns it on; the add-ons share the game's guide data, so it downloads once.
+**Install all** installs every one at once, **Turn all on** and **Turn all off** switch the
+installed ones, and **Remove** takes one away, with its data once no other add-on needs it.
+Nothing of an add-on downloads or loads until you install it, and one that's off doesn't
+load. The **Console** changes your game, so it asks first, once; **Install all** asks the
+same, and can install the rest without the console.
 
 With an add-on on, the book button at the top of the map, or **J**, opens the guide over the
 map. Click a material in a recipe to see the item, or an item's recipes to go back; **Back**

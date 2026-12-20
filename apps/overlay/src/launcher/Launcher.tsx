@@ -3,11 +3,13 @@
 
 import { getVersion } from '@tauri-apps/api/app'
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { AddonsManagerHost } from '../addons/AddonsManager'
 import { errorText, t, useLanguage } from '../i18n'
 import { startAgentLogBuffer } from '../lib/agentLogs'
 import { backend, events } from '../lib/backend'
 import { logUiError } from '../lib/errors'
+import { focusedControl } from '../lib/focusNav'
 import { ON_LINUX } from '../lib/platform'
 import { useTv } from '../lib/screen'
 import { useTouch } from '../lib/touch'
@@ -20,6 +22,7 @@ import { Button, IconButton, SearchField } from '../ui/controls'
 import { AnalyticsChoice, StarPrompt, Welcome } from '../ui/Onboarding'
 import { Games } from './Games'
 import { ErrorNotice, SetupNotices, UpdateNotice, useSetupChecks, type RunAction } from './Notices'
+import { useLauncherNav } from './useLauncherNav'
 import { useRunningWorld } from './useRunningWorld'
 
 const SettingsView = lazy(() => import('../settings/SettingsView').then((m) => ({ default: m.SettingsView })))
@@ -78,9 +81,17 @@ export function Launcher() {
   const touch = useTouch()
   const tv = useTv()
 
+  const root = useRef<HTMLDivElement>(null)
+  const back = useCallback(() => {
+    const control = focusedControl()
+    if (control && !settingsOpen) control.blur()
+    else setSettingsOpen(false)
+  }, [settingsOpen])
+  useLauncherNav(root, back)
+
   return (
-    <div className={`flex h-full flex-col ${starting ? 'invisible' : ''}`} style={{ zoom: touch || tv ? uiScale : 1 }}>
-      <header className={`flex h-12 shrink-0 items-center gap-2.5 px-[max(1rem,calc(50%-624px))] touch:h-14 ${settingsOpen ? 'border-b border-line' : ''}`}>
+    <div ref={root} data-interface data-area="launcher" className={`flex h-full flex-col ${starting ? 'invisible' : ''}`} style={{ zoom: touch || tv ? uiScale : 1 }}>
+      <header className={`flex h-12 shrink-0 items-center gap-2.5 px-[max(1rem,calc(50%-784px))] touch:h-14 ${settingsOpen ? 'border-b border-line' : ''}`}>
         {settingsOpen ? (
           <>
             <Button tone="plain" className="-ml-2" onClick={() => setSettingsOpen(false)}>
@@ -91,12 +102,13 @@ export function Launcher() {
         ) : (
           <>
             <img src="/logo.svg" alt="" className="size-6.5" />
-            <h1 className="font-display text-title font-semibold">Game Maps</h1>
-            <span className="text-small text-ink-dim">
+            <h1 className="font-display text-title font-semibold whitespace-nowrap">Game Maps</h1>
+            {/* The first to go in a narrow window: it's under Settings, App too. */}
+            <span className="truncate text-small text-ink-dim max-[30rem]:hidden">
               {version}
               {ON_LINUX && ` · ${t('Linux beta')}`}
             </span>
-            <SearchField label={t('Find a game')} value={query} onChange={setQuery} className="ml-auto h-8.5! w-56 max-w-[40%] touch:h-10!" />
+            <SearchField label={t('Find a game')} value={query} onChange={setQuery} className="ml-auto h-8.5! w-56 max-w-[40%] min-w-32 touch:h-10!" />
             <IconButton label={t('Settings')} className="-mr-1.5" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal className="size-4.5" />
             </IconButton>
@@ -106,7 +118,7 @@ export function Launcher() {
 
       {/* Not among the rest, where it could be scrolled out of sight. */}
       {error && (
-        <div className="mx-auto w-full max-w-[1280px] shrink-0 px-4 pt-1 pb-3">
+        <div className="mx-auto w-full max-w-[1600px] shrink-0 px-4 pt-1 pb-3">
           <ErrorNotice error={error} onDismiss={() => setError(null)} />
         </div>
       )}
@@ -119,12 +131,13 @@ export function Launcher() {
         </div>
       ) : (
         <main className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-          <div className="mx-auto max-w-[1248px]">
+          <div className="mx-auto max-w-[1568px]">
+            {/* Notes about the app and the games go here, game detection's first one too. */}
             <div className="flex flex-col gap-2 not-empty:pb-3">
               <UpdateNotice update={update} autoUpdate={autoUpdate} onAction={run} />
               <SetupNotices games={games} runningId={runningId} checks={checks} onAction={run} />
             </div>
-            <Games games={games} query={query} status={status} packs={packs} onAction={run} />
+            <Games games={games} query={query} status={status} packs={packs} onAction={run} onClearSearch={() => setQuery('')} />
             <p className="pt-4 text-center text-small text-ink-dim">
               {ON_LINUX ? t('Closing this window keeps Game Maps running.') : t('Closing this window keeps Game Maps running in the tray.')}
               {/* Not every Linux desktop has a tray to quit from. */}
@@ -141,6 +154,7 @@ export function Launcher() {
       <StarPrompt gameRunning={runningId !== null} className="mr-3 mb-3 shrink-0 self-end" />
       <Welcome />
       <AnalyticsChoice />
+      <AddonsManagerHost />
     </div>
   )
 }

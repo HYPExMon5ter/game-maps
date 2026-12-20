@@ -33,8 +33,11 @@
         "url": "launcher.html",
         "width": 1000,
         "height": 690,
-        "minWidth": 420,
-        "minHeight": 360,
+        "minWidth": 480,
+        "minHeight": 480,
+        "maxWidth": 1920,
+        "maxHeight": 1440,
+        "maximizable": false,
         "center": true,
         "visible": false,
         "backgroundColor": "#18211e"

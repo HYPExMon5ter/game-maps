@@ -25,6 +25,10 @@ This needs Game Maps to be connected to the game. Turn off opening it with the s
 Settings, Keys, for games that use both at once. To use another button for the map, give it the
 **M** key in the game's controller layout in Steam.
 
+In the Game Maps window, the D-pad or left stick moves between buttons, **A** presses one,
+**B** goes back or closes what's open, **Y** goes to **Find a game**, and the right stick
+scrolls. The arrow keys move between buttons the same way.
+
 ## Touch
 
 On a touch screen, such as a Steam Deck's, text and controls are larger. Tap a pin to open it,

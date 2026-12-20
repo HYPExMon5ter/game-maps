@@ -204,6 +204,7 @@ export const backend = {
   installMapPack: (gameId: string) => invoke<void>('install_map_pack', { gameId }),
   /** Downloads an optional part of a game's map (`3d`). */
   installMapExtra: (gameId: string, extra: string) => invoke<void>('install_map_extra', { gameId, extra }),
+  removeMapExtra: (gameId: string, extra: string) => invoke<void>('remove_map_extra', { gameId, extra }),
   updateState: () => invoke<UpdateState>('get_update_state'),
   checkForUpdates: () => invoke<void>('check_for_updates'),
   installUpdate: () => invoke<void>('install_update'),

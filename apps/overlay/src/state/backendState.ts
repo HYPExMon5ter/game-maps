@@ -74,6 +74,10 @@ export function useMapPacksValue<T>(select: (packs: PackStatus[]) => T): T {
   return useSyncExternalStore(subscribePacks, () => pick(packs))
 }
 
+/** A game's map pack as last announced, outside React: only known while something reads the
+ * packs (a `useMapPacks…` hook is mounted). */
+export const currentPack = (gameId: string): PackStatus | undefined => packs.find((p) => p.game_id === gameId)
+
 export function installedPack(gameId: string | undefined) {
   return packs.find((p) => p.game_id === gameId)?.installed ?? null
 }

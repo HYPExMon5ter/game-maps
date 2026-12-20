@@ -37,6 +37,14 @@ describe('settings registry', () => {
     expect(special('grounded-2')).toEqual(['map-orientation', 'survey-tracked'])
   })
 
+  it('has the add-ons row only for games with add-ons, in the launcher and on the map', () => {
+    for (const window of ['launcher', 'map'] as const) {
+      expect(ids(ctx(game(true, 'the-long-dark'), window))).toContain('addons')
+      for (const id of ['valheim', 'grounded-2', 'g']) expect(ids(ctx(game(true, id), window))).not.toContain('addons')
+      expect(ids(ctx(null, window))).not.toContain('addons')
+    }
+  })
+
   it('leaves what needs the map in front of the player to the map', () => {
     const onlyOnMap = ids(ctx(game(true), 'map')).filter((id) => !ids(ctx(game(true))).includes(id))
     expect(onlyOnMap).toEqual(['map-layout', 'pin-files', 'connection-check'])

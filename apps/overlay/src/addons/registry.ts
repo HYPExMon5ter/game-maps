@@ -1,6 +1,6 @@
-// Every add-on, as data. An add-on ships with the app, is off until the player turns it on for
-// a game, and brings in its code (`load`) only then, when something needs it. See `types.ts`
-// for what one can add, and docs/architecture.md → Add-ons.
+// Every add-on, as data. An add-on ships with the app, is not installed until the player
+// installs it for a game (see `manage.ts`), and brings in its code (`load`) only once it's on
+// and something needs it. See `types.ts` for what one can add, and docs/architecture.md → Add-ons.
 
 import { BookOpen, Hammer, HeartPulse, ScrollText, Terminal } from 'lucide-react'
 import type { Pin } from '../lib/game'
@@ -74,6 +74,10 @@ export function addonsOf(gameId: string | null | undefined, all: readonly AddonD
   return gameId ? all.filter((a) => a.games.includes(gameId)) : []
 }
 
+/** Whether a game has add-ons at all: only then do its card in the launcher, its map and its
+ * settings have a way to them. A game gets one as soon as an add-on here is for it. */
+export const hasAddons = (gameId: string | null | undefined, all: readonly AddonDef[] = ADDONS): boolean => addonsOf(gameId, all).length > 0
+
 /** The add-ons turned on for a game, of those it has, in the registry's order. Ids the app no
  * longer knows (or another game's) are left out. */
 export function addonsOn(gameId: string | null | undefined, on: readonly string[], all: readonly AddonDef[] = ADDONS): AddonDef[] {
@@ -81,10 +85,3 @@ export function addonsOn(gameId: string | null | undefined, on: readonly string[
 }
 
 export const addonById = (id: string, all: readonly AddonDef[] = ADDONS) => all.find((a) => a.id === id)
-
-/** A game's add-on ids with one turned on or off. Ids this version doesn't know stay: a newer
- * version may have saved them. */
-export function withAddon(on: readonly string[], id: string, turnOn: boolean): string[] {
-  const others = on.filter((a) => a !== id)
-  return turnOn ? [...others, id] : others
-}

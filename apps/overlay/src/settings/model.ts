@@ -74,8 +74,12 @@ export interface GameSettings {
   friendMarkers: boolean
   /** Drop a pin where the player last died. */
   deathMarker: boolean
-  /** The add-ons turned on for this game, by id (see `addons/registry`). */
+  /** The add-ons turned on for this game, by id (see `addons/registry`). One that's on is
+   * installed too, whatever `installedAddons` says: 0.15.0 and older only had this list. */
   addons: string[]
+  /** The add-ons installed for this game, on or off, by id: their data is downloaded and their
+   * warning agreed to (see `addons/manage`). */
+  installedAddons: string[]
   /** Guide entries the player starred (`<kind>:<id>`, see `addons/types`). */
   guideFavorites: string[]
   /** Guide entries opened last, the latest first. */
@@ -188,6 +192,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   friendMarkers: true,
   deathMarker: true,
   addons: [],
+  installedAddons: [],
   guideFavorites: [],
   guideRecent: [],
   consoleRecent: [],

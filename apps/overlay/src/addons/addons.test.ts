@@ -6,7 +6,7 @@ import { partState } from '../state/backendState'
 import type { PackStatus } from '../lib/backend'
 import { boundsOf, filterKeys } from './nav'
 import { entryOnPage, guidePages, pageToShow } from './pages'
-import { addonsOf, addonsOn, ADDONS, withAddon } from './registry'
+import { addonsOf, addonsOn, ADDONS, hasAddons } from './registry'
 import { RECENT, withRecent } from './state'
 import type { AddonDef, AddonModule, GuidePage } from './types'
 
@@ -30,14 +30,19 @@ describe('the registry', () => {
     expect(addonsOn('valheim', ['tld-notes'])).toEqual([])
   })
 
-  it('turns one on and off, keeping ids it does not know', () => {
-    expect(withAddon([], 'a', true)).toEqual(['a'])
-    expect(withAddon(['a'], 'a', true)).toEqual(['a'])
-    expect(withAddon(['from-a-newer-version', 'a'], 'a', false)).toEqual(['from-a-newer-version'])
+  it('gives a way to add-ons only to games that have some, from the registry', () => {
+    // Only The Long Dark today: the other games get no add-ons button and no settings row.
+    for (const id of ['sons-of-the-forest', 'sunkenland', 'valheim', 'stranded-deep', 'grounded-2', 'enshrouded', 'subnautica-2']) expect(hasAddons(id)).toBe(false)
+    expect(hasAddons('the-long-dark')).toBe(true)
+    expect(hasAddons(null)).toBe(false)
+    // A game has them as soon as the registry has one for it.
+    const future = { ...ADDONS[0], id: 'valheim-guide', games: ['valheim'] }
+    expect(hasAddons('valheim', [...ADDONS, future])).toBe(true)
   })
 
-  it('has every add-on off by default', () => {
+  it('has every add-on off and not installed by default', () => {
     expect(gameSettings(DEFAULT_SETTINGS, 'the-long-dark').addons).toEqual([])
+    expect(gameSettings(DEFAULT_SETTINGS, 'the-long-dark').installedAddons).toEqual([])
   })
 
   it('loads nothing until asked', () => {

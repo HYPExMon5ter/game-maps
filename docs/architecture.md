@@ -216,22 +216,36 @@ Providers can also report creatures around the player and the multiplayer sessio
 
 ## Add-ons
 
-An add-on is an optional part of a game's map that a player turns on: The Long Dark's field
-guide, recipes, survival reference and notes reader so far. They ship with the app; there's no
-third-party code. `apps/overlay/src/addons/` holds them.
+An add-on is an optional part of a game's map that a player installs: The Long Dark's field
+guide, recipes, survival reference, notes reader and console so far. They ship with the app;
+there's no third-party code. `apps/overlay/src/addons/` holds them.
 
 - **Registry** (`registry.ts`): each add-on is data (`AddonDef`): its id, the games it's for,
   its name and description, an icon, the map pack part its data comes in (`dataPart`), a
-  warning to agree to before it's turned on, which pins it has a card section for (`pins`, a
+  warning to agree to before it's installed, which pins it has a card section for (`pins`, a
   cheap test run before any of its code is loaded), whether it adds to search, and `load`, a
   dynamic import of its module.
-- **Setting**: `GameSettings.addons` is the list of add-ons on for a game, saved and sent to
-  the other window like the other UI settings. Everything is off by default. The toggles are
-  in the launcher (the puzzle button by a game) and under Settings, Map, Add-ons, both made
-  from the registry.
+- **Setting**: an add-on is not installed, installed and off, or installed and on.
+  `GameSettings.installedAddons` lists the installed ones and `GameSettings.addons` the ones
+  on; one that's on counts as installed whatever `installedAddons` says, so 0.15.0's settings
+  (only `addons`) read as installed and on with no conversion, and going back to 0.15.0 keeps
+  what was on. Installing means its warning was agreed to, so turning installed add-ons on
+  never asks. Both lists are saved and sent to the other window like the other UI settings,
+  and nothing is installed by default. `addons/manage.ts` holds the rules as pure functions
+  (install, remove, turn on or off, a game's summary, which data parts to remove).
+- **Manager**: `AddonsManager.tsx` is one dialog for a game's add-ons, made from the
+  registry: what each does and downloads, install, remove, on and off, and install all or
+  turn all on or off. `openAddonsManager(gameId)` opens it in either window: from the
+  game's **Add-ons** button in the launcher, the **Add-ons** row of the map's settings, the
+  guide's header, or the map's puzzle button (shown only while none is installed).
+  `hasAddons(gameId)` decides where those show: a game with no add-on in the registry gets no
+  button, row or dialog, and a game gets them as soon as the registry has one for it.
 - **Data**: an add-on's data comes in an optional map pack part (`guide` for The Long Dark,
-  `games/<id>/guide/`), downloaded when the first add-on that needs it is turned on, as the 3D
-  view's part is. `addons/state.ts` (`usePartOf`, `fetchPart`) reads it from the pack.
+  `games/<id>/guide/`), downloaded once when the first add-on that needs it is installed, as
+  the 3D view's part is. `addons/state.ts` (`usePartOf`, `fetchPart`) reads it from the pack.
+  Removing the last installed add-on that needs a part deletes it with `remove_map_extra`
+  (the part's folder is renamed aside, then deleted, so a crash leaves only a leftover that
+  the next start cleans up).
 - **Loading**: nothing of an add-on is loaded until it's on and something asks for it: the
   guide panel opening, a card of a pin it's for, or a search. With every add-on off, no add-on
   module, data or font is requested, and the `J` key and guide button aren't there. Each

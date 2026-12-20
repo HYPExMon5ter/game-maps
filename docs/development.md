@@ -78,9 +78,9 @@ as in `PATH`; the first that has a file wins). What the address can say (see
 In the console, `fixture({ people: 40, clock: '23:00' })` changes it while it runs. Nothing is
 kept after a reload.
 
-Add-ons are off there as in the app; turn them on in the launcher's add-on menu or with
-`settings`, e.g. `settings={"games":{"the-long-dark":{"addons":["tld-field-guide","tld-crafting","tld-survival","tld-notes"]}}}`
-(URL-encoded). Their data part counts as downloaded, or as one to download with
+Add-ons aren't installed there, as in the app; install them with the game's **Add-ons**
+button in the launcher or with `settings`, e.g. `settings={"games":{"the-long-dark":{"addons":["tld-field-guide","tld-crafting","tld-survival","tld-notes"]}}}`
+(URL-encoded; on means installed, so `installedAddons` is only needed for ones that are off). Their data part counts as downloaded, or as one to download with
 `packs=mixed`. Where no `games` folder has a game's `guide/`, the small made-up one in
 `src/dev/guide/` is served.
 
