@@ -2,6 +2,7 @@
 
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { backend, events, type PackStatus } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { unlisten } from '../lib/unlisten'
@@ -66,6 +67,13 @@ export function useMapPacks(): PackStatus[] {
   return useSyncExternalStore(subscribePacks, () => packs)
 }
 
+/** What `select` makes of the map packs, kept up to date. It's redrawn only when that changes
+ * (compared key by key): not with each step of a download it doesn't show. */
+export function useMapPacksValue<T>(select: (packs: PackStatus[]) => T): T {
+  const pick = useShallow(select)
+  return useSyncExternalStore(subscribePacks, () => pick(packs))
+}
+
 export function installedPack(gameId: string | undefined) {
   return packs.find((p) => p.game_id === gameId)?.installed ?? null
 }
@@ -95,7 +103,7 @@ export function partState(pack: PackStatus | undefined, part: string): PartState
 
 /** `partState` of a game's map, kept up to date. */
 export function usePartState(gameId: string | null | undefined, part: string): PartState {
-  return partState(useMapPacks().find((p) => p.game_id === gameId), part)
+  return useMapPacksValue((all) => partState(all.find((p) => p.game_id === gameId), part))
 }
 
 export function useInstalledExtra(gameId: string | undefined, extra: string) {

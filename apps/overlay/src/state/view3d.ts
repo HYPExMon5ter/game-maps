@@ -12,7 +12,7 @@ import { toWorld, type Projection } from '../lib/projection'
 import type { LocalPlayer, Vec3 } from '../lib/protocol'
 import { mapHandle } from '../map/handle'
 import { useGameSetting, useSettings } from '../settings/store'
-import { partState, useInstalledExtra, useMapPacks, type PartState } from './backendState'
+import { partState, useInstalledExtra, useMapPacksValue, type PartState } from './backendState'
 import { selectViewLayer, useStore } from './store'
 
 /** How much of the underground is cut away from above. */
@@ -221,5 +221,5 @@ export const download3d = (pack: PackStatus | undefined): Download3D => partStat
 /** The current game's 3D data download (see `download3d`), kept up to date. */
 export function use3DDownload(): Download3D {
   const gameId = useStore((s) => s.game?.id)
-  return download3d(useMapPacks().find((p) => p.game_id === gameId))
+  return useMapPacksValue((packs) => download3d(packs.find((p) => p.game_id === gameId)))
 }

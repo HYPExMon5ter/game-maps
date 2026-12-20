@@ -10,7 +10,7 @@ import { backend } from '../lib/backend'
 import { logUiError } from '../lib/errors'
 import { gameSettings } from '../settings/model'
 import { useSettings } from '../settings/store'
-import { installedPack, partState, useMapPacks, type PartState } from '../state/backendState'
+import { installedPack, partState, useMapPacksValue, type PartState } from '../state/backendState'
 import { addonsOn, withAddon } from './registry'
 import type { AddonDef, AddonModule } from './types'
 
@@ -34,8 +34,8 @@ export function anyAddonOn(gameId: string | null | undefined): boolean {
 
 /** Where an add-on's data is: none needed is as good as here. */
 export function usePartOf(gameId: string | null | undefined, addon: AddonDef): PartState {
-  const pack = useMapPacks().find((p) => p.game_id === gameId)
-  return addon.dataPart ? partState(pack, addon.dataPart) : { state: 'installed' }
+  const part = addon.dataPart
+  return useMapPacksValue((packs) => (part ? partState(packs.find((p) => p.game_id === gameId), part) : { state: 'installed' }))
 }
 
 /** Downloads a game's data part, unless it's here or on its way. */
@@ -83,9 +83,12 @@ export type Loading = { state: 'loading' } | { state: 'ready'; loaded: LoadedAdd
  */
 export function useLoadedAddons(gameId: string | null | undefined, addons: AddonDef[], enabled = true): Loading {
   const revision = useLanguage()
-  const packs = useMapPacks()
-  // The data parts as they are, as one string: a download's progress shouldn't load again.
-  const parts = addons.map((a) => (a.dataPart ? `${a.dataPart}=${packs.find((p) => p.game_id === gameId)?.extras[a.dataPart]?.installed ?? ''}` : '')).join()
+  // The data parts as they are, as one string: a download's progress shouldn't load again, nor
+  // draw again what's loaded.
+  const parts = useMapPacksValue((packs) => {
+    const pack = packs.find((p) => p.game_id === gameId)
+    return addons.map((a) => (a.dataPart ? `${a.dataPart}=${pack?.extras[a.dataPart]?.installed ?? ''}` : '')).join()
+  })
   const missing = parts.split(',').some((p) => p.endsWith('='))
   const [state, setState] = useState<{ key: string; loading: Loading } | null>(null)
   const key = `${gameId}|${addons.map((a) => a.id).join()}|${parts}|${revision}`
