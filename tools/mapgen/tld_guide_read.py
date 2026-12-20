@@ -6,7 +6,8 @@
   components on its root (`FoodItem`, `ClothingItem`, `FuelSourceItem`...), with the
   references between items named by the prefab they point to;
 - the blueprints the recipe book loads (Addressables label `Blueprint`), with the
-  decoration a furnishing blueprint makes;
+  decoration a furnishing blueprint makes, and the cooking pot's recipes with the blueprint
+  of their dish;
 - the skills and feats (`SCRIPT_PlayerSystems`), the affliction definitions and the
   condition and first aid systems that hold the afflictions' numbers.
 
@@ -24,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tld_game  # noqa: E402
 
 # Raise when what `read` gathers changes, so a kept copy is read again.
-RAW_VERSION = 1
+RAW_VERSION = 2
 
 GEAR_PREFABS = "Assets/Prefabs/Gear/"
 BLUEPRINT_LABEL = "Blueprint"
@@ -155,6 +156,10 @@ class Reader:
                 if ref is not None:
                     _, fields["decoration"] = self.behaviour(ref)
                     fields["decoration"]["prefab"] = self.name(key, deco)
+            # A cooking pot's recipe (Tales from the Far Territory) names the blueprint of its dish.
+            dish = raw.get("m_DishBlueprint") or {}
+            if dish.get("m_PathID") and (ref := self.assets.resolve(key, dish)) is not None:
+                _, fields["dish"] = self.behaviour(ref)
             out[self.assets.tt((key, pid))["m_Name"]] = fields
         return out
 

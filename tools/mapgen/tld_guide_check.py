@@ -351,8 +351,7 @@ def main() -> int:
     ap.add_argument("--doc", default=os.path.join(REPO, "docs", "research", "tld-guide-check.md"))
     args = ap.parse_args()
 
-    with open(os.path.join(args.game, tld_game.DATA, "StreamingAssets", "aa", "catalog.hash"), encoding="utf-8") as f:
-        version = f.read().strip()
+    version = tld_game.catalog_version(args.game)
     with open(os.path.join(args.out, "build", version, "guide-raw.json"), encoding="utf-8") as f:
         raw = json.load(f)
     with open(os.path.join(args.out, "guide", "guide.json"), encoding="utf-8") as f:

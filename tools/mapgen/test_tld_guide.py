@@ -20,6 +20,7 @@ ENUMS = {
     "CollectibleType": {1: "Note"},
     "DecorationCategory": {1: "Furniture"},
     "ClothingRegion": {2: "Head", 4: "Chest"},
+    "UnlockType": {0: "Unlocked", 1: "CodeUnlock"},
 }
 
 
@@ -269,6 +270,34 @@ class Build(unittest.TestCase):
         cook = by_id["cook:GEAR_RawMeatDeer"]
         self.assertEqual(cook["output"], {"item": "GEAR_CookedMeatDeer", "count": 1})
         self.assertEqual((cook["minutes"], cook["readyMinutes"], cook["station"]), (56.25, 34, "fire"))
+
+    def test_a_cooking_pots_recipe_makes_its_dish_uncooked(self):
+        self.texts = texts(Stew="Venison Stew", StewDescription="Uncooked", Pot="Cooking Pot", PotDescription="Holds a stew",
+                           Broth="Broth", BrothDescription="Warm")
+        self.raw["gear"]["GEAR_UncookedStewVenison"] = gear("GEAR_UncookedStewVenison", "Food", "Stew", {}, kind=1)
+        # The broth a stew needs is a drink, holding its own liquid.
+        self.raw["gear"]["GEAR_Broth"] = gear("GEAR_Broth", "Food", "Broth", {
+            "TLD.Gear.DrinkItem": {"m_Enabled": 1, "m_LiquidType": "LIQUID_Broth"}}, kind=1)
+        self.raw["gear"]["GEAR_CookingPot"] = gear("GEAR_CookingPot", "Tools", "Pot", {})
+        self.raw["dataItems"]["GearItemData_CookingPot"] = "GEAR_CookingPot"
+        dish = {"m_XPModesToDisable": [], "m_RequiredGear": [{"m_Item": "GEAR_RawMeatDeer", "m_Count": 1}], "m_RequiredPowder": [],
+                "m_RequiredLiquid": [{"m_Liquid": "LIQUID_Broth", "m_Volume": 200_000_000}], "m_RequiredTool": None,
+                "m_OptionalTools": [], "m_CraftedResultGear": "GEAR_UncookedStewVenison", "m_CraftedResultCount": 1,
+                "m_DurationMinutes": 20, "m_RequiresLight": 0, "m_RequiresLitFire": 1, "m_Locked": 0, "m_IgnoreLockInSurvival": 1,
+                "m_AppearsInStoryOnly": 0, "m_AppliedSkill": 3, "m_ImprovedSkill": 3, "m_RequiredCraftingLocation": 0}
+        self.raw["blueprints"]["RECIPE_StewVenison"] = {
+            "m_Enabled": 1, "m_RecipeName": "Stew", "m_UnlockRule": 1, "m_RequiredSkillLevel": 4,
+            "m_AllowedCookingPots": ["GearItemData_CookingPot", None], "m_DishBlueprint": "BLUEPRINT_DISH_StewVenison_A", "dish": dish}
+        guide = tld_guide.Guide(self.raw, self.texts, ENUMS, [])
+        guide.build_items()
+        by_id = {r["id"]: r for r in guide.build_recipes()[0]}
+        self.assertEqual(by_id["RECIPE_StewVenison"], {
+            "id": "RECIPE_StewVenison", "kind": "cook", "minutes": 20, "tools": ["GEAR_CookingPot"],
+            "inputs": [{"item": "GEAR_RawMeatDeer", "count": 1}, {"item": "GEAR_Broth", "liters": 0.2}],
+            "output": {"item": "GEAR_UncookedStewVenison", "count": 1}, "improvesSkill": "Cooking",
+            "requires": {"litFire": True, "unlock": True, "skill": "Cooking", "skillLevel": 4}})
+        # Its dish's blueprint isn't a recipe of its own.
+        self.assertNotIn("BLUEPRINT_DISH_StewVenison_A", by_id)
 
     def test_food_stats(self):
         stats = {s["id"]: s["value"] for s in self.items["GEAR_RawMeatDeer"]["stats"]}
