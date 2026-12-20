@@ -299,6 +299,17 @@ Still off:
 - The grain is the same snow everywhere, on rock, ice and roads too, and it repeats every
   16 m, as the game's own snow does. The game's snow also sparkles and has normal maps,
   which a picture can't have. Closer than 12.5 cm a pixel it's drawn larger.
+- The Far Territory has no sea of its own, but the 3D view treats what's past its regions as
+  open sea like Great Bear's coast: their ground sinks there, and the sea over them is
+  evened out from Bleak Inlet's, at 25 m. Far Range Branch Line's valley floor is at 0 m and
+  its walls past the playable land sink, so where the game has cliffs either side of the
+  track the view has sea, and that sea stands above the valley floor beside it. The
+  DLC-only 3D had the regions' terrain squares standing in the sea instead. Transfer Pass,
+  up at 250 m, matches the game.
+- Regions' heights aren't made to agree across a door: the game loads each region on its
+  own. Far Range Branch Line's end of the track is 237 m below Broken Railroad's, and Winding
+  River's Lower Dam is 18 m below the ground Pleasant Valley gives the same spot, so from
+  the dam's top the view's camera is under that ground.
 
 ## Interiors in 3D
 
