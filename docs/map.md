@@ -47,6 +47,11 @@ Click a pin to open its card. Zoomed out, the main landmarks show and nearby res
 overlap turn into dots. Zoom in for each icon and name. What's open, what you track and the
 game's quest objectives always stand out.
 
+Pins use each game's own icons: its map symbols, and its item pictures for loot and resources.
+Where the game has no icon for a kind of pin, the icon is drawn in the same style. You and other
+players show with the game's own marker, an arrow that turns the way you look where the game
+uses one, or with your character's picture in games that have one.
+
 <img src="./images/pin-card.webp" alt="The card of Ranger Outpost: Bridge with its photo, actions and the row of people to teleport there" width="340" align="right">
 
 A card has a picture of the place or item where the game has one (click it to enlarge), what
