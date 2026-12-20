@@ -82,10 +82,14 @@ void main() {
   color = vec4(c * cover, cover);
 }`
 
+/** A water's mesh on the graphics card, with what drawing it needs: its arrays aren't kept. */
 interface Surface {
   array: WebGLVertexArrayObject
   buffers: WebGLBuffer[]
-  data: MeshData
+  min: MeshData['min']
+  max: MeshData['max']
+  count: number
+  type: GLenum
   water: Water
 }
 
@@ -151,14 +155,14 @@ export class WaterSurfaces {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
     gl.disable(gl.CULL_FACE)
-    for (const { array, data, water } of this.#surfaces) {
-      if (data.min[1] > ceiling) continue
+    for (const { array, min, max, count, type, water } of this.#surfaces) {
+      if (min[1] > ceiling) continue
       const [r, g, b] = water.color
       gl.uniform4f(u.u_color, r / 255, g / 255, b / 255, water.cover)
-      gl.uniform3fv(u.u_low, data.min)
-      gl.uniform3f(u.u_span, data.max[0] - data.min[0], data.max[1] - data.min[1], data.max[2] - data.min[2])
+      gl.uniform3fv(u.u_low, min)
+      gl.uniform3f(u.u_span, max[0] - min[0], max[1] - min[1], max[2] - min[2])
       gl.bindVertexArray(array)
-      gl.drawElements(gl.TRIANGLES, data.indices.length, data.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0)
+      gl.drawElements(gl.TRIANGLES, count, type, 0)
     }
     gl.bindVertexArray(null)
     gl.depthMask(true)
@@ -179,5 +183,6 @@ function surface(gl: WebGL2RenderingContext, data: MeshData, water: Water): Surf
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW)
   gl.bindVertexArray(null)
   gl.bindBuffer(gl.ARRAY_BUFFER, null)
-  return { array, buffers: [positions, indices], data, water }
+  const type = data.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT
+  return { array, buffers: [positions, indices], min: data.min, max: data.max, count: data.indices.length, type, water }
 }
