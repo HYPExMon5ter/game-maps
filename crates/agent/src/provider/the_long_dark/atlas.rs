@@ -16,7 +16,8 @@ const ATLAS_JSON: &str = include_str!("../../../../../games/the-long-dark/atlas.
 
 /// Parts the game loads on top of a scene, and names for them some builds use as the
 /// active scene: they're on the map as the scene they belong to.
-const PART_SUFFIXES: &[&str] = &["_SANDBOX", "_WILDLIFE", "_VFX", "_DLC01", "_Light", "_DARKWALKER", "_DEADMANWALKING"];
+const PART_SUFFIXES: &[&str] =
+    &["_SANDBOX", "_WILDLIFE", "_VFX", "_DLC01", "_DLC02", "_TrainTracks", "_Light", "_DARKWALKER", "_DEADMANWALKING"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -197,6 +198,10 @@ mod tests {
         assert_eq!(atlas.get(lake).name, "Mystery Lake");
         assert_eq!(atlas.find("lakeregion"), Some(lake));
         assert_eq!(atlas.find("LakeRegion_SANDBOX"), Some(lake));
+        // The DLCs' parts: Iron Road's tracks and its door to Cauldron Island.
+        let tracks = atlas.find("TracksRegion").unwrap();
+        assert_eq!(atlas.find("TracksRegion_TrainTracks"), Some(tracks));
+        assert_eq!(atlas.find("tracksregion_dlc02"), Some(tracks));
         assert_eq!(atlas.find("MainMenu"), None);
         assert_eq!(atlas.find("Episode3"), None);
         assert!(same_scene("CampOffice", "campoffice_SANDBOX"));
