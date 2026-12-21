@@ -203,7 +203,7 @@ impl Server {
         let Ok(mut s) = self.state.try_lock() else { return };
         for row in 0..view.rows() {
             let Some(player) = view.entity(row) else { continue };
-            let waypoint = view.component(row, layout.waypoint).filter(|&w| mem::try_read::<u8>(w + layout.enabled) == Some(1)).and_then(|w| mem::try_read::<[i64; 3]>(w + layout.waypoint_position));
+            let waypoint = view.read::<u8>(row, layout.waypoint, layout.enabled).filter(|&on| on == 1).and_then(|_| view.read::<[i64; 3]>(row, layout.waypoint, layout.waypoint_position));
             let known = s.waypoints.iter().position(|&(p, _, _)| p == player);
             match (waypoint, known) {
                 (Some(p), Some(i)) => s.waypoints[i] = (player, p, now),
@@ -213,20 +213,18 @@ impl Server {
                 }
                 (None, None) => {}
             }
-            let Some(input) = view.component(row, layout.input) else { continue };
             if let Some(w) = written {
-                let request = (mem::try_read::<u32>(input + layout.travel_version), mem::try_read::<u32>(input + layout.travel_target));
+                let request = (view.read::<u32>(row, layout.input, layout.travel_version), view.read::<u32>(row, layout.input, layout.travel_target));
                 if is_our_travel(w, request) {
                     s.saw_traveller(w.number, player);
                 }
             }
-            let Some(consumed) = view.component(row, layout.consumed) else { continue };
-            let Some(version) = mem::try_read::<u32>(input + layout.action_version) else { continue };
-            let untaken = mem::try_read::<u32>(consumed + layout.consumed_version).is_some_and(|c| c != version);
-            if !untaken || mem::try_read::<u8>(input + layout.action_ping) != Some(1) || s.ping_versions.iter().any(|&(p, v, _)| p == player && v == version) {
+            let Some(version) = view.read::<u32>(row, layout.input, layout.action_version) else { continue };
+            let untaken = view.read::<u32>(row, layout.consumed, layout.consumed_version).is_some_and(|c| c != version);
+            if !untaken || view.read::<u8>(row, layout.input, layout.action_ping) != Some(1) || s.ping_versions.iter().any(|&(p, v, _)| p == player && v == version) {
                 continue;
             }
-            let Some(position) = mem::try_read::<[i64; 3]>(input + layout.action_position) else { continue };
+            let Some(position) = view.read::<[i64; 3]>(row, layout.input, layout.action_position) else { continue };
             s.remember_ping_version(player, version, now);
             if s.pings.len() == ROOM {
                 s.pings.remove(0);

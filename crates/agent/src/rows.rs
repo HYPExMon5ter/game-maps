@@ -16,6 +16,12 @@ const BAND: usize = 32;
 ///
 /// Only for threads of the agent's own: the one calling helps, and keeps the low priority.
 pub fn fill_rows<T: Send>(grid: &mut [T], width: usize, fill: impl Fn(usize, &mut [T]) + Sync) {
+    fill_rows_with(grid, width, || (), |(), row, cells| fill(row, cells));
+}
+
+/// [`fill_rows`], with something each thread makes for itself and keeps from one of its rows
+/// to the next (memory to work in, say). A thread's rows mostly follow each other.
+pub fn fill_rows_with<T: Send, S>(grid: &mut [T], width: usize, scratch: impl Fn() -> S + Sync, fill: impl Fn(&mut S, usize, &mut [T]) + Sync) {
     if width == 0 || grid.is_empty() {
         return;
     }
@@ -26,10 +32,11 @@ pub fn fill_rows<T: Send>(grid: &mut [T], width: usize, fill: impl Fn(usize, &mu
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         }
+        let mut scratch = scratch();
         loop {
             let Some((band, cells)) = lock(&work).next() else { break };
             for (i, row) in cells.chunks_mut(width).enumerate() {
-                fill(band * BAND + i, row);
+                fill(&mut scratch, band * BAND + i, row);
             }
         }
     };

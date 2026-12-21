@@ -80,21 +80,20 @@ impl Objects {
 
     /// The `FUObjectItem` for slot `index`.
     fn item(&self, index: usize) -> Option<usize> {
-        if index >= self.len() {
-            return None;
+        (index < self.len()).then(|| self.chunk(index / CHUNK)).flatten().map(|chunk| chunk + index % CHUNK * self.stride)
+    }
+
+    /// Where chunk `c` starts, all of it readable.
+    fn chunk(&self, c: usize) -> Option<usize> {
+        let known = self.known_chunks.get(c);
+        if let Some(chunk) = known.map(|k| k.load(Ordering::Relaxed)).filter(|&chunk| chunk != 0) {
+            return Some(chunk);
         }
-        let c = index / CHUNK;
-        let known = self.known_chunks.get(c).map_or(0, |k| k.load(Ordering::Relaxed));
-        let chunk = if known != 0 {
-            known
-        } else {
-            let chunk = mem::try_read::<usize>(self.chunks() + c * 8).filter(|&chunk| chunk != 0 && mem::readable(chunk, CHUNK * self.stride))?;
-            if let Some(k) = self.known_chunks.get(c) {
-                k.store(chunk, Ordering::Relaxed);
-            }
-            chunk
-        };
-        Some(chunk + index % CHUNK * self.stride)
+        let chunk = mem::try_read::<usize>(self.chunks() + c * 8).filter(|&chunk| chunk != 0 && mem::readable(chunk, CHUNK * self.stride))?;
+        if let Some(known) = known {
+            known.store(chunk, Ordering::Relaxed);
+        }
+        Some(chunk)
     }
 
     /// The object in slot `index`, if any.
@@ -105,20 +104,16 @@ impl Objects {
     }
 
     /// The objects in slots `from..to`, in order. For walks over many slots, on the game's
-    /// thread: the table is checked a chunk at a time, where [`Self::get`] asks about the
-    /// count, the chunk list, the chunk and the item again for every slot.
+    /// thread: the count and the chunk are looked up once a chunk, where [`Self::get`] does
+    /// for every slot.
     pub fn range(&self, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
         let to = to.min(self.len());
-        let chunks = self.chunks();
         (from / CHUNK..ceil_div(to, CHUNK)).flat_map(move |c| {
             let first = (c * CHUNK).max(from);
             let last = ((c + 1) * CHUNK).min(to);
-            let chunk = (first < last)
-                .then(|| mem::try_read::<usize>(chunks + c * 8))
-                .flatten()
-                .filter(|&chunk| chunk != 0 && mem::readable(chunk + first % CHUNK * self.stride, (last - first) * self.stride));
+            let chunk = (first < last).then(|| self.chunk(c)).flatten();
             chunk.into_iter().flat_map(move |chunk| {
-                // Checked as a whole just above.
+                // In a chunk checked as a whole.
                 (first..last).map(move |i| unsafe { mem::read::<usize>(chunk + i % CHUNK * self.stride + self.object_at) }).filter(|&o| o != 0)
             })
         })

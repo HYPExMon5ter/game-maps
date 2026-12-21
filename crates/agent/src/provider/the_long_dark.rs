@@ -32,13 +32,15 @@ mod travel;
 mod wildlife;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{CameraView, Capabilities, ConsoleAction, ConsoleStatus, Creature, Environment, GamePin, GameWorld, LocalPlayer, MovePlayers, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
-use unity_runtime::{read_string, Field, ManagedObject, Method, Runtime};
+use unity_runtime::{read_string, string_is, Field, ManagedObject, Method, Runtime};
 
 use super::{to_proto, to_unity, Cx, MapFrame, Provider};
 use crate::hook::{target, HookTarget, Shape};
+use crate::sample::Sample;
 use arrival::Arrival;
 use atlas::{Atlas, Kind};
 use console::Console;
@@ -97,13 +99,15 @@ pub struct TheLongDark {
     last_creatures: Option<Instant>,
     last_world: Option<Instant>,
     last_discovery: Option<Instant>,
-    creatures: Vec<Creature>,
+    creatures: Arc<[Creature]>,
     environment: Option<Environment>,
     game_indoors: bool,
     dying: bool,
     world: Option<GameWorld>,
     /// Discovered places by scene, this session, on the map.
     visited: BTreeMap<usize, Vec<Vec3>>,
+    /// All of them together, as the app gets them.
+    all_visited: Arc<[Vec3]>,
     creature_time: Duration,
     creature_reads: u32,
 
@@ -186,12 +190,13 @@ impl TheLongDark {
             last_creatures: None,
             last_world: None,
             last_discovery: None,
-            creatures: Vec::new(),
+            creatures: Arc::default(),
             environment: None,
             game_indoors: false,
             dying: false,
             world: None,
             visited: BTreeMap::new(),
+            all_visited: Arc::default(),
             creature_time: Duration::ZERO,
             creature_reads: 0,
             wanted_pins: None,
@@ -213,8 +218,10 @@ impl TheLongDark {
     /// Reads which scene is loaded. `player`: whether there's a player in it, which makes
     /// a scene that isn't on the map worth a note.
     unsafe fn read_scene(&mut self, cx: &Cx, player: bool) {
-        let name = read_string(cx.rt.static_value::<*mut ManagedObject>(self.active_scene)).filter(|n| !n.is_empty());
-        if name != self.scene_name {
+        let active = cx.rt.static_value::<*mut ManagedObject>(self.active_scene);
+        // By its text, not its address: another scene's name can be put where this one's was.
+        if !self.scene_name.as_deref().is_some_and(|known| string_is(active, known)) {
+            let name = read_string(active).filter(|n| !n.is_empty());
             self.scene = name.as_deref().and_then(|n| self.atlas?.find(n));
             self.scene_name = name;
         }
@@ -325,7 +332,7 @@ impl Provider for TheLongDark {
         self.applied_pins = None;
     }
 
-    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> Sample {
         let now = Instant::now();
         let player = self.player(cx);
         self.read_scene(cx, !player.is_null());
@@ -347,6 +354,7 @@ impl Provider for TheLongDark {
                 if world.is_some() {
                     // Another save: what's discovered is its own.
                     self.visited.clear();
+                    self.all_visited = Arc::default();
                     if let Some(d) = self.discovery.as_mut() {
                         d.forget();
                     }
@@ -367,11 +375,11 @@ impl Provider for TheLongDark {
                     if let Some(wildlife) = self.wildlife.as_mut() {
                         let started = Instant::now();
                         match wildlife.read(cx.rt, cx.unity, p, CREATURE_RADIUS, f) {
-                            Ok(found) => self.creatures = found,
+                            Ok(found) => self.creatures = found.into(),
                             Err(e) => {
                                 self.notes.push(format!("Wildlife can't be read: {e}"));
                                 self.wildlife = None;
-                                self.creatures.clear();
+                                self.creatures = Arc::default();
                             }
                         }
                         self.creature_time += started.elapsed();
@@ -386,6 +394,7 @@ impl Provider for TheLongDark {
                         match discovery.read(cx.rt, cx.unity, scene, f) {
                             Ok(Some(places)) => {
                                 self.visited.insert(scene, places);
+                                self.all_visited = self.visited.values().flatten().copied().collect();
                             }
                             Ok(None) => {}
                             Err(e) => {
@@ -397,7 +406,7 @@ impl Provider for TheLongDark {
                 }
             }
             _ => {
-                self.creatures.clear();
+                self.creatures = Arc::default();
                 self.environment = None;
                 self.game_indoors = false;
                 self.dying = false;
@@ -405,17 +414,16 @@ impl Provider for TheLongDark {
         }
 
         let in_interior = self.atlas.zip(self.scene).is_some_and(|(a, s)| a.get(s).kind == Kind::Interior);
-        WorldSnapshot {
+        let live = WorldSnapshot {
             frame,
             indoors: local.is_some() && (in_interior || self.game_indoors),
             dying: local.is_some() && self.dying,
             local,
-            creatures: self.creatures.clone(),
             world: self.world.clone(),
             environment: self.environment.clone(),
-            visited: self.visited.values().flatten().copied().collect(),
             ..Default::default()
-        }
+        };
+        Sample { live, creatures: self.creatures.clone(), visited: self.all_visited.clone(), ..Default::default() }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {

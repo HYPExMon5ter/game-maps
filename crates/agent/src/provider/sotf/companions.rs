@@ -46,6 +46,8 @@ pub struct Companions {
     /// `VailStatsManager.GetStatsManager()`, from the first stats object seen.
     inner_stats: Option<Method>,
     stats: Method,
+    /// The layout of the list `stats` gives, once there's been one.
+    stats_layout: Option<ListLayout>,
     stat_name: Method,
     stat_sample: Method,
     stat_max: Method,
@@ -87,6 +89,7 @@ impl Companions {
             actor_stats: rt.method(actor, "GetStatsManager", 0).map_err(e)?,
             inner_stats: rt.class("Sons.Ai.Vail", "VailStatsManager").ok().and_then(|c| rt.method(c, "GetStatsManager", 0).ok()),
             stats: rt.method(manager, "get_Stats", 0).map_err(e)?,
+            stats_layout: None,
             stat_name: rt.method(stat, "GetName", 0).map_err(e)?,
             stat_sample: rt.method(stat, "Sample", 0).map_err(e)?,
             stat_max: rt.method(stat, "GetMax", 0).map_err(e)?,
@@ -124,7 +127,7 @@ impl Companions {
     }
 
     /// Health first, then whatever else the actor's stats hold.
-    unsafe fn read_stats(&self, rt: &Runtime, actor: *mut ManagedObject) -> Vec<CompanionStat> {
+    unsafe fn read_stats(&mut self, rt: &Runtime, actor: *mut ManagedObject) -> Vec<CompanionStat> {
         let mut stats = Vec::new();
         if let (Some(value), Some(max)) = (self.float(rt, &self.health, actor), self.float(rt, &self.max_health, actor)) {
             stats.push(CompanionStat { name: "Health".into(), value, max });
@@ -135,7 +138,9 @@ impl Companions {
             None => Some(m),
         });
         let Some(list) = manager.and_then(|m| rt.invoke(&self.stats, m, &mut []).ok()) else { return stats };
-        for s in self.elements(rt, list, MAX_STATS) {
+        self.stats_layout = self.stats_layout.or_else(|| ListLayout::of(rt, list).ok());
+        let all = self.stats_layout.map_or_else(|| read_object_array(list, MAX_STATS), |l| l.elements(list, MAX_STATS));
+        for s in all {
             let name = rt.invoke(&self.stat_name, s, &mut []).ok().and_then(|n| read_string(n));
             let Some((_, name)) = name.and_then(|n| SHOWN_STATS.iter().find(|(id, _)| *id == n)) else { continue };
             if let (Some(value), Some(max)) = (self.float(rt, &self.stat_sample, s), self.float(rt, &self.stat_max, s)) {

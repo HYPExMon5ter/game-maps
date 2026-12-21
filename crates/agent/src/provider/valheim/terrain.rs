@@ -297,8 +297,14 @@ pub fn draw(size: usize, pixel_meters: f32, biome: Vec<Color32>, mask: Vec<Color
                 *m = half_to_f32(h);
             }
         });
-        let heights = meters.chunks_exact(size).rev().flatten().copied().collect();
-        (ground(size, pixel_meters, &biome, &mask, &meters), biomes(size, pixel_meters, &biome, &meters), heights)
+        let (ground, biomes) = (ground(size, pixel_meters, &biome, &mask, &meters), biomes(size, pixel_meters, &biome, &meters));
+        // The map's heights start in the north. Turned over where they are: this is the game's
+        // memory.
+        let (south, north) = meters.split_at_mut(size / 2 * size);
+        for (a, b) in south.chunks_exact_mut(size).zip(north.chunks_exact_mut(size).rev()) {
+            a.swap_with_slice(b);
+        }
+        (ground, biomes, meters)
     };
     // 40 MB in the game's process that the picture, at 200 MB, has no more use for.
     drop((biome, mask, height));

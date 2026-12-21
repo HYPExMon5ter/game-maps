@@ -4,12 +4,14 @@ mod creatures;
 mod signals;
 mod world;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, Creature, Environment, GameWorld, LocalPlayer, Marker, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldLayer, WorldSnapshot};
 use unreal_runtime::{FRotator, FString, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
+use crate::sample::Sample;
 use crate::unreal::{dir_to_proto, from_proto, set_north, to_proto, North, UeCx, UnrealEngine};
 use creatures::{CreatureMembers, Creatures};
 use signals::{SignalMembers, Signals};
@@ -89,8 +91,8 @@ impl Members {
 #[derive(Default)]
 struct Slow {
     at: Option<Instant>,
-    markers: Vec<Marker>,
-    creatures: Vec<Creature>,
+    markers: Arc<[Marker]>,
+    creatures: Arc<[Creature]>,
     black_box: Option<Vec3>,
     environment: Option<Environment>,
     world: Option<GameWorld>,
@@ -188,20 +190,19 @@ impl Subnautica2 {
     }
 
     /// The world as it was last read.
-    fn as_read(&self, frame: u64, dying: bool) -> WorldSnapshot {
-        WorldSnapshot {
+    fn as_read(&self, frame: u64, dying: bool) -> Sample {
+        let live = WorldSnapshot {
             frame,
             local: self.last_local.clone(),
             others: self.others.clone(),
-            markers: self.slow.markers.clone(),
-            creatures: self.slow.creatures.clone(),
             session: self.slow.session.clone(),
             world: self.slow.world.clone(),
             environment: self.slow.environment.clone(),
             dropped_bag: self.slow.black_box,
             dying,
             ..Default::default()
-        }
+        };
+        Sample { live, markers: self.slow.markers.clone(), creatures: self.slow.creatures.clone(), ..Default::default() }
     }
 
     /// Everyone in the world, the local player included, whether or not they have a
@@ -294,7 +295,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
         std::mem::take(&mut self.notes)
     }
 
-    unsafe fn snapshot(&mut self, cx: &UeCx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &UeCx, frame: u64) -> Sample {
         let started = Instant::now();
         if !self.version_logged {
             self.version_logged = true;
@@ -302,7 +303,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
         }
         let Some(local) = cx.local() else {
             self.forget_world(None);
-            return WorldSnapshot { frame, ..Default::default() };
+            return Sample::nothing(frame);
         };
         // Another world (a save loaded, the menu): what was read in the last one isn't in
         // this one.
@@ -311,14 +312,14 @@ impl Provider<UnrealEngine> for Subnautica2 {
         }
         let Some((pawn, position)) = local.pawn.and_then(|p| Some((p, cx.location(p)?))) else {
             // Dead, or not there yet.
-            return if self.last_local.is_some() { self.as_read(frame, true) } else { WorldSnapshot { frame, ..Default::default() } };
+            return if self.last_local.is_some() { self.as_read(frame, true) } else { Sample::nothing(frame) };
         };
         // The main menu is a scene of its own, with a camera to be the player and fish
         // swimming by: only a world with the game's own state is one to report.
         let game_state = cx.ue.get_obj(local.world, &self.m.game_state);
         if !game_state.is_some_and(|s| cx.ue.is_a(s, self.m.world_state)) {
             self.forget_world(None);
-            return WorldSnapshot { frame, ..Default::default() };
+            return Sample::nothing(frame);
         }
         let forward = cx.heading(local.controller, pawn);
         let here = to_proto(position);
@@ -341,20 +342,20 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 if let Some(m) = &self.m.signals {
                     let mine: Vec<Obj> = [Some(pawn), Some(character), player_state, Some(local.controller)].into_iter().flatten().collect();
                     let read = self.signal_reader.read(cx, m, state, player_state, &mine);
-                    self.slow.markers = read.markers;
+                    self.slow.markers = read.markers.into();
                     self.slow.black_box = read.black_box;
                 }
                 if let Some(m) = &self.m.creatures {
                     let players: Vec<Obj> = [pawn, character].into_iter().chain(self.other_pawns.iter().copied()).collect();
-                    self.slow.creatures = self.creature_reader.nearby(cx, m, local.world, &players, here);
+                    self.slow.creatures = self.creature_reader.nearby(cx, m, local.world, &players, here).into();
                 }
                 self.slow.environment = self.m.world.as_ref().and_then(|w| self.world_reader.environment(cx, w, state));
             }
         }
         self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None });
-        let snapshot = self.as_read(frame, self.dying);
+        let sample = self.as_read(frame, self.dying);
         self.measure(started.elapsed());
-        snapshot
+        sample
     }
 
     unsafe fn game_ping(&mut self, cx: &UeCx, position: Vec3) -> Result<(), String> {

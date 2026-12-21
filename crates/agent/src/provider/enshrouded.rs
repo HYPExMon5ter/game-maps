@@ -33,11 +33,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{Capabilities, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer, WorldSnapshot};
-use keen_runtime::{mem, Keen};
+use game_maps_protocol::{Capabilities, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, WorldKind, WorldLayer};
+use keen_runtime::{mem, Keen, QueryView};
 
 use super::Provider;
 use crate::keen::{rotate, to_proto, Camera, KeenCx, KeenEngine, FRESH};
+use crate::sample::Sample;
 use crate::steam::{Lobby, Steam};
 use input::{InputLayout, Request, Requests, Written};
 use markers::MapMarkers;
@@ -74,6 +75,14 @@ struct Pose {
     orientation: [f32; 4],
 }
 
+impl Pose {
+    /// The pose, if `orientation` is a rotation.
+    fn checked(position: [i64; 3], orientation: [f32; 4]) -> Option<Self> {
+        let norm: f32 = orientation.iter().map(|v| v * v).sum();
+        ((norm - 1.0).abs() < 0.05).then_some(Self { position, orientation })
+    }
+}
+
 /// Where a `keen::WorldPosition` and the `keen::Quaternion` with it sit in a struct.
 #[derive(Debug, Clone, Copy)]
 struct PoseFields {
@@ -102,10 +111,12 @@ impl PoseFields {
 
     /// Reads the pose at `at`.
     fn read(&self, at: usize) -> Option<Pose> {
-        let position = mem::try_read::<[i64; 3]>(at + self.position)?;
-        let orientation = mem::try_read::<[f32; 4]>(at + self.orientation)?;
-        let norm: f32 = orientation.iter().map(|v| v * v).sum();
-        ((norm - 1.0).abs() < 0.05).then_some(Pose { position, orientation })
+        Pose::checked(mem::try_read(at + self.position)?, mem::try_read(at + self.orientation)?)
+    }
+
+    /// Reads the pose in component `column` of `row`.
+    fn read_row(&self, view: &QueryView, row: usize, column: usize) -> Option<Pose> {
+        Pose::checked(view.read(row, column, self.position)?, view.read(row, column, self.orientation)?)
     }
 }
 
@@ -262,8 +273,8 @@ pub struct Enshrouded {
     save_folder: Option<std::path::PathBuf>,
     /// The discovered places, the markers made in play and the grave, as of the marker pass
     /// numbered first.
-    visited: (u64, Vec<game_maps_protocol::Vec3>),
-    made: (Vec<Marker>, Option<game_maps_protocol::Vec3>),
+    visited: (u64, Arc<[game_maps_protocol::Vec3]>),
+    made: (Arc<[Marker]>, Option<game_maps_protocol::Vec3>),
 }
 
 /// A fast travel on its way: asked again until the player arrives.
@@ -322,8 +333,8 @@ impl Enshrouded {
             worlds: 0,
             own_world: OwnWorld::default(),
             save_folder: None,
-            visited: (0, Vec::new()),
-            made: (Vec::new(), None),
+            visited: (0, Arc::default()),
+            made: (Arc::default(), None),
         };
         if provider.steam().is_none() {
             provider.reads.note("Steam isn't started yet: no multiplayer session until it is".into());
@@ -410,21 +421,20 @@ impl Enshrouded {
                 // threads at once, and a time from before another's would go backwards.
                 let now = Instant::now();
                 for row in 0..view.rows() {
-                    let Some(at) = view.component(row, column) else { continue };
-                    let (Some(entity), Some(pose)) = (view.entity(row), body.read(at)) else { continue };
+                    let (Some(entity), Some(pose)) = (view.entity(row), body.read_row(&view, row, column)) else { continue };
                     let is_local = Some(row) == local;
-                    let local_tick = if is_local { mem::try_read::<u32>(at + tick) } else { None };
+                    let local_tick = if is_local { view.read::<u32>(row, column, tick) } else { None };
                     if is_local && local_tick.is_none() {
                         continue;
                     }
                     p.saw(entity, pose, local_tick, now);
                 }
-                if let Some(h) = health.zip(local).and_then(|((column, at), row)| mem::try_read::<u16>(view.component(row, column)? + at)) {
+                if let Some(h) = health.zip(local).and_then(|((column, at), row)| view.read::<u16>(row, column, at)) {
                     p.dying = h == 0;
                 }
             }
             let (Some((column, fov_y)), Some(row)) = (input, local) else { return };
-            if let Some(fov) = view.component(row, column).and_then(|at| mem::try_read::<f32>(at + fov_y)).filter(|v| *v > 0.1 && *v < 3.0) {
+            if let Some(fov) = view.read::<f32>(row, column, fov_y).filter(|v| *v > 0.1 && *v < 3.0) {
                 reads.fov_y.store(fov.to_bits(), Ordering::Relaxed);
             }
         })
@@ -681,8 +691,8 @@ impl Provider<KeenEngine> for Enshrouded {
         notes
     }
 
-    unsafe fn snapshot(&mut self, _cx: &KeenCx<'_>, frame: u64) -> WorldSnapshot {
-        let mut snap = WorldSnapshot { frame, ..Default::default() };
+    unsafe fn snapshot(&mut self, _cx: &KeenCx<'_>, frame: u64) -> Sample {
+        let mut snap = Sample::nothing(frame);
         let Some(players) = self.players() else { return snap };
         let Some((local, pose, _, _)) = players.local else { return snap };
         if players.worlds != self.worlds {
@@ -690,17 +700,18 @@ impl Provider<KeenEngine> for Enshrouded {
             self.new_world();
         }
         self.follow_journey(pose.position);
-        snap.dying = players.dying;
-        snap.environment = self.environment();
-        snap.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None, character: None });
-        snap.markers = self.server_markers(Some(local));
+        let live = &mut snap.live;
+        live.dying = players.dying;
+        live.environment = self.environment();
+        live.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None, character: None });
+        let mut markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
             m.refresh();
             let passes = m.passes();
             if self.visited.0 != passes {
                 self.visited = (passes, m.discovered().into_iter().map(to_proto).collect());
                 let (made, grave) = m.made_in_play();
-                let markers = made
+                let made = made
                     .iter()
                     .map(|x| Marker {
                         id: format!("marker:{}", x.entity),
@@ -712,16 +723,24 @@ impl Provider<KeenEngine> for Enshrouded {
                         position: to_proto(x.position),
                     })
                     .collect();
-                self.made = (markers, grave.map(to_proto));
+                self.made = (made, grave.map(to_proto));
             }
             snap.visited = self.visited.1.clone();
-            snap.markers.extend(self.made.0.iter().cloned());
-            snap.dropped_bag = self.made.1;
+            // The server's are read anew every time; without any, the others are shared.
+            snap.markers = if markers.is_empty() {
+                self.made.0.clone()
+            } else {
+                markers.extend(self.made.0.iter().cloned());
+                markers.into()
+            };
+            live.dropped_bag = self.made.1;
+        } else {
+            snap.markers = markers.into();
         }
         let lobby = self.lobby();
         // Entities don't say whose they are; with one other player in the lobby, it's them.
         let only_other = lobby.as_ref().filter(|l| l.others.len() == 1 && players.others.len() == 1).map(|l| l.others[0].clone());
-        snap.others = players
+        live.others = players
             .others
             .iter()
             .map(|(entity, pose, _)| RemotePlayer {
@@ -733,13 +752,13 @@ impl Provider<KeenEngine> for Enshrouded {
                 forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])),
             })
             .collect();
-        snap.session = lobby.as_ref().map(|l| MultiplayerSession { id: format!("lobby:{}", l.id), player_name: self.player_name.clone() });
+        live.session = lobby.as_ref().map(|l| MultiplayerSession { id: format!("lobby:{}", l.id), player_name: self.player_name.clone() });
         let kind = match &lobby {
             None => WorldKind::SinglePlayer,
             Some(l) if l.owned => WorldKind::Hosted,
             Some(_) => WorldKind::Joined,
         };
-        snap.world = Some(match &lobby {
+        live.world = Some(match &lobby {
             // Someone else's world: which save it is can't be seen from here; each host's is one.
             Some(l) if !l.owned => GameWorld { id: format!("host:{}", l.owner), name: l.owner_name.as_ref().map(|n| format!("{n}'s world")), kind },
             _ => self.own_world(kind),

@@ -3,7 +3,7 @@
 //! visited. Between them is open ocean with no floor at all, drawn darkening away from the
 //! islands.
 
-use crate::rows::fill_rows;
+use crate::rows::{fill_rows, fill_rows_with};
 use crate::worldmap::Terrain;
 
 /// `game.json` projects the map onto this square, centered on the world's origin.
@@ -248,6 +248,42 @@ fn land(height: f32, slope: f32, rocky: bool) -> Rgb {
     mix(inland, ROCK, (slope - 0.9) / 0.6)
 }
 
+/// The ground along a row of the picture: the height of each pixel, and whether it's on a
+/// rocky island.
+type GroundRow = Vec<(f32, bool)>;
+
+/// How many rows a row is drawn from, counting the ones between it and those its slope is
+/// taken from.
+const ROWS_AROUND: usize = 2 * SLOPE_REACH + 1;
+
+/// The ground along the last rows asked for. Each row of the picture is needed three times,
+/// for itself and for the slopes to both sides, and a thread draws rows that follow each
+/// other. The whole picture's at once would take more memory than the picture.
+struct GroundRows<'a> {
+    zones: &'a [ZoneTerrain],
+    /// Each row in the place of the one [`ROWS_AROUND`] before it, with which row it is.
+    rows: [(Option<usize>, GroundRow); ROWS_AROUND],
+}
+
+impl<'a> GroundRows<'a> {
+    fn new(zones: &'a [ZoneTerrain]) -> Self {
+        Self { zones, rows: std::array::from_fn(|_| (None, vec![(NO_FLOOR, false); IMAGE_SIDE])) }
+    }
+
+    /// The ground along rows no more than [`ROWS_AROUND`] apart from first to last.
+    fn along<const N: usize>(&mut self, wanted: [usize; N]) -> [&GroundRow; N] {
+        for row in wanted {
+            let (kept, cells) = &mut self.rows[row % ROWS_AROUND];
+            if *kept != Some(row) {
+                cells.fill((NO_FLOOR, false));
+                rasterize_row(cells, row, self.zones, |cell, zone, height| *cell = (height, zone.rocky));
+                *kept = Some(row);
+            }
+        }
+        wanted.map(|row| &self.rows[row % ROWS_AROUND].1)
+    }
+}
+
 /// Draws the world, `IMAGE_SIDE` pixels per side with row 0 in the north, and its biomes.
 pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
     let meters = MAP_SIDE / IMAGE_SIDE as f32;
@@ -258,21 +294,11 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
     let sea_columns: Vec<(usize, f32)> = (0..IMAGE_SIDE).map(sea_cell).collect();
     let per_meter = 1.0 / (2.0 * SLOPE_REACH as f32 * meters);
     let mut image = vec![0u8; IMAGE_SIDE * IMAGE_SIDE * 3];
-    fill_rows(&mut image, IMAGE_SIDE * 3, |row_from_north, pixels| {
+    fill_rows_with(&mut image, IMAGE_SIDE * 3, || GroundRows::new(zones), |rows, row_from_north, pixels| {
         let row = IMAGE_SIDE - 1 - row_from_north;
         let (sea_row, down) = sea_cell(row);
         let (top, bottom) = (&seas[sea_row * SEA_SIDE..][..SEA_SIDE], &seas[(sea_row + 1) * SEA_SIDE..][..SEA_SIDE]);
-        // The height of each pixel, whether it's on a rocky island, and the heights of the
-        // rows its slope is taken from. Made row by row: for the whole picture at once they
-        // would take more memory than the picture.
-        let mut ground = vec![(NO_FLOOR, false); IMAGE_SIDE];
-        rasterize_row(&mut ground, row, zones, |cell, zone, height| *cell = (height, zone.rocky));
-        let heights_of = |row: usize| {
-            let mut heights = vec![NO_FLOOR; IMAGE_SIDE];
-            rasterize_row(&mut heights, row, zones, |cell, _, height| *cell = height);
-            heights
-        };
-        let (south, north) = (heights_of(row.saturating_sub(SLOPE_REACH)), heights_of((row + SLOPE_REACH).min(IMAGE_SIDE - 1)));
+        let [south, ground, north] = rows.along([row.saturating_sub(SLOPE_REACH), row, (row + SLOPE_REACH).min(IMAGE_SIDE - 1)]);
         for (c, pixel) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let (h, rocky) = ground[c];
             let color = if SEA_LEVEL - h >= OPEN_SEA_DEPTH {
@@ -285,7 +311,7 @@ pub fn draw(zones: &[ZoneTerrain]) -> Terrain {
             } else {
                 // Gradient in meters per meter, for light from the north-west.
                 let dx = (ground[(c + SLOPE_REACH).min(IMAGE_SIDE - 1)].0 - ground[c.saturating_sub(SLOPE_REACH)].0) * per_meter;
-                let dz = (north[c] - south[c]) * per_meter;
+                let dz = (north[c].0 - south[c].0) * per_meter;
                 let light = (1.0 + (-dx + dz) * 0.35).clamp(0.7, 1.25);
                 if h > SEA_LEVEL {
                     let slope = (dx * dx + dz * dz).sqrt();
@@ -326,6 +352,27 @@ mod tests {
         assert_eq!(height_at(75.0, 75.0), Some(12.5));
         assert_eq!(height_at(-1.0, 0.0), None);
         assert_eq!(height_at(0.0, 101.0), None);
+    }
+
+    #[test]
+    fn a_row_kept_from_before_is_the_row_asked_for() {
+        // Islands of two heights, one north of the other, so rows differ.
+        let mut stone = flat(0.0, 100.0, 9.0);
+        stone.rocky = true;
+        let zones = [flat(0.0, 0.0, 4.0), stone];
+        let fresh = |row: usize| {
+            let mut cells = vec![(NO_FLOOR, false); IMAGE_SIDE];
+            rasterize_row(&mut cells, row, &zones, |cell, zone, height| *cell = (height, zone.rocky));
+            cells
+        };
+        let mut rows = GroundRows::new(&zones);
+        // From the last row down, as they're drawn; then somewhere else, as a new band is.
+        let border = ((100.0 - MAP_MIN) / MAP_SIDE * IMAGE_SIDE as f32) as usize;
+        let drawn = (IMAGE_SIDE - 6..IMAGE_SIDE).rev().chain((border - 8..border + 8).rev()).chain((0..6).rev());
+        for row in drawn {
+            let wanted = [row.saturating_sub(SLOPE_REACH), row, (row + SLOPE_REACH).min(IMAGE_SIDE - 1)];
+            assert!(rows.along(wanted).into_iter().zip(wanted).all(|(cells, row)| *cells == fresh(row)), "row {row}");
+        }
     }
 
     #[test]

@@ -19,6 +19,7 @@ mod keen;
 mod pipe;
 mod provider;
 mod rows;
+mod sample;
 mod steam;
 mod unreal;
 mod walk;

@@ -6,6 +6,7 @@ mod markers;
 mod survey;
 mod world;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, PathInfo, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, Palette, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
@@ -13,6 +14,7 @@ use unreal_runtime::{Args, FRotator, Function, Obj, Property, TArray, Unreal};
 
 use super::Provider;
 use crate::engine::Engine;
+use crate::sample::Sample;
 use crate::unreal::{dir_to_proto, from_proto, to_proto, UeCx, UnrealEngine};
 use creatures::{CreatureMembers, Creatures, BUGGY};
 use markers::{MarkerMembers, Markers};
@@ -141,7 +143,7 @@ struct Slow {
     markers_due: bool,
     look: PlayerLook,
     creatures: Vec<Creature>,
-    markers: Vec<Marker>,
+    markers: Arc<[Marker]>,
     backpack: Option<Vec3>,
     bag: BagSearch,
     buggy: Option<CompanionStatus>,
@@ -340,13 +342,11 @@ impl Grounded2 {
     }
 
     /// The world as it was last read.
-    fn as_read(&self, frame: u64, dying: bool) -> WorldSnapshot {
-        WorldSnapshot {
+    fn as_read(&self, frame: u64, dying: bool) -> Sample {
+        let live = WorldSnapshot {
             frame,
             local: self.last_local.clone(),
             others: self.others.clone(),
-            markers: self.slow.markers.clone(),
-            creatures: self.slow.creatures.clone(),
             session: self.slow.session.clone(),
             world: self.slow.world.clone(),
             companions: self.slow.buggy.clone().into_iter().collect(),
@@ -355,7 +355,9 @@ impl Grounded2 {
             dying,
             palette: self.slow.palette.clone(),
             ..Default::default()
-        }
+        };
+        // The creatures are followed from one sample to the next: a list of their own each.
+        Sample { live, markers: self.slow.markers.clone(), creatures: self.slow.creatures[..].into(), ..Default::default() }
     }
 
     /// Notes whether the player's dead. Dying and coming back both start the search for a
@@ -463,9 +465,10 @@ impl Grounded2 {
     unsafe fn read_markers(&mut self, cx: &UeCx, state: Obj, player_state: Option<Obj>) {
         self.slow.markers_due = false;
         let player_name = self.player_name(cx, player_state);
+        let mut markers = Vec::new();
         if let Some(m) = &self.m.markers {
             let read = self.marker_reader.read(cx, m, state, player_state, player_name.as_deref(), self.slow.look.color);
-            self.slow.markers = read.markers;
+            markers = read.markers;
             self.slow.palette = self.marker_reader.palette(cx, m, state);
             self.slow.backpack = read.backpack;
             let guid = player_state.zip(m.player_guid.as_ref()).map(|(s, p)| cx.ue.get::<[u32; 4]>(s, p));
@@ -481,13 +484,12 @@ impl Grounded2 {
                     }
                 }
             }
-        } else {
-            self.slow.markers.clear();
         }
         // The app selects companions by their marker, and finds their card by its name.
-        self.slow.markers.extend(self.slow.buggy.as_ref().and_then(|b| {
+        markers.extend(self.slow.buggy.as_ref().and_then(|b| {
             Some(Marker { id: BUGGY.into(), kind: MarkerKind::Companion, label: Some(b.name.clone()), appearance: None, translate_label: false, icon: None, position: b.position? })
         }));
+        self.slow.markers = markers.into();
     }
 }
 
@@ -504,14 +506,14 @@ impl Provider<UnrealEngine> for Grounded2 {
         std::mem::take(&mut self.notes)
     }
 
-    unsafe fn snapshot(&mut self, cx: &UeCx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &UeCx, frame: u64) -> Sample {
         if !self.version_logged {
             self.version_logged = true;
             self.notes.push(format!("Unreal Engine {}", cx.version().unwrap_or_default()));
         }
         let Some(local) = cx.local() else {
             self.forget_world(None);
-            return WorldSnapshot { frame, ..Default::default() };
+            return Sample::nothing(frame);
         };
         // Another world (a save loaded, the menu): what was read in the last one isn't in
         // this one, the place the player died least of all.
@@ -522,7 +524,7 @@ impl Provider<UnrealEngine> for Grounded2 {
         // where they last were.
         let Some((pawn, position)) = local.pawn.and_then(|p| Some((p, cx.location(p)?))) else {
             if self.last_local.is_none() {
-                return WorldSnapshot { frame, ..Default::default() };
+                return Sample::nothing(frame);
             }
             self.set_dying(true);
             return self.as_read(frame, true);

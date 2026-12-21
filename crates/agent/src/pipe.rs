@@ -107,7 +107,9 @@ async fn session(shared: &Shared, pipe: impl AsyncRead + AsyncWrite, outbox: &mu
                     }
                     next = if write_buf.len() < BUFFER { outbox.try_recv().ok() } else { None };
                 }
-                if !write(&mut write_half, &write_buf).await {
+                // Most samples have nothing to say while the player stands still: no write (and
+                // no timer for one) then.
+                if !write_buf.is_empty() && !write(&mut write_half, &write_buf).await {
                     return false;
                 }
                 // Not kept after a big answer.

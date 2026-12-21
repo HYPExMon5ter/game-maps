@@ -12,6 +12,7 @@ use game_maps_protocol::{Vec3, WorldPin, ZonePins};
 use unity_runtime::{read_object_array, read_string, Class, Field, ListLayout, ManagedArray, ManagedObject, Method, Runtime, Vector3};
 
 use super::super::{to_proto, Cx};
+use super::CollectionCopy;
 
 /// Sectors per side of the area read around the player: what the game keeps loaded.
 const RADIUS: i32 = 2;
@@ -168,9 +169,10 @@ pub struct Scanner {
     sectors: Field,
     /// `ZDOMan.GetPortals`: every portal the game knows of, by sector.
     portals: Option<Method>,
-    /// Cached `System.Object` class and `get_Values` method for `all_portals`.
+    /// Cached `System.Object` class, and `get_Values` and how to copy those, for `all_portals`.
     object_class: Option<Class>,
     dict_values: Option<Method>,
+    values_copy: Option<CollectionCopy>,
     hash_picked: i32,
     hash_picked_time: i32,
     hash_tag: i32,
@@ -212,6 +214,7 @@ impl Scanner {
             portals: rt.method(man, "GetPortals", 0).ok(),
             object_class: rt.class("System", "Object").ok(),
             dict_values: None,
+            values_copy: None,
             hash_picked: stable_hash("picked"),
             hash_picked_time: stable_hash("picked_time"),
             hash_tag: stable_hash("tag"),
@@ -273,9 +276,11 @@ impl Scanner {
         Some((f64::from(minutes) * 60.0 - since as f64).max(0.0) as u32)
     }
 
-    unsafe fn portal_name(&self, cx: &Cx, zdo: *mut ManagedObject) -> Option<String> {
+    /// A portal's tag. `nameless`: an empty managed string, what the game answers for one
+    /// without; the same one for every portal of a scan.
+    unsafe fn portal_name(&self, cx: &Cx, zdo: *mut ManagedObject, nameless: *mut ManagedObject) -> Option<String> {
         let mut key = self.hash_tag;
-        let mut args = [&mut key as *mut i32 as *mut c_void, cx.rt.new_string("") as *mut c_void];
+        let mut args = [&mut key as *mut i32 as *mut c_void, nameless as *mut c_void];
         read_string(cx.rt.invoke(self.get_string.as_ref()?, zdo, &mut args).ok()?).filter(|t| !t.trim().is_empty())
     }
 
@@ -292,8 +297,11 @@ impl Scanner {
             self.dict_values = Some(cx.rt.method(class, "get_Values", 0).ok()?);
         }
         let values = cx.rt.invoke(self.dict_values.as_ref()?, by_sector, &mut []).ok()?;
-        let object = self.object_class?;
-        let (lists, count) = super::copy_collection(cx.rt, values, object, MAX_PORTALS).ok()?;
+        if self.values_copy.is_none() {
+            self.values_copy = Some(CollectionCopy::of(cx.rt, values).ok()?);
+        }
+        let (lists, count) = self.values_copy.as_ref()?.copy(cx.rt, values, self.object_class?, MAX_PORTALS).ok()?;
+        let nameless = cx.rt.new_string("");
         let mut seen = Vec::new();
         for list in read_object_array(lists.object, count) {
             if list.is_null() {
@@ -304,7 +312,7 @@ impl Scanner {
                 None => *self.layout.insert(ListLayout::of(cx.rt, list).ok()?),
             };
             for zdo in layout.elements(list, MAX_PORTALS) {
-                if let Some(s) = self.read_portal(cx, zdo) {
+                if let Some(s) = self.read_portal(cx, zdo, nameless) {
                     seen.push(s);
                 }
             }
@@ -316,12 +324,12 @@ impl Scanner {
         self.report(PORTALS_ZONE, to_pins(seen, None))
     }
 
-    unsafe fn read_portal(&self, cx: &Cx, zdo: *mut ManagedObject) -> Option<Seen> {
+    unsafe fn read_portal(&self, cx: &Cx, zdo: *mut ManagedObject, nameless: *mut ManagedObject) -> Option<Seen> {
         if zdo.is_null() {
             return None;
         }
         let thing = *self.things.get(&self.prefab.get::<i32>(zdo))?;
-        (THINGS[thing].3 == Kind::Portal).then(|| Seen { thing, position: to_proto(self.position.get::<Vector3>(zdo)), label: self.portal_name(cx, zdo), id: Some(self.identity(zdo)), regrows_in: None })
+        (THINGS[thing].3 == Kind::Portal).then(|| Seen { thing, position: to_proto(self.position.get::<Vector3>(zdo)), label: self.portal_name(cx, zdo, nameless), id: Some(self.identity(zdo)), regrows_in: None })
     }
 
     unsafe fn identity(&self, zdo: *mut ManagedObject) -> String {
@@ -387,7 +395,7 @@ impl Scanner {
             let kind = THINGS[thing].3;
             let position = to_proto(self.position.get::<Vector3>(zdo));
             let identity = (kind == Kind::Vehicle || kind == Kind::Portal).then(|| self.identity(zdo));
-            let label = if kind == Kind::Portal { self.portal_name(cx, zdo) } else { None };
+            let label = if kind == Kind::Portal { self.portal_name(cx, zdo, cx.rt.new_string("")) } else { None };
             let regrows_in = if kind == Kind::Plant {
                 let ticks = *now_ticks.get_or_insert_with(|| self.time.as_ref().and_then(|m| cx.rt.unbox::<i64>(cx.rt.invoke(m, net, &mut []).ok()?).ok()).map(|t| t & DATE_TICKS));
                 self.regrows_in(cx, zdo, hash, thing, ticks)

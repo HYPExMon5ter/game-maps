@@ -25,6 +25,7 @@ mod session;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, CompanionOrderOption, PlaceInfo, CompanionStatus, Creature, Environment, GamePin, GameWorld, Wind, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldSnapshot};
@@ -32,6 +33,7 @@ use unity_runtime::{read_string, Class, Field, ListLayout, ManagedObject, Method
 
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
+use crate::sample::Sample;
 
 const GAME_ID: &str = "sunkenland";
 /// Game UI sprites used as live marker icons (exported by `tools/mapgen/sunkenland.py`).
@@ -209,6 +211,8 @@ pub struct Sunkenland {
     logged_first_scan: bool,
     last_marker_refresh: Option<Instant>,
     markers: Vec<Marker>,
+    /// Those, the marks and the flags together, as the app gets them.
+    shown: Arc<[Marker]>,
     /// Display names per object, refreshed every [`NAME_REFRESH`].
     names: HashMap<usize, String>,
     names_at: Option<Instant>,
@@ -216,7 +220,7 @@ pub struct Sunkenland {
     game_world: Option<GameWorld>,
     session: Option<MultiplayerSession>,
     last_creature_refresh: Option<Instant>,
-    nearby: Vec<Creature>,
+    nearby: Arc<[Creature]>,
     logged_creatures: bool,
     companion_members: Option<companions::Companions>,
     place_members: Option<places::Places>,
@@ -224,7 +228,7 @@ pub struct Sunkenland {
     last_companion_refresh: Option<Instant>,
     /// `Location.get_IsDiscovered`.
     discovered: Option<Method>,
-    visited: Vec<Vec3>,
+    visited: Arc<[Vec3]>,
     last_visited_refresh: Option<Instant>,
     wind: Option<Wind>,
     clock: Option<clock::Clock>,
@@ -484,20 +488,21 @@ impl Sunkenland {
             logged_first_scan: false,
             last_marker_refresh: None,
             markers: Vec::new(),
+            shown: Arc::default(),
             names: HashMap::new(),
             names_at: None,
             last_world_refresh: None,
             game_world: None,
             session: None,
             last_creature_refresh: None,
-            nearby: Vec::new(),
+            nearby: Arc::default(),
             logged_creatures: false,
             companion_members,
             place_members,
             companions: Vec::new(),
             last_companion_refresh: None,
             discovered,
-            visited: Vec::new(),
+            visited: Arc::default(),
             last_visited_refresh: None,
             wind: None,
             clock,
@@ -616,12 +621,12 @@ impl Sunkenland {
                     let names: Vec<String> = found.iter().map(|c| format!("{} ({:?})", c.name, c.kind)).collect();
                     self.notes.push(format!("Creatures around on first read: {} [{}]", found.len(), names.join(", ")));
                 }
-                self.nearby = found;
+                self.nearby = found.into();
             }
             Err(e) => {
                 self.notes.push(format!("Creatures disabled: {e}"));
                 self.creature_members = None;
-                self.nearby.clear();
+                self.nearby = Arc::default();
             }
         }
     }
@@ -817,7 +822,7 @@ impl Sunkenland {
                 }
             }
         }
-        self.visited = visited;
+        self.visited = visited.into();
     }
 
     /// World y of the sea surface (`WorldScene.oceanObjectY`).
@@ -893,11 +898,14 @@ impl Provider for Sunkenland {
         std::mem::take(&mut self.notes)
     }
 
-    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> Sample {
         let local = self.read_local(cx);
         let now = Instant::now();
+        // Whether one of the kinds of markers shown was read.
+        let mut markers_read = false;
         if local.is_none() {
             self.others.clear();
+            self.shown = Arc::default();
             self.markers.clear();
             self.names.clear();
             self.game_world = None;
@@ -910,7 +918,7 @@ impl Provider for Sunkenland {
             if self.pins_retry_at.take().is_some() {
                 self.pending_pins = None;
             }
-            self.nearby.clear();
+            self.nearby = Arc::default();
             if let Some(members) = &mut self.creature_members {
                 members.forget();
             }
@@ -918,7 +926,7 @@ impl Provider for Sunkenland {
             self.flags.clear();
             self.last_flag_refresh = None;
             self.companions.clear();
-            self.visited.clear();
+            self.visited = Arc::default();
             self.wind = None;
             self.time = None;
             self.last_clock_refresh = None;
@@ -950,6 +958,7 @@ impl Provider for Sunkenland {
                     self.session = session;
                 }
                 self.refresh_map_marks(cx);
+                markers_read = true;
                 let world = self.read_world(cx, joined);
                 if world != self.game_world {
                     self.notes.push(match &world {
@@ -966,6 +975,7 @@ impl Provider for Sunkenland {
             if self.last_flag_refresh.is_none_or(|t| now - t >= FLAG_REFRESH) {
                 self.last_flag_refresh = Some(now);
                 self.refresh_flags(cx);
+                markers_read = true;
             }
             if self.last_creature_refresh.is_none_or(|t| now - t >= CREATURE_REFRESH) {
                 self.last_creature_refresh = Some(now);
@@ -1013,15 +1023,17 @@ impl Provider for Sunkenland {
             if self.last_marker_refresh.is_none_or(|t| now - t >= MARKER_REFRESH) {
                 self.last_marker_refresh = Some(now);
                 self.refresh_markers(cx);
+                markers_read = true;
             }
         }
-        WorldSnapshot {
+        if markers_read {
+            self.shown = self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect();
+        }
+        let live = WorldSnapshot {
             frame,
             dying: local.is_some() && self.dead,
             local,
             others: self.others.clone(),
-            markers: self.markers.iter().chain(&self.map_marks).chain(&self.flags).cloned().collect(),
-            creatures: self.nearby.clone(),
             session: self.session.clone(),
             world: self.game_world.clone(),
             companions: self.companions.clone(),
@@ -1033,9 +1045,9 @@ impl Provider for Sunkenland {
                 weather: self.time.and_then(|t| t.weather).map(Into::into),
                 wind: self.wind,
             }),
-            visited: self.visited.clone(),
             ..Default::default()
-        }
+        };
+        Sample { live, markers: self.shown.clone(), creatures: self.nearby.clone(), visited: self.visited.clone(), ..Default::default() }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {
@@ -1077,7 +1089,7 @@ impl Provider for Sunkenland {
                     .iter()
                     .find(|o| &o.id == id)
                     .map(|o| o.position)
-                    .or_else(|| self.markers.iter().chain(&self.map_marks).chain(&self.flags).find(|m| &m.id == id).map(|m| m.position))
+                    .or_else(|| self.shown.iter().find(|m| &m.id == id).map(|m| m.position))
                     .ok_or("player not found")?;
                 let mut p = to_unity(position);
                 p.x += 1.0;

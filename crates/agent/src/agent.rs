@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use game_maps_protocol::{AgentMessage, ConsoleAction, ControllerState, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, WorldSnapshot, PROTOCOL_VERSION};
+use game_maps_protocol::{AgentMessage, ConsoleAction, ControllerState, GamePin, Vec3, Capabilities, Hotkey, HotkeyAction, LogLevel, TeleportTarget, WorldLayer, PROTOCOL_VERSION};
 use tokio::sync::mpsc;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -19,6 +19,7 @@ use crate::engine::Engine;
 use crate::gauge::Gauge;
 use crate::lock;
 use crate::provider::{to_unity, Provider};
+use crate::sample::Sample;
 use crate::walk::World;
 
 const DEFAULT_MAX_HZ: u32 = 30;
@@ -88,7 +89,7 @@ pub enum Content {
     Message(AgentMessage),
     /// The world as it is now. The pipe's thread works out what the app has to hear of it
     /// (see [`crate::diff::Stream`]).
-    Sample(Box<WorldSnapshot>),
+    Sample(Box<Sample>),
 }
 
 /// Room kept in the outbox for the answer to a request. Taken before the request is carried
@@ -302,7 +303,7 @@ impl Shared {
 
     /// Queues a sample of the world for the app connected as `session`. Whether there was
     /// room for it.
-    fn send_sample(&self, session: u64, sample: WorldSnapshot) -> bool {
+    fn send_sample(&self, session: u64, sample: Sample) -> bool {
         // First: the pipe may take it before this returns.
         self.sample_waiting.store(true, Ordering::SeqCst);
         let sent = self.outbox.try_send(Outgoing { session, content: Content::Sample(Box::new(sample)) }).is_ok();
@@ -703,19 +704,19 @@ impl<E: Engine> Ticker for Main<E> {
         // The connection this sample is for, read after the flag: an app connecting right
         // now is either this one, or gets its own sample next.
         let session = s.session();
-        let mut snap = unsafe { provider.snapshot(&cx, st.frame) };
-        if let Some(local) = snap.local.as_mut() {
+        let mut sample = unsafe { provider.snapshot(&cx, st.frame) };
+        if let Some(local) = sample.live.local.as_mut() {
             local.camera = unsafe { provider.camera(&cx).or_else(|| self.engine.camera()) };
             if let Some(frame) = provider.map_frame() {
                 local.camera = local.camera.map(|c| frame.camera_to_map(c));
             }
         }
-        st.last_local = snap.local.as_ref().filter(|l| l.position.is_finite()).map(|l| (l.position, l.layer));
-        let in_world = snap.world.is_some();
+        st.last_local = sample.live.local.as_ref().filter(|l| l.position.is_finite()).map(|l| (l.position, l.layer));
+        let in_world = sample.live.world.is_some();
         // What's around the player, after the sample that says which world it's in: the app
         // files it under the world it last heard of. With room for it kept first, since the
         // provider counts an area as told once it has been read.
-        if s.send_sample(session, snap) && in_world {
+        if s.send_sample(session, sample) && in_world {
             if let Ok(room) = s.outbox.try_reserve() {
                 if let Some(zone) = unsafe { provider.next_zone_pins(&cx) } {
                     room.send(Outgoing { session, content: Content::Message(AgentMessage::ZonePins(zone)) });
@@ -769,7 +770,7 @@ fn game_has_focus() -> bool {
 pub(crate) mod tests {
     use std::sync::Arc;
 
-    use game_maps_protocol::{CameraView, GameWorld, LocalPlayer, PathInfo, WorldKind, ZonePins};
+    use game_maps_protocol::{CameraView, GameWorld, LocalPlayer, PathInfo, WorldKind, WorldSnapshot, ZonePins};
 
     use super::*;
 
@@ -886,13 +887,14 @@ pub(crate) mod tests {
             self.0.lock().unwrap().frames_worked += 1;
         }
 
-        unsafe fn snapshot(&mut self, _cx: &(), frame: u64) -> WorldSnapshot {
-            WorldSnapshot {
+        unsafe fn snapshot(&mut self, _cx: &(), frame: u64) -> Sample {
+            let live = WorldSnapshot {
                 frame,
                 local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None }),
                 world: Some(GameWorld { id: "world-1".into(), name: None, kind: WorldKind::SinglePlayer }),
                 ..Default::default()
-            }
+            };
+            Sample { live, ..Default::default() }
         }
 
         unsafe fn teleport(&mut self, _cx: &(), _target: &TeleportTarget) -> Result<Option<game_maps_protocol::TeleportNote>, String> {

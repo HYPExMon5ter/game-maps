@@ -24,6 +24,7 @@ mod terrain;
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, Creature, CreatureKind, Environment, GameWorld, LocalPlayer, MovePlayers, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD};
@@ -31,6 +32,7 @@ use unity_runtime::{read_object_array, read_string, read_value_array, Class, Fie
 
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
+use crate::sample::Sample;
 use crate::worldmap::{Terrain, WorldMapCapture};
 use scan::{distance_sq, LoadedZone, Scanner, TransformMembers};
 use terrain::ZoneTerrain;
@@ -239,11 +241,12 @@ pub struct StrandedDeep {
     session: Option<MultiplayerSession>,
     environment: Option<Environment>,
     others: Vec<RemotePlayer>,
-    nearby: Vec<Creature>,
+    nearby: Arc<[Creature]>,
     knocked_out: bool,
     typing: bool,
     zones: Vec<ZoneInfo>,
-    visited: Vec<usize>,
+    /// Where the pins of the visited islands are.
+    visited: Arc<[Vec3]>,
     /// Where each island's pin is: the land nearest the zone's middle.
     pin_spots: HashMap<usize, Vec3>,
     last_world_refresh: Option<Instant>,
@@ -415,11 +418,11 @@ impl StrandedDeep {
             session: None,
             environment: None,
             others: Vec::new(),
-            nearby: Vec::new(),
+            nearby: Arc::default(),
             knocked_out: false,
             typing: false,
             zones: Vec::new(),
-            visited: Vec::new(),
+            visited: Arc::default(),
             pin_spots: HashMap::new(),
             last_world_refresh: None,
             last_remote_refresh: None,
@@ -773,13 +776,19 @@ impl StrandedDeep {
             };
             found.push(Creature { id: format!("{:x}", c as usize), kind, name, species: None, position: to_proto(p) });
         }
-        self.nearby = found;
+        self.nearby = found.into();
     }
 
     /// Which zones the game counts as visited.
     unsafe fn read_visited(&mut self, cx: &Cx) -> Vec<usize> {
         let field = self.zone_fields.visited;
         self.zone_objects(cx).into_iter().filter(|(_, z)| field.get::<bool>(*z)).map(|(i, _)| i).collect()
+    }
+
+    /// Where the pin of the island in zone `index` is, if it has one.
+    fn island_pin(&self, index: usize) -> Option<Vec3> {
+        let zone = self.zones.get(index)?;
+        matches!(zone.biome, BIOME_ISLAND | BIOME_ISLAND_SMALL | BIOME_ISLAND_ROCK | BIOME_MISSION | BIOME_CARRIER).then(|| self.pin_spots.get(&index).copied().unwrap_or(zone.center))
     }
 
     /// The zones the game has loaded, for the scanner, and the zone of what's new since
@@ -887,7 +896,7 @@ impl StrandedDeep {
 
     fn reset_world(&mut self) {
         self.zones.clear();
-        self.visited.clear();
+        self.visited = Arc::default();
         self.pin_spots.clear();
         self.world_object = Singleton::default();
         self.time_object = Singleton::default();
@@ -1016,7 +1025,7 @@ impl Provider for StrandedDeep {
         pins
     }
 
-    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> Sample {
         let now = Instant::now();
         let player = self.local_player(cx);
         let local = (|| {
@@ -1057,7 +1066,7 @@ impl Provider for StrandedDeep {
                 self.game_world = world;
             }
             if self.game_world.is_some() && self.ensure_zones(cx) {
-                self.visited = self.read_visited(cx);
+                self.visited = self.read_visited(cx).into_iter().filter_map(|i| self.island_pin(i)).collect();
             }
             self.environment = if self.game_world.is_some() { self.read_environment(cx) } else { None };
             self.knocked_out = !player.is_null() && self.player.statistics.zip(self.player.knocked_out).is_some_and(|(stats, ko)| {
@@ -1069,7 +1078,7 @@ impl Provider for StrandedDeep {
         match &local {
             None => {
                 self.others.clear();
-                self.nearby.clear();
+                self.nearby = Arc::default();
             }
             Some(p) => {
                 self.spawned = true;
@@ -1090,22 +1099,17 @@ impl Provider for StrandedDeep {
             }
         }
 
-        let visited = self.visited.iter().filter_map(|&i| {
-            let zone = self.zones.get(i)?;
-            matches!(zone.biome, BIOME_ISLAND | BIOME_ISLAND_SMALL | BIOME_ISLAND_ROCK | BIOME_MISSION | BIOME_CARRIER).then(|| self.pin_spots.get(&i).copied().unwrap_or(zone.center))
-        });
-        WorldSnapshot {
+        let live = WorldSnapshot {
             frame,
             dying: self.spawned && self.game_world.is_some() && self.knocked_out,
             local,
             others: self.others.clone(),
-            creatures: self.nearby.clone(),
             session: self.session.clone(),
             world: self.game_world.clone(),
             environment: self.environment.clone(),
-            visited: visited.collect(),
             ..Default::default()
-        }
+        };
+        Sample { live, creatures: self.nearby.clone(), visited: self.visited.clone(), ..Default::default() }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {

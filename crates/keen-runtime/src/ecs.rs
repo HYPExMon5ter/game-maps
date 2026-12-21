@@ -80,21 +80,29 @@ impl SystemQuery {
     /// Only inside the system, with the context it was called with.
     pub unsafe fn view(&self, ctx: usize) -> Option<QueryView<'_>> {
         let desc = mem::try_read::<usize>(ctx).and_then(user_pointer)?;
-        let lookups = mem::try_read::<u8>(desc + self.desc.lookups)? as usize;
-        let columns = mem::try_read::<u16>(desc + self.desc.columns)? as usize;
-        let written = mem::try_read::<u16>(desc + self.desc.written)? as usize;
+        // The header is checked as one, and so are the records: this runs on every call of a
+        // watched system.
+        if !mem::readable(desc, self.desc.header_len()) {
+            return None;
+        }
+        let lookups = mem::read::<u8>(desc + self.desc.lookups) as usize;
+        let columns = mem::read::<u16>(desc + self.desc.columns) as usize;
+        let written = mem::read::<u16>(desc + self.desc.written) as usize;
+        let rows = mem::read::<u64>(desc + self.desc.rows) as usize;
         let reads = self.components.iter().filter(|c| !c.written).count();
         let writes = self.components.len() - reads;
         if columns < reads || written < writes || columns > MAX_COLUMNS || written > MAX_COLUMNS || self.components.len() > MAX_COLUMNS {
             return None;
         }
-        let rows = mem::try_read::<u64>(desc + self.desc.rows)? as usize;
-        let stride = |record: usize| mem::try_read::<u16>(desc + self.desc.records + record * RECORD + 8).map(usize::from);
+        if !mem::readable(desc + self.desc.records, (columns + written) * RECORD) {
+            return None;
+        }
+        let stride = |record: usize| mem::read::<u16>(desc + self.desc.records + record * RECORD + 8) as usize;
         let mut records = [0u8; MAX_COLUMNS];
         for (is_written, first, count) in [(false, 0, columns), (true, columns, written)] {
             let mut strides = [0usize; MAX_COLUMNS];
             for (i, s) in strides.iter_mut().enumerate().take(count) {
-                *s = stride(first + i)?;
+                *s = stride(first + i);
             }
             let strides = &strides[..count];
             let group = || self.components.iter().enumerate().filter(move |(_, c)| c.written == is_written);
@@ -223,6 +231,16 @@ impl QueryView<'_> {
         }
         let pointer = self.desc + self.q.desc.records + record as usize * RECORD;
         Some(self.start(&self.cells[index], pointer, c.size, c.size)? + row * c.size)
+    }
+
+    /// The `T` at `offset` in component `index` of `row`: with the column checked whole, no
+    /// more than an addition and a read. `None` too for what isn't inside the component.
+    pub fn read<T: Copy>(&self, row: usize, index: usize, offset: usize) -> Option<T> {
+        let size = self.q.components.get(index)?.size;
+        if offset.checked_add(std::mem::size_of::<T>())? > size {
+            return None;
+        }
+        Some(unsafe { mem::read(self.component(row, index)? + offset) })
     }
 
     /// The address of component `index` in `row`, for writing: only a component the system
@@ -400,6 +418,29 @@ mod tests {
         let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
         let rows: Vec<_> = (0..4).map(|r| (view.entity(r), view.component(r, 0).map(|at| unsafe { *(at as *const u64) }))).collect();
         assert_eq!(rows, [(Some(20), Some(10)), (Some(21), Some(11)), (Some(22), Some(12)), (None, None)]);
+    }
+
+    #[test]
+    fn a_field_is_read_in_its_row_and_only_inside_its_component() {
+        let q = query(vec![read("A", 8, 0)]);
+        let mut f = fake(&[8]);
+        // Two rows, with another component's memory right after them.
+        let cells: [u32; 6] = [1, 2, 3, 4, 5, 6];
+        f.desc[ROWS..ROWS + 8].copy_from_slice(&2u64.to_le_bytes());
+        f.desc[RECORDS..RECORDS + 8].copy_from_slice(&(cells.as_ptr() as usize).to_le_bytes());
+        let view = unsafe { q.view(&*f.ctx as *const usize as usize) }.unwrap();
+        assert_eq!((view.read::<u32>(0, 0, 4), view.read::<u32>(1, 0, 0), view.read::<[u32; 2]>(1, 0, 0)), (Some(2), Some(3), Some([3, 4])));
+        assert_eq!((view.read::<u32>(1, 0, 8), view.read::<u32>(1, 0, 6), view.read::<[u32; 3]>(0, 0, 0)), (None, None, None), "past the component");
+        assert_eq!(view.read::<u8>(0, 0, usize::MAX), None);
+        assert_eq!((view.read::<u32>(2, 0, 0), view.read::<u32>(0, 1, 0)), (None, None), "no such row or component");
+    }
+
+    #[test]
+    fn a_descriptor_that_is_not_there_reads_nothing() {
+        let q = query(vec![read("A", 40, 0)]);
+        // An address a pointer can have, with nothing mapped there.
+        let ctx = Box::new(0x10_0000_0000_usize);
+        assert!(unsafe { q.view(&*ctx as *const usize as usize) }.is_none());
     }
 
     #[test]

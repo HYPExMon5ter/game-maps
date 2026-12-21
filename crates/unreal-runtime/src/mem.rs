@@ -144,16 +144,20 @@ pub fn readable(addr: usize, len: usize) -> bool {
             regions.last = filed;
             return true;
         }
-        query_range(addr, end, |start, region_end| {
+        query_range(addr, end, |at, (start, region_end)| {
             let region = Region { start, end: region_end, seen_ms: now };
-            regions.by_block[Regions::slot(start)] = region;
+            // Under the block that was asked about, where the next read there looks. A region
+            // is often many blocks (the engine allocates megabytes at a time): under its first,
+            // reads further in would never find it.
+            regions.by_block[Regions::slot(at)] = region;
             regions.last = region;
         })
     })
 }
 
-/// Whether `addr..end` is readable, asking the system; `found` hears of each region there.
-fn query_range(addr: usize, end: usize, mut found: impl FnMut(usize, usize)) -> bool {
+/// Whether `addr..end` is readable, asking the system; `found` hears of each region there:
+/// the address asked about, and the region's bounds.
+fn query_range(addr: usize, end: usize, mut found: impl FnMut(usize, (usize, usize))) -> bool {
     let mut at = addr;
     while at < end {
         #[cfg(test)]
@@ -164,7 +168,7 @@ fn query_range(addr: usize, end: usize, mut found: impl FnMut(usize, usize)) -> 
             return false;
         }
         let region_end = info.BaseAddress as usize + info.RegionSize;
-        found(info.BaseAddress as usize, region_end);
+        found(at, (info.BaseAddress as usize, region_end));
         at = region_end;
     }
     true
@@ -219,6 +223,30 @@ mod tests {
         assert!(first < blocks.len() + blocks.len() / 8, "{first} queries for {} blocks", blocks.len());
         assert!(again < blocks.len() / 8, "asked again {again} times");
         for b in blocks {
+            unsafe { VirtualFree(b as *mut c_void, 0, MEM_RELEASE) }.unwrap();
+        }
+    }
+
+    #[test]
+    fn remembers_a_big_region_wherever_in_it_the_reads_are() {
+        use windows::Win32::System::Memory::{VirtualAlloc, VirtualFree, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE};
+        let map = |len: usize| unsafe { VirtualAlloc(None, len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize;
+        const BLOCKS: usize = 64;
+        let (big, other) = (map(BLOCKS * BLOCK), map(BLOCK));
+        assert!(big != 0 && other != 0);
+        let queries = || QUERIES.with(|q| q.get());
+        // Past the region's first block, and never twice in a row in it: the region of the
+        // last read is remembered apart.
+        let read_all = || (1..BLOCKS).all(|i| readable(big + i * BLOCK + 0x100, 8) && readable(other, 8));
+        assert!(read_all());
+        let before = queries();
+        for _ in 0..10 {
+            assert!(read_all());
+        }
+        let again = queries() - before;
+        // A few blocks may share a slot, and ask each time.
+        assert!(again < 10 * BLOCKS / 8, "asked again {again} times in {} reads", 10 * 2 * BLOCKS);
+        for b in [big, other] {
             unsafe { VirtualFree(b as *mut c_void, 0, MEM_RELEASE) }.unwrap();
         }
     }

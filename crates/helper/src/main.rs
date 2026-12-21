@@ -14,7 +14,7 @@ use std::time::Duration;
 use game_maps_injector as injector;
 use game_maps_protocol::helper::{Reply, Request};
 use game_maps_protocol::{decode_line, encode_line, pipe_name};
-use tokio::io::{copy, sink, stdin, stdout, AsyncBufReadExt, AsyncWriteExt, BufReader, Stdin, Stdout};
+use tokio::io::{copy, copy_buf, sink, stdin, stdout, AsyncBufReadExt, AsyncWriteExt, BufReader, Stdin, Stdout};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::time::timeout;
 use windows::Win32::Foundation::CloseHandle;
@@ -22,6 +22,9 @@ use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINI
 
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const ERROR_PIPE_BUSY: i32 = 231;
+/// Room for what's passed on at a time, about as much as the agent writes at once: every read
+/// and write goes through Wine.
+const BUFFER: usize = 64 * 1024;
 /// How long the agent gets to read what it was sent last, such as being told to leave.
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
@@ -47,7 +50,7 @@ fn wait_for_exit(pid: u32) {
 }
 
 async fn serve(game: u32) {
-    let (mut input, mut output) = (BufReader::new(stdin()), stdout());
+    let (mut input, mut output) = (BufReader::with_capacity(BUFFER, stdin()), stdout());
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -85,13 +88,14 @@ fn open(game: u32) -> (Reply, Option<NamedPipeClient>) {
 }
 
 async fn relay(mut input: BufReader<Stdin>, mut output: Stdout, pipe: NamedPipeClient) {
-    let (mut from_agent, mut to_agent) = tokio::io::split(pipe);
+    let (from_agent, mut to_agent) = tokio::io::split(pipe);
+    let mut from_agent = BufReader::with_capacity(BUFFER, from_agent);
     tokio::select! {
-        _ = copy(&mut from_agent, &mut output) => {
+        _ = copy_buf(&mut from_agent, &mut output) => {
             let _ = output.flush().await;
             return;
         }
-        _ = copy(&mut input, &mut to_agent) => {}
+        _ = copy_buf(&mut input, &mut to_agent) => {}
     }
     // The app hung up. An agent that was told to leave closes its end once it has read that.
     let _ = timeout(LAST_WORDS, copy(&mut from_agent, &mut sink())).await;

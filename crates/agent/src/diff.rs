@@ -1,10 +1,14 @@
 //! Decides whether a new snapshot is worth sending. Keeps pipe traffic and app-side
 //! rendering proportional to actual movement instead of frame rate.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{append_line, AgentMessage, CameraView, CompanionStatus, Creature, CreatureMove, Marker, SnapshotUpdate, Vec3, WorldSnapshot};
+
+use crate::sample::Sample;
 
 /// How long the app goes without hearing from a game where nothing changes.
 const HEARTBEAT: Duration = Duration::from_secs(1);
@@ -35,49 +39,61 @@ pub struct Stream {
     sent_at: Option<Instant>,
     /// Where the app has the creatures it was told of on their own since `sent.creatures`.
     moved: HashMap<String, Vec3>,
+    /// The last sample's lists. The same ones again have been compared with `sent` already;
+    /// held on to, so that no new list can be made where one of them was.
+    seen: Sample,
 }
 
 impl Stream {
     /// Adds to `buf` what the app has to hear about `sample`, taken at `now`, if anything:
     /// all of it the first time and when the world changed, otherwise what changed.
-    pub fn write(&mut self, mut sample: WorldSnapshot, now: Instant, buf: &mut Vec<u8>) {
-        sample.sanitize();
-        let Some(prev) = self.sent.as_mut().filter(|prev| !world_changed(prev, &sample)) else {
-            let message = AgentMessage::Snapshot(Box::new(sample));
+    pub fn write(&mut self, mut sample: Sample, now: Instant, buf: &mut Vec<u8>) {
+        let mut live = std::mem::take(&mut sample.live);
+        live.sanitize();
+        let seen = std::mem::replace(&mut self.seen, sample);
+        let sample = &self.seen;
+        let markers = || finite(&sample.markers, |m| m.position);
+        let creatures = finite(&sample.creatures, |c| c.position);
+        let visited = || finite(&sample.visited, |&p| p);
+        let Some(prev) = self.sent.as_mut().filter(|prev| !world_changed(prev, &live)) else {
+            let whole = WorldSnapshot { markers: markers().into_owned(), creatures: creatures.into_owned(), progress: sample.progress.to_vec(), visited: visited().into_owned(), ..live };
+            let message = AgentMessage::Snapshot(Box::new(whole));
             append_line(&message, buf);
-            if let AgentMessage::Snapshot(sample) = message {
-                self.sent = Some(*sample);
+            if let AgentMessage::Snapshot(whole) = message {
+                self.sent = Some(*whole);
             }
             self.moved.clear();
             self.sent_at = Some(now);
             return;
         };
-        let live = live_changed(prev, &sample);
+        let live_changed = live_changed(prev, &live);
         // Lists that didn't change stay as sent: they're compared with what the app has, so
         // small moves add up instead of going unnoticed.
-        let markers = markers_changed(&prev.markers, &sample.markers).then_some(sample.markers);
-        let creatures = creatures_changed(&prev.creatures, &sample.creatures).then(|| std::mem::take(&mut sample.creatures));
-        let progress = (prev.progress != sample.progress).then_some(sample.progress);
-        let visited = (prev.visited != sample.visited).then_some(sample.visited);
-        let moves = match (&creatures, &sample.local) {
-            (Some(_), _) | (_, None) => Vec::new(),
-            (None, Some(local)) => moves(&prev.creatures, &self.moved, &sample.creatures, local.position),
+        let markers = (!Arc::ptr_eq(&seen.markers, &sample.markers)).then(markers).filter(|m| markers_changed(&prev.markers, m)).map(Cow::into_owned);
+        let progress = (!Arc::ptr_eq(&seen.progress, &sample.progress) && prev.progress[..] != sample.progress[..]).then(|| sample.progress.to_vec());
+        let visited = (!Arc::ptr_eq(&seen.visited, &sample.visited)).then(visited).filter(|v| prev.visited[..] != v[..]).map(Cow::into_owned);
+        let creatures_changed = !Arc::ptr_eq(&seen.creatures, &sample.creatures) && creatures_changed(&prev.creatures, &creatures);
+        let moves = match &live.local {
+            // The same list too: the player may have come nearer to what's in it.
+            Some(local) if !creatures_changed => moves(&prev.creatures, &self.moved, &creatures, local.position),
+            _ => Vec::new(),
         };
+        let creatures = creatures_changed.then(|| creatures.into_owned());
         let lists = markers.is_some() || creatures.is_some() || !moves.is_empty() || progress.is_some() || visited.is_some();
-        if !live && !lists && self.sent_at.is_some_and(|t| now - t < HEARTBEAT) {
+        if !live_changed && !lists && self.sent_at.is_some_and(|t| now - t < HEARTBEAT) {
             return;
         }
         let message = AgentMessage::SnapshotUpdate(Box::new(SnapshotUpdate {
-            frame: sample.frame,
-            local: sample.local,
-            others: sample.others,
+            frame: live.frame,
+            local: live.local,
+            others: live.others,
             markers,
             creatures,
-            companions: sample.companions,
-            environment: sample.environment,
-            dropped_bag: sample.dropped_bag,
-            dying: sample.dying,
-            indoors: sample.indoors,
+            companions: live.companions,
+            environment: live.environment,
+            dropped_bag: live.dropped_bag,
+            dying: live.dying,
+            indoors: live.indoors,
             progress,
             visited,
             moves,
@@ -93,6 +109,16 @@ impl Stream {
             update.apply(prev);
         }
         self.sent_at = Some(now);
+    }
+}
+
+/// `list` without what has a position that isn't a number, as [`WorldSnapshot::sanitize`]
+/// leaves it: mostly the list itself.
+fn finite<T: Clone>(list: &[T], position: impl Fn(&T) -> Vec3) -> Cow<'_, [T]> {
+    if list.iter().all(|item| position(item).is_finite()) {
+        Cow::Borrowed(list)
+    } else {
+        Cow::Owned(list.iter().filter(|item| position(item).is_finite()).cloned().collect())
     }
 }
 
@@ -224,8 +250,88 @@ mod tests {
     /// What `stream` has to say about `sample`.
     fn said(stream: &mut Stream, sample: &WorldSnapshot, now: Instant) -> Option<AgentMessage> {
         let mut buf = Vec::new();
-        stream.write(sample.clone(), now, &mut buf);
+        stream.write(sample.clone().into(), now, &mut buf);
         (!buf.is_empty()).then(|| decode_line(&buf).expect("one message"))
+    }
+
+    /// The update `stream` has to send about `sample`, if any.
+    fn update(stream: &mut Stream, sample: &Sample, now: Instant) -> Option<SnapshotUpdate> {
+        let mut buf = Vec::new();
+        stream.write(sample.clone(), now, &mut buf);
+        (!buf.is_empty()).then(|| match decode_line(&buf) {
+            Ok(AgentMessage::SnapshotUpdate(update)) => *update,
+            other => panic!("an update, not {other:?}"),
+        })
+    }
+
+    fn ant(id: &str, x: f32) -> Creature {
+        Creature { id: id.into(), kind: CreatureKind::Hostile, name: "Ant".into(), species: None, position: Vec3::new(x, 0.0, 0.0) }
+    }
+
+    fn pin(id: &str, x: f32) -> Marker {
+        Marker { id: id.into(), kind: MarkerKind::Locator, label: None, translate_label: false, appearance: None, icon: None, position: Vec3::new(x, 0.0, 0.0) }
+    }
+
+    #[test]
+    fn a_shared_list_is_told_of_once_and_a_new_one_only_where_it_differs() {
+        let (mut stream, now) = (Stream::default(), Instant::now());
+        let mut sample = Sample::from(snap(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)));
+        stream.write(sample.clone(), now, &mut Vec::new());
+
+        sample.markers = [pin("a", 1.0)].into();
+        sample.creatures = [ant("b", 500.0)].into();
+        sample.progress = ["boss".to_owned()].into();
+        sample.visited = [Vec3::ZERO].into();
+        let told = update(&mut stream, &sample, now).expect("new lists");
+        assert_eq!((told.markers.unwrap().len(), told.creatures.unwrap().len(), told.progress.unwrap().len(), told.visited.unwrap().len()), (1, 1, 1, 1));
+        assert_eq!(update(&mut stream, &sample, now), None, "the same lists");
+
+        // Read again with nothing new in them.
+        sample.markers = [pin("a", 1.2)].into();
+        sample.creatures = [ant("b", 500.5)].into();
+        sample.progress = ["boss".to_owned()].into();
+        sample.visited = [Vec3::ZERO].into();
+        assert_eq!(update(&mut stream, &sample, now), None, "equal lists");
+        // Small moves still add up from what the app has, not from the list before.
+        sample.markers = [pin("a", 1.6)].into();
+        let told = update(&mut stream, &sample, now).expect("a marker that moved");
+        assert!(told.markers.is_some() && told.creatures.is_none() && told.progress.is_none() && told.visited.is_none());
+
+        sample.markers = Arc::default();
+        assert_eq!(update(&mut stream, &sample, now).expect("a marker gone").markers, Some(vec![]));
+    }
+
+    #[test]
+    fn a_shared_creature_is_told_of_once_the_player_is_near_it() {
+        let (mut stream, now) = (Stream::default(), Instant::now());
+        let at = |x: f32, creatures: Arc<[Creature]>| Sample { creatures, ..snap(Vec3::new(x, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)).into() };
+        stream.write(at(0.0, [ant("a", 150.0)].into()), now, &mut Vec::new());
+        // Half a meter on, which is too little for the map and too far away to see.
+        let moved: Arc<[Creature]> = [ant("a", 150.5)].into();
+        assert_eq!(update(&mut stream, &at(0.0, moved.clone()), now), None);
+        // The same list, from up close.
+        let told = update(&mut stream, &at(100.0, moved.clone()), now).expect("the player moved");
+        assert_eq!(told.moves, [CreatureMove { id: "a".into(), position: Vec3::new(150.5, 0.0, 0.0) }]);
+        assert_eq!(update(&mut stream, &at(100.0, moved), now), None);
+    }
+
+    #[test]
+    fn what_has_no_place_is_left_out_of_every_list() {
+        let (mut stream, now) = (Stream::default(), Instant::now());
+        let nowhere = Vec3::new(f32::NAN, 0.0, 0.0);
+        let lists = |sample: Sample| Sample {
+            markers: [pin("nowhere", f32::NAN), pin("a", 1.0)].into(),
+            creatures: [ant("nowhere", f32::INFINITY), ant("b", 1.0)].into(),
+            visited: [nowhere, Vec3::ZERO].into(),
+            ..sample
+        };
+        let mut buf = Vec::new();
+        stream.write(lists(snap(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)).into()), now, &mut buf);
+        let Ok(AgentMessage::Snapshot(whole)) = decode_line(&buf) else { panic!("a whole snapshot first") };
+        assert_eq!((whole.markers.len(), whole.creatures.len(), whole.visited.len()), (1, 1, 1));
+        assert_eq!((&*whole.markers[0].id, &*whole.creatures[0].id), ("a", "b"));
+        // Read again: what's left of the lists is still the same.
+        assert_eq!(update(&mut stream, &lists(snap(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)).into()), now), None);
     }
 
     #[test]

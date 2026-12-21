@@ -27,6 +27,7 @@ mod world;
 
 use std::cell::RefCell;
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Capabilities, CompanionOrderOption, CompanionStatus, Creature, Environment, GameWorld, WorldKind, LocalPlayer, Marker, MovePlayers, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldLayer, WorldSnapshot};
@@ -34,6 +35,7 @@ use unity_runtime::{read_string, Class, Color, Field, ListLayout, ManagedObject,
 
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
+use crate::sample::Sample;
 
 const GAME_ID: &str = "sons-of-the-forest";
 
@@ -149,9 +151,9 @@ pub struct SonsOfTheForest {
     /// refresh. Only to compare with: the objects may be gone by now.
     remote_transforms: Vec<(usize, Option<Vector3>)>,
     last_marker_refresh: Option<Instant>,
-    markers: Vec<Marker>,
+    markers: Arc<[Marker]>,
     last_creature_refresh: Option<Instant>,
-    nearby: Vec<Creature>,
+    nearby: Arc<[Creature]>,
     logged_creatures: bool,
     last_session_refresh: Option<Instant>,
     world: Option<GameWorld>,
@@ -304,9 +306,9 @@ impl SonsOfTheForest {
             logged_player_shape: false,
             remote_transforms: Vec::new(),
             last_marker_refresh: None,
-            markers: Vec::new(),
+            markers: Arc::default(),
             last_creature_refresh: None,
-            nearby: Vec::new(),
+            nearby: Arc::default(),
             logged_creatures: false,
             last_session_refresh: None,
             world: None,
@@ -444,11 +446,11 @@ impl SonsOfTheForest {
         players.push((local, cx.unity.position(cx.rt, local).ok()));
         let Some(gps) = self.gps.as_mut() else { return };
         match gps.read(cx.rt, cx.unity, &players) {
-            Ok(markers) => self.markers = markers,
+            Ok(markers) => self.markers = markers.into(),
             Err(e) => {
                 self.notes.push(format!("GPS markers disabled: {e}"));
                 self.gps = None;
-                self.markers.clear();
+                self.markers = Arc::default();
             }
         }
     }
@@ -539,12 +541,12 @@ impl SonsOfTheForest {
                     let names: Vec<String> = found.iter().map(|c| format!("{} ({:?})", c.name, c.kind)).collect();
                     self.notes.push(format!("Creatures around on first read: {} [{}]", found.len(), names.join(", ")));
                 }
-                self.nearby = found;
+                self.nearby = found.into();
             }
             Err(e) => {
                 self.notes.push(format!("Creatures disabled: {e}"));
                 self.creatures = None;
-                self.nearby.clear();
+                self.nearby = Arc::default();
             }
         }
     }
@@ -640,7 +642,7 @@ impl Provider for SonsOfTheForest {
         self.companions.as_mut().ok_or("companions aren't available")?.give_order(cx.rt, cx.unity, kelvin, player, order, client)
     }
 
-    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> Sample {
         let local = self.read_local(cx);
         let now = Instant::now();
         if local.is_none() {
@@ -649,8 +651,8 @@ impl Provider for SonsOfTheForest {
             // spot in the world that's being left.
             self.remote_transforms.clear();
             self.landing = None;
-            self.markers.clear();
-            self.nearby.clear();
+            self.markers = Arc::default();
+            self.nearby = Arc::default();
             self.session = None;
             self.world = None;
             // Read as soon as there's a player again: until then the app has no world to
@@ -700,12 +702,10 @@ impl Provider for SonsOfTheForest {
             }
         }
         let indoors = local.as_ref().is_some_and(|l| l.layer == WorldLayer::Caves);
-        WorldSnapshot {
+        let live = WorldSnapshot {
             frame,
             local,
             others: self.others.clone(),
-            markers: self.markers.clone(),
-            creatures: self.nearby.clone(),
             session: self.session.clone(),
             world: self.world.clone(),
             companions: self.companion_status.clone(),
@@ -714,7 +714,8 @@ impl Provider for SonsOfTheForest {
             dying: self.dying,
             indoors,
             ..Default::default()
-        }
+        };
+        Sample { live, markers: self.markers.clone(), creatures: self.nearby.clone(), ..Default::default() }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {

@@ -130,14 +130,16 @@ impl Creatures {
             }
             for i in 0..(peers.num as usize).min(MAX_PEERS) {
                 let Some(component) = ue.get_obj(peers.data as usize + i * m.peer_size, &m.peer) else { continue };
-                let Some(actor) = ue.outer(component).filter(|&a| !players.contains(&a)) else { continue };
-                let class = ue.class_of(actor);
-                if !*self.pawn_classes.entry(class).or_insert_with(|| class != 0 && ue.derives(class, m.pawn)) {
-                    continue;
-                }
+                // How far it is first: that's in the component itself, and most of what's
+                // registered is out of range.
                 let position = to_proto(ue.get::<FVector>(component, &m.location));
                 let distance = position.distance_sq(around);
-                if distance > CREATURE_RANGE * CREATURE_RANGE || !seen.insert(actor) {
+                if distance > CREATURE_RANGE * CREATURE_RANGE {
+                    continue;
+                }
+                let Some(actor) = ue.outer(component).filter(|&a| !players.contains(&a)) else { continue };
+                let class = ue.class_of(actor);
+                if !*self.pawn_classes.entry(class).or_insert_with(|| class != 0 && ue.derives(class, m.pawn)) || !seen.insert(actor) {
                     continue;
                 }
                 let Some(archetype) = ue.get_obj(actor, &m.archetype) else { continue };

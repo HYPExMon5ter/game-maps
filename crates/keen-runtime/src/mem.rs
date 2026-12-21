@@ -128,21 +128,44 @@ struct Region {
     seen_ms: u64,
 }
 
-/// A thread's remembered regions, and where the next goes.
+impl Region {
+    fn holds(&self, addr: usize, end: usize, now: u64) -> bool {
+        addr >= self.start && end <= self.end && now.saturating_sub(self.seen_ms) <= REGION_TTL_MS
+    }
+}
+
+/// A thread's remembered regions, where the next goes, and where the one the last read was
+/// in is: the next read is mostly in the same one.
 struct Cache {
     regions: [Region; CACHED_REGIONS],
     next: usize,
+    last: usize,
 }
 
 impl Cache {
+    const EMPTY: Self = Self { regions: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0, last: 0 };
+
+    /// Whether a remembered region holds `addr..end`.
+    fn knows(&mut self, addr: usize, end: usize, now: u64) -> bool {
+        if self.regions[self.last].holds(addr, end, now) {
+            return true;
+        }
+        let found = self.regions.iter().position(|r| r.holds(addr, end, now));
+        if let Some(i) = found {
+            self.last = i;
+        }
+        found.is_some()
+    }
+
     fn remember(&mut self, start: usize, end: usize, now: u64) {
         self.regions[self.next] = Region { start, end, seen_ms: now };
+        self.last = self.next;
         self.next = (self.next + 1) % CACHED_REGIONS;
     }
 }
 
 thread_local! {
-    static REGIONS: RefCell<Cache> = const { RefCell::new(Cache { regions: [Region { start: 0, end: 0, seen_ms: 0 }; CACHED_REGIONS], next: 0 }) };
+    static REGIONS: RefCell<Cache> = const { RefCell::new(Cache::EMPTY) };
 }
 
 fn now_ms() -> u64 {
@@ -158,7 +181,7 @@ pub fn readable(addr: usize, len: usize) -> bool {
     let now = now_ms();
     REGIONS.with(|cache| {
         let Ok(mut cache) = cache.try_borrow_mut() else { return query_range(addr, end).is_some() };
-        if cache.regions.iter().any(|r| addr >= r.start && end <= r.end && now.saturating_sub(r.seen_ms) <= REGION_TTL_MS) {
+        if cache.knows(addr, end, now) {
             return true;
         }
         if let Some((start, region_end)) = confirmed(addr, end, now) {
@@ -223,7 +246,11 @@ fn confirmed(addr: usize, end: usize, now: u64) -> Option<(usize, usize)> {
     if end > region.end {
         return None;
     }
-    region.idle.store(0, Ordering::Relaxed);
+    // Written only when it changes anything: every one of the game's threads looks the same
+    // regions up, and a write takes the line away from all the others.
+    if region.idle.load(Ordering::Relaxed) != 0 {
+        region.idle.store(0, Ordering::Relaxed);
+    }
     Some((region.start, region.end))
 }
 
@@ -324,6 +351,31 @@ mod tests {
         assert!(confirmed(at, at + 64, now).is_some());
         assert!(std::thread::spawn(move || confirmed(at, at + 64, now_ms()).is_some()).join().unwrap());
         assert_eq!(confirmed(0x10, 0x20, now), None);
+        // Out of use for a refresh, until it's looked up again. (In this test, as it's the
+        // only one that refreshes: another's would count too.)
+        refresh();
+        assert!(confirmed(at, at + 64, now_ms()).is_some());
+        let idle = CONFIRMED.read().unwrap().iter().find(|r| at >= r.start && at < r.end).map(|r| r.idle.load(Ordering::Relaxed));
+        assert_eq!(idle, Some(0));
+    }
+
+    #[test]
+    fn remembered_regions_are_known_until_they_are_old_or_make_way() {
+        let mut cache = Cache::EMPTY;
+        cache.remember(0x1000, 0x3000, 10);
+        cache.remember(0x8000, 0x9000, 10);
+        // Each from the other, as the last one looked at.
+        for _ in 0..2 {
+            assert!(cache.knows(0x1000, 0x1008, 20) && cache.knows(0x8000, 0x8008, 20));
+        }
+        assert!(!cache.knows(0x2FFC, 0x3004, 20), "past the region's end");
+        assert!(!cache.knows(0x1000, 0x1008, 11 + REGION_TTL_MS), "too old");
+        assert!(cache.knows(0x1000, 0x1008, 20));
+        // The oldest makes way, though it was the last one looked at.
+        for i in 0..CACHED_REGIONS - 1 {
+            cache.remember(0x10_0000 + i * 0x1000, 0x10_1000 + i * 0x1000, 20);
+        }
+        assert!(!cache.knows(0x1000, 0x1008, 20) && cache.knows(0x8000, 0x8008, 20));
     }
 
     fn bounds(regions: &[Confirmed]) -> Vec<(usize, usize)> {

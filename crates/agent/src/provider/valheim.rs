@@ -21,6 +21,7 @@ mod terrain;
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game_maps_protocol::{Wind, ZonePins, WORLD_MAP_NOT_READY, WORLD_MAP_OTHER_WORLD,Capabilities, Creature, CreatureKind, Environment, GamePin, GameWorld, LocalPlayer, Marker, MarkerKind, MovePlayers, MultiplayerSession, PathInfo, RemotePlayer, TeleportNote, TeleportTarget, Vec3, WorldKind, WorldLayer, WorldPin, WorldSnapshot};
@@ -28,6 +29,7 @@ use unity_runtime::{read_object_array, read_string, read_value_array, Class, Fie
 
 use super::{to_proto, to_unity, Cx, Provider};
 use crate::hook::{target, HookTarget, Shape};
+use crate::sample::Sample;
 use crate::worldmap::{Terrain, WorldMapCapture};
 use terrain::Color32;
 
@@ -260,8 +262,8 @@ pub struct Valheim {
     session: Option<MultiplayerSession>,
     environment: Option<Environment>,
     others: Vec<RemotePlayer>,
-    nearby: Vec<Creature>,
-    markers: Vec<Marker>,
+    nearby: Arc<[Creature]>,
+    markers: Arc<[Marker]>,
     dropped_bag: Option<Vec3>,
     dead: bool,
     typing: bool,
@@ -272,7 +274,7 @@ pub struct Valheim {
     scanner: Option<scan::Scanner>,
     last_scan: Option<Instant>,
     /// Bosses beaten in this world.
-    progress: Vec<String>,
+    progress: Arc<[String]>,
     /// Option [`OPTION_TELEPORT_RESTRICTED`].
     teleport_restricted: bool,
     /// Option [`OPTION_HIDE_MINIMAP`].
@@ -470,8 +472,8 @@ impl Valheim {
             session: None,
             environment: None,
             others: Vec::new(),
-            nearby: Vec::new(),
-            markers: Vec::new(),
+            nearby: Arc::default(),
+            markers: Arc::default(),
             dropped_bag: None,
             dead: false,
             typing: false,
@@ -479,7 +481,7 @@ impl Valheim {
             pending_pins: None,
             scanner,
             last_scan: None,
-            progress: Vec::new(),
+            progress: Arc::default(),
             teleport_restricted: false,
             hide_minimap: false,
             minimap_hidden: false,
@@ -737,7 +739,7 @@ impl Valheim {
             let name = self.localized(cx, &key);
             nearby.push(Creature { id: format!("{:x}", c as usize), kind, name, species: key.strip_prefix('$').map(str::to_owned), position: to_proto(p) });
         }
-        self.nearby = nearby;
+        self.nearby = nearby.into();
     }
 
     /// The pins on the game's own map, and where the last grave is.
@@ -775,7 +777,7 @@ impl Valheim {
             };
             markers.push(Marker { id: format!("pin:{kind}:{:.0},{:.0}", position.x, position.z), kind: MarkerKind::Locator, label: Some(label), appearance: None, translate_label, icon: Some(icon.to_owned()), position });
         }
-        self.markers = markers;
+        self.markers = markers.into();
         self.dropped_bag = grave;
     }
 
@@ -1035,26 +1037,47 @@ fn either(a: &[u32], b: &[u32]) -> Vec<u8> {
     (0..a.len().max(b.len())).flat_map(|i| (word(a, i) | word(b, i)).to_le_bytes()).collect()
 }
 
-/// Copies a `Dictionary<,>.ValueCollection` or `KeyCollection` into a new `T[]`, of which
-/// the caller gets to use up to `max`.
+/// How to copy a `Dictionary<,>.ValueCollection` or `KeyCollection`, for every one of the
+/// same type.
+struct CollectionCopy {
+    count: Method,
+    copy: Method,
+}
+
+impl CollectionCopy {
+    /// # Safety
+    /// `collection` must be null or a live collection.
+    unsafe fn of(rt: &Runtime, collection: *mut ManagedObject) -> Result<Self, String> {
+        let class = rt.class_of(collection).ok_or("no collection")?;
+        Ok(Self { count: rt.method(class, "get_Count", 0).map_err(|e| e.to_string())?, copy: rt.method(class, "CopyTo", 2).map_err(|e| e.to_string())? })
+    }
+
+    /// Copies `collection` into a new `T[]`, of which the caller gets to use up to `max`.
+    ///
+    /// # Safety
+    /// `collection` must be of the type this is for and hold `element`s, and the array is
+    /// only kept alive by the stack.
+    unsafe fn copy(&self, rt: &Runtime, collection: *mut ManagedObject, element: Class, max: usize) -> Result<(ManagedArray, usize), String> {
+        if collection.is_null() {
+            return Err("no collection".into());
+        }
+        let count: i32 = rt.unbox(rt.invoke(&self.count, collection, &mut []).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        // Room for all of it, however much of it is used: the game copies everything or nothing.
+        let count = count.max(0) as usize;
+        let array = rt.new_array(element, count).map_err(|e| e.to_string())?;
+        let mut index = 0i32;
+        let mut args = [array.object as *mut c_void, &mut index as *mut i32 as *mut c_void];
+        rt.invoke(&self.copy, collection, &mut args).map_err(|e| e.to_string())?;
+        Ok((array, count.min(max)))
+    }
+}
+
+/// [`CollectionCopy::copy`] for a collection that's only copied now and then.
 ///
 /// # Safety
-/// `collection` must hold `element`s, and the array is only kept alive by the stack.
+/// As [`CollectionCopy::copy`].
 unsafe fn copy_collection(rt: &Runtime, collection: *mut ManagedObject, element: Class, max: usize) -> Result<(ManagedArray, usize), String> {
-    if collection.is_null() {
-        return Err("no collection".into());
-    }
-    let class = rt.class_of(collection).ok_or("no collection")?;
-    let count_method = rt.method(class, "get_Count", 0).map_err(|e| e.to_string())?;
-    let count: i32 = rt.unbox(rt.invoke(&count_method, collection, &mut []).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    // Room for all of it, however much of it is used: the game copies everything or nothing.
-    let count = count.max(0) as usize;
-    let copy = rt.method(class, "CopyTo", 2).map_err(|e| e.to_string())?;
-    let array = rt.new_array(element, count).map_err(|e| e.to_string())?;
-    let mut index = 0i32;
-    let mut args = [array.object as *mut c_void, &mut index as *mut i32 as *mut c_void];
-    rt.invoke(&copy, collection, &mut args).map_err(|e| e.to_string())?;
-    Ok((array, count.min(max)))
+    CollectionCopy::of(rt, collection)?.copy(rt, collection, element, max)
 }
 
 /// The entries of `ZoneSystem.m_locationIcons`, a `Dictionary<Vector3, string>`.
@@ -1144,7 +1167,7 @@ impl Provider for Valheim {
         self.scanner.as_mut()?.next(cx, net, around, wishbone)
     }
 
-    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> WorldSnapshot {
+    unsafe fn snapshot(&mut self, cx: &Cx, frame: u64) -> Sample {
         let now = Instant::now();
         let player = self.local_player(cx);
         let local = if player.is_null() { None } else { self.read_local(cx, player) };
@@ -1177,12 +1200,12 @@ impl Provider for Valheim {
                 self.spawned = false;
                 if world.is_none() {
                     self.dropped_bag = None;
-                    self.markers.clear();
+                    self.markers = Arc::default();
                 }
                 self.game_world = world;
             }
             self.environment = self.read_environment(cx);
-            self.progress = self.read_progress(cx);
+            self.progress = self.read_progress(cx).into();
             // Dungeons have no weather, whatever is going on outside.
             if let (Some(environment), Some(p)) = (self.environment.as_mut(), &local) {
                 if p.position.y > DUNGEON_HEIGHT {
@@ -1195,7 +1218,7 @@ impl Provider for Valheim {
         match &local {
             None => {
                 self.others.clear();
-                self.nearby.clear();
+                self.nearby = Arc::default();
             }
             Some(p) => {
                 self.spawned = true;
@@ -1226,21 +1249,19 @@ impl Provider for Valheim {
         // The player object goes away on death and comes back at the bed.
         let dying = self.spawned && self.game_world.is_some() && (local.is_none() || self.dead);
         let indoors = local.as_ref().is_some_and(|p| p.position.y > DUNGEON_HEIGHT);
-        WorldSnapshot {
+        let live = WorldSnapshot {
             frame,
             local,
             others: self.others.clone(),
-            markers: self.markers.clone(),
-            creatures: self.nearby.clone(),
             session: self.session.clone(),
             world: self.game_world.clone(),
             environment: self.environment.clone(),
             dropped_bag: self.dropped_bag,
             dying,
             indoors,
-            progress: self.progress.clone(),
             ..Default::default()
-        }
+        };
+        Sample { live, markers: self.markers.clone(), creatures: self.nearby.clone(), progress: self.progress.clone(), ..Default::default() }
     }
 
     unsafe fn teleport(&mut self, cx: &Cx, target: &TeleportTarget) -> Result<Option<TeleportNote>, String> {

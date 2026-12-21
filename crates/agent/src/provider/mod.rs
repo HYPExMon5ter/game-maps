@@ -10,13 +10,14 @@ mod sunkenland;
 mod the_long_dark;
 mod valheim;
 
-use game_maps_protocol::{CameraView, Capabilities, CompanionOrderOption, ConsoleAction, ConsoleStatus, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport, WorldSnapshot};
+use game_maps_protocol::{CameraView, Capabilities, CompanionOrderOption, ConsoleAction, ConsoleStatus, GamePin, PathInfo, PlaceInfo, ZonePins, TeleportNote, TeleportTarget, Vec3, WorldExport};
 use unity_runtime::{Physics, Runtime, Vector3};
 
 pub use crate::engine::Cx;
 use crate::engine::{Engine, UnityEngine};
 use crate::hook::HookTarget;
 use crate::keen::KeenEngine;
+use crate::sample::Sample;
 use crate::unreal::UnrealEngine;
 use crate::worldmap::WorldMapCapture;
 
@@ -51,11 +52,12 @@ pub trait Provider<E: Engine = UnityEngine>: Send {
     /// The full map opened: searches too slow to repeat while playing can run now.
     fn map_opened(&mut self) {}
 
-    /// Reads current world state. Main thread only; must be cheap.
+    /// Reads current world state. Main thread only; must be cheap: a list that's only read
+    /// now and then is kept, and handed over as it is until the next time.
     ///
     /// # Safety
     /// Must run on the game's main thread.
-    unsafe fn snapshot(&mut self, cx: &E::Cx<'_>, frame: u64) -> WorldSnapshot;
+    unsafe fn snapshot(&mut self, cx: &E::Cx<'_>, frame: u64) -> Sample;
 
     /// The camera the player sees through, for a game that keeps it where the engine
     /// doesn't look (see `Engine::camera`); `None` leaves it to the engine.

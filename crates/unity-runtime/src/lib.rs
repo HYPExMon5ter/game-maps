@@ -674,6 +674,23 @@ impl ListLayout {
 /// # Safety
 /// `s` must be null or a live `System.String`.
 pub unsafe fn read_string(s: *mut ManagedObject) -> Option<String> {
+    string_chars(s).map(String::from_utf16_lossy)
+}
+
+/// Whether a `System.String` is `text`, without copying it: for one that's looked at every
+/// tick and hardly ever changes.
+///
+/// # Safety
+/// `s` must be null or a live `System.String`.
+pub unsafe fn string_is(s: *mut ManagedObject, text: &str) -> bool {
+    string_chars(s).is_some_and(|chars| chars.iter().copied().eq(text.encode_utf16()))
+}
+
+/// The characters of a `System.String`, where they are.
+///
+/// # Safety
+/// `s` must be null or a `System.String` that stays live while they're used.
+unsafe fn string_chars<'a>(s: *mut ManagedObject) -> Option<&'a [u16]> {
     if s.is_null() {
         return None;
     }
@@ -682,8 +699,7 @@ pub unsafe fn read_string(s: *mut ManagedObject) -> Option<String> {
     if !(0..=1 << 20).contains(&len) {
         return None;
     }
-    let chars = std::slice::from_raw_parts(base.add(layout::STRING_CHARS) as *const u16, len as usize);
-    Some(String::from_utf16_lossy(chars))
+    Some(std::slice::from_raw_parts(base.add(layout::STRING_CHARS) as *const u16, len as usize))
 }
 
 /// Elements of a managed value-type array (`T[]` where `T` is a struct such as `Vector3`).
@@ -736,6 +752,33 @@ mod tests {
     /// A managed array of 8-byte elements: header, bounds, length, then the elements.
     fn array(elements: &[usize]) -> Vec<usize> {
         [&[0, 0, 0, elements.len()], elements].concat()
+    }
+
+    /// A managed string: header, length, then the characters.
+    fn string(text: &str, len: i32) -> Vec<u8> {
+        let mut s = vec![0u8; layout::STRING_CHARS];
+        s[layout::STRING_LENGTH..layout::STRING_LENGTH + 4].copy_from_slice(&len.to_le_bytes());
+        s.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        s
+    }
+
+    #[test]
+    fn a_string_is_only_the_whole_of_its_text() {
+        // Memory a string can be in: aligned for its characters.
+        let is = |memory: &[u8], text: &str| {
+            let mut aligned = vec![0u64; memory.len().div_ceil(8)];
+            unsafe {
+                std::ptr::copy_nonoverlapping(memory.as_ptr(), aligned.as_mut_ptr().cast(), memory.len());
+                let s = aligned.as_mut_ptr() as *mut ManagedObject;
+                assert_eq!(string_is(s, text), read_string(s).as_deref() == Some(text));
+                string_is(s, text)
+            }
+        };
+        let name = string("LakeRegion_é", 12);
+        assert!(is(&name, "LakeRegion_é") && is(&string("", 0), ""));
+        assert!(!is(&name, "LakeRegion") && !is(&name, "LakeRegion_éé") && !is(&name, "") && !is(&name, "lakeregion_é"));
+        assert!(!is(&string("a", -1), "a"), "a length no string has");
+        assert!(!unsafe { string_is(std::ptr::null_mut(), "") });
     }
 
     #[test]

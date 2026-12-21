@@ -196,6 +196,9 @@ pub struct Requests {
     /// a version with another travel's target would be someone else's request. It's held
     /// only to copy it, so they can wait for it.
     written_travel: Mutex<Option<WrittenTravel>>,
+    /// There is one: until the first fast travel, the server's systems don't take the lock,
+    /// which every call of theirs would.
+    travelled: AtomicBool,
     /// The requests written since the log last took them (room kept: never grows on the
     /// builder's thread).
     written: Mutex<Vec<Written>>,
@@ -234,7 +237,7 @@ impl Requests {
 
     /// The last fast travel the builder wrote.
     pub fn written_travel(&self) -> Option<WrittenTravel> {
-        *crate::lock(&self.written_travel)
+        self.travelled.load(Ordering::Acquire).then(|| *crate::lock(&self.written_travel)).flatten()
     }
 
     /// Drops whatever is waiting: the player left the world.
@@ -286,6 +289,7 @@ impl Requests {
             // SAFETY: as above.
             let version = unsafe { layout.write_travel(input, t.target) };
             *crate::lock(&self.written_travel) = Some(WrittenTravel { number: t.number, version, target: t.target });
+            self.travelled.store(true, Ordering::Release);
             note(Written::Travel { target: t.target, version });
         }
         self.waiting.store(!waypoint.is_empty(), Ordering::Release);

@@ -133,6 +133,13 @@ pub struct DescriptorLayout {
     pub records: usize,
 }
 
+impl DescriptorLayout {
+    /// The bytes from the descriptor's start that hold its counts.
+    pub fn header_len(&self) -> usize {
+        (self.rows + 8).max(self.lookups + 1).max(self.columns + 2).max(self.written + 2)
+    }
+}
+
 pub fn descriptor_layout(next: &[Instruction]) -> Option<DescriptorLayout> {
     // r8 holds the descriptor: `mov r8, [rcx]`.
     let desc = next.iter().find(|i| i.code() == Code::Mov_r64_rm64 && base_disp(i, 1) == Some((Register::RCX, 0)))?.op0_register();

@@ -329,9 +329,14 @@ impl SnapshotUpdate {
         if let Some(creatures) = self.creatures {
             snapshot.creatures = creatures;
         }
+        // The moves come in the list's order: each is looked for from where the last was, and
+        // round to the start for the ones that don't.
+        let mut from = 0;
         for CreatureMove { id, position } in self.moves {
-            if let Some(creature) = snapshot.creatures.iter_mut().find(|c| c.id == id) {
-                creature.position = position;
+            let creatures = &mut snapshot.creatures;
+            if let Some(i) = (from..creatures.len()).chain(0..from).find(|&i| creatures[i].id == id) {
+                creatures[i].position = position;
+                from = i + 1;
             }
         }
     }
@@ -1204,11 +1209,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_update_without_places_keeps_them() {
-        let mut snap = WorldSnapshot { visited: vec![Vec3::new(1.0, 2.0, 3.0)], ..Default::default() };
-        let update = SnapshotUpdate {
-            frame: 2,
+    /// An update that says nothing has changed.
+    fn empty_update(frame: u64) -> SnapshotUpdate {
+        SnapshotUpdate {
+            frame,
             local: None,
             others: vec![],
             markers: None,
@@ -1221,7 +1225,29 @@ mod tests {
             progress: None,
             visited: None,
             moves: vec![],
+        }
+    }
+
+    #[test]
+    fn moves_reach_their_creatures_in_any_order() {
+        let creature = |id: &str| Creature { id: id.into(), kind: CreatureKind::Hostile, name: "Ant".into(), species: None, position: Vec3::ZERO };
+        let moved = |order: &[&str]| {
+            let mut snap = WorldSnapshot { creatures: ["a", "b", "c", "d"].map(creature).to_vec(), ..Default::default() };
+            let moves = order.iter().enumerate().map(|(i, id)| CreatureMove { id: (*id).into(), position: Vec3::new(i as f32 + 1.0, 0.0, 0.0) }).collect();
+            SnapshotUpdate { moves, ..empty_update(2) }.apply(&mut snap);
+            snap.creatures.iter().map(|c| c.position.x).collect::<Vec<_>>()
         };
+        assert_eq!(moved(&["a", "c", "d"]), [1.0, 0.0, 2.0, 3.0]);
+        assert_eq!(moved(&["d", "a", "gone", "c", "b"]), [2.0, 5.0, 4.0, 1.0]);
+        // The last one of a creature counts.
+        assert_eq!(moved(&["b", "b"]), [0.0, 2.0, 0.0, 0.0]);
+        assert_eq!(moved(&["gone"]), [0.0; 4]);
+    }
+
+    #[test]
+    fn an_update_without_places_keeps_them() {
+        let mut snap = WorldSnapshot { visited: vec![Vec3::new(1.0, 2.0, 3.0)], ..Default::default() };
+        let update = empty_update(2);
         let line = encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())));
         assert!(!String::from_utf8_lossy(&line).contains("visited") && !String::from_utf8_lossy(&line).contains("moves"));
         update.apply(&mut snap);

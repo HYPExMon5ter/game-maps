@@ -163,10 +163,13 @@ impl Unreal {
         mem::try_read(obj + OBJECT_NAME).is_some_and(|n| self.names.is(n, text))
     }
 
+    /// The object's class. Whether the class itself reads isn't asked: this runs for every
+    /// object of a walk, mostly to compare it, and what looks into a class checks it there.
+    ///
     /// # Safety
     /// `obj` must be a live object.
     pub unsafe fn class_of(&self, obj: Obj) -> Obj {
-        mem::try_ptr(obj + OBJECT_CLASS).unwrap_or(0)
+        mem::try_read(obj + OBJECT_CLASS).unwrap_or(0)
     }
 
     /// # Safety

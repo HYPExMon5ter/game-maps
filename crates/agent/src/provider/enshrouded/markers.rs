@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use keen_runtime::{fnv1a32, mem, Keen, QueryView, SystemQuery};
+use keen_runtime::{fnv1a32, Keen, QueryView, SystemQuery};
 
 pub const SYSTEM: &str = "replicate_map_markers_for_ui";
 /// The optional column read: each marker's visibility.
@@ -148,10 +148,9 @@ impl Layout {
 
     /// The marker `entity`, which is the one in `row`.
     fn read(&self, view: &QueryView, row: usize, entity: u32) -> Option<MapMarker> {
-        let marker = view.component(row, self.marker)?;
-        let kind = fnv1a32(mem::try_bytes(marker + self.marker_type, 16)?);
-        let position = mem::try_read::<[i64; 3]>(view.component(row, self.transform)? + self.position)?;
-        let visibility = self.visibility.and_then(|(column, at)| mem::try_read::<u8>(view.component(row, column)? + at));
+        let kind = fnv1a32(&view.read::<[u8; 16]>(row, self.marker, self.marker_type)?);
+        let position = view.read::<[i64; 3]>(row, self.transform, self.position)?;
+        let visibility = self.visibility.and_then(|(column, at)| view.read::<u8>(row, column, at));
         Some(MapMarker { entity, kind, position, visibility })
     }
 }

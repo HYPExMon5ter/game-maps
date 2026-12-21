@@ -65,6 +65,13 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     written
 }
 
+/// `values` as the app reads them, little-endian, where they are.
+fn bytes_of(values: &[f32]) -> &[u8] {
+    const { assert!(cfg!(target_endian = "little")) };
+    // SAFETY: a float is four bytes, any of which can be read.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), std::mem::size_of_val(values)) }
+}
+
 fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {
     let failed = |e: std::io::Error| format!("could not save the map to {}: {e}", dir.display());
     std::fs::create_dir_all(dir).map_err(failed)?;
@@ -76,8 +83,7 @@ fn write(capture: WorldMapCapture, dir: &Path) -> Result<WorldMap, String> {
         write_atomic(&dir.join("biomes.bin"), &terrain.biomes).map_err(failed)?;
         // Written before the picture, which the app takes to mean the rest is there too.
         if !terrain.heights.is_empty() {
-            let bytes: Vec<u8> = terrain.heights.iter().flat_map(|h| h.to_le_bytes()).collect();
-            write_atomic(&dir.join("heights.bin"), &bytes).map_err(failed)?;
+            write_atomic(&dir.join("heights.bin"), bytes_of(&terrain.heights)).map_err(failed)?;
         }
         write_atomic(&dir.join("terrain.rgb"), &terrain.image).map_err(failed)?;
     }
@@ -100,6 +106,14 @@ pub fn join_saves() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heights_are_written_little_endian() {
+        let heights = [0.0f32, 1.0, -2.5, 1234.567];
+        let one_by_one: Vec<u8> = heights.iter().flat_map(|h| h.to_le_bytes()).collect();
+        assert_eq!(bytes_of(&heights), one_by_one);
+        assert!(bytes_of(&[]).is_empty());
+    }
 
     #[test]
     fn saves_at_once_leave_one_whole_file() {
