@@ -270,9 +270,12 @@ Riken, Hibernia and the sea off Desolation Point:
   ground rises more than `CLIFF` (90 m) right at a seam, a strip either side of it, wider the
   higher the wall, is cut away and filled as the gaps are, into a mountainside (`cliffs`); up
   to `CLIFF_HELD` (20 m) of where players go. Filled slopes get only `FILL_ROCK` of the walls'
-  rock colour: smooth and all in it, they looked like dark pools.
+  rock colour: smooth and all in it, they looked like dark pools. So does a region's own
+  wall where its rock is `FILL_ROCK_WIDTH` (36 m) wide or more on the map (`broad_walls`).
 - **Models on ground that moved.** What stood on ground that sank or was filled anew by more
-  than `MODEL_SHIFT` (2 m) is left out: it would hang over it.
+  than `MODEL_SHIFT` (2 m) is left out: it would hang over it. So is a model the ground sank
+  from under at more than a quarter of its footprint (`on_same_ground`): a cliff's rocks
+  reach far out from where they stand.
 - **The ground's pictures aren't faded** past the playable land (the 2D map's are): faded,
   the hills around the edges were grey.
 - **Steep slopes.** The view stretches the ground picture down a slope, so every speck on it

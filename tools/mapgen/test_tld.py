@@ -663,6 +663,29 @@ class Surface3D(unittest.TestCase):
         self.assertGreater(row[25], 40.0)  # up out of it 60 m from the shore
         self.assertTrue((np.diff(row[10:]) >= 0).all() and (row[45:] == 48.0).all())
 
+    def test_models_whose_ground_moved_or_sank_from_under_them_are_left_out(self):
+        canvas = self.heights_canvas(100)  # 2 m cells, from (-100, -100)
+        before = np.full((100, 100), 50.0, np.float32)
+        before[:, :5] = np.nan
+        ground = before.copy()
+        ground[:, 50:] = 20.0  # east of 0 it sank
+
+        def box(east: float, wide: float, bottom: float) -> list[tuple[float, float, float]]:
+            return [(east, 50.0, 0.0), (east - wide / 2, bottom, -2.0), (east + wide / 2, bottom + 40.0, 2.0)]
+
+        boxes = np.array([box(-50, 4, 48), box(50, 4, 48), box(-5, 40, 45), box(-5, 40, 10), box(-19, 40, 45), box(-98, 2, 48)])
+        kept = tld.on_same_ground(canvas, before, ground)(boxes[:, 0], boxes[:, 1], boxes[:, 2])
+        # Where nothing moved; on what sank; reaching out over it; deep in the ground still;
+        # with only a corner over it; and where there was no ground.
+        self.assertEqual(kept.tolist(), [True, False, False, True, True, False])
+
+    def test_a_broad_smooth_wall_is_told_from_a_cliff(self):
+        # 200 m up over 40 m on the west, 40 m up over 8 m on the east.
+        profile = np.interp(np.arange(128) * 4.0, [100, 140, 400, 408], [0, 200, 200, 240])
+        broad = tld.broad_walls(np.tile(profile, (128, 1)).astype(np.float32), 4.0)
+        self.assertTrue(broad[64, 25:35].all())
+        self.assertFalse(broad[:, 60:].any())
+
     def test_filled_slopes_are_not_walls_of_rock(self):
         heights = np.zeros((60, 60), np.float32)
         heights[:, 30:] = 200.0

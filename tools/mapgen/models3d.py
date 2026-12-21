@@ -137,11 +137,16 @@ class Models:
         if self._models[key] is not None and len(matrices):
             self._copies.setdefault(key, []).append(np.asarray(matrices, dtype="<f4").reshape(-1, 12))
 
-    def keep(self, where: Callable[[np.ndarray], np.ndarray]) -> None:
-        """Leaves out the copies that `where` says no to, given where they are ([n, 3])."""
+    def keep(self, where: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]) -> None:
+        """Leaves out the copies that `where` says no to, given where they are and the low and
+        high corners of the box round each (all [n, 3])."""
         for key, copies in list(self._copies.items()):
             together = np.concatenate(copies)
-            left = together[np.asarray(where(together[:, 3::4]), bool)]
+            at = together[:, 3::4]
+            low, high = self._models[key]["low"], self._models[key]["high"]
+            turn = together.reshape(-1, 3, 4)[:, :, :3]
+            middle, half = turn @ ((low + high) / 2) + at, np.abs(turn) @ ((high - low) / 2)
+            left = together[np.asarray(where(at, middle - half, middle + half), bool)]
             if len(left):
                 self._copies[key] = [left]
             else:

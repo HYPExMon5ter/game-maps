@@ -48,6 +48,7 @@ import shutil
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 
@@ -129,8 +130,9 @@ SHORE_HEIGHT, SHORE_SLOPE = 8.0, 120.0
 # a frozen pond by its edge coloured it for hundreds of metres, like a pool.
 FILL_FADE = 80.0
 # How much of a wall's rock (`ROCK`) its steep slopes get: they're smooth, and all in one dark
-# colour they looked like pools.
-FILL_ROCK = 0.25
+# colour they looked like pools. A region's own walls get as little where their rock is this
+# wide on the map (metres): so smooth a slope looks the same (`broad_walls`).
+FILL_ROCK, FILL_ROCK_WIDTH = 0.25, 36.0
 # A region's ground is cut back from that land by about this (metres), give or take
 # `EDGE_WANDER`, and filled with it (`trim_edges`): else the fill met its terrain's square in a
 # straight line, where its picture ended and the smooth fill began. Not within twice `HELD`
@@ -143,8 +145,9 @@ EDGE_TRIM = 120.0
 # players go: their ground is wrong right under a wall anyway.
 CLIFF, CLIFF_SPAN, CLIFF_SHARE, CLIFF_REACH, CLIFF_HELD = 90.0, 30.0, 0.6, 160.0, 20.0
 # A model whose ground moved by more than this (metres), as it was filled anew or sank, is
-# left out of the 3D view: it'd hang over it or be buried.
-MODEL_SHIFT = 2.0
+# left out of the 3D view: it'd hang over it or be buried. So is one the ground sank from under
+# at more than `MODEL_HANGS` of its footprint: a cliff's rocks reach far out from where they stand.
+MODEL_SHIFT, MODEL_HANGS = 2.0, 0.25
 # A model stands in the 3D view in the region whose part of the island has this much of its
 # footprint; a landmark this long (metres), such as the dam's walls, with less. Each region's
 # scene has its own copies of what's by its edges, and that keeps one of them.
@@ -1513,6 +1516,16 @@ def rock(heights: np.ndarray, mpp: float) -> np.ndarray:
     return ndimage.uniform_filter(share, max(1, round(2 / mpp)))
 
 
+def broad_walls(heights: np.ndarray, mpp: float) -> np.ndarray:
+    """Where a wall's rock (`rock`) is `FILL_ROCK_WIDTH` wide or more on the map, not the thin
+    line a cliff is."""
+    from scipy import ndimage
+
+    walls = rock(heights, mpp) > 0.5
+    across = 2 * round(FILL_ROCK_WIDTH / 2 / mpp) + 1
+    return walls & ndimage.maximum_filter(ndimage.minimum_filter(walls, across), across + 4)
+
+
 def snow(assets, world: dict) -> np.ndarray | None:
     """The snow the ground's detail is made of: `DETAIL_LAYERS`' textures as `DETAIL_REGION`'s
     terrains have them, half and half, in shades of grey. None when the game has none of them."""
@@ -1903,6 +1916,30 @@ def fade_sunk(picture: np.ndarray, share: np.ndarray) -> None:
         block[...] = np.clip(block * part + background * (1.0 - part) + 0.5, 0, 255).astype(np.uint8)
 
 
+def on_same_ground(canvas: Canvas, before: np.ndarray, ground: np.ndarray) -> Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+    """Whether a model's ground stayed as it was where it stands, and didn't sink from under
+    it (`Models.keep`): `before` and `ground` are its heights then and now, on a grid of the
+    map's square, row 0 north."""
+    size = ground.shape[0]
+    mpp = canvas.side / size
+
+    def heights_at(grid: np.ndarray, east: np.ndarray, north: np.ndarray) -> np.ndarray:
+        rows = np.clip(((canvas.min_north + canvas.side - north) / mpp).astype(int), 0, size - 1)
+        cols = np.clip(((east - canvas.min_east) / mpp).astype(int), 0, size - 1)
+        return grid[rows, cols]
+
+    share = np.stack(np.meshgrid(*[np.linspace(0.1, 0.9, 5)] * 2), -1).reshape(-1, 2)
+
+    def stayed(at: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+        moved = heights_at(ground, at[:, 0], at[:, 2]) - heights_at(before, at[:, 0], at[:, 2])
+        spots = low[:, None, [0, 2]] + (high - low)[:, None, [0, 2]] * share
+        now, then = (heights_at(grid, spots[..., 0], spots[..., 1]) for grid in (ground, before))
+        hangs = (now < low[:, None, 1] - MODEL_SHIFT) & (then - now > MODEL_SHIFT)
+        return (np.abs(moved) < MODEL_SHIFT) & (hangs.mean(axis=1) <= MODEL_HANGS)  # False where there was no ground
+
+    return stayed
+
+
 def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Models, textures: surface.Textures, water: Water,
              snow: np.ndarray | None) -> None:
     """The ground's heights and pictures, the heights of what's on it, the models that stand
@@ -1949,6 +1986,7 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
     faded = 1.0 - np.clip(sea_depth(canvas, water, ground) / SUNK_FADE, 0.0, 1.0) * (1.0 - kept)
     # Its slopes run on through the spots kept for players in them (`CLIFF_HELD`): one colour.
     smooth = ndimage.distance_transform_edt(~gaps) * canvas.side / size < 2 * CLIFF_HELD
+    smooth |= broad_walls(np.where(shown, ground, level), canvas.side / size)
     for picture in (canvas.bare, canvas.overview):
         even_slopes(picture, ground, canvas.side / picture.shape[0], smooth)
         fade_sunk(picture, faded)
@@ -1965,17 +2003,8 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
                  TILE_Y, max_zoom, bare_zooms=2, detail=detail)
     terrain = mesh3d.write_terrain(tops, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
     mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side, sunk=(kept < 0.999) | ~shown | flooded))
-    mpp = canvas.side / size
-
-    stayed = np.abs(ground - before) < MODEL_SHIFT  # False where there was none
-
-    def on_kept_ground(at: np.ndarray) -> np.ndarray:
-        rows = np.clip(((canvas.min_north + canvas.side - at[:, 2]) / mpp).astype(int), 0, size - 1)
-        cols = np.clip(((at[:, 0] - canvas.min_east) / mpp).astype(int), 0, size - 1)
-        return stayed[rows, cols]
-
     # What stood on ground that sank or was filled anew would hang over it.
-    models.keep(on_kept_ground)
+    models.keep(on_same_ground(canvas, before, ground))
     models.write(textures.layers, out, MAP_ID, surface.look())
 
 

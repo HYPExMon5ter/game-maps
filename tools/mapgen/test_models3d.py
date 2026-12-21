@@ -51,7 +51,10 @@ class Collecting(unittest.TestCase):
         moved[:, 3] = (5.0, 1.0, -2.0)
         self.models.add("square", np.stack([STILL, moved]), lambda: (SQUARE, None, [(FACES, 0)]))
         self.models.add("other", STILL[None], lambda: (SQUARE, None, [(FACES, 0)]))
-        self.models.keep(lambda at: at[:, 0] > 1.0)
+        boxes = []
+        self.models.keep(lambda at, low, high: boxes.append((low, high)) or at[:, 0] > 1.0)
+        np.testing.assert_allclose(boxes[0][0][1] - boxes[0][0][0], (5.0, 1.0, -2.0))
+        np.testing.assert_allclose((boxes[0][0][0], boxes[0][1][0]), ((0.0, 0.0, 0.0), (1.0, 0.0, 2.0)))
         np.testing.assert_array_equal(np.concatenate(self.models._copies["square"]), moved.reshape(1, 12))
         self.assertNotIn("other", self.models._copies)
 
