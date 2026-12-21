@@ -118,6 +118,11 @@ pub fn on_pump() {
 
 fn sync() {
     let Some(calls) = CALLS.get() else { return };
+    // The game is quitting: its window goes, which can put the app in front, and Unity still
+    // looks for messages once the settings `set` writes to are gone.
+    if crate::SHARED.get().is_some_and(|s| s.stopping.load(Ordering::Relaxed)) {
+        return;
+    }
     let state = State::from_u8(STATE.load(Ordering::Relaxed));
     // SAFETY: on the game's main thread, with the icalls' own signatures.
     let (todo, next) = change(crate::focus::app_in_front(), state, || unsafe { (calls.get)() });
