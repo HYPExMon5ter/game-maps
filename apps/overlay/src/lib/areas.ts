@@ -5,7 +5,7 @@
 
 import type { MapArea, Pin } from './game'
 import type { Axis, Projection, WorldBounds } from './projection'
-import type { Vec3 } from './protocol'
+import type { LocalPlayer, Vec3 } from './protocol'
 
 type At = Pick<Vec3, Axis>
 type Axes = Pick<Projection, 'east' | 'north'>
@@ -22,6 +22,35 @@ export function areaAt(areas: readonly MapArea[] | undefined, p: Axes, at: At): 
     if (holds(area, at[p.east], at[p.north]) && (!best || extent(area) < extent(best))) best = area
   }
   return best
+}
+
+/** The area a player is in: the part of the world the game has them in, as neighbours of an
+ * island can overlap, else the one their spot is in. */
+export function areaOf(areas: readonly MapArea[] | undefined, p: Axes, player: Pick<LocalPlayer, 'position' | 'scene'>): MapArea | undefined {
+  const own = player.scene ? areas?.find((a) => a.scene === player.scene) : undefined
+  return own ?? areaAt(areas, p, player.position)
+}
+
+/** The area a map shows: its middle's (see `areaNear`), or the player's own while that's within
+ * `near` of them. */
+export function areaShown(areas: readonly MapArea[] | undefined, p: Axes, middle: At, player: Pick<LocalPlayer, 'position' | 'scene'> | null | undefined, near: number): MapArea | undefined {
+  const at = player?.position
+  const there = at && Math.hypot(at[p.east] - middle[p.east], at[p.north] - middle[p.north]) <= near ? areaOf(areas, p, player) : undefined
+  return there ?? areaNear(areas, p, middle)
+}
+
+/** Whether a spot is on a floor plan: drawn away from the land it belongs to, so a view of the
+ * land has nothing there. For asking about many spots of one map. */
+export function onFloorPlan(areas: readonly MapArea[] | undefined, p: Axes): (at: At) => boolean {
+  const plans = interiors(areas)
+  if (!plans.length) return () => false
+  const all: WorldBounds = {
+    minEast: Math.min(...plans.map((a) => a.minEast)),
+    maxEast: Math.max(...plans.map((a) => a.maxEast)),
+    minNorth: Math.min(...plans.map((a) => a.minNorth)),
+    maxNorth: Math.max(...plans.map((a) => a.maxNorth)),
+  }
+  return (at) => inBounds(all, at[p.east], at[p.north]) && plans.some((a) => holds(a, at[p.east], at[p.north]))
 }
 
 /** The area a box of the world (game axes, `[x, y, z]`) is in, by its middle: where a place of

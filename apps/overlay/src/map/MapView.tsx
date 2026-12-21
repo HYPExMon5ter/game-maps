@@ -15,7 +15,7 @@ import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../li
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
 import { mapBounds, mapCenter, toLngLat, toWorld, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
-import { apart, areaAt, areaMiddle, areaNear, fittedArea, followsIntoArea, interiors, regions } from '../lib/areas'
+import { apart, areaAt, areaMiddle, areaNear, fittedArea, followsIntoArea, interiors, onFloorPlan, regions } from '../lib/areas'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
@@ -441,6 +441,7 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
   const pins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
   // The selected pin is left hidden here like any other: its own layer shows it.
   const hiddenByFog = usePinFog(false)
+  const inView = useMemo(() => pins.filter(drawnIn(relief, gameMap)), [pins, relief, gameMap])
 
   // Which pins are found: a change of state, not of the pins, so it costs the same for ten
   // thousand of them as for one.
@@ -462,13 +463,13 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
       return
     }
     if (!active || !game || !gameMap) return
-    const inputs = [game, gameMap, revision, relief, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog]
+    const inputs = [game, gameMap, revision, relief, inView, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog]
     const last = drawn.current?.map === map ? drawn.current : null
     // Coming back to a map that nothing has changed on.
     if (last && last.inputs.every((v, i) => v === inputs[i])) return
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
-    const visible = shownPins(pins, categories, { hiddenCategories, shownCategories }, foundSet(leftOut ?? NOTHING_FOUND), {
+    const visible = shownPins(inView, categories, { hiddenCategories, shownCategories }, foundSet(leftOut ?? NOTHING_FOUND), {
       selected: null,
       showFound: leftOut === null,
       hiddenByFog,
@@ -509,10 +510,18 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
     return () => {
       cancelled = true
     }
-  }, [map, active, game, gameMap, revision, relief, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog])
+  }, [map, active, game, gameMap, revision, relief, inView, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog])
 }
 
 const NOTHING_FOUND: string[] = []
+
+/** Which of what's marked the map's view has a place for: the land in 3D has no floor plans, and
+ * what's on them would float over the empty sea they're laid out on. */
+function drawnIn(relief: Relief | null, map: GameMap | null): (mark: { position: Vec3 }) => boolean {
+  if (!relief || !map) return () => true
+  const elsewhere = onFloorPlan(map.areas, map.projection)
+  return (mark) => !elsewhere(mark.position)
+}
 
 /** Selected and tracked pins stay visible, even if their category is filtered out. */
 function useSelectedPinLayer(map: MlMap | null, relief: Relief | null) {
@@ -533,7 +542,7 @@ function useSelectedPinLayer(map: MlMap | null, relief: Relief | null) {
       if (!id) return []
       const pin = pinById(gamePins, id) ?? pinById(customPins, id) ?? pinById(friendPins, id)
       return pin ? [pin] : []
-    })
+    }).filter(drawnIn(relief, gameMap))
     let cancelled = false
     const features = focused.map(async (pin) => {
       const cat = game.categories.find((c) => c.id === pin.category)
@@ -595,7 +604,9 @@ function useLiveMarkers(map: MlMap | null, relief: Relief | null) {
     let last: string | null = null
     let cancelled = false
     let seq = 0
-    const apply = (markers: Marker[]) => {
+    const inView = drawnIn(relief, gameMap)
+    const apply = (all: Marker[]) => {
+      const markers = all.filter(inView)
       const visible = shown ? withoutAppPings(filter.visible(markers, selectedId, trackedId), useSyncStore.getState().pings, game.unitsPerMeter) : markers.filter((m) => m.kind !== 'companion' && (m.id === trackedId || m.id === selectedId))
       const looks = visible.map((m) => markerLook(m, game.markerArt))
       const key = visible.map((m, i) => `${m.id}:${looks[i].icon}:${looks[i].color}:${m.label}:${m.translate_label}:${m.kind}:${m.position[gameMap.projection.east].toFixed(1)},${m.position[gameMap.projection.north].toFixed(1)},${relief?.above(m.position).toFixed(1)}`).join('|')

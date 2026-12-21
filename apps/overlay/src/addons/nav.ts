@@ -2,7 +2,7 @@
 // backend (`AddonBackend`).
 
 import { invoke } from '@tauri-apps/api/core'
-import { areaAt, regionOf } from '../lib/areas'
+import { areaAt, areaOf, regionOf } from '../lib/areas'
 import { pinFilterKey } from '../lib/filters'
 import type { Category, Pin } from '../lib/game'
 import type { WorldBounds } from '../lib/projection'
@@ -44,7 +44,7 @@ export function showPinsOnMap(label: string, match: (pin: Pin) => boolean): numb
   const categories = new Map(s.game.categories.map((c) => [c.id, c]))
   s.showOnlyKeys(`guide:${label}`, label, filterKeys(pins, categories))
   const { areas, projection } = s.map
-  const here = s.snapshot?.local && regionOf(areas, areaAt(areas, projection, s.snapshot.local.position))
+  const here = s.snapshot?.local && regionOf(areas, areaOf(areas, projection, s.snapshot.local))
   const near = here ? pins.filter((p) => regionOf(areas, areaAt(areas, projection, p.position)) === here) : []
   const bounds = boundsOf(near.length ? near : pins, projection.east, projection.north)
   closeGuide()

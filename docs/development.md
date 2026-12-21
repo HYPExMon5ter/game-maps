@@ -269,7 +269,10 @@ The 3D view draws a game's own models (trees, rocks, buildings) on bare ground:
   (`src/map/models3d.ts`), or meshes of the caves alone as Sons of the Forest has. App
   versions up to 0.12 know neither `water` nor `underground`, and leave them out.
 - The ground is `3d/ground-dem` (heights) and `3d/ground` (pictures). Where a picture is
-  see-through, the 3D view has a hole (`src/map/terrainHoles.ts`).
+  see-through, the 3D view has a hole (`src/map/terrainShaders.ts`).
+- Pins and live markers on floor plans (areas with a `parent`) aren't in the 3D view of the
+  land: the plans are laid out where that view has empty sea (`onFloorPlan`). The flat map
+  and the Interiors view have them.
 - `3d/dem`, the height of whatever is on top, is for teleporting, the cave view and app
   versions before 0.11. A map without models is drawn from it.
 
