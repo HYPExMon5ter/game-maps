@@ -6,7 +6,7 @@ import type { ControllerState } from '../lib/protocol'
 import type { Direction } from '../lib/controller'
 import { useStore } from '../state/store'
 import { flyHandle, mapHandle, view3dHandle } from './handle'
-import { PIN_LAYERS } from './style'
+import { PIN_LAYERS } from './pinLayers'
 
 /** At full tilt: screen heights and zoom levels a second. */
 const PAN_SPEED = 1

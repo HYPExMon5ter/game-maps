@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { languageRevision, selectLanguage } from '../i18n'
 import type { Category, Pin } from './game'
-import { PinSearch, searchPins } from './search'
+import { PinSearch, prepareSearch, searchPins, searchReady } from './search'
 
 const categories: Category[] = [
   { id: 'weapon', name: 'Weapons & Armor', color: '#f00', icon: 'game:KnightVIcon', visible: true },
@@ -66,6 +67,47 @@ describe('PinSearch', () => {
 
   it('returns nothing for blank queries', () => {
     expect(s.search('   ')).toEqual([])
+  })
+})
+
+describe('prepareSearch', () => {
+  // More than one slice of them, however quick the computer: the clock is looked at every 32.
+  const many = () => Array.from({ length: 200 }, (_, i) => pin(`m${i}`, i % 2 ? `Rope ${i}` : `Axe ${i}`, 'tool'))
+  const never = new AbortController().signal
+
+  it('finds what an index made in one go would', async () => {
+    const all = many()
+    expect(searchReady(all, categories, languageRevision())).toBe(false)
+    expect(await prepareSearch(all, categories, languageRevision(), never)).toBe(true)
+    expect(searchReady(all, categories, languageRevision())).toBe(true)
+    const once = new PinSearch(all, categories)
+    for (const query of ['rope', 'axe 12', 'tools', 'rop 7']) expect(searchPins(all, [], categories, query)).toEqual(once.search(query))
+  })
+
+  it('leaves the page time in between, and stops when called off or the language changes', async () => {
+    // Every look at the clock says the time is up.
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 100))
+    try {
+      const all = many()
+      const abort = new AbortController()
+      const calledOff = prepareSearch(all, categories, languageRevision(), abort.signal)
+      abort.abort()
+      expect(await calledOff).toBe(false)
+      // It waits for its next slice until the language has loaded, however long that takes.
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      const overtaken = prepareSearch(all, categories, languageRevision(), never)
+      await selectLanguage('es')
+      vi.runAllTimers()
+      vi.useRealTimers()
+      expect(await overtaken).toBe(false)
+      expect(searchReady(all, categories, languageRevision())).toBe(false)
+      expect(await prepareSearch(all, categories, languageRevision(), never)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      clock.mockRestore()
+      await selectLanguage('en')
+    }
   })
 })
 

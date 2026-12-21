@@ -227,8 +227,8 @@ interface Gpu {
   /** What's drawn whole, and what has parts left out. */
   whole: Program
   gaps: Program
-  /** The one that says where things are, once it's been asked. */
-  place: Program | null
+  /** The one that says where things are, and the single pixel it draws that in, once it's been asked. */
+  place: { program: Program; target: WebGLFramebuffer; buffers: WebGLRenderbuffer[] } | null
   fog: WebGLTexture
   tint: WebGLTexture
   floors: WebGLTexture
@@ -439,8 +439,10 @@ export class ModelsRenderer {
     const gpu = this.#gpu
     this.#gpu = null
     if (!gpu) return
-    const { gl } = gpu
-    for (const used of [gpu.whole, gpu.gaps, gpu.place]) gl.deleteProgram(used && used.program)
+    const { gl, place } = gpu
+    for (const used of [gpu.whole, gpu.gaps, place?.program]) gl.deleteProgram(used?.program ?? null)
+    gl.deleteFramebuffer(place?.target ?? null)
+    for (const buffer of place?.buffers ?? []) gl.deleteRenderbuffer(buffer)
     for (const texture of [gpu.fog, gpu.tint, gpu.floors]) gl.deleteTexture(texture)
   }
 
@@ -566,18 +568,8 @@ export class ModelsRenderer {
     const draws = this.#chooser?.draws
     if (!gpu || !models || this.#uploads || !draws?.length || !gpu.gl.getExtension('EXT_color_buffer_float')) return null
     const { gl } = gpu
-    gpu.place ??= program(gl, '#define GAPS\n#define PLACE\n')
-    const target = gl.createFramebuffer()
-    const [place, depth] = [gl.createRenderbuffer(), gl.createRenderbuffer()]
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target)
-    for (const [buffer, format, at] of [
-      [place, gl.RGBA32F, gl.COLOR_ATTACHMENT0],
-      [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT],
-    ] as const) {
-      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
-      gl.renderbufferStorage(gl.RENDERBUFFER, format, 1, 1)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
-    }
+    gpu.place ??= { program: program(gl, '#define GAPS\n#define PLACE\n'), ...onePixel(gl) }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gpu.place.target)
     // The whole picture, of which only that one pixel is kept.
     const { width, height } = this.#size
     const ratio = gl.drawingBufferWidth / width
@@ -587,14 +579,11 @@ export class ModelsRenderer {
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
     gl.clearBufferfv(gl.DEPTH, 0, [1])
     this.#frame++
-    this.#paint(gpu, models, draws, gpu.place)
+    this.#paint(gpu, models, draws, gpu.place.program)
     const out = new Float32Array(4)
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, out)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
-    gl.deleteFramebuffer(target)
-    gl.deleteRenderbuffer(place)
-    gl.deleteRenderbuffer(depth)
     return out[3] ? [out[0], out[1], out[2]] : null
   }
 
@@ -785,6 +774,27 @@ export class ModelsRenderer {
 /** `defines`: what the fragment shader is made with. */
 function program(gl: WebGL2RenderingContext, defines: string): Program {
   return { ...link(gl, VERTEX, `#version 300 es\n${defines}${FRAGMENT}`), frame: 0, shown: 0 }
+}
+
+/** A picture of one pixel, with a place in the world for a colour. */
+function onePixel(gl: WebGL2RenderingContext): { target: WebGLFramebuffer; buffers: WebGLRenderbuffer[] } {
+  const target = gl.createFramebuffer()
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target)
+  const buffers = (
+    [
+      [gl.RGBA32F, gl.COLOR_ATTACHMENT0],
+      [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT],
+    ] as const
+  ).map(([format, at]) => {
+    const buffer = gl.createRenderbuffer()
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+    gl.renderbufferStorage(gl.RENDERBUFFER, format, 1, 1)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer)
+    return buffer
+  })
+  // The host has its own idea of what's bound.
+  gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+  return { target, buffers }
 }
 
 function arrayOf(gl: WebGL2RenderingContext, models: Models, vertices: number): WebGLVertexArrayObject {

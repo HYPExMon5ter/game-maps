@@ -14,8 +14,6 @@ import { useStore } from './store'
 
 /** Where the player last was outside every floor plan. */
 let onLand: Vec3 | null = null
-/** The floor plans of the map those are from. */
-let plans: { areas: MapArea[] | undefined; inside: MapArea[] } = { areas: undefined, inside: [] }
 
 const onPlan = (area: MapArea, p: Projection, at: Vec3) => at[p.east] >= area.minEast && at[p.east] <= area.maxEast && at[p.north] >= area.minNorth && at[p.north] <= area.maxNorth
 
@@ -23,9 +21,9 @@ useStore.subscribe((s, prev) => {
   if (s.world !== prev.world || s.map !== prev.map) onLand = null
   const local = s.snapshot?.local
   if (!local || local === prev.snapshot?.local || !s.map?.areas) return
-  if (plans.areas !== s.map.areas) plans = { areas: s.map.areas, inside: interiors(s.map.areas) }
   const p = s.map.projection
-  if (plans.inside.length && !plans.inside.some((a) => onPlan(a, p, local.position))) onLand = local.position
+  const plans = interiors(s.map.areas)
+  if (plans.length && !plans.some((a) => onPlan(a, p, local.position))) onLand = local.position
 })
 
 /** The doors on the land into each floor plan, found once for the pins they're from. */
@@ -40,8 +38,7 @@ export function doorOnLand(at: Vec3): Vec3 | null {
   const { map, gamePins } = useStore.getState()
   if (!map?.areas) return null
   const p = map.projection
-  if (plans.areas !== map.areas) plans = { areas: map.areas, inside: interiors(map.areas) }
-  const plan = areaAt(plans.inside, p, at)
+  const plan = areaAt(interiors(map.areas), p, at)
   if (!plan) return null
   if (doors.pins !== gamePins) doors = { pins: gamePins, of: new Map() }
   let found = doors.of.get(plan)

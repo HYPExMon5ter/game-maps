@@ -8,7 +8,7 @@ import { tapPoints } from '../lib/touch'
 import { selectHasCard, selectViewLayer, useStore, type Spot } from '../state/store'
 import { closeList, stopPlacing, useMapUi } from '../state/mapUi'
 import { mapHandle } from './handle'
-import { PIN_LAYERS } from './style'
+import { PIN_LAYERS } from './pinLayers'
 
 export interface Point {
   x: number

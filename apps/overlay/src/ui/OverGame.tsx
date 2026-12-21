@@ -6,7 +6,7 @@
 // React only hears about who and what there is to mark.
 
 import { Heart, PawPrint, TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { t } from '../i18n'
 import { creatureById, creatureName } from '../lib/creatures'
@@ -76,6 +76,9 @@ interface FriendMark {
   lift: number
 }
 
+const sameMarks = (a: FriendMark[], b: FriendMark[]) =>
+  a.length === b.length && a.every((m, i) => m.key === b[i].key && m.named === b[i].named && m.lift === b[i].lift && m.ids.length === b[i].ids.length && m.ids.every((id, j) => id === b[i].ids[j]))
+
 /** Where these people are, in the middle of them, and how far the nearest is. */
 function placeOfFriends(s: State, ids: string[]): { screen: ScreenPoint; meters: number } | null {
   let meters = Infinity
@@ -112,12 +115,19 @@ function boxesOf({ x, y, onScreen, angle }: ScreenPoint, width: number, scale: n
 }
 
 let pen: CanvasRenderingContext2D | null = null
+const widths = new Map<string, number>()
 
 /** About how wide a label with this name is (unscaled CSS pixels). Its distance takes 75. */
 function labelWidth(name: string): number {
-  pen ??= document.createElement('canvas').getContext('2d')!
-  pen.font = '600 13px Commissioner, sans-serif'
-  return Math.min(150, pen.measureText(name).width) + 75
+  let width = widths.get(name)
+  if (width === undefined) {
+    pen ??= document.createElement('canvas').getContext('2d')!
+    pen.font = '600 13px Commissioner, sans-serif'
+    width = Math.min(150, pen.measureText(name).width) + 75
+    // Measured with the fallback font until the real one is there: not kept.
+    if (document.fonts.status === 'loaded') widths.set(name, width)
+  }
+  return width
 }
 
 /**
@@ -152,6 +162,8 @@ function arrange(people: Person[], scale: number, hidden: (p: ScreenPoint) => bo
   return { marks: [...marks, ...crowds.map((c) => ({ key: `crowd-${c.key}`, ids: c.ids, named: true, lift: 0 }))], crowds }
 }
 
+const NOWHERE: Rect = { left: 0, top: 0, width: 0, height: 0 }
+
 /**
  * Friends and companions over the game, at the screen's edge when off screen. `avoid`: the
  * mini-map with its plate. It shows those beyond its edge itself.
@@ -165,22 +177,21 @@ export function FriendMarkers({ avoid, tracked }: { avoid: Rect | null; tracked:
   const scale = useHudScale()
   const [marks, setMarks] = useState<FriendMark[]>([])
   const crowds = useRef<Crowd[]>([])
-  const latest = useRef<() => void>(() => {})
-  const hidden = (p: ScreenPoint) => !p.onScreen && !!avoid && pointNear(p, avoid, RIM * scale)
+  // The same place is another object with every render of the HUD.
+  const { left, top, width, height } = avoid ?? NOWHERE
+  const hidden = useCallback((p: ScreenPoint) => !p.onScreen && width > 0 && pointNear(p, { left, top, width, height }, RIM * scale), [left, top, width, height, scale])
   useEffect(() => {
-    latest.current = () => {
+    if (!enabled) return
+    const work = () => {
       // Whoever is tracked has the marker for that.
       const next = arrange(everyone.filter((p) => p.id !== tracked), scale, hidden, alert ? meters : 0, crowds.current)
       crowds.current = next.crowds
-      setMarks((last) => (JSON.stringify(last) === JSON.stringify(next.marks) ? last : next.marks))
+      setMarks((last) => (sameMarks(last, next.marks) ? last : next.marks))
     }
-    latest.current()
-  })
-  useEffect(() => {
-    if (!enabled) return
-    const id = setInterval(() => latest.current(), ARRANGE_MS)
+    work()
+    const id = setInterval(work, ARRANGE_MS)
     return () => clearInterval(id)
-  }, [enabled])
+  }, [enabled, everyone, tracked, scale, hidden, alert, meters])
   if (!enabled) return null
   return marks.map((mark) => {
     const people = everyone.filter((p) => mark.ids.includes(p.id))

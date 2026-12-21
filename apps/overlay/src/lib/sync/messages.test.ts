@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import type { Pin } from '../game'
 import { pinDescription } from '../../i18n/pins'
-import { friendPin, parseMessage, toSharedPin } from './messages'
+import { friendPin, parseMessage, sameLocations, toSharedPin, type Location } from './messages'
 
 const at = { x: 1, y: 2, z: 3 }
+
+it('tells whether a world has other locations than were sent', () => {
+  const sent = (): Location[] => [['a', 'ruin', 'Tower', 1, 2, 3], ['b', 'camp', 'Camp', 4, 5, 6]]
+  expect(sameLocations(sent(), sent())).toBe(true)
+  expect(sameLocations([], [])).toBe(true)
+  expect(sameLocations(sent(), sent().slice(1))).toBe(false)
+  expect(sameLocations(sent(), sent().toReversed())).toBe(false)
+  for (const [i, other] of ['c', 'port', 'Port', 9, 9, 9].entries()) {
+    const changed = sent()
+    changed[1][i] = other
+    expect(sameLocations(sent(), changed)).toBe(false)
+  }
+})
 
 describe('parseMessage', () => {
   it('accepts well-formed messages', () => {

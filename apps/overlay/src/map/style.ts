@@ -7,6 +7,7 @@ import { CLOUD_BACKGROUND } from '../lib/clouds'
 import { tileUrl, type GameDefinition, type GameMap, type Pin } from '../lib/game'
 import { mapBounds, mapZoom, zoomToFit } from '../lib/projection'
 import { MOVE_COLORS } from '../lib/route'
+import { twinId } from './pinLayers'
 
 /** Style layer with the underground imagery (see `GameMap.layerTiles`). */
 export const CAVES_LAYER = 'caves'
@@ -158,13 +159,6 @@ function shapeSize(shape: typeof DISC | typeof RING, radius: unknown): number | 
   const [name, curve, input, ...stops] = radius as [string, unknown, unknown, ...number[]]
   return [name, curve, input, ...stops.map((v, i) => (i % 2 ? v * scale : v))] as ExpressionSpecification
 }
-
-export const twinId = (layer: string) => `${layer}-raised`
-
-/** Where pins that gave way to others are drawn. */
-export const DOT_LAYERS = ['pin-dots', twinId('pin-dots')]
-/** What can be picked on the map, the topmost first. */
-export const PIN_LAYERS = ['selected-pin', 'focus-markers', 'pins', ...DOT_LAYERS, 'markers']
 
 /**
  * MapLibre draws circles on the ground, whatever is under the thing they mark. In the 3D

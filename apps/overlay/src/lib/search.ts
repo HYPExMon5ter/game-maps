@@ -50,7 +50,12 @@ export class PinSearch {
       storeFields: ['id'],
       searchOptions: { prefix: true, fuzzy: 0.2, boost: { name: 3, joined: 2, category: 1.5 }, combineWith: 'AND' },
     })
-    this.#index.addAll(pins.map((p) => this.#doc(p)))
+    for (const pin of pins) this.add(pin)
+  }
+
+  /** One more of the game's pins. */
+  add(pin: Pin) {
+    this.#index.add(this.#doc(pin))
   }
 
   #doc(p: Pin): Doc {
@@ -96,13 +101,48 @@ export class PinSearch {
 /** Each map's index, for as long as its pins are the same ones: thousands of them take a while. */
 const indexes = new WeakMap<Pin[], { categories: Category[]; index: PinSearch; revision: number }>()
 
+/** The index of these pins in this language, if there is one. */
+function indexed(gamePins: Pin[], categories: Category[], revision: number): PinSearch | null {
+  const cached = indexes.get(gamePins)
+  return cached?.categories === categories && cached.revision === revision ? cached.index : null
+}
+
+/** Whether `searchPins` can search these at once. */
+export const searchReady = (gamePins: Pin[], categories: Category[], revision: number) => indexed(gamePins, categories, revision) !== null
+
+/** How long making an index may keep the page from anything else (ms). */
+const SLICE_MS = 8
+/** Pins between two looks at the clock. */
+const SLICE_PINS = 32
+
+/**
+ * Makes these pins ready for `searchPins`, a little at a time: tens of thousands take longer
+ * than the page may stand still for while someone types. False when it was called off first.
+ */
+export async function prepareSearch(gamePins: Pin[], categories: Category[], revision: number, signal: AbortSignal): Promise<boolean> {
+  if (searchReady(gamePins, categories, revision)) return !signal.aborted
+  const index = new PinSearch([], categories)
+  let until = performance.now() + SLICE_MS
+  for (let i = 0; i < gamePins.length; i++) {
+    if (i % SLICE_PINS === 0 && performance.now() >= until) {
+      await new Promise((next) => setTimeout(next))
+      // Names are indexed as they're shown: with another language, it's another index.
+      if (signal.aborted || languageRevision() !== revision) return false
+      until = performance.now() + SLICE_MS
+    }
+    index.add(gamePins[i])
+  }
+  indexes.set(gamePins, { revision, categories, index })
+  return !signal.aborted
+}
+
 /** Ids of the pins matching `query`, best first: the game's and the player's `own`. */
 export function searchPins(gamePins: Pin[], own: Pin[], categories: Category[], query: string, revision = languageRevision()): string[] {
-  let cached = indexes.get(gamePins)
-  if (cached?.categories !== categories || cached.revision !== revision) {
-    cached = { revision, categories, index: new PinSearch(gamePins, categories) }
-    indexes.set(gamePins, cached)
+  let index = indexed(gamePins, categories, revision)
+  if (!index) {
+    index = new PinSearch(gamePins, categories)
+    indexes.set(gamePins, { revision, categories, index })
   }
-  cached.index.setOwn(own)
-  return cached.index.search(query)
+  index.setOwn(own)
+  return index.search(query)
 }

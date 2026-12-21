@@ -4,7 +4,7 @@
 
 import type { Map as MlMap } from 'maplibre-gl'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { mapEdges, onMapEdges } from '../../lib/mapEdges'
+import { mapEdges, onMapEdges, type Box } from '../../lib/mapEdges'
 import { useUiScale } from '../../lib/uiScale'
 import { onFaces } from '../../map/faces'
 import { FACE_GAP, GAP, MARGIN, placeCard, type Anchor } from './placeCard'
@@ -28,26 +28,40 @@ export function PlacedCard({ anchor, onPeople = false, label, wide = false, chil
     const map = mapHandle.current
     if (!el) return
     const parent = el.parentElement!
+    // It's placed with every step someone takes and every frame the map moves. Reading its size
+    // back lays the page out again, and so does writing what it already has: neither is done
+    // unless something changed. What's in the card changing comes with another size, or it's
+    // higher than its room before and after, which is all the same here.
+    let size: { width: number; height: number; w: number; h: number } | null = null
+    let edges: { of: readonly Box[]; tabs: readonly Box[] } | null = null
+    let last: ReturnType<typeof placeCard> | null = null
     const place = () => {
-      const w = parent.clientWidth
-      const h = parent.clientHeight
+      size ??= { width: el.offsetWidth, height: el.scrollHeight, w: parent.clientWidth, h: parent.clientHeight }
+      const { width, height, w, h } = size
       const at = map && anchor && !view3dHandle.current ? anchor(map) : null
-      const tabs = mapEdges().map((b) => ({ ...b, left: b.left / uiScale, right: b.right / uiScale, top: b.top / uiScale, bottom: b.bottom / uiScale }))
+      const of = mapEdges()
+      if (edges?.of !== of) edges = { of, tabs: of.map((b) => ({ ...b, left: b.left / uiScale, right: b.right / uiScale, top: b.top / uiScale, bottom: b.bottom / uiScale })) }
       const point = at ? { x: at.x / uiScale, y: at.y / uiScale } : { x: w, y: h * 0.4 }
-      const placed = placeCard(point, el.offsetWidth, el.scrollHeight, w, h, onPeople ? FACE_GAP : GAP, at ? side.current : 'left', tabs)
+      const placed = placeCard(point, width, height, w, h, onPeople ? FACE_GAP : GAP, at ? side.current : 'left', edges.tabs)
       side.current = placed.side
-      el.dataset.side = placed.side
-      el.style.translate = `${placed.x}px ${placed.y}px`
-      el.style.setProperty('--room', `${placed.room}px`)
-      el.toggleAttribute('data-far', placed.notch === null)
-      if (placed.notch !== null) el.style.setProperty('--notch', `${placed.notch}px`)
+      if (last?.side !== placed.side) el.dataset.side = placed.side
+      if (last?.x !== placed.x || last.y !== placed.y) el.style.translate = `${placed.x}px ${placed.y}px`
+      if (last?.room !== placed.room) el.style.setProperty('--room', `${placed.room}px`)
+      if (last?.notch !== placed.notch) {
+        el.toggleAttribute('data-far', placed.notch === null)
+        if (placed.notch !== null) el.style.setProperty('--notch', `${placed.notch}px`)
+      }
+      last = placed
       if (!settled.current && at && map) {
         settled.current = true
-        settle(map, point, el.offsetWidth, w, h, uiScale)
+        settle(map, point, width, w, h, uiScale)
       }
     }
     place()
-    const resized = new ResizeObserver(place)
+    const resized = new ResizeObserver(() => {
+      size = null
+      place()
+    })
     resized.observe(el)
     resized.observe(parent)
     const stops = [onMapEdges(place), onPeople ? onFaces(place) : () => {}]

@@ -26,6 +26,12 @@ describe('areaAt', () => {
     const inside = { ...office, minNorth: 400, maxNorth: 440 }
     expect(areaAt([lake, inside], p, at(20, 420))).toBe(inside)
   })
+
+  it('takes the first of those of one size', () => {
+    const [first, second] = [{ ...office, name: 'First' }, { ...office, name: 'Second' }]
+    expect(areaAt([lake, first, second], p, at(20, -180))).toBe(first)
+    expect(areaAt([lake, second, first], p, at(20, -180))).toBe(second)
+  })
 })
 
 describe('areaOfBox', () => {

@@ -24,7 +24,7 @@ import { dragPeople } from '../ui/people/dragPeople'
 import { Face, ManyFaces } from '../ui/people/Face'
 import { faces, facesMoved } from './faces'
 import { frame } from './frame'
-import { layoutPeople, pieceRects, type PersonPoint, type Piece } from './peopleLayout'
+import { layoutPeople, pieceRects, sameScene, type PersonPoint, type Piece, type Scene } from './peopleLayout'
 import { markPins } from './style'
 
 interface Props {
@@ -80,6 +80,8 @@ export function MapPeople({ map, projection, project }: Props) {
   const lines = useRef<HTMLCanvasElement>(null)
   const [pieces, setPieces] = useState<readonly Piece[]>([])
   const laidOut = useRef<readonly Piece[]>([])
+  /** What that was worked out from; null to work it out again whatever has changed. */
+  const drawn = useRef<Scene | null>(null)
   const elements = useRef(new Map<string, HTMLElement>())
   /** The map's size, read again only when it changes. */
   const size = useRef<{ width: number; height: number } | null>(null)
@@ -87,6 +89,12 @@ export function MapPeople({ map, projection, project }: Props) {
   const covered = useRef(new Set<string>())
   const covering = useRef(0)
   const scaledNameWidth = useCallback((name: string) => nameWidth(name) * uiScale, [uiScale])
+  const coverSoon = useCallback(() => {
+    covering.current ||= window.setTimeout(() => {
+      covering.current = 0
+      coverPins(map, laidOut.current, { scale: uiScale, nameWidth: scaledNameWidth }, covered.current)
+    }, COVER_MS)
+  }, [map, uiScale, scaledNameWidth])
 
   const draw = useCallback(() => {
     const { snapshot, selectedLiveId, selectedPinId, tracked } = useStore.getState()
@@ -119,25 +127,32 @@ export function MapPeople({ map, projection, project }: Props) {
     const keepClear = pin && tracked.kind !== 'live' ? [at(pin)] : []
     const open = selectedPinId && tracked?.kind === 'pin' && tracked.id === selectedPinId ? null : selectedPinId
     if (open) keepClear.push(...pinPoint(open, at))
-    const next = layoutPeople(points, { width, height, scale: uiScale, tabs: mapEdges(), keepClear, nameWidth: scaledNameWidth }, laidOut.current)
-    const changed = signature(next) !== signature(laidOut.current)
-    laidOut.current = next
-    if (changed) setPieces(next)
-    for (const piece of next) {
+    const scene: Scene = { people: points, area: { width, height, scale: uiScale, tabs: mapEdges(), keepClear, nameWidth: scaledNameWidth } }
+    // Snapshots come many times a second, and most of the time nobody has gone anywhere.
+    const moved = !drawn.current || !sameScene(drawn.current, scene)
+    if (moved) {
+      drawn.current = scene
+      const next = layoutPeople(points, scene.area, laidOut.current)
+      const changed = signature(next) !== signature(laidOut.current)
+      laidOut.current = next
+      if (changed) setPieces(next)
+    }
+    // Who stands still may still look around.
+    for (const piece of laidOut.current) {
       const el = elements.current.get(piece.key)
       if (el) place(el, piece, headings)
     }
-    facesMoved(next)
+    if (moved) {
+      facesMoved(laidOut.current)
+      coverSoon()
+    }
     if (lines.current) drawLines(lines.current, { width, height, scale: uiScale, at })
-    covering.current ||= window.setTimeout(() => {
-      covering.current = 0
-      coverPins(map, laidOut.current, { scale: uiScale, nameWidth: scaledNameWidth }, covered.current)
-    }, COVER_MS)
-  }, [map, projection, project, uiScale, scaledNameWidth])
+  }, [map, projection, project, uiScale, scaledNameWidth, coverSoon])
 
   // New faces are put where they belong before they're seen.
   useLayoutEffect(() => {
     elements.current = new Map([...root.current!.querySelectorAll<HTMLElement>('[data-face]')].map((el) => [el.dataset.face!, el]))
+    drawn.current = null
     draw()
   }, [draw, pieces, everyone, hasYou])
 
@@ -160,8 +175,13 @@ export function MapPeople({ map, projection, project }: Props) {
       size.current = null
       soon()
     }
+    // The map draws itself again for new pins as well, which may be under someone standing still.
+    const rendered = () => {
+      now()
+      if (laidOut.current.length) coverSoon()
+    }
     map.on('move', moved)
-    map.on('render', now)
+    map.on('render', rendered)
     map.on('resize', resized)
     const unsubscribe = [
       useStore.subscribe((s, prev) => {
@@ -173,6 +193,8 @@ export function MapPeople({ map, projection, project }: Props) {
       useParty.subscribe(soon),
       onMapEdges(soon),
     ]
+    // What went before this (see below) let go of everyone's place.
+    drawn.current = null
     soon()
     const hidden = covered.current
     return () => {
@@ -180,13 +202,13 @@ export function MapPeople({ map, projection, project }: Props) {
       clearTimeout(covering.current)
       covering.current = 0
       map.off('move', moved)
-      map.off('render', now)
+      map.off('render', rendered)
       map.off('resize', resized)
       for (const stop of unsubscribe) stop()
       facesMoved([])
       if (map.getSource('pins')) markPins(map, 'covered', hidden, new Set())
     }
-  }, [map, draw])
+  }, [map, draw, coverSoon])
 
   // Before the map hears of it: it would pan, or open a card for the spot underneath.
   useEffect(() => {

@@ -30,6 +30,7 @@ import { foundSet, pinById } from '../lib/lookup'
 import { trailLines, type TrailPoint } from '../lib/trail'
 import { biomeFeatures, biomePicture, loadBiomeOutlines, type BiomeOutlines } from '../lib/biomeOutlines'
 import { MOVE_COLORS, moveRuns, trackPath } from '../lib/route'
+import { throttled } from '../lib/throttle'
 import { steppedZoom } from '../lib/zoom'
 import { unlisten } from '../lib/unlisten'
 import { onSnapshotFrame } from '../state/live'
@@ -46,8 +47,10 @@ import { PlayerMarkers, type Portrait } from './players'
 import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
-import { applyPinDisplay, AREA_FOG, AREA_NAMES, baseLayers, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
+import { DOT_LAYERS } from './pinLayers'
+import { applyPinDisplay, AREA_FOG, AREA_NAMES, baseLayers, BIOME_TINT, buildStyle, CAVES_LAYER, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
 import { cutHoles } from './terrainHoles'
+import { hoverTip } from './tip'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
 import { trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
@@ -114,7 +117,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
   // them up to date meanwhile: they would be redrawing for nobody.
   const shown = useStore((s) => IS_MAP_WINDOW || s.mode === (variant === 'mini' ? 'pinned' : 'open'))
   // Underground in 3D, the cave view lies over the whole full map.
-  const covered = use3DMode() === 'caves' && variant === 'full'
+  const covered = use3DMode(variant === 'full') === 'caves'
   const active = shown && !covered
   const containerRef = useRef<HTMLDivElement>(null)
   const tipRef = useRef<HTMLDivElement>(null)
@@ -209,10 +212,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
     })
     let hoverFrame = 0
     let dragging = false
-    const hideTip = () => {
-      const el = tipRef.current
-      if (el) el.style.display = 'none'
-    }
+    const tip = hoverTip(tipRef, m.getCanvas())
     if (full) {
       if (!mapView) fitIsland(m, gameMap, fitPaddingRef.current, fittedArea(gameMap.areas, gameMap.areas?.[0]))
       setMapHandle(m)
@@ -228,7 +228,7 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
         if (isTouch()) {
           // A finger doesn't stay over what it tapped, so neither does its name.
           cancelAnimationFrame(hoverFrame)
-          hideTip()
+          tip.hide()
         }
         chooseAt(m, e.point, false)
       })
@@ -245,53 +245,39 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
         hoverFrame = requestAnimationFrame(() => {
           // With a controller, what pressing A would open.
           const hit = controllerInUse() ? tappedAt(m, pt) : featureAt(m, pt)
-          const canvas = m.getCanvas()
-          canvas.style.cursor = useMapUi.getState().placing ? 'crosshair' : hit ? 'pointer' : ''
+          m.getCanvas().style.cursor = useMapUi.getState().placing ? 'crosshair' : hit ? 'pointer' : ''
           const name = hit?.properties?.name as string | undefined
           const { declutter, pinLabels } = useSettings.getState().ui
           const minZoom = declutter && hit?.layer.id === 'pins' ? Number(hit.properties?.nameZoom ?? LABEL_ZOOM) : LABEL_ZOOM
           const showTip = hit && name && (DOT_LAYERS.includes(hit.layer.id) || !pinLabels || Math.floor(m.getZoom()) < mapZoom(p, minZoom))
-          const el = tipRef.current
-          if (!el) return
-          if (!showTip) {
-            el.style.display = 'none'
-            return
-          }
+          if (!showTip) return tip.hide()
           const found = hit.state?.found === true || hit.properties?.found === true
-          el.textContent = found ? `${name} ✓` : name
-          el.style.display = 'block'
-          const w = el.offsetWidth || 120
-          const h = el.offsetHeight || 28
-          const minX = w / 2 + 8
-          const maxX = canvas.clientWidth - w / 2 - 8
-          const cx = Math.min(Math.max(pt.x, minX), Math.max(minX, maxX))
-          const cy = pt.y + 18 + h > canvas.clientHeight - 8 ? Math.max(8, pt.y - h - 12) : pt.y + 18
-          el.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0) translateX(-50%)`
+          tip.show(pt.x, pt.y, found ? `${name} ✓` : name)
         })
       })
       m.on('mouseout', () => {
         cancelAnimationFrame(hoverFrame)
         m.getCanvas().style.cursor = ''
         pointAt(null)
-        hideTip()
+        tip.hide()
       })
       m.on('dragend', () => void (dragging = false))
       m.on('dragstart', () => {
         dragging = true
-        hideTip()
+        tip.hide()
         const s = useStore.getState()
         if (s.followPlayer) s.setFollowPlayer(false)
         if (s.followId) s.setFollow(null)
       })
       m.on('contextmenu', (e) => {
-        hideTip()
+        tip.hide()
         if (lookedRef.current()) return
         chooseAt(m, e.point, true)
       })
     }
     return () => {
       cancelAnimationFrame(hoverFrame)
-      hideTip()
+      tip.hide()
       if (mapHandle.current === m) {
         setMapHandle(null)
         fitMapHandle.current = null
@@ -578,6 +564,10 @@ function useFocusColor(map: MlMap | null) {
   }, [map, gameMap, accent])
 }
 
+/** Most often the game's markers and creatures follow its snapshots. MapLibre works out a whole
+ * layer again for each change, and something on the move changes with every snapshot. */
+const MARKS_REDRAW_MS = 150
+
 /** Draws the game's live GPS markers that the static pins don't already cover. */
 function useLiveMarkers(map: MlMap | null, relief: Relief | null) {
   const revision = useLanguage()
@@ -595,7 +585,8 @@ function useLiveMarkers(map: MlMap | null, relief: Relief | null) {
     let last: string | null = null
     let cancelled = false
     let seq = 0
-    const apply = (markers: Marker[]) => {
+    const apply = () => {
+      const markers: Marker[] = useStore.getState().snapshot?.markers ?? []
       const visible = shown ? withoutAppPings(filter.visible(markers, selectedId, trackedId), useSyncStore.getState().pings, game.unitsPerMeter) : markers.filter((m) => m.kind !== 'companion' && (m.id === trackedId || m.id === selectedId))
       const looks = visible.map((m) => markerLook(m, game.markerArt))
       const key = visible.map((m, i) => `${m.id}:${looks[i].icon}:${looks[i].color}:${m.label}:${m.translate_label}:${m.kind}:${m.position[gameMap.projection.east].toFixed(1)},${m.position[gameMap.projection.north].toFixed(1)},${relief?.above(m.position).toFixed(1)}`).join('|')
@@ -628,12 +619,14 @@ function useLiveMarkers(map: MlMap | null, relief: Relief | null) {
         )
       })
     }
-    apply(useStore.getState().snapshot?.markers ?? [])
+    const draw = throttled(apply, MARKS_REDRAW_MS)
+    draw.now()
     const unsubscribe = useStore.subscribe((s, prev) => {
-      if (s.snapshot?.markers !== prev.snapshot?.markers) apply(s.snapshot?.markers ?? [])
+      if (s.snapshot?.markers !== prev.snapshot?.markers) draw.soon()
     })
     return () => {
       cancelled = true
+      draw.cancel()
       unsubscribe()
     }
   }, [map, revision, relief, game, gameMap, filter, shown, trackedId, selectedId])
@@ -652,7 +645,8 @@ function useCreatures(map: MlMap | null, relief: Relief | null) {
     // Not a possible key, so the first pass always draws.
     let last: string | null = null
     let seq = 0
-    const apply = (creatures: Creature[] = []) => {
+    const apply = () => {
+      const creatures: Creature[] = useStore.getState().snapshot?.creatures ?? []
       const visible = visibleCreatures(creatures, show, animals)
       // Every snapshot is new data; most of the time nothing on the map has moved.
       const key = visible.map((c) => `${c.id}:${c.kind}:${c.position.x.toFixed(0)},${c.position.z.toFixed(0)},${relief?.above(c.position).toFixed(0)}`).join('|')
@@ -679,12 +673,14 @@ function useCreatures(map: MlMap | null, relief: Relief | null) {
         )
       })
     }
-    apply(useStore.getState().snapshot?.creatures)
+    const draw = throttled(apply, MARKS_REDRAW_MS)
+    draw.now()
     const unsubscribe = useStore.subscribe((s, prev) => {
-      if (s.snapshot?.creatures !== prev.snapshot?.creatures) apply(s.snapshot?.creatures)
+      if (s.snapshot?.creatures !== prev.snapshot?.creatures) draw.soon()
     })
     return () => {
       seq++
+      draw.cancel()
       unsubscribe()
     }
   }, [map, revision, relief, gameMap, gameId, icons, show, animals])
@@ -863,12 +859,9 @@ function useFogLayer(map: MlMap | null, active: boolean, variant: 'full' | 'mini
 
   // The buildings not explored yet, each covered in one piece; as one string, since exploring
   // hardly ever changes it.
-  const inside = useMemo(() => interiors(gameMap?.areas), [gameMap])
-  const covered = useFogStore((s) => {
-    if (!enabled || !active || !s.settled || !inside.length) return null
-    const fog = s.settled
-    return inside.filter((area) => !exploredIn(fog, area)).map((area) => area.name).join('\n')
-  })
+  const inside = interiors(gameMap?.areas)
+  const settled = useFogStore((s) => (enabled && active && inside.length ? s.settled : null))
+  const covered = useMemo(() => settled && inside.filter((area) => !exploredIn(settled, area)).map((area) => area.name).join('\n'), [settled, inside])
   useEffect(() => {
     const source = map?.getSource<GeoJSONSource>(AREA_FOG)
     if (!source || !gameMap || covered === null) return
@@ -1374,15 +1367,15 @@ function removeRelief(map: MlMap) {
  * orientation.
  */
 function useTerrain(map: MlMap | null, variant: 'full' | 'mini'): Relief | null {
-  const mode = use3DMode()
-  const data = useMap3D()
+  const mode = use3DMode(variant === 'full')
+  const data = useMap3D(variant === 'full')
   const game = useStore((s) => s.game)
   const gameMap = useStore((s) => s.map)
   const matchGame = useGameSetting(game?.id, 'gameOrientation')
   const [relief, setRelief] = useState<Relief | null>(null)
   // Kept for when 3D is turned on again.
   const heights = useRef<{ terrain: TerrainInfo; map: ReturnType<typeof heightMap> } | null>(null)
-  const surface = variant === 'full' && mode === 'surface' ? data : null
+  const surface = mode === 'surface' ? data : null
   const terrain = surface?.ground?.terrain ?? surface?.terrain
   useEffect(() => {
     if (!map || !game || !gameMap) return

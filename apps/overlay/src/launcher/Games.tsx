@@ -6,27 +6,24 @@
 // shows only the games it finds, hidden ones too, all on the shelf.
 
 import { ChevronDown, Download, Eye, EyeOff, Map as MapIcon, Play, Plug, SearchX, Unplug } from 'lucide-react'
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useId, useState, type CSSProperties } from 'react'
 import { AddonsButton } from '../addons/AddonsButton'
 import { t } from '../i18n'
 import { backend, type GameEntry, type PackStatus } from '../lib/backend'
 import { formatEnvironment } from '../lib/environment'
 import { showLook } from '../lib/theme/theme'
 import { hotkeyLabel } from '../lib/keys'
-import { usePeople } from '../lib/party/people'
 import type { LinkStatus } from '../lib/protocol'
 import { hookMode, mapHotkey, useSettings } from '../settings/store'
 import { useStore } from '../state/store'
 import { worldLabel } from '../state/worlds'
 import { Button, IconButton, Kbd } from '../ui/controls'
-import { Face, ManyFaces } from '../ui/people/Face'
 import { artOf } from './covers'
 import { ProgressBar, type RunAction } from './Notices'
 import { useDetection } from './detection'
 import { gameView, launcherGames, matchesGame, orderGames, shelfView, type ShelfView, type Tone } from './view'
 
-/** How many faces there's room for beside the world's name. */
-const MAX_FACES = 5
+const Faces = lazy(() => import('./Faces'))
 
 const DOTS: Record<Tone, string | null> = { idle: null, busy: 'bg-ink-dim animate-pulse', ok: 'bg-live', error: 'bg-danger' }
 
@@ -201,7 +198,11 @@ function Hero({ game, status, pack, onAction }: { game: GameEntry; status: LinkS
           {(!view.running || data.action || data.progress !== null || data.tone === 'error') && <DataLine view={data} onInstall={() => onAction(install(game))} />}
           {view.hint && <p className="text-small text-ink-dim">{view.hint}</p>}
         </div>
-        {connected && <Faces />}
+        {connected && (
+          <Suspense fallback={null}>
+            <Faces />
+          </Suspense>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <AddonsButton gameId={game.id} gameName={game.name} labelled className={BIG} />
           {view.canDisconnect && (
@@ -236,27 +237,6 @@ function Hero({ game, status, pack, onAction }: { game: GameEntry; status: LinkS
 }
 
 const BIG = 'min-h-10.5! px-4! text-name!'
-
-/** Who's playing along, in their colours. */
-function Faces() {
-  const people = usePeople().filter((p) => p.kind === 'player')
-  if (!people.length) return null
-  const shown = people.length > MAX_FACES ? people.slice(0, MAX_FACES - 1) : people
-  return (
-    <span className="flex shrink-0 items-center" role="img" aria-label={people.map((p) => p.name).join(', ')} title={people.map((p) => p.name).join(', ')}>
-      {shown.map((p, i) => (
-        <span key={p.id} className={i ? '-ml-2' : ''}>
-          <Face person={p} size={36} />
-        </span>
-      ))}
-      {shown.length < people.length && (
-        <span className="-ml-2">
-          <ManyFaces people={people} size={36} />
-        </span>
-      )}
-    </span>
-  )
-}
 
 /** What a game's map data needs, with what to do about it, or when it was played. */
 function DataLine({ view, onInstall }: { view: ShelfView; onInstall: () => void }) {

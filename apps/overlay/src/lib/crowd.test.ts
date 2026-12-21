@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findRoom, gather } from './crowd'
+import { findRoom, gather, together } from './crowd'
 
 const at = (id: string, x: number, y = 0) => ({ id, x, y })
 
@@ -16,6 +16,36 @@ describe('gather', () => {
     const still = gather([at('a', 48), at('b', 0)], 40, was).crowds
     expect(still.map((c) => c.key)).toEqual(['b'])
     expect(gather([at('a', 60), at('b', 0)], 40, was).crowds).toEqual([])
+  })
+})
+
+describe('together', () => {
+  /** The same by its definition: each time, whoever has the most left around them. */
+  function plainly(points: { x: number; y: number }[], reach: number, least: number, held: (string | undefined)[]): number[][] {
+    let left = points.map((_, i) => i)
+    const groups: number[][] = []
+    for (;;) {
+      let most: number[] = []
+      for (const i of left) {
+        const around = left.filter((j) => Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y) <= (held[i] !== undefined && held[i] === held[j] ? reach * 1.35 : reach))
+        if (around.length > most.length) most = around
+      }
+      if (most.length < least || !most.length) return groups
+      groups.push(most)
+      left = left.filter((i) => !most.includes(i))
+    }
+  }
+
+  it('takes the densest places first, for any crowd', () => {
+    // The same numbers every time, unlike `Math.random`.
+    let seed = 7
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let round = 0; round < 200; round++) {
+      const points = Array.from({ length: Math.floor(random() * 40) }, () => ({ x: random() * 300, y: random() * 300 }))
+      const held = points.map(() => (random() < 0.4 ? `g${Math.floor(random() * 4)}` : undefined))
+      const least = random() < 0.5 ? 2 : 5
+      expect(together(points, 40, least, (i) => held[i])).toEqual(plainly(points, 40, least, held))
+    }
   })
 })
 

@@ -64,6 +64,9 @@ export type Answer = (typeof ANSWERS)[number]
 /** A location as sent: id, category, name, then the position. */
 export type Location = [string, string, string, number, number, number]
 
+/** Whether sending `b` after `a` would tell nobody anything new. */
+export const sameLocations = (a: readonly Location[], b: readonly Location[]) => a.length === b.length && a.every((one, i) => one.every((part, j) => part === b[i][j]))
+
 /** A world has about 10,000 locations. */
 export const MAX_LOCATIONS = 20000
 

@@ -19,26 +19,55 @@ export interface Crowd {
 const HOLD = 1.35
 
 /**
+ * Which of `points` stand within `reach` of the same one, from `least` of them on, the densest
+ * place first: each group as places in the list, in its order. `heldIn`: the group a point was
+ * in a moment ago, if any.
+ */
+export function together(points: readonly { x: number; y: number }[], reach: number, least: number, heldIn: (i: number) => string | undefined): number[][] {
+  const held = points.map((_, i) => heldIn(i))
+  // Who is near whom is worked out once; each group taken out only lowers its neighbours' counts.
+  const near = points.map((a, i) => {
+    const around: number[] = []
+    points.forEach((b, j) => {
+      const far = held[i] !== undefined && held[j] === held[i] ? reach * HOLD : reach
+      const dx = a.x - b.x
+      const dy = a.y - b.y
+      if (dx * dx + dy * dy <= far * far) around.push(j)
+    })
+    return around
+  })
+  const count = near.map((around) => around.length)
+  const left = points.map(() => true)
+  const groups: number[][] = []
+  for (let size = points.length; size >= least; ) {
+    let densest = -1
+    for (let i = 0; i < points.length; i++) if (left[i] && (densest < 0 || count[i] > count[densest])) densest = i
+    if (densest < 0 || count[densest] < least) break
+    const taken = near[densest].filter((j) => left[j])
+    for (const j of taken) {
+      left[j] = false
+      size--
+      for (const k of near[j]) count[k]--
+    }
+    groups.push(taken)
+  }
+  return groups
+}
+
+/**
  * Puts those within `reach` pixels of someone together, the biggest crowds first. `was`: the
  * crowds of the last time.
  */
 export function gather<T extends Spot>(spots: T[], reach: number, was: Crowd[] = []): { crowds: Crowd[]; rest: T[] } {
-  const rest = new Set(spots)
   const before = new Map(was.flatMap((c) => c.ids.map((id) => [id, c.key])))
-  const crowds: Crowd[] = []
-  while (rest.size > 1) {
-    let most: T[] = []
-    for (const a of rest) {
-      const held = before.get(a.id)
-      const around = [...rest].filter((b) => Math.hypot(a.x - b.x, a.y - b.y) <= (held && before.get(b.id) === held ? reach * HOLD : reach))
-      if (around.length > most.length) most = around
-    }
-    if (most.length < 2) break
+  const rest = new Set(spots)
+  const crowds = together(spots, reach, 2, (i) => before.get(spots[i].id)).map((group): Crowd => {
+    const most = group.map((i) => spots[i])
     for (const spot of most) rest.delete(spot)
     const ids = most.map((s) => s.id)
     const mean = (axis: 'x' | 'y') => most.reduce((sum, s) => sum + s[axis], 0) / most.length
-    crowds.push({ key: ids.find((id) => was.some((c) => c.key === id)) ?? ids[0], ids, x: mean('x'), y: mean('y') })
-  }
+    return { key: ids.find((id) => was.some((c) => c.key === id)) ?? ids[0], ids, x: mean('x'), y: mean('y') }
+  })
   return { crowds, rest: [...rest] }
 }
 

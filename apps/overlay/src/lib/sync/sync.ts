@@ -24,7 +24,7 @@ import { currentFog, fogLoadedFor, mergeFriendFog, useFogStore } from '../../sta
 import { selectAllPins, selectCanTeleport, selectInShownWorld, selectMovesPlayers, useStore } from '../../state/store'
 import { classifyFailure, probeNetwork, probeRelays, type ConnectionReport, type PeerFailure, type PeerProbe } from './connectionCheck'
 import { hostPins, sharedLocations } from '../worldExtras'
-import { friendPin, MAX_PINS, MAX_PLAYERS, SYNC_VERSION, toSharedPin, type Answer, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
+import { friendPin, MAX_PINS, MAX_PLAYERS, sameLocations, SYNC_VERSION, toSharedPin, type Answer, type Location, type SharedPin, type SharedTarget, type SyncMessage } from './messages'
 import { rejoinDelay, shouldRejoin } from './rejoin'
 import type { SyncHandlers, SyncRoom } from './room'
 import { isTrusted, ownPlayerId } from './trust'
@@ -448,8 +448,11 @@ export function teleportPeers(s: Pick<SyncState, 'peers'>): Peer[] {
 /** What the map window asks the overlay to do. */
 type SyncAction = { kind: 'track'; target: SharedTarget } | { kind: 'teleport'; target: SharedTarget; toSender: boolean; peerId?: string; ask?: string } | { kind: 'cancel'; peerId: string; ask: string } | { kind: 'move'; peerId: string; players: string[]; target: SharedTarget | null } | { kind: 'ping'; position: Vec3; layer: WorldLayer } | { kind: 'accept'; id: number } | { kind: 'dismiss'; id: number } | { kind: 'check' }
 
+/** From the overlay to the map window: what its connection knows, once a map window asked. */
 const STATE_EVENT = 'sync-state'
 const STATE_WANTED_EVENT = 'sync-state-wanted'
+/** The overlay is here to be asked. */
+const STATE_OFFERED_EVENT = 'sync-state-offered'
 const ACTION_EVENT = 'sync-action'
 
 /** In the map window: hands `action` to the overlay. */
@@ -721,7 +724,7 @@ export function useSync() {
     }
     window.addEventListener('online', onOnline)
     // The locations last sent to everyone: the pins change for other reasons too.
-    let sentLocations: string | null = null
+    let sentLocations: Location[] = []
     const unsubscribe = useStore.subscribe((s, prev) => {
       if (s.world.id !== prev.world.id || s.snapshot?.world !== prev.snapshot?.world || s.gamePins !== prev.gamePins) takeHeldProgress()
       // Whether the game lets this player move others can be known after friends have connected.
@@ -730,8 +733,7 @@ export function useSync() {
       // A world's locations can be read after friends have connected.
       if (s.gamePins !== prev.gamePins && readyPeers(useSyncStore.getState()).length > 0) {
         const locations = locationsToShare()
-        const key = locations?.length ? JSON.stringify(locations) : null
-        if (key && key !== sentLocations && send({ type: 'locations', pins: locations ?? [] })) sentLocations = key
+        if (locations?.length && !sameLocations(locations, sentLocations) && send({ type: 'locations', pins: locations })) sentLocations = locations
       }
       // Not a world change: those are that world's finds, not new ones.
       if (s.user.found !== prev.user.found && s.world.id === prev.world.id && sharingProgress()) {
@@ -771,7 +773,11 @@ export function useSync() {
   }, [])
 
   useEffect(() => {
-    const publish = () => void emit(STATE_EVENT, { sync: useSyncStore.getState(), friendPins: useStore.getState().friendPins })
+    // Nobody listens until a map window asks for it, and most players never open one.
+    let asked = false
+    const publish = () => {
+      if (asked) void emit(STATE_EVENT, { sync: useSyncStore.getState(), friendPins: useStore.getState().friendPins })
+    }
     const stop = useSyncStore.subscribe(publish)
     const stopPins = useStore.subscribe((s, prev) => {
       if (s.friendPins !== prev.friendPins) publish()
@@ -786,7 +792,12 @@ export function useSync() {
       else if (a.kind === 'check') void runConnectionCheck()
       else dismissRequest(a.id)
     })
-    const wanted = listen(STATE_WANTED_EVENT, publish)
+    const wanted = listen(STATE_WANTED_EVENT, () => {
+      asked = true
+      publish()
+    })
+    // A map window that was open before this one (which may have been reloaded) asks again.
+    wanted.then(() => emit(STATE_OFFERED_EVENT)).catch((e: unknown) => logUiError(`play together: could not offer the map window its state: ${String(e)}`))
     return () => {
       stop()
       stopPins()
@@ -802,8 +813,10 @@ export function useSyncMirror() {
       useSyncStore.setState(payload.sync)
       useStore.getState().setFriendPins(payload.friendPins)
     })
-    state.then(() => emit(STATE_WANTED_EVENT)).catch((e: unknown) => logUiError(`play together: could not follow the overlay: ${String(e)}`))
-    return () => unlisten(state)
+    const ask = () => emit(STATE_WANTED_EVENT)
+    const offered = listen(STATE_OFFERED_EVENT, () => void ask())
+    state.then(ask).catch((e: unknown) => logUiError(`play together: could not follow the overlay: ${String(e)}`))
+    return () => unlisten(state, offered)
   }, [])
 }
 

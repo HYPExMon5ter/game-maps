@@ -104,8 +104,9 @@ export function clipHeight(clip: Clip, playerUp: number | null, unitsPerMeter: n
 }
 
 /** The current map's 3D data, once loaded (null: none, or not loaded yet). A generated
- * world's is there once its map is; a map pack's once its 3D part is installed. */
-export function useMap3D(): Map3D | null {
+ * world's is there once its map is; a map pack's once its 3D part is installed. `wanted`:
+ * whether to load it at all, for a map that never shows 3D. */
+export function useMap3D(wanted = true): Map3D | null {
   const gameId = useStore((s) => s.game?.id)
   const mapId = useStore((s) => s.map?.id)
   // Its map is made when it loads, and made again in a new way after an update.
@@ -113,7 +114,7 @@ export function useMap3D(): Map3D | null {
   const worldId = useStore((s) => s.world.id)
   const version = useView3D((s) => s.dataVersion)
   const installed = useInstalledExtra(gameId, EXTRA_3D)
-  const ready = world === null ? !!installed : !!world
+  const ready = wanted && (world === null ? !!installed : !!world)
   const [data, setData] = useState<{ key: string; map: Map3D | null } | null>(null)
   const key = `${gameId}/${mapId}/${version}/${world ?? installed}`
   useEffect(() => {
@@ -184,12 +185,14 @@ export function openOnShownPlace(data: Map3D | null) {
   if (shown && shown.id !== at) useView3D.getState().setPick({ underground: true, at })
 }
 
-/** What the full map shows in 3D right now: the tilted surface, the caves, or nothing. */
-export function use3DMode(): 'surface' | 'caves' | null {
-  const on = useSettings((s) => s.ui.map3d)
+/** What the full map shows in 3D right now: the tilted surface, the caves, or nothing.
+ * `wanted`: false for a map that never shows 3D, which then neither loads it nor follows it. */
+export function use3DMode(wanted = true): 'surface' | 'caves' | null {
+  const on = useSettings((s) => wanted && s.ui.map3d)
   const layer = useStore(selectViewLayer)
-  const data = useMap3D()
-  const [underground] = useUnderground(data)
+  const data = useMap3D(wanted)
+  // Which place the player is in only matters, and is only worked out, while 3D is on.
+  const [underground] = useUnderground(on ? data : null)
   if (!on || !data) return null
   if (underground) return 'caves'
   if (layer === 'caves') return data.meshes.length ? 'caves' : null

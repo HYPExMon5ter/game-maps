@@ -136,9 +136,20 @@ const FONTS = { name: '600 15px', line: '400 14px', target: '600 16px' }
 const widths = new Map<string, number>()
 let pen: CanvasRenderingContext2D | null = null
 
+/** The interface's font, which a game's look changes. Reading it makes the page work out its
+ * styles, so it's asked once for all the texts measured in one go, and again the next time. */
+let family: string | null = null
+function fontFamily(): string {
+  if (family === null) {
+    family = getComputedStyle(document.documentElement).getPropertyValue('--font-sans') || 'sans-serif'
+    queueMicrotask(() => (family = null))
+  }
+  return family
+}
+
 /** How wide a chip's text is (interface pixels), up to `longest`. */
 function textWidth(text: string, font: keyof typeof FONTS, longest = LONGEST_NAME): number {
-  const css = `${FONTS[font]} ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans') || 'sans-serif'}`
+  const css = `${FONTS[font]} ${fontFamily()}`
   let width = widths.get(css + text)
   if (width === undefined) {
     pen ??= document.createElement('canvas').getContext('2d')!

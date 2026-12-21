@@ -22,9 +22,9 @@ import {
   RING,
   setMarks,
   shapeImage,
-  twinId,
   type PinDisplay,
 } from './style'
+import { twinId } from './pinLayers'
 
 const game: GameDefinition = {
   id: 'test',

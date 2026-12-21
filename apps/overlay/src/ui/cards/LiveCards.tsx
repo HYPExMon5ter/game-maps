@@ -70,12 +70,25 @@ export function LiveCard({ id, onEdit }: { id: string; onEdit: (pin: Pin) => voi
   )
 }
 
+const tenths = (value: number) => Math.round(value * 10) / 10
+
+/** On its own, since it changes with every step and nothing else in the card does; and only
+ * with what's shown of it, as a player standing still sways. */
+function YourCoordinates() {
+  const at = useStore(
+    useShallow((s) => {
+      const p = s.snapshot?.local?.position
+      return p ? { x: tenths(p.x), y: tenths(p.y), z: tenths(p.z) } : null
+    }),
+  )
+  return at && <Coordinates position={at} />
+}
+
 function YouCard({ onEdit }: { onEdit: (pin: Pin) => void }) {
   const you = useStore(selectYou)
   const layer = useStore(selectViewLayer)
   const follow = useStore((s) => s.followPlayer)
   const canBack = useStore((s) => s.backSteps > 0)
-  const position = useStore((s) => s.snapshot?.local?.position)
   const offered = useTeleportOffered()
   const canTeleport = useCanTeleport()
   const pings = usePings()
@@ -99,7 +112,7 @@ function YouCard({ onEdit }: { onEdit: (pin: Pin) => void }) {
             />
             {pings && <PingTile at={() => positionOf(YOU)} layer={layer} />}
           </Tiles>
-          {position && <Coordinates position={position} />}
+          <YourCoordinates />
         </CardBody>
       </Focused>
     </PlacedCard>

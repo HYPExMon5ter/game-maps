@@ -313,6 +313,8 @@ export class Cave3D implements FlyCamera {
   #groundVisible = true
   #water = new Map<string, Mesh<BufferGeometry, ShaderMaterial>>()
   #models: ModelsRenderer | null = null
+  /** From the models' axes to clip space, worked out again for every frame. */
+  #modelClip = { matrix: new Matrix4(), elements: new Float64Array(16) }
   #disposed = false
   #handlers: CameraHandlers = {}
   /** Where the camera may fly (scene axes). */
@@ -1086,11 +1088,12 @@ export class Cave3D implements FlyCamera {
     renderer.autoClear = false
     renderer.clear()
     // The models have north where the scene has south.
-    const clip = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(NORTH_IS_BACK)
+    const { matrix, elements } = this.#modelClip
+    elements.set(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(NORTH_IS_BACK).elements)
     const gl = renderer.getContext()
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
-    models.draw(new Float64Array(clip.elements), this.distance)
+    models.draw(elements, this.distance)
     renderer.resetState()
   }
 

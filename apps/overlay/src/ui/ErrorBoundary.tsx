@@ -6,7 +6,9 @@ import { t } from '../i18n'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import { logUiError, reloadPage } from '../lib/errors'
-import { saveProblemReport } from '../lib/report'
+
+/** Loaded only for the button: it knows about playing together, which the launcher doesn't. */
+const saveReport = () => import('../lib/report').then((m) => m.saveProblemReport())
 
 const RETRY_MS = 3000
 const MAX_RETRIES = 3
@@ -65,7 +67,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
                 {t('Close map')}
               </button>
             )}
-            <button className="rounded-lg bg-well px-3 py-1.5 font-semibold" onClick={() => void saveProblemReport().catch((e: unknown) => logUiError(`could not save a report: ${String(e)}`))}>
+            <button className="rounded-lg bg-well px-3 py-1.5 font-semibold" onClick={() => void saveReport().catch((e: unknown) => logUiError(`could not save a report: ${String(e)}`))}>
               {t('Save a problem report')}
             </button>
           </div>

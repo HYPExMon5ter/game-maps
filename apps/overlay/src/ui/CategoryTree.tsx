@@ -155,19 +155,24 @@ export function GameMarkerRows({ query = '', empty = false }: { query?: string; 
   const units = useSettings((s) => s.ui.units)
   const live = useStore((s) => s.snapshot?.markers)
   const hasMarkers = !!live?.length
-  const [local, setLocal] = useState(() => useStore.getState().snapshot?.local)
+  const [here, setHere] = useState(() => useStore.getState().snapshot?.local?.position)
+  // Less than this doesn't show in whole metres, and a player standing still sways.
+  const step = 0.5 * (game?.unitsPerMeter ?? 1)
   useEffect(() => {
     if (!hasMarkers) return
-    const timer = setInterval(() => setLocal(useStore.getState().snapshot?.local), 500)
+    const timer = setInterval(() => {
+      const now = useStore.getState().snapshot?.local?.position
+      setHere((was) => (was && now && Math.hypot(now.x - was.x, now.y - was.y, now.z - was.z) < step ? was : now))
+    }, 500)
     return () => clearInterval(timer)
-  }, [hasMarkers])
+  }, [hasMarkers, step])
   if (!game || !map) return null
   const markers = matchingMarkers(live, query)
   if (!markers.length) return empty ? <li className="px-2 py-6 text-center text-body text-ink-dim">{t('No matches')}</li> : null
   return (
     <>
       {markers.map((marker) => {
-        const distance = local ? groundDistance(map.projection, local.position, marker.position) / game.unitsPerMeter : null
+        const distance = here ? groundDistance(map.projection, here, marker.position) / game.unitsPerMeter : null
         const name = markerName(marker)
         const look = markerLook(marker, game.markerArt)
         return (

@@ -2,6 +2,7 @@
 // sight on the frame on the side where they are, and a name wherever there's room for it.
 // Everything is in pixels of the map; `scale` is the interface's.
 
+import { together } from '../lib/crowd'
 import type { Box } from '../lib/mapEdges'
 
 export interface PersonPoint {
@@ -45,8 +46,6 @@ export interface Area {
 const CROWD = 5
 /** How close together they are for that. */
 const CROWD_REACH = 27
-/** People who share a ring stay in it a little longer, so it doesn't flicker as they walk about. */
-const HOLD = 1.35
 /** How far apart faces are put. */
 const FACE_GAP = 38
 /** How far the middle of a face on the frame is from the edge of the map. */
@@ -66,42 +65,19 @@ type Group = Pick<Piece, 'key' | 'ids'>
  */
 export function gather<P extends { key: string; ids: string[]; x: number; y: number }>(points: P[], reach: number, least: number, before: readonly Group[]): { groups: (Group & { x: number; y: number })[]; rest: P[] } {
   const held = new Map(before.flatMap((g) => g.ids.map((id) => [id, g.key] as const)))
-  // Who is near whom is worked out once; each group taken out only lowers its neighbours' counts.
-  const near = points.map((a) => {
-    const was = held.get(a.ids[0])
-    const around: number[] = []
-    points.forEach((b, j) => {
-      const far = was && held.get(b.ids[0]) === was ? reach * HOLD : reach
-      const dx = a.x - b.x
-      const dy = a.y - b.y
-      if (dx * dx + dy * dy < far * far) around.push(j)
-    })
-    return around
-  })
-  const count = near.map((around) => around.length)
-  const left = points.map(() => true)
-  let size = points.length
-  const groups: (Group & { x: number; y: number })[] = []
-  while (size >= least) {
-    let densest = -1
-    for (let i = 0; i < points.length; i++) if (left[i] && (densest < 0 || count[i] > count[densest])) densest = i
-    if (count[densest] < least) break
-    const taken = near[densest].filter((j) => left[j])
-    for (const j of taken) {
-      left[j] = false
-      size--
-      for (const k of near[j]) count[k]--
-    }
-    const best = taken.map((j) => points[j])
+  const rest = new Set(points)
+  const groups = together(points, reach, least, (i) => held.get(points[i].ids[0])).map((group) => {
+    const best = group.map((i) => points[i])
+    for (const p of best) rest.delete(p)
     const ids = best.flatMap((p) => p.ids)
-    groups.push({
+    return {
       key: ids.find((id) => before.some((g) => g.key === id)) ?? ids[0],
       ids,
       x: best.reduce((sum, p) => sum + p.x, 0) / best.length,
       y: best.reduce((sum, p) => sum + p.y, 0) / best.length,
-    })
-  }
-  return { groups, rest: points.filter((_, i) => left[i]) }
+    }
+  })
+  return { groups, rest: [...rest] }
 }
 
 /** Pushes pieces that would cover each other apart. */
@@ -249,6 +225,36 @@ function placeNames(pieces: (Piece & { flat?: boolean })[], { width, height, sca
     p.nameSide = (p.turn === null ? SIDES : inward).find((side) => free(at[side], own)) ?? null
     if (p.nameSide) names.push(at[p.nameSide])
   })
+}
+
+/** What a layout is worked out from, but for the last one. */
+export interface Scene {
+  people: readonly PersonPoint[]
+  area: Area
+}
+
+/** Moves smaller than this can't be seen: places are written to a tenth of a pixel. */
+const STILL = 0.05
+
+/** Whether a layout of `a` is still right for `b`: nothing in it moved, came, went or changed. */
+export function sameScene(a: Scene, b: Scene): boolean {
+  const still = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.abs(p.x - q.x) < STILL && Math.abs(p.y - q.y) < STILL
+  const [was, is] = [a.area, b.area]
+  return (
+    was.width === is.width &&
+    was.height === is.height &&
+    was.scale === is.scale &&
+    was.nameWidth === is.nameWidth &&
+    // The list itself is only made again when something at the edges changed.
+    (was.tabs === is.tabs || (!was.tabs.length && !is.tabs.length)) &&
+    was.keepClear.length === is.keepClear.length &&
+    was.keepClear.every((p, i) => still(p, is.keepClear[i])) &&
+    a.people.length === b.people.length &&
+    a.people.every((p, i) => {
+      const q = b.people[i]
+      return p.id === q.id && p.name === q.name && p.apart === q.apart && still(p, q)
+    })
+  )
 }
 
 /** `people` in the order in which they get room. `before`: the pieces of the last layout. */

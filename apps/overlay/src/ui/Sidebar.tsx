@@ -16,7 +16,6 @@ import { groundDistance, type Projection } from '../lib/projection'
 import type { Vec3 } from '../lib/protocol'
 import { logUiError } from '../lib/errors'
 import { useTouch } from '../lib/touch'
-import type { searchPins } from '../lib/search'
 import { nearestOfEachName } from '../lib/searchOrder'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { CategoryMatches, CategoryTree, GameMarkerRows, OnlyBanner } from './CategoryTree'
@@ -33,28 +32,38 @@ import { useSettings } from '../settings/store'
 
 const MAX_SEARCH_RESULTS = 200
 
-type SearchPins = typeof searchPins
-
 /** The search itself, loaded once something is searched for. */
-let loadedSearch: SearchPins | null = null
+let loadedSearch: typeof import('../lib/search') | null = null
 
-function useSearchPins(wanted: boolean): SearchPins | null {
-  const [search, setSearch] = useState<SearchPins | null>(() => loadedSearch)
+/** What's searched: the game's pins, with their names in one language. */
+interface Searched {
+  gamePins: Pin[]
+  categories: Category[]
+  revision: number
+}
+
+/**
+ * Searches the game's pins and `own`, best first; null until they can be searched. When the
+ * game's pins or the language change, the search goes on in the ones before until the new are
+ * ready: the results don't go away in the meantime.
+ */
+function useSearchPins(wanted: boolean, gamePins: Pin[], categories: Category[] | undefined, revision: number): ((own: Pin[], query: string) => string[]) | null {
+  const [ready, setReady] = useState<Searched | null>(() => (categories && loadedSearch?.searchReady(gamePins, categories, revision) ? { gamePins, categories, revision } : null))
+  // Another game's pins are no use, and there can be a lot of them.
+  if (ready && ready.categories !== categories) setReady(null)
+  const upToDate = ready?.gamePins === gamePins && ready.categories === categories && ready.revision === revision
   useEffect(() => {
-    if (!wanted || search) return
-    let cancelled = false
-    import('../lib/search').then(
-      (m) => {
-        loadedSearch = m.searchPins
-        if (!cancelled) setSearch(() => m.searchPins)
-      },
-      (e: unknown) => logUiError(`could not load the search: ${String(e)}`),
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [wanted, search])
-  return search
+    if (!wanted || upToDate || !categories) return
+    const abort = new AbortController()
+    import('../lib/search')
+      .then(async (search) => {
+        loadedSearch = search
+        if (await search.prepareSearch(gamePins, categories, revision, abort.signal)) setReady({ gamePins, categories, revision })
+      })
+      .catch((e: unknown) => logUiError(`could not load the search: ${String(e)}`))
+    return () => abort.abort()
+  }, [wanted, upToDate, gamePins, categories, revision])
+  return useMemo(() => (ready && loadedSearch ? (own, query) => loadedSearch!.searchPins(ready.gamePins, own, ready.categories, query, ready.revision) : null), [ready])
 }
 
 /** How often the results may take a new order as the player moves (ms). */
@@ -225,7 +234,9 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
   const ownPins = useMemo(() => [...customPins, ...friendPins], [customPins, friendPins])
   // Typing comes first: the results follow a moment later when there are many.
   const searched = useDeferredValue(query)
-  const searchPins = useSearchPins(query.trim().length > 0)
+  const gameCategories = game?.categories
+  const revision = useLanguage()
+  const searchPins = useSearchPins(query.trim().length > 0, gamePins, gameCategories, revision)
   const hiddenByFog = usePinFog()
   const gameMarkers = useStore((s) => {
     const markers = s.snapshot?.markers
@@ -234,18 +245,16 @@ export function Sidebar({ onEditPin }: { onEditPin: (pin: Pin) => void }) {
     for (let i = 0; i < markers.length; i++) if (markers[i].kind !== 'companion') n++
     return n
   })
-  const gameCategories = game?.categories
-  const revision = useLanguage()
   // Searched apart from the fog, which changes with every pin clicked and as the player explores.
   const matches = useMemo(() => {
-    if (!searchPins || !gameCategories || !searched.trim()) return null
+    if (!searchPins || !searched.trim()) return null
     const out: Pin[] = []
-    for (const id of searchPins(gamePins, ownPins, gameCategories, searched, revision)) {
+    for (const id of searchPins(ownPins, searched)) {
       const p = pinById(pins, id)
       if (p) out.push(p)
     }
     return out
-  }, [revision, searchPins, searched, gamePins, ownPins, gameCategories, pins])
+  }, [searchPins, searched, ownPins, pins])
   // Not under the pointer: what's there would change as it clicks.
   const overResults = useRef(false)
   const ordered = useNearestFirst(matches, map?.projection, overResults)

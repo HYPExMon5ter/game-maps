@@ -64,10 +64,11 @@ const SEGMENT = 'flex h-7.5 touch:h-10 min-w-12 cursor-pointer items-center gap-
 const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-panel text-accent shadow-[0_1px_2px_rgb(0_0_0/0.18)]' : 'text-ink-dim hover:text-ink'}`
 
 /** How many other players are in each region of the map (with the buildings in it), as one
- * string: it hardly ever changes. */
+ * string: it hardly ever changes. Empty while there's nobody else. */
 function regionCounts(snapshot: WorldSnapshot | null, areas: MapArea[], axes: Pick<Projection, 'east' | 'north'>): string {
+  if (!snapshot?.others.length) return ''
   const counts = new Map<MapArea | undefined, number>()
-  for (const o of snapshot?.others ?? []) {
+  for (const o of snapshot.others) {
     const region = regionOf(areas, areaAt(areas, axes, o.position))
     counts.set(region, (counts.get(region) ?? 0) + 1)
   }

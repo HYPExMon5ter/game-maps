@@ -48,6 +48,8 @@ export function holeRect(fog: Fog, hole: WorldBounds, image: { width: number; he
   return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
 }
 
+const overlaps = (a: PixelRect, b: PixelRect) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+
 interface Surface {
   canvas: HTMLCanvasElement
   ctx: CanvasRenderingContext2D
@@ -199,7 +201,7 @@ export class FogPainter {
     ctx.drawImage(mask, 0, 0, canvas.width, canvas.height)
     for (const hole of this.#holes) {
       const r = holeRect(fog, hole, canvas)
-      ctx.clearRect(r.left, r.top, r.width, r.height)
+      if (overlaps(r, drawn)) ctx.clearRect(r.left, r.top, r.width, r.height)
     }
     ctx.restore()
     return drawn
@@ -210,9 +212,12 @@ export class FogPainter {
     if (!this.#image) return null
     this.#patch ??= surface(area.width, area.height)
     const { canvas, ctx } = this.#patch
-    // Setting a size clears it, the same size included.
-    canvas.width = area.width
-    canvas.height = area.height
+    // Setting a size clears it, but with new memory each time: the same size included.
+    if (canvas.width === area.width && canvas.height === area.height) ctx.clearRect(0, 0, area.width, area.height)
+    else {
+      canvas.width = area.width
+      canvas.height = area.height
+    }
     ctx.drawImage(this.#image.canvas, -area.left, -area.top)
     return canvas
   }

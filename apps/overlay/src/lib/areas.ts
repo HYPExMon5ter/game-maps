@@ -14,14 +14,39 @@ const inBounds = (a: WorldBounds, east: number, north: number) => east >= a.minE
 const holds = (a: MapArea, east: number, north: number) => inBounds(a, east, north) && (!a.outline || inside(a.outline, east, north))
 const extent = (a: MapArea) => (a.maxEast - a.minEast) * (a.maxNorth - a.minNorth)
 
+/** What's asked of a map's areas with every snapshot, worked out once: The Long Dark has 160. */
+interface AreaIndex {
+  /** The first area of each name. */
+  byName: ReadonlyMap<string, MapArea>
+  /** The smallest first; those of one size in the map's order. */
+  bySize: readonly MapArea[]
+  regions: readonly MapArea[]
+  interiors: readonly MapArea[]
+}
+
+/** Each list's index, for as long as the list is: a map's areas never change. */
+const indexes = new WeakMap<readonly MapArea[], AreaIndex>()
+
+function indexOf(areas: readonly MapArea[]): AreaIndex {
+  let index = indexes.get(areas)
+  if (!index) {
+    const byName = new Map<string, MapArea>()
+    for (const area of areas) if (!byName.has(area.name)) byName.set(area.name, area)
+    const within = (a: MapArea) => a.parent !== undefined && byName.has(a.parent)
+    index = { byName, bySize: areas.toSorted((a, b) => extent(a) - extent(b)), regions: areas.filter((a) => !within(a)), interiors: areas.filter(within) }
+    indexes.set(areas, index)
+  }
+  return index
+}
+
+const NONE: readonly MapArea[] = []
+
 /** The area a spot is in: the smallest that holds it, so a floor plan drawn inside its region's
  * rectangle still counts as the building. */
 export function areaAt(areas: readonly MapArea[] | undefined, p: Axes, at: At): MapArea | undefined {
-  let best: MapArea | undefined
-  for (const area of areas ?? []) {
-    if (holds(area, at[p.east], at[p.north]) && (!best || extent(area) < extent(best))) best = area
-  }
-  return best
+  if (!areas?.length) return undefined
+  const [east, north] = [at[p.east], at[p.north]]
+  return indexOf(areas).bySize.find((area) => holds(area, east, north))
 }
 
 /** The area a box of the world (game axes, `[x, y, z]`) is in, by its middle: where a place of
@@ -107,10 +132,10 @@ export function fittedArea(areas: readonly MapArea[] | undefined, area: MapArea 
 }
 
 /** The area named `name`. */
-export const areaNamed = (areas: readonly MapArea[] | undefined, name: string | undefined) => (name === undefined ? undefined : areas?.find((a) => a.name === name))
+export const areaNamed = (areas: readonly MapArea[] | undefined, name: string | undefined) => (name === undefined || !areas ? undefined : indexOf(areas).byName.get(name))
 
 /** The areas that aren't inside another (regions), in the map's order. */
-export const regions = (areas: readonly MapArea[] | undefined): MapArea[] => (areas ?? []).filter((a) => !areaNamed(areas, a.parent))
+export const regions = (areas: readonly MapArea[] | undefined): readonly MapArea[] => (areas ? indexOf(areas).regions : NONE)
 
 /** The areas directly inside `area`, by name. */
 export function areasInside(areas: readonly MapArea[] | undefined, area: MapArea): MapArea[] {
@@ -129,7 +154,7 @@ export function areaTrail(areas: readonly MapArea[] | undefined, area: MapArea |
 export const regionOf = (areas: readonly MapArea[] | undefined, area: MapArea | undefined): MapArea | undefined => areaTrail(areas, area)[0]
 
 /** The areas inside others (the floor plans of buildings, caves and mines). */
-export const interiors = (areas: readonly MapArea[] | undefined): MapArea[] => (areas ?? []).filter((a) => areaNamed(areas, a.parent))
+export const interiors = (areas: readonly MapArea[] | undefined): readonly MapArea[] => (areas ? indexOf(areas).interiors : NONE)
 
 /** Whether some of the map's areas are inside others. */
 export const hasInteriors = (areas: readonly MapArea[] | undefined) => interiors(areas).length > 0

@@ -156,13 +156,14 @@ export function cloudPixels(width: number, height: number, size: number): Uint8C
  */
 export function wispyEdge(mask: Uint8ClampedArray, width: number, height: number, size: number, left = 0, top = 0) {
   const invSize = 1 / size
+  const noise = noiseOver(left * invSize, (left + width - 1) * invSize, top * invSize, (top + height - 1) * invSize, 4)
   let i = 3
   for (let y = 0; y < height; y++) {
     const sy = (top + y) * invSize
     for (let x = 0; x < width; x++, i += 4) {
       const raw = mask[i]
       if (raw === 0 || raw === 255) continue
-      const shifted = raw / 255 + (fractalNoise((left + x) * invSize, sy, 4) - 0.5) * 0.9
+      const shifted = raw / 255 + (noise((left + x) * invSize, sy) - 0.5) * 0.9
       const u = (shifted - 0.15) / 0.7
       mask[i] = u <= 0 ? 0 : u >= 1 ? 255 : smooth(u) * 255
     }

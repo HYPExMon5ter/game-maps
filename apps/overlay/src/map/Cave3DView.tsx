@@ -8,12 +8,14 @@ import { pinName } from '../i18n/pins'
 import { useSettings } from '../settings/store'
 import { EMPTY_USER_DATA, selectAllPins, useStore } from '../state/store'
 import { usePinFog } from '../state/fog'
+import { onSnapshotFrame, useStoreWhile } from '../state/live'
 import { areaAt, areaContains, loadFloors, loadMesh, undergroundAreas, type AreaInfo, type Floors, type FloorsInfo, type Map3D, type MeshInfo } from '../lib/map3d'
 import { wholeMapTile } from '../lib/terrain'
 import { bearingOf, toLngLat, toWorld } from '../lib/projection'
 import { movers, findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
 import { trackPath } from '../lib/route'
+import { throttled } from '../lib/throttle'
 import { logUiError } from '../lib/errors'
 import { IS_MAP_WINDOW } from '../lib/view'
 import type { GameDefinition, Pin } from '../lib/game'
@@ -27,6 +29,7 @@ import { FlyControls, lookWithMouse } from './fly'
 import type { Insets } from '../lib/layout'
 import { chooseTarget } from './hit'
 import { ModelsRenderer } from './models3d'
+import { hoverTip } from './tip'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
 import type { Cave3D, PinMarker } from './cave3d'
@@ -48,6 +51,8 @@ const PIN_MARGIN = 10
 /** In a building, how far under the floor in view pins still show (metres): what's on it,
  * standing on a stair, but not the floor below, whose pins would show through this one. */
 const PINS_UNDER_FLOOR = 1
+/** Most often the route follows the player's steps: each builds a part of its tube again. */
+const ROUTE_REDRAW_MS = 150
 /** Pointer travel that turns a click into a drag (CSS pixels). */
 const CLICK_SLOP = 4
 
@@ -278,28 +283,45 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   useEffect(() => {
     if (!cave || !gameMap || !active) return
     const p = gameMap.projection
+    const targetOf = ({ tracked, snapshot }: ReturnType<typeof useStore.getState>) => (tracked ? resolveTracked(tracked, snapshot).position : undefined)
     const apply = () => {
-      const { snapshot, followPlayer, followId } = useStore.getState()
+      const s = useStore.getState()
+      const { snapshot, followPlayer, followId } = s
       const local = snapshot?.local
       cave.setLocal(local ? { position: local.position, heading: local.forward ? bearingOf(p, local.forward) : null } : null)
       cave.setPlayers(movers(snapshot).map((m) => ({ id: m.id, name: m.name, color: m.color, position: m.position })))
-      const { tracked, route, game: g } = useStore.getState()
-      const to = tracked ? resolveTracked(tracked, snapshot).position : undefined
-      const path = local && to ? trackPath(local.position, to, route, g?.unitsPerMeter) : null
-      cave.setRoute(path)
-      cave.setTarget(to ?? null)
+      cave.setTarget(targetOf(s) ?? null)
       const target = followId ? findMover(snapshot, followId)?.position : followPlayer ? local?.position : undefined
       if (target) cave.follow(cave.toScene(target))
     }
+    const line = throttled(() => {
+      const s = useStore.getState()
+      const from = s.snapshot?.local?.position
+      const to = targetOf(s)
+      cave.setRoute(from && to ? trackPath(from, to, s.route, s.game?.unitsPerMeter) : null)
+    }, ROUTE_REDRAW_MS)
     apply()
-    return useStore.subscribe((s, prev) => {
-      if (s.snapshot !== prev.snapshot || s.tracked !== prev.tracked || s.route !== prev.route || s.followPlayer !== prev.followPlayer || s.followId !== prev.followId) apply()
-    })
+    line.now()
+    const unsubscribe = [
+      onSnapshotFrame(() => {
+        apply()
+        line.soon()
+      }),
+      // What the player asks for shows at once, not with the next snapshot.
+      useStore.subscribe((s, prev) => {
+        if (s.tracked !== prev.tracked || s.followPlayer !== prev.followPlayer || s.followId !== prev.followId) apply()
+        if (s.tracked !== prev.tracked || s.route !== prev.route) line.now()
+      }),
+    ]
+    return () => {
+      line.cancel()
+      for (const stop of unsubscribe) stop()
+    }
   }, [cave, gameMap, active])
 
   // The cut: the player's level, a height picked on the slider, or none.
   const clip = useView3D((s) => s.clip)
-  const playerUp = useStore((s) => {
+  const playerUp = useStoreWhile(active, (s) => {
     const local = s.snapshot?.local
     if (!local || !s.map || !isUnderground(data, local)) return null
     // Whole meters: finer would redo this with every step.
@@ -307,7 +329,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   })
   const unitsPerMeter = game?.unitsPerMeter ?? 1
   const above = clipAbove(data)
-  const alongFloor = useStore((s) => {
+  const alongFloor = useStoreWhile(active, (s) => {
     if (!floors || clip.mode !== 'auto' || !s.map) return false
     const local = s.snapshot?.local
     const inside = local && playerPlace(data, local) === current ? local.position : null
@@ -383,23 +405,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
   useEffect(() => {
     if (!cave || !gameMap) return
     const canvas = cave.canvas
-    const hideTip = () => {
-      const el = tipRef.current
-      if (el) el.style.display = 'none'
-    }
-    const showTip = (x: number, y: number, text: string) => {
-      const el = tipRef.current
-      if (!el) return
-      el.textContent = text
-      el.style.display = 'block'
-      const w = el.offsetWidth || 120
-      const h = el.offsetHeight || 28
-      const maxX = canvas.clientWidth - w / 2 - 8
-      const minX = w / 2 + 8
-      const cx = Math.min(Math.max(x, minX), Math.max(minX, maxX))
-      const cy = y + 18 + h > canvas.clientHeight - 8 ? Math.max(8, y - h - 12) : y + 18
-      el.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0) translateX(-50%)`
-    }
+    const tip = hoverTip(tipRef, canvas)
     let down: { x: number; y: number; button: number } | null = null
     let moved = false
     let hover = 0
@@ -416,7 +422,7 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     }
     const onMove = (e: PointerEvent) => {
       if (down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > (isTouch() ? TOUCH_SLOP : CLICK_SLOP)) moved = true
-      if (down || e.pointerType === 'touch') return hideTip()
+      if (down || e.pointerType === 'touch') return tip.hide()
       hoverAt(e.offsetX, e.offsetY)
     }
     const hoverAt = (x: number, y: number) => {
@@ -424,8 +430,8 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
       hover = requestAnimationFrame(() => {
         const name = cave.hoverName(x, y)
         canvas.style.cursor = name ? 'pointer' : ''
-        if (name) showTip(x, y, name)
-        else hideTip()
+        if (name) tip.show(x, y, name)
+        else tip.hide()
       })
     }
     /** The pin or player a click was meant for. */
@@ -514,18 +520,18 @@ export function Cave3DView({ data, fitPadding }: { data: Map3D; fitPadding: Inse
     canvas.addEventListener('pointercancel', onCancel)
     canvas.addEventListener('dblclick', onDouble)
     canvas.addEventListener('contextmenu', onMenu)
-    canvas.addEventListener('pointerleave', hideTip)
+    canvas.addEventListener('pointerleave', tip.hide)
     return () => {
       if (view3dHandle.current === handle) view3dHandle.current = null
       cancelAnimationFrame(hover)
-      hideTip()
+      tip.hide()
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
       canvas.removeEventListener('pointerup', onUp)
       canvas.removeEventListener('pointercancel', onCancel)
       canvas.removeEventListener('dblclick', onDouble)
       canvas.removeEventListener('contextmenu', onMenu)
-      canvas.removeEventListener('pointerleave', hideTip)
+      canvas.removeEventListener('pointerleave', tip.hide)
     }
   }, [cave, gameMap, data])
 
