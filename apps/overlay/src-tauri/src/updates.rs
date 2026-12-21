@@ -224,7 +224,7 @@ pub fn start_background(app: AppHandle) {
             }
             let game_running = app.state::<std::sync::Arc<AgentLink>>().status().state != LinkState::WaitingForGame;
             if let (Some(version), false) = (updates.pending_version(), game_running) {
-                if settings::get(&app).auto_update {
+                if settings::read(&app, |s| s.auto_update) {
                     if !auto_tried {
                         auto_tried = true;
                         let _ = updates.install(&app).await;

@@ -4,12 +4,18 @@
 //! - on Linux, the desktop draws nothing see-through, or the game isn't the Windows version.
 
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::games::GameEntry;
 use crate::link::AgentLink;
 use crate::{lock, platform};
+
+/// How often to look for a game's Linux version: that goes through every process there is,
+/// and the launcher asks every couple of seconds.
+const LINUX_BUILD_INTERVAL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SetupChecks {
@@ -42,10 +48,7 @@ static PROCESS_CACHE: LazyLock<Mutex<Option<CachedProcess>>> = LazyLock::new(Mut
 pub fn current(app: &AppHandle) -> SetupChecks {
     let status = app.state::<Arc<AgentLink>>().status();
     let Some(pid) = status.pid else {
-        let games = &app.state::<crate::Registry>().0;
-        let names: Vec<&str> = games.iter().map(|g| g.process.as_str()).collect();
-        let linux_build = platform::find_linux_build(&names).map(|index| games[index].id.clone());
-        return SetupChecks { linux_build, ..Default::default() };
+        return SetupChecks { linux_build: linux_build(&app.state::<crate::Registry>().0), ..Default::default() };
     };
     let exclusive_fullscreen = matches!(*lock(&app.state::<FullscreenWatch>().0), Some((p, true)) if p == pid);
     let (needs_admin, steam_build) = {
@@ -65,6 +68,19 @@ pub fn current(app: &AppHandle) -> SetupChecks {
         .and_then(|id| app.state::<crate::mappacks::MapPacks>().installed_build(id))
         .is_some_and(|made_from| steam_build.as_deref().is_some_and(|now| now != made_from));
     SetupChecks { needs_admin, exclusive_fullscreen, map_outdated, no_compositor: !platform::can_show_hud(), linux_build: None }
+}
+
+/// The game that runs as its Linux version, as of the last [`LINUX_BUILD_INTERVAL`].
+fn linux_build(games: &[GameEntry]) -> Option<String> {
+    static LAST: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    let mut last = lock(&LAST);
+    if let Some((_, found)) = last.as_ref().filter(|(at, _)| at.elapsed() < LINUX_BUILD_INTERVAL) {
+        return found.clone();
+    }
+    let names: Vec<&str> = games.iter().map(|g| g.process.as_str()).collect();
+    let found = platform::find_linux_build(&names).map(|index| games[index].id.clone());
+    *last = Some((Instant::now(), found.clone()));
+    found
 }
 
 /// Notes whether the game `pid`, which is in front now, uses exclusive fullscreen.

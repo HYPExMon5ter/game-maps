@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use game_maps_protocol::{WorldPin, ZonePins, WORLD_MAP_NOT_READY};
 use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngEncoder;
+use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::imageops::{self, FilterType};
 use image::{ExtendedColorType, ImageBuffer, ImageEncoder, RgbImage};
 use rayon::prelude::*;
@@ -251,13 +251,36 @@ pub fn save_all_remembered() {
     }
 }
 
+/// Host's lists that aren't on disk yet, the last one for each world folder.
+static HOST_PINS: LazyLock<Mutex<HashMap<PathBuf, Vec<WorldPin>>>> = LazyLock::new(Mutex::default);
+
 /// Keeps the locations a world's host shared, which a joining player's game doesn't have.
-pub fn save_host_pins(app: &AppHandle, game: &str, world: &str, pins: &[WorldPin]) -> Result<(), String> {
+/// They're written in the background: of two lists given right after each other, the last
+/// one stays.
+pub fn save_host_pins(app: &AppHandle, game: &str, world: &str, pins: Vec<WorldPin>) -> Result<(), String> {
     let dir = world_dir(&app.state::<Paths>().worlds, game, world).ok_or("unusable world id")?;
-    let bytes = serde_json::to_vec(&PinFile { version: 1, pins }).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join(HOST_PINS_FILE), &bytes).map_err(|e| e.to_string())?;
-    let _ = app.emit(READY_EVENT, Ready { game_id: game.to_owned(), world_id: world.to_owned(), tiles: false, explored: false });
+    lock(&HOST_PINS).insert(dir.clone(), pins);
+    let (app, game, world) = (app.clone(), game.to_owned(), world.to_owned());
+    tauri::async_runtime::spawn_blocking(move || match write_host_pins(&dir) {
+        Ok(true) => {
+            let _ = app.emit(READY_EVENT, Ready { game_id: game, world_id: world, tiles: false, explored: false });
+        }
+        Ok(false) => {}
+        Err(e) => log::warn!("could not save the host's locations in {world}: {e}"),
+    });
     Ok(())
+}
+
+/// Writes the last list there is for a world; false when an earlier turn already did.
+fn write_host_pins(dir: &Path) -> std::io::Result<bool> {
+    // One at a time, from taking the list to having it on disk, or an older one could end up
+    // over a newer one.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = lock(&WRITING);
+    let Some(pins) = lock(&HOST_PINS).remove(dir) else { return Ok(false) };
+    let bytes = serde_json::to_vec(&PinFile { version: 1, pins: &pins })?;
+    write_atomic(&dir.join(HOST_PINS_FILE), &bytes)?;
+    Ok(true)
 }
 
 #[derive(Serialize)]
@@ -312,7 +335,7 @@ pub fn refresh_soon(app: &AppHandle, game: &str, world: &LoadedWorld) {
 pub fn map_opened(app: &AppHandle) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let link = app.state::<Arc<AgentLink>>();
-    let Some((game, world)) = link.status().game_id.zip(link.world()) else { return };
+    let Some((game, world)) = link.game_id().zip(link.world()) else { return };
     if !app.state::<Registry>().0.iter().any(|g| g.id == game && g.world_maps) {
         return;
     }
@@ -424,15 +447,19 @@ fn build_elevation(dir: &Path) -> Result<(), String> {
         }
         Err(e) => return Err(format!("could not read the heights: {e}")),
     };
-    let heights: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let (heights, rest) = bytes.as_chunks::<4>();
+    let whole = rest.is_empty();
+    let heights: Vec<f32> = heights.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    // A big world's are tens of megabytes, beside a game: each copy goes once it's been used.
+    drop(bytes);
     let size = heights.len().isqrt() as u32;
-    if size == 0 || (size * size) as usize != heights.len() || bytes.len() % 4 != 0 || !heights.iter().all(|h| h.is_finite()) {
+    if size == 0 || (size * size) as usize != heights.len() || !whole || !heights.iter().all(|h| h.is_finite()) {
         return Err("the heights are not a square grid".into());
     }
     let (min, max) = heights.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
     let across = size.div_ceil(TILE_SIZE).next_power_of_two();
     let side = across * TILE_SIZE;
-    let mut level = if side == size { heights } else { resample(&heights, size as usize, side as usize) };
+    let mut level = if side == size { heights } else { resample(heights, size as usize, side as usize) };
     let staging = dir.join("3d.staging");
     let _ = std::fs::remove_dir_all(&staging);
     let mut tiles_across = across;
@@ -460,7 +487,7 @@ fn build_elevation(dir: &Path) -> Result<(), String> {
 
 /// Heights `size` per side at `side` per side, between the nearest four (the image crate's
 /// resizing holds floats to 0..1).
-fn resample(heights: &[f32], size: usize, side: usize) -> Vec<f32> {
+fn resample(heights: Vec<f32>, size: usize, side: usize) -> Vec<f32> {
     let scale = size as f32 / side as f32;
     let at = |i: usize| {
         let v = ((i as f32 + 0.5) * scale - 0.5).clamp(0.0, (size - 1) as f32);
@@ -485,18 +512,36 @@ fn cut_elevation(dem: &Path, across: u32, heights: &[f32]) -> Result<(), String>
     let first = BASE_TILE * across;
     let side = (across * TILE_SIZE) as usize;
     let tile = TILE_SIZE as usize;
-    (0..across * across).into_par_iter().try_for_each(|i| {
-        let (column, row) = ((i % across) as usize, (i / across) as usize);
-        let mut rgb = Vec::with_capacity(tile * tile * 3);
-        for line in heights[row * tile * side..].chunks_exact(side).take(tile) {
-            rgb.extend(line[column * tile..][..tile].iter().flat_map(|&h| terrain_rgb(h)));
-        }
-        let folder = dem.join(zoom.to_string()).join((first as usize + column).to_string());
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png).write_image(&rgb, TILE_SIZE, TILE_SIZE, ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
-        std::fs::write(folder.join(format!("{}.png", first as usize + row)), png).map_err(|e| e.to_string())
-    })
+    let columns = column_folders(dem, zoom, first, across)?;
+    (0..across * across).into_par_iter().try_for_each_init(
+        || (Vec::with_capacity(TILE_BYTES), Vec::new()),
+        |(rgb, png), i| {
+            let (column, row) = ((i % across) as usize, (i / across) as usize);
+            rgb.clear();
+            for line in heights[row * tile * side..].chunks_exact(side).take(tile) {
+                rgb.extend(line[column * tile..][..tile].iter().flat_map(|&h| terrain_rgb(h)));
+            }
+            png.clear();
+            // Paeth is what choosing a filter for each row comes to on heights: the same size,
+            // without trying them all.
+            PngEncoder::new_with_quality(&mut *png, CompressionType::Fast, PngFilter::Paeth)
+                .write_image(rgb, TILE_SIZE, TILE_SIZE, ExtendedColorType::Rgb8)
+                .map_err(|e| e.to_string())?;
+            std::fs::write(columns[column].join(format!("{}.png", first as usize + row)), png).map_err(|e| e.to_string())
+        },
+    )
+}
+
+/// Makes the folders of a level that's `across` tiles per side, one per column from `first` on.
+fn column_folders(tiles: &Path, zoom: u32, first: u32, across: u32) -> Result<Vec<PathBuf>, String> {
+    let level = tiles.join(zoom.to_string());
+    (first..first + across)
+        .map(|column| {
+            let folder = level.join(column.to_string());
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            Ok(folder)
+        })
+        .collect()
 }
 
 /// A height as Terrain-RGB: height = -10000 + (R * 65536 + G * 256 + B) / 10.
@@ -529,10 +574,7 @@ const TILE_BYTES: usize = TILE_SIZE as usize * TILE_ROW;
 fn cut_level(tiles: &Path, across: u32, mut picture: impl Read) -> Result<Vec<u8>, String> {
     let zoom = BASE_ZOOM + across.ilog2();
     let first = BASE_TILE * across;
-    let columns: Vec<PathBuf> = (0..across).map(|column| tiles.join(zoom.to_string()).join((first + column).to_string())).collect();
-    for folder in &columns {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
+    let columns = column_folders(tiles, zoom, first, across)?;
     let stride = across as usize * TILE_ROW;
     let mut strip = vec![0u8; across as usize * TILE_BYTES];
     let mut halved = vec![0u8; across as usize * strip.len() / 4];
@@ -668,6 +710,19 @@ mod tests {
         lock(&WORLDS).known.get_mut(&dir).unwrap().flush_pending = true;
         save_all_remembered();
         assert!(read_remembered(&dir.join(REMEMBERED_FILE)).unwrap().zones.contains_key("3,0"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_hosts_last_list_is_the_one_written() {
+        let dir = std::env::temp_dir().join(format!("game-maps-host-pins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        lock(&HOST_PINS).insert(dir.clone(), vec![pin("first", false, None)]);
+        lock(&HOST_PINS).insert(dir.clone(), vec![pin("first", false, None), pin("second", false, None)]);
+        assert!(write_host_pins(&dir).unwrap());
+        assert!(!write_host_pins(&dir).unwrap(), "the turn of the list that was replaced");
+        let written: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(HOST_PINS_FILE)).unwrap()).unwrap();
+        assert_eq!(written["pins"].as_array().unwrap().len(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

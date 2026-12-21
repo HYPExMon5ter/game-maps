@@ -29,7 +29,7 @@ fn file_name(path: &[u8]) -> &[u8] {
 pub fn windows_program(pid: u32) -> Option<String> {
     let command = fs::read(proc_dir(pid).join("cmdline")).ok()?;
     let name = file_name(command.split(|&b| b == 0).next()?);
-    if !name.to_ascii_lowercase().ends_with(b".exe") {
+    if !name.last_chunk::<4>().is_some_and(|end| end.eq_ignore_ascii_case(b".exe")) {
         return None;
     }
     let loader = program(pid)?;

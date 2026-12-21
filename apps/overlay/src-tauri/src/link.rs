@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use game_maps_protocol::{
     ConsoleAction, ConsoleStatus, PlaceInfo,
     decode_line, encode_line_into, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, MovePlayers, TeleportNote, TeleportTarget,
-    GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
+    GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, SnapshotUpdate, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, EventTarget, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, Notify};
 
@@ -93,10 +93,47 @@ const UPDATE_EVENT: &str = "world-update";
 /// another monitor and nothing of the overlay is on screen.
 #[derive(Debug, Default)]
 struct Feed {
-    /// It missed something, so what it gets next has to be a whole snapshot: an update
-    /// only means something on top of the one before.
-    behind: bool,
+    missed: Missed,
     sent_at: Option<Instant>,
+}
+
+/// What a window doesn't have yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Missed {
+    #[default]
+    Nothing,
+    /// Only what every update has in it: the next one makes up for it.
+    Passing,
+    /// Something that's only sent when it changes. What it gets next has to be a whole
+    /// snapshot: an update leaves such a thing as it was.
+    Lasting,
+}
+
+impl Missed {
+    /// What a window that doesn't get `update` misses.
+    fn without(update: &SnapshotUpdate) -> Self {
+        // Every field by name, so a new one can't be left out here.
+        let SnapshotUpdate {
+            frame: _,
+            local: _,
+            others: _,
+            companions: _,
+            environment: _,
+            dropped_bag: _,
+            dying: _,
+            indoors: _,
+            markers,
+            creatures,
+            progress,
+            visited,
+            moves,
+        } = update;
+        if markers.is_some() || creatures.is_some() || progress.is_some() || visited.is_some() || !moves.is_empty() {
+            Self::Lasting
+        } else {
+            Self::Passing
+        }
+    }
 }
 
 /// How a window gets what the agent just sent.
@@ -109,49 +146,64 @@ enum Delivery {
 }
 
 impl Feed {
-    /// Whether the window gets what just arrived. `shown`: it's on screen, and gets
-    /// everything. Otherwise it gets something every `trickle`, if at all.
-    fn next(&mut self, shown: bool, trickle: Option<Duration>, now: Instant) -> Option<Delivery> {
+    /// Whether the window gets what just arrived, or misses `without` it. `shown`: it's on
+    /// screen, and gets everything. Otherwise it gets something every `trickle`, if at all.
+    fn next(&mut self, without: Missed, shown: bool, trickle: Option<Duration>, now: Instant) -> Option<Delivery> {
         let due = trickle.is_some_and(|every| self.sent_at.is_none_or(|t| now.duration_since(t) >= every));
         if !shown && !due {
-            self.behind = true;
+            self.missed = self.missed.max(without);
             return None;
         }
         self.sent_at = Some(now);
-        Some(if std::mem::take(&mut self.behind) { Delivery::Whole } else { Delivery::AsSent })
+        Some(if std::mem::take(&mut self.missed) == Missed::Lasting { Delivery::Whole } else { Delivery::AsSent })
+    }
+
+    /// For a window that's on screen, with nothing new from the agent: whether it gets the
+    /// world as it is now, as it missed something.
+    fn catch_up(&mut self, now: Instant) -> Option<Delivery> {
+        if std::mem::take(&mut self.missed) == Missed::Nothing {
+            return None;
+        }
+        self.sent_at = Some(now);
+        Some(Delivery::Whole)
     }
 }
 
 /// The windows that hear about what the agent just sent, and how.
 type Deliveries = [(&'static str, Option<Delivery>); 2];
 
-fn deliveries(app: &AppHandle, inner: &mut Inner) -> Deliveries {
+/// `without`: what a window misses that doesn't get it.
+fn deliveries(app: &AppHandle, inner: &mut Inner, without: Missed) -> Deliveries {
     let now = Instant::now();
     // Out of sight, a slow trickle keeps the overlay's background features (marking
     // collectibles found, recording explored areas) working without busy-updating it.
-    let overlay = inner.overlay_feed.next(overlay::is_shown(app), Some(HIDDEN_SNAPSHOT_INTERVAL), now);
+    let overlay = inner.overlay_feed.next(without, overlay::is_shown(app), Some(HIDDEN_SNAPSHOT_INTERVAL), now);
     // The same for the map window while it's minimized: it records the path walked, and
     // comes back showing where the player is even if the game says nothing more just then.
-    let map_window = inner.map_window_feed.next(map_window::is_shown(), map_window::is_open().then_some(HIDDEN_SNAPSHOT_INTERVAL), now);
+    let map_window = inner.map_window_feed.next(without, map_window::is_shown(), map_window::is_open().then_some(HIDDEN_SNAPSHOT_INTERVAL), now);
     [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)]
 }
 
 /// Sends `windows` what they're due: the update as the agent wrote it, `as_sent`, or the
 /// world as it is now. Each is put into words once, however many windows get it.
 fn deliver(app: &AppHandle, windows: Deliveries, as_sent: Option<&[u8]>, whole: &WorldSnapshot) {
-    let mut written = None;
-    for (window, how) in windows {
-        let Some(how) = how else { continue };
-        let sent = match (how, as_sent) {
-            (Delivery::AsSent, Some(update)) => app.emit_str_to(window, UPDATE_EVENT, String::from_utf8_lossy(update).into_owned()),
-            _ => {
-                let whole: &String = written.get_or_insert_with(|| serde_json::to_string(whole).expect("a snapshot always serializes"));
-                app.emit_str_to(window, SNAPSHOT_EVENT, whole.clone())
-            }
-        };
-        if let Err(e) = sent {
-            log::warn!("could not update {window}: {e}");
-        }
+    let due = |wanted: Delivery| -> Vec<&str> { windows.iter().filter(|(_, how)| *how == Some(wanted)).map(|(window, _)| *window).collect() };
+    let (mut updated, mut renewed) = (due(Delivery::AsSent), due(Delivery::Whole));
+    match as_sent {
+        Some(update) if !updated.is_empty() => emit_to_windows(app, &updated, UPDATE_EVENT, String::from_utf8_lossy(update).into_owned()),
+        Some(_) => {}
+        // What came was a whole snapshot itself.
+        None => renewed.append(&mut updated),
+    }
+    if !renewed.is_empty() {
+        emit_to_windows(app, &renewed, SNAPSHOT_EVENT, serde_json::to_string(whole).expect("a snapshot always serializes"));
+    }
+}
+
+fn emit_to_windows(app: &AppHandle, windows: &[&str], event: &str, payload: String) {
+    let sent = app.emit_str_filter(event, payload, |target| matches!(target, EventTarget::WebviewWindow { label } if windows.contains(&label.as_str())));
+    if let Err(e) = sent {
+        log::warn!("could not send {event}: {e}");
     }
 }
 
@@ -466,6 +518,11 @@ impl AgentLink {
         lock(&self.inner).status.clone()
     }
 
+    /// The game that's running, if any.
+    pub fn game_id(&self) -> Option<String> {
+        lock(&self.inner).status.game_id.clone()
+    }
+
     pub fn last_snapshot(&self) -> Option<Arc<WorldSnapshot>> {
         lock(&self.inner).snapshot.clone()
     }
@@ -507,9 +564,9 @@ impl AgentLink {
             let _ = tx.send(AppMessage::SetStreamRate { max_hz });
         }
         let Some(snapshot) = inner.snapshot.clone() else { return };
-        let mut missed = |feed: fn(&mut Inner) -> &mut Feed, shown: bool| (shown && feed(&mut inner).behind).then(|| feed(&mut inner).next(true, None, Instant::now())).flatten();
-        let overlay = missed(|i| &mut i.overlay_feed, overlay::is_shown(app));
-        let map_window = missed(|i| &mut i.map_window_feed, map_window::is_shown());
+        let now = Instant::now();
+        let overlay = overlay::is_shown(app).then(|| inner.overlay_feed.catch_up(now)).flatten();
+        let map_window = map_window::is_shown().then(|| inner.map_window_feed.catch_up(now)).flatten();
         // Sent before letting go of the lock: the next update builds on this.
         deliver(app, [(overlay::WINDOW_LABEL, overlay), (map_window::WINDOW_LABEL, map_window)], None, &snapshot);
     }
@@ -523,7 +580,7 @@ impl AgentLink {
 
     /// Tells the agent who the controller is for: the map while it's open, else the game.
     pub fn share_controller(&self, app: &AppHandle) {
-        let opens_map = settings::get(app).controller_opens_map;
+        let opens_map = settings::read(app, |s| s.controller_opens_map);
         let inner = lock(&self.inner);
         if let Some(tx) = inner.sender.as_ref().filter(|_| inner.controller) {
             let _ = tx.send(AppMessage::Controller { to_map: overlay::mode(app) == OverlayMode::Open, opens_map });
@@ -558,11 +615,20 @@ impl AgentLink {
         self.started.elapsed().saturating_sub(Duration::from_millis(self.heard_at.load(Ordering::Relaxed)))
     }
 
-    async fn idle(&self, duration: Duration) {
+    /// Waits, unless woken: false then.
+    async fn idle(&self, duration: Duration) -> bool {
         tokio::select! {
-            _ = tokio::time::sleep(duration) => {}
-            _ = self.wake.notified() => {}
+            _ = tokio::time::sleep(duration) => true,
+            _ = self.wake.notified() => false,
         }
+    }
+
+    /// Waits beside a game that isn't to be connected, until that may have changed: the
+    /// player says so, or the game closes. Now and then it ends by itself, for another game,
+    /// or an agent from before that only answers now.
+    async fn stay_out(&self, pid: u32) {
+        let until = Instant::now() + GAME_SCAN_INTERVAL;
+        while self.idle(Duration::from_secs(2)).await && platform::is_alive(pid) && Instant::now() < until {}
     }
 
     /// Sends new hotkeys to the agent if it is connected to `game_id`. New sessions
@@ -902,7 +968,7 @@ impl AgentLink {
                 // A game just started: pick up a map published since the last check, and its
                 // map if there is none yet and the player wants the app connecting to it.
                 mappacks::sync_soon(app);
-                if settings::get(app).hook_mode(game) == HookMode::Auto {
+                if settings::read(app, |s| s.hook_mode(game)) == HookMode::Auto {
                     mappacks::request(app, game);
                 }
             }
@@ -969,13 +1035,13 @@ impl AgentLink {
                     (true, false, true)
                 } else {
                     let detached = control.detached.contains(&pid);
-                    (!detached && settings::get(&app).hook_mode(&game.id) == HookMode::Auto, detached, false)
+                    (!detached && settings::read(&app, |s| s.hook_mode(&game.id)) == HookMode::Auto, detached, false)
                 }
             };
             if detached {
                 // Don't even reattach to an agent that is still unloading.
                 self.set_status(&app, status(LinkState::Ready, Some("Disconnected".into())));
-                self.idle(Duration::from_secs(2)).await;
+                self.stay_out(pid).await;
                 continue;
             }
             if may_inject {
@@ -1005,7 +1071,7 @@ impl AgentLink {
                 }
                 Err(ConnectError::NotLoaded) => {
                     self.set_status(&app, status(LinkState::Ready, None));
-                    self.idle(Duration::from_secs(2)).await;
+                    self.stay_out(pid).await;
                     continue;
                 }
                 Err(ConnectError::Starting) => {
@@ -1116,7 +1182,7 @@ impl AgentLink {
         let (tx, rx) = mpsc::unbounded_channel::<AppMessage>();
         let mut writer = tokio::spawn(write_messages(write_half, rx));
 
-        let hotkeys = settings::get(app).hotkeys(game);
+        let hotkeys = settings::read(app, |s| s.hotkeys(game));
         for msg in [
             AppMessage::Hello { protocol_version: PROTOCOL_VERSION },
             AppMessage::SetHotkeys { hotkeys },
@@ -1267,7 +1333,7 @@ impl AgentLink {
                     }
                 }
                 // Not passed on as it came: `keep_joined_world` may have changed it.
-                let windows = deliveries(app, &mut inner);
+                let windows = deliveries(app, &mut inner, Missed::Lasting);
                 let snap: Arc<WorldSnapshot> = Arc::from(snap);
                 inner.snapshot = Some(snap.clone());
                 drop(inner);
@@ -1278,7 +1344,7 @@ impl AgentLink {
                 if inner.snapshot.is_none() {
                     return;
                 }
-                let windows = deliveries(app, &mut inner);
+                let windows = deliveries(app, &mut inner, Missed::without(&update));
                 let Some(snapshot) = inner.snapshot.as_mut() else { return };
                 // Copies it only if someone's still holding on to the last one.
                 update.apply(Arc::make_mut(snapshot));
@@ -1647,20 +1713,21 @@ mod tests {
         let mut feed = Feed::default();
         let start = Instant::now();
         for i in 0..5 {
-            assert_eq!(feed.next(true, None, start + Duration::from_millis(i * 33)), Some(Delivery::AsSent));
+            assert_eq!(feed.next(Missed::Lasting, true, None, start + Duration::from_millis(i * 33)), Some(Delivery::AsSent));
         }
     }
 
     #[test]
-    fn a_window_that_missed_something_gets_the_whole_world_next() {
+    fn a_window_that_missed_something_lasting_gets_the_whole_world_next() {
         let mut feed = Feed::default();
         let start = Instant::now();
-        assert_eq!(feed.next(true, None, start), Some(Delivery::AsSent));
-        assert_eq!(feed.next(false, None, start + Duration::from_millis(33)), None);
-        assert_eq!(feed.next(false, None, start + Duration::from_millis(66)), None);
+        assert_eq!(feed.next(Missed::Passing, true, None, start), Some(Delivery::AsSent));
+        assert_eq!(feed.next(Missed::Lasting, false, None, start + Duration::from_millis(33)), None);
+        // Still missing it, whatever else it misses after that.
+        assert_eq!(feed.next(Missed::Passing, false, None, start + Duration::from_millis(66)), None);
         // Back on screen: once whole, then updates again.
-        assert_eq!(feed.next(true, None, start + Duration::from_millis(99)), Some(Delivery::Whole));
-        assert_eq!(feed.next(true, None, start + Duration::from_millis(132)), Some(Delivery::AsSent));
+        assert_eq!(feed.next(Missed::Passing, true, None, start + Duration::from_millis(99)), Some(Delivery::Whole));
+        assert_eq!(feed.next(Missed::Passing, true, None, start + Duration::from_millis(132)), Some(Delivery::AsSent));
     }
 
     #[test]
@@ -1669,19 +1736,31 @@ mod tests {
         let start = Instant::now();
         let trickle = Some(Duration::from_millis(500));
         // The first thing there is, then nothing until the trickle is due again.
-        assert_eq!(feed.next(false, trickle, start), Some(Delivery::AsSent));
-        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(33)), None);
-        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(499)), None);
-        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(500)), Some(Delivery::Whole));
-        assert_eq!(feed.next(false, trickle, start + Duration::from_millis(600)), None);
-        assert_eq!(feed.next(true, trickle, start + Duration::from_millis(633)), Some(Delivery::Whole));
+        assert_eq!(feed.next(Missed::Passing, false, trickle, start), Some(Delivery::AsSent));
+        assert_eq!(feed.next(Missed::Passing, false, trickle, start + Duration::from_millis(33)), None);
+        assert_eq!(feed.next(Missed::Passing, false, trickle, start + Duration::from_millis(499)), None);
+        // The latest makes up for the ones before it.
+        assert_eq!(feed.next(Missed::Passing, false, trickle, start + Duration::from_millis(500)), Some(Delivery::AsSent));
+        assert_eq!(feed.next(Missed::Lasting, false, trickle, start + Duration::from_millis(600)), None);
+        assert_eq!(feed.next(Missed::Passing, false, trickle, start + Duration::from_millis(1000)), Some(Delivery::Whole));
     }
 
     #[test]
-    fn updates_are_passed_on_as_the_agent_wrote_them() {
-        // What the windows get is the agent's own line, so it has to read as an update there:
-        // the same fields, plus the message's `type`.
-        let update = game_maps_protocol::SnapshotUpdate {
+    fn a_window_that_comes_back_is_brought_up_to_date_once() {
+        for missed in [Missed::Passing, Missed::Lasting] {
+            let mut feed = Feed::default();
+            let start = Instant::now();
+            assert_eq!(feed.catch_up(start), None, "it has everything");
+            assert_eq!(feed.next(missed, false, None, start), None);
+            assert_eq!(feed.catch_up(start), Some(Delivery::Whole));
+            assert_eq!(feed.catch_up(start), None);
+            assert_eq!(feed.next(Missed::Passing, true, None, start), Some(Delivery::AsSent));
+        }
+    }
+
+    /// Nobody in the world, and nothing that's only sent when it changes.
+    fn update() -> SnapshotUpdate {
+        SnapshotUpdate {
             frame: 7,
             local: None,
             others: Vec::new(),
@@ -1690,12 +1769,34 @@ mod tests {
             moves: Vec::new(),
             companions: Vec::new(),
             environment: None,
-            dropped_bag: Some(Vec3 { x: 0.1, y: 2.0, z: -3.3 }),
+            dropped_bag: None,
             dying: false,
-            indoors: true,
+            indoors: false,
             progress: None,
             visited: None,
-        };
+        }
+    }
+
+    #[test]
+    fn the_next_update_only_makes_up_for_what_every_one_has() {
+        assert_eq!(Missed::without(&SnapshotUpdate { frame: 8, dropped_bag: Some(Vec3::ZERO), dying: true, indoors: true, ..update() }), Missed::Passing);
+        // A list that's empty now is news, too.
+        for update in [
+            SnapshotUpdate { markers: Some(Vec::new()), ..update() },
+            SnapshotUpdate { creatures: Some(Vec::new()), ..update() },
+            SnapshotUpdate { progress: Some(Vec::new()), ..update() },
+            SnapshotUpdate { visited: Some(Vec::new()), ..update() },
+            SnapshotUpdate { moves: vec![game_maps_protocol::CreatureMove { id: "ant".into(), position: Vec3::ZERO }], ..update() },
+        ] {
+            assert_eq!(Missed::without(&update), Missed::Lasting, "{update:?}");
+        }
+    }
+
+    #[test]
+    fn updates_are_passed_on_as_the_agent_wrote_them() {
+        // What the windows get is the agent's own line, so it has to read as an update there:
+        // the same fields, plus the message's `type`.
+        let update = SnapshotUpdate { dropped_bag: Some(Vec3 { x: 0.1, y: 2.0, z: -3.3 }), indoors: true, ..update() };
         let line = game_maps_protocol::encode_line(&AgentMessage::SnapshotUpdate(Box::new(update.clone())));
         let mut sent: serde_json::Value = serde_json::from_slice(line.trim_ascii_end()).unwrap();
         assert_eq!(sent.as_object_mut().unwrap().remove("type"), Some("snapshot_update".into()));

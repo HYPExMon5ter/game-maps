@@ -7,7 +7,7 @@
 //! Games the older Microsoft Store put in `C:\Program Files\WindowsApps` aren't found: only
 //! administrators can look in there.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{is_exe_of, plain_name, Install, Store};
 use crate::games::GameEntry;
@@ -60,19 +60,14 @@ impl GameConfig {
     }
 }
 
-/// `Content\MicrosoftGame.config`, whatever the case of its name.
-fn config_in(content: &Path) -> Option<String> {
-    let file = std::fs::read_dir(content).ok()?.flatten().find(|e| e.file_name().eq_ignore_ascii_case("MicrosoftGame.config"))?;
-    std::fs::read_to_string(file.path()).ok()
-}
-
 pub fn installs(roots: &[PathBuf], games: &[GameEntry]) -> Vec<Install> {
     let mut installs = Vec::new();
     for root in roots {
         let Ok(folders) = std::fs::read_dir(root) else { continue };
         for folder in folders.flatten() {
             let content = folder.path().join("Content");
-            let Some(text) = config_in(&content) else { continue };
+            // Windows finds it whatever the case of its name.
+            let Ok(text) = std::fs::read_to_string(content.join("MicrosoftGame.config")) else { continue };
             let config = match parse_config(&text) {
                 Ok(config) => config,
                 Err(e) => {
@@ -92,6 +87,8 @@ pub fn installs(roots: &[PathBuf], games: &[GameEntry]) -> Vec<Install> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::super::tests::{fixture, games, Scratch};
     use super::*;
 
@@ -124,7 +121,7 @@ mod tests {
         let dir = Scratch::new("xbox");
         dir.file("XboxGames/Grounded 2/Content/MicrosoftGame.config", fixture("MicrosoftGame-grounded-2.config"));
         // Named by its folder alone, with the config's name as the Xbox app writes it.
-        dir.file("XboxGames/Valheim/Content/MicrosoftGame.Config", "<Game><ShellVisuals DefaultDisplayName=\"ms-resource:Title\" /></Game>");
+        dir.file(if cfg!(windows) { "XboxGames/Valheim/Content/MicrosoftGame.Config" } else { "XboxGames/Valheim/Content/MicrosoftGame.config" }, "<Game><ShellVisuals DefaultDisplayName=\"ms-resource:Title\" /></Game>");
         dir.file("XboxGames/Minecraft Launcher/Content/MicrosoftGame.config", "<Game><StoreId>9PGW18NPBZV5</StoreId><ExecutableList><Executable Name=\"Minecraft.exe\" /></ExecutableList></Game>");
         dir.file("XboxGames/GameSave/readme.txt", "");
         let found = installs(&[dir.0.join("XboxGames"), dir.0.join("Elsewhere")], &games());

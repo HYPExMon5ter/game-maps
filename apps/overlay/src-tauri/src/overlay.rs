@@ -159,22 +159,22 @@ fn game_minimized(app: &AppHandle) -> bool {
     game_window(app).is_some_and(|window| window.is_minimized())
 }
 
-/// The middle of the game's window, unless it's minimized (parked off every screen).
-fn game_center(app: &AppHandle) -> Option<(i32, i32)> {
-    let (x, y, w, h) = game_window(app).filter(|window| !window.is_minimized())?.rect()?;
+/// The middle of the game's window.
+fn center_of(window: &GameWindow) -> Option<(i32, i32)> {
+    let (x, y, w, h) = window.rect()?;
     Some((x + w / 2, y + h / 2))
 }
 
-/// The physical screen rect the game draws on, unless it's minimized.
-fn game_area(app: &AppHandle) -> Option<Rect> {
-    let area = game_window(app).filter(|window| !window.is_minimized())?.client_rect()?;
-    (area.2 > 0 && area.3 > 0).then_some(area)
+/// The physical screen rect the game draws on.
+fn area_of(window: &GameWindow) -> Option<Rect> {
+    window.client_rect().filter(|&(_, _, w, h)| w > 0 && h > 0)
 }
 
-/// Physical rect (x, y, w, h) and scale factor of the monitor showing the game,
+/// Physical rect (x, y, w, h) and scale factor of the monitor showing the game's window,
 /// falling back to the primary monitor. Remembered for [`follow_game`].
-fn target_monitor(app: &AppHandle, win: &WebviewWindow) -> Option<(i32, i32, u32, u32, f64)> {
-    let monitor = game_center(app)
+fn target_monitor(app: &AppHandle, win: &WebviewWindow, game: Option<&GameWindow>) -> Option<(i32, i32, u32, u32, f64)> {
+    let monitor = game
+        .and_then(center_of)
         .and_then(|(x, y)| win.monitor_from_point(x as f64, y as f64).ok().flatten())
         .or_else(|| win.primary_monitor().ok().flatten())?;
     let (x, y, w, h) = monitor_rect(&monitor);
@@ -194,16 +194,16 @@ fn contains((x, y, w, h): Rect, (px, py): (i32, i32)) -> bool {
 /// Moves the overlay along when the game is on another monitor than the one it was placed
 /// for: the game can open or move there after the overlay is shown. Not while nothing of it
 /// is on screen: it's placed again before it comes back.
-fn follow_game(app: &AppHandle, mode: OverlayMode) {
+fn follow_game(app: &AppHandle, mode: OverlayMode, game: &GameWindow) {
     if !is_shown(app) {
         return;
     }
-    let Some(center) = game_center(app) else { return };
+    let Some(center) = center_of(game) else { return };
     let placed = *lock(&state(app).monitor);
     if placed.is_some_and(|m| contains(m, center)) {
         // Same monitor; a windowed game may still have moved or changed size. Only placed
         // again: taking focus for the open map would end the drag that's moving the game.
-        let area = game_area(app);
+        let area = area_of(game);
         if area.is_some() && area != *lock(&state(app).game_area) {
             if let Some(win) = window(app) {
                 place_over_game(app, &win, mode);
@@ -252,8 +252,10 @@ pub fn enforce_placement(app: &AppHandle) {
 /// this window's size. With no game window to go by (none attached, or it's minimized),
 /// that's the whole monitor.
 fn place_over_game(app: &AppHandle, win: &WebviewWindow, mode: OverlayMode) {
-    let Some((mx, my, mw, mh, scale)) = target_monitor(app, win) else { return };
-    let area = game_area(app).unwrap_or((mx, my, mw as i32, mh as i32));
+    // Minimized, it's parked off every screen.
+    let game = game_window(app).filter(|window| !window.is_minimized());
+    let Some((mx, my, mw, mh, scale)) = target_monitor(app, win, game.as_ref()) else { return };
+    let area = game.as_ref().and_then(area_of).unwrap_or((mx, my, mw as i32, mh as i32));
     *lock(&state(app).game_area) = Some(area);
     let pin = *lock(&state(app).pin);
     match mode {
@@ -519,7 +521,7 @@ fn map_key_without_agent(app: &AppHandle) -> Option<Hotkey> {
     if link.is_live() {
         return None;
     }
-    let id = link.status().game_id?;
+    let id = link.game_id()?;
     let registry = app.try_state::<crate::Registry>()?;
     settings::map_hotkey(app, registry.0.iter().find(|g| g.id == id)?)
 }
@@ -561,8 +563,13 @@ pub fn sync_with_game(app: &AppHandle) -> Option<Duration> {
     let in_front = front(pid);
     // Only the game: typing that key in one of this app's windows isn't opening the map.
     let polling = poll_map_key(app, in_front == Front::Game);
-    follow_game(app, mode);
-    let minimized = game_minimized(app);
+    // Looked up once: this can run many times a second, and on Linux each question goes to the
+    // X server and back.
+    let game = game_window(app);
+    let minimized = game.is_some_and(|window| window.is_minimized());
+    if let Some(window) = game.filter(|_| !minimized) {
+        follow_game(app, mode, &window);
+    }
     let was_minimized = state(app).minimized.swap(minimized, Ordering::Relaxed);
     match (mode, followed_front(in_front, minimized, minimized && !was_minimized, mode)) {
         // A game attached (app start, game start, reconnect): bring the mini-map and
@@ -581,7 +588,7 @@ pub fn sync_with_game(app: &AppHandle) -> Option<Duration> {
         platform::KEY_POLL
     } else if in_front == Front::Unknown {
         FOCUS_POLL
-    } else if game_window(app).is_none() {
+    } else if game.is_none() {
         WINDOW_SEARCH_INTERVAL
     } else {
         HEARTBEAT

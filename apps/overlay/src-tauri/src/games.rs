@@ -116,8 +116,9 @@ pub struct AssetRoots<'a> {
     /// Maps made from the running game (`<worlds>/<game id>/<world id>/...`).
     pub worlds: &'a Path,
     pub user: &'a Path,
-    /// Look in `games` before `packs`: for development, where `games` is the repository and
-    /// a pack downloaded by the installed app would otherwise hide what's being worked on.
+    /// `games` has map data, too, and goes before `packs`: for development, where it's the
+    /// repository and a pack downloaded by the installed app would otherwise hide what's being
+    /// worked on.
     pub games_first: bool,
 }
 
@@ -139,14 +140,12 @@ pub fn resolve_asset(path: &str, roots: &AssetRoots) -> Vec<PathBuf> {
             let extra = EXTRAS.iter().find(|e| inside.is_some_and(|i| i == **e)).map(|part| roots.packs.join("extras").join(part).join(rel));
             let definition = inside.is_some_and(|i| i == "game.json");
             let (pack, bundled) = (roots.packs.join(rel), roots.games.join(rel));
-            match extra {
-                _ if definition => vec![bundled, pack],
-                Some(extra) if roots.games_first => vec![bundled, extra, pack],
-                Some(extra) => vec![extra, bundled, pack],
-                None if roots.games_first => vec![bundled, pack],
-                // A downloaded map pack wins over bundled data.
-                None => vec![pack, bundled],
+            if definition {
+                return vec![bundled, pack];
             }
+            // The app comes with the definitions only: looking there for a tile the pack doesn't
+            // have, which the map asks for all the time, would never find it.
+            roots.games_first.then_some(bundled).into_iter().chain(extra).chain([pack]).collect()
         }
         "worlds" => vec![roots.worlds.join(rel)],
         "user" => vec![roots.user.join(rel)],
@@ -185,24 +184,18 @@ mod tests {
     fn resolves_only_inside_roots() {
         let (g, p, w, u) = (Path::new("C:/g"), Path::new("C:/p"), Path::new("C:/w"), Path::new("C:/u"));
         let roots = AssetRoots { games: g, packs: p, worlds: w, user: u, games_first: false };
-        assert_eq!(
-            resolve_asset("/games/sotf/tiles/0/0/0.webp", &roots),
-            vec![p.join("sotf/tiles/0/0/0.webp"), g.join("sotf/tiles/0/0/0.webp")]
-        );
+        assert_eq!(resolve_asset("/games/sotf/tiles/0/0/0.webp", &roots), vec![p.join("sotf/tiles/0/0/0.webp")]);
         assert_eq!(resolve_asset("user/icons/a.png", &roots), vec![u.join("icons/a.png")]);
         assert_eq!(resolve_asset("worlds/valheim/world-1/pins.json", &roots), vec![w.join("valheim/world-1/pins.json")]);
-        assert_eq!(
-            resolve_asset("games/sotf/3d/index.json", &roots),
-            vec![p.join("extras/3d/sotf/3d/index.json"), g.join("sotf/3d/index.json"), p.join("sotf/3d/index.json")]
-        );
-        assert_eq!(
-            resolve_asset("games/tld/guide/guide.json", &roots),
-            vec![p.join("extras/guide/tld/guide/guide.json"), g.join("tld/guide/guide.json"), p.join("tld/guide/guide.json")]
-        );
+        assert_eq!(resolve_asset("games/sotf/3d/index.json", &roots), vec![p.join("extras/3d/sotf/3d/index.json"), p.join("sotf/3d/index.json")]);
+        assert_eq!(resolve_asset("games/tld/guide/guide.json", &roots), vec![p.join("extras/guide/tld/guide/guide.json"), p.join("tld/guide/guide.json")]);
         // The app's own, whatever a pack says.
         assert_eq!(resolve_asset("games/sotf/game.json", &roots), vec![g.join("sotf/game.json"), p.join("sotf/game.json")]);
         let local = AssetRoots { games_first: true, ..roots };
-        assert_eq!(resolve_asset("games/sotf/3d/index.json", &local)[0], g.join("sotf/3d/index.json"));
+        assert_eq!(
+            resolve_asset("games/sotf/3d/index.json", &local),
+            vec![g.join("sotf/3d/index.json"), p.join("extras/3d/sotf/3d/index.json"), p.join("sotf/3d/index.json")]
+        );
         assert_eq!(resolve_asset("games/sotf/pins.json", &local), vec![g.join("sotf/pins.json"), p.join("sotf/pins.json")]);
         assert!(resolve_asset("games/../secret", &roots).is_empty());
         assert!(resolve_asset("other/x", &roots).is_empty());
@@ -210,6 +203,18 @@ mod tests {
         // Elsewhere that's a folder's name.
         #[cfg(windows)]
         assert!(resolve_asset("games/C:/x", &roots).is_empty());
+    }
+
+    /// What [`resolve_asset`] goes by.
+    #[test]
+    fn the_app_comes_with_definitions_only() {
+        for config in [include_str!("../tauri.conf.json"), include_str!("../tauri.linux.conf.json")] {
+            let config: serde_json::Value = serde_json::from_str(config).unwrap();
+            let bundled = config["bundle"]["resources"].as_object().unwrap().values().map(|to| to.as_str().unwrap());
+            for file in bundled.filter(|to| to.starts_with("games/")) {
+                assert!(file.ends_with("/game.json"), "{file} comes with the app, but is only looked for in the packs");
+            }
+        }
     }
 
     #[test]

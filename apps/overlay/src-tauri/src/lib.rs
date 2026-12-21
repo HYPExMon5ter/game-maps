@@ -184,7 +184,7 @@ fn set_back_key(app: AppHandle, link: State<'_, Arc<AgentLink>>, registry: State
         return Err("the key must be bound to teleport back".into());
     }
     let saved = settings::update(&app, |s| s.back_key = key)?;
-    if let Some(game) = link.status().game_id.and_then(|id| registry.0.iter().find(|g| g.id == id)) {
+    if let Some(game) = link.game_id().and_then(|id| registry.0.iter().find(|g| g.id == id)) {
         link.apply_hotkeys(&game.id, saved.hotkeys(game));
     }
     Ok(saved)
@@ -201,7 +201,7 @@ fn set_action_key(app: AppHandle, link: State<'_, Arc<AgentLink>>, registry: Sta
             *slot = key;
         }
     })?;
-    if let Some(game) = link.status().game_id.and_then(|id| registry.0.iter().find(|g| g.id == id)) {
+    if let Some(game) = link.game_id().and_then(|id| registry.0.iter().find(|g| g.id == id)) {
         link.apply_hotkeys(&game.id, saved.hotkeys(game));
     }
     Ok(saved)
@@ -215,7 +215,9 @@ async fn save_as(app: &AppHandle, name: &str, kind: (&str, &str), contents: Stri
     });
     let Some(path) = rx.await.map_err(|e| e.to_string())? else { return Ok(false) };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(path, contents).map_err(|e| e.to_string())?;
+    // It can be on any drive, however slow.
+    let written = tauri::async_runtime::spawn_blocking(move || std::fs::write(path, contents)).await;
+    written.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -228,7 +230,10 @@ async fn save_text_file(app: AppHandle, name: String, contents: String) -> Resul
 #[tauri::command]
 async fn save_report(app: AppHandle, ui: String) -> Result<bool, String> {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    let saved = save_as(&app, &format!("game-maps-report-{stamp}.txt"), ("Text", "txt"), report::build(&app, &ui)).await?;
+    // Before asking where to: it's about how things are now. It reads the logs.
+    let handle = app.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || report::build(&handle, &ui)).await.map_err(|e| e.to_string())?;
+    let saved = save_as(&app, &format!("game-maps-report-{stamp}.txt"), ("Text", "txt"), report).await?;
     if saved {
         log::info!("problem report saved");
     }
@@ -276,12 +281,12 @@ fn set_game_options(link: State<'_, Arc<AgentLink>>, options: std::collections::
     link.set_game_options(options)
 }
 
-// On the main thread, like the rest: two lists sent close together are then written in
-// the order they came, and the fuller one stays.
+// On the main thread, like the rest: two lists sent close together are then taken in the
+// order they came, for the world they came in, and the fuller one stays.
 #[tauri::command]
 fn save_host_pins(app: AppHandle, link: State<'_, Arc<AgentLink>>, pins: Vec<game_maps_protocol::WorldPin>) -> Result<(), String> {
-    let (game, world) = link.status().game_id.zip(link.world_id()).ok_or("not in a world")?;
-    worldmaps::save_host_pins(&app, &game, &world, &pins)
+    let (game, world) = link.game_id().zip(link.world_id()).ok_or("not in a world")?;
+    worldmaps::save_host_pins(&app, &game, &world, pins)
 }
 
 #[tauri::command]
@@ -424,7 +429,7 @@ fn set_zoom_keys(app: AppHandle, link: State<'_, Arc<AgentLink>>, registry: Stat
     let keys = keys.unwrap_or_default();
     keys.validate()?;
     let saved = settings::update(&app, |s| s.zoom_keys = keys)?;
-    if let Some(game) = link.status().game_id.and_then(|id| registry.0.iter().find(|g| g.id == id)) {
+    if let Some(game) = link.game_id().and_then(|id| registry.0.iter().find(|g| g.id == id)) {
         link.apply_hotkeys(&game.id, saved.hotkeys(game));
     }
     Ok(saved)
@@ -505,7 +510,7 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 #[tauri::command]
 fn connect_game(app: AppHandle, link: State<'_, Arc<AgentLink>>) -> Result<(), String> {
     link.request_connect()?;
-    if let Some(id) = link.status().game_id {
+    if let Some(id) = link.game_id() {
         mappacks::request(&app, &id);
     }
     Ok(())
@@ -564,7 +569,6 @@ async fn install_map_pack(app: AppHandle, packs: State<'_, MapPacks>, game_id: S
 /// Downloads an optional part of a game's map (`"3d"`), which the player asked for.
 #[tauri::command]
 async fn install_map_extra(app: AppHandle, packs: State<'_, MapPacks>, game_id: String, extra: String) -> Result<(), String> {
-    packs.refresh(&app).await?;
     packs.install_extra(&app, &game_id, &extra).await
 }
 

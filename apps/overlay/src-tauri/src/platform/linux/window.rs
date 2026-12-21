@@ -64,7 +64,9 @@ impl GameWindow {
             return (!in_gamescope(display, pid).is_empty()).then_some(Self::X(display.root));
         }
         let area = |&window: &Window| display.rect(window).map_or(0, |(_, _, w, h)| w * h);
-        let on_x = display.windows().into_iter().filter(|&window| display.owner(window) == Some(pid)).max_by_key(area);
+        let windows = display.windows();
+        let owners = display.owners(&windows);
+        let on_x = windows.into_iter().zip(owners).filter(|&(_, owner)| owner == Some(pid)).map(|(window, _)| window).max_by_key(area);
         on_x.map(Self::X).or_else(|| kwin_window(pid).map(|_| Self::Wayland(pid)))
     }
 
@@ -418,7 +420,7 @@ pub const KEY_POLL: Duration = Duration::from_millis(40);
 /// Whether the key is down, or was pressed since the last time this was asked. (X only tells
 /// the first, hence [`KEY_POLL`].)
 pub fn key_pressed(vk: u16) -> (bool, bool) {
-    (key_symbol(vk).is_some_and(|symbol| any_held(&[symbol])), false)
+    (key_symbol(vk).is_some_and(|symbol| held([&[symbol]]) == [true]), false)
 }
 
 /// Whether the modifiers held are the ones `key` needs.
@@ -426,25 +428,28 @@ pub fn modifiers_match(key: &Hotkey) -> bool {
     const CONTROL: [u32; 2] = [0xffe3, 0xffe4];
     const SHIFT: [u32; 2] = [0xffe1, 0xffe2];
     const ALT: [u32; 2] = [0xffe9, 0xffea];
-    any_held(&CONTROL) == key.ctrl && any_held(&SHIFT) == key.shift && any_held(&ALT) == key.alt
+    held([&CONTROL, &SHIFT, &ALT]) == [key.ctrl, key.shift, key.alt]
 }
 
-/// Whether one of the keys with these symbols is down.
-fn any_held(symbols: &[u32]) -> bool {
+/// For each of these groups of symbols, whether a key with one of them is down, all at the
+/// same moment.
+fn held<const N: usize>(groups: [&[u32]; N]) -> [bool; N] {
     /// The keyboard's first key code, how many symbols each key has, and all of them.
     static KEYBOARD: OnceLock<Option<(u8, usize, Vec<u32>)>> = OnceLock::new();
-    let Some(display) = display() else { return false };
+    let nothing = [false; N];
+    let Some(display) = display() else { return nothing };
     let keyboard = KEYBOARD.get_or_init(|| {
         let (first, last) = (display.connection.setup().min_keycode, display.connection.setup().max_keycode);
         let keys = display.connection.get_keyboard_mapping(first, last - first + 1).ok()?.reply().ok()?;
         Some((first, usize::from(keys.keysyms_per_keycode).max(1), keys.keysyms))
     });
-    let Some((first, per_key, all)) = keyboard else { return false };
-    let Some(down) = display.connection.query_keymap().ok().and_then(|cookie| cookie.reply().ok()) else { return false };
-    all.chunks(*per_key).enumerate().filter(|(_, key)| key.iter().any(|s| symbols.contains(s))).any(|(index, _)| {
+    let Some((first, per_key, all)) = keyboard else { return nothing };
+    let Some(down) = display.connection.query_keymap().ok().and_then(|cookie| cookie.reply().ok()) else { return nothing };
+    let is_down = |index: usize| {
         let code = usize::from(*first) + index;
         down.keys[code / 8] & (1 << (code % 8)) != 0
-    })
+    };
+    groups.map(|symbols| all.chunks(*per_key).enumerate().any(|(index, key)| key.iter().any(|s| symbols.contains(s)) && is_down(index)))
 }
 
 /// The X symbol of a Windows key code, for the keys the settings let one choose.

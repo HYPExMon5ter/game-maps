@@ -5,7 +5,7 @@
 //! - when a window's web view crashes it reloads, and when all of them do at once (on
 //!   Windows, the browser process they share) the app restarts, a limited number of times.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -48,29 +48,44 @@ fn is_backed_up(path: &Path, backup: &Path) -> bool {
     file.len() == copy.len() && file.modified().ok().zip(copy.modified().ok()).is_some_and(|(written, copied)| copied >= written)
 }
 
-/// Checks one save file: a good file is backed up, a bad one is moved aside and replaced
-/// by its backup if there is one (else the app starts with defaults).
-fn protect_file(path: &Path) {
+/// A save file as it was when the app started, still to be written.
+struct Backup {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    /// When the save file was written.
+    written: SystemTime,
+}
+
+impl Backup {
+    fn write(&self) -> std::io::Result<()> {
+        // Whole or not at all: it may be all there is if the next start finds a bad file.
+        write_atomic(&self.path, &self.bytes)?;
+        // As old as what's in it: the app may have saved again since, and this isn't that.
+        std::fs::File::options().write(true).open(&self.path)?.set_modified(self.written)
+    }
+}
+
+/// Checks one save file: a good file is to be backed up unless it is already, a bad one is
+/// moved aside and replaced by its backup if there is one (else the app starts with defaults).
+fn protect_file(path: &Path) -> Option<Backup> {
     let backup = path.with_extension("json.bak");
-    if !path.exists() {
-        return;
-    }
+    let written = std::fs::metadata(path).ok()?.modified().unwrap_or(UNIX_EPOCH);
     if let Some(bytes) = read_valid_json(path) {
-        if !is_backed_up(path, &backup) {
-            // Whole or not at all: it may be all there is if the next start finds a bad file.
-            if let Err(e) = write_atomic(&backup, &bytes) {
-                log::warn!("could not back up {}: {e}", path.display());
-            }
-        }
-        return;
+        return (!is_backed_up(path, &backup)).then_some(Backup { path: backup, bytes, written });
     }
+    restore(path, &backup);
+    None
+}
+
+/// Moves a bad save file aside and puts its backup in its place.
+fn restore(path: &Path, backup: &Path) {
     let aside = path.with_extension(format!("json.corrupt-{}", now_secs()));
     log::error!("{} is corrupt; moving it to {}", path.display(), aside.display());
     if let Err(e) = std::fs::rename(path, &aside) {
         log::error!("could not move {} aside: {e}", path.display());
         return;
     }
-    if let Some(bytes) = read_valid_json(&backup) {
+    if let Some(bytes) = read_valid_json(backup) {
         match write_atomic(path, &bytes) {
             Ok(()) => log::warn!("restored {} from its backup", path.display()),
             Err(e) => log::error!("could not restore {}: {e}", path.display()),
@@ -78,12 +93,18 @@ fn protect_file(path: &Path) {
     }
 }
 
-/// Run before anything reads the save files.
+/// Run before anything reads the save files. The backups are written in the background: a
+/// player's data can be megabytes, and nothing waits for them.
 pub fn protect_save_files(app: &AppHandle) {
     let Ok(dir) = app.path().app_data_dir() else { return };
-    for name in SAVE_FILES {
-        protect_file(&dir.join(name));
-    }
+    let backups: Vec<Backup> = SAVE_FILES.iter().filter_map(|name| protect_file(&dir.join(name))).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        for backup in backups {
+            if let Err(e) = backup.write() {
+                log::warn!("could not write {}: {e}", backup.path.display());
+            }
+        }
+    });
 }
 
 /// Times of recent restarts (seconds), with this one added if another is allowed.
@@ -157,22 +178,26 @@ mod tests {
         let file = dir.join("user-data.json");
 
         std::fs::write(&file, br#"{"a":1}"#).unwrap();
-        protect_file(&file);
+        protect_file(&file).unwrap().write().unwrap();
         let backup = dir.join("user-data.json.bak");
         assert!(is_backed_up(&file, &backup));
+        assert!(protect_file(&file).is_none(), "nothing new to back up");
 
         // As long as before, but written since.
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&file, br#"{"a":2}"#).unwrap();
         assert!(!is_backed_up(&file, &backup));
-        protect_file(&file);
-        assert_eq!(std::fs::read(&backup).unwrap(), br#"{"a":2}"#);
+        let pending = protect_file(&file).unwrap();
+        // Saved again before the backup got written: that's still to be backed up.
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&file, br#"{"a":1}"#).unwrap();
-        protect_file(&file);
+        pending.write().unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), br#"{"a":2}"#);
+        assert!(!is_backed_up(&file, &backup));
+        protect_file(&file).unwrap().write().unwrap();
 
         std::fs::write(&file, b"{broken").unwrap();
-        protect_file(&file);
+        assert!(protect_file(&file).is_none());
         assert_eq!(std::fs::read(&file).unwrap(), br#"{"a":1}"#);
         assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("corrupt")));
 

@@ -95,7 +95,7 @@ pub fn apply(app: &AppHandle, monitor: Option<&str>) -> Result<(), String> {
 
 /// Opens the window at startup if the user left it on.
 pub fn restore(app: &AppHandle) {
-    let monitor = settings::get(app).map_window;
+    let monitor = settings::read(app, |s| s.map_window.clone());
     if let Some(m) = monitor {
         if let Err(e) = apply(app, Some(&m)) {
             log::warn!("map window: {e}");

@@ -42,7 +42,8 @@ pub struct Display {
     pub connection: RustConnection,
     pub root: Window,
     pub atoms: Atoms,
-    screen: usize,
+    /// What a compositor on this screen owns.
+    compositor: u32,
     /// Which of gamescope's displays this is, if it's one: it has one for Steam, the first,
     /// and others for games.
     pub gamescope: Option<u32>,
@@ -60,7 +61,8 @@ impl Display {
         let (connection, screen) = RustConnection::connect(name)?;
         let root = connection.setup().roots[screen].root;
         let atoms = Atoms::new(&connection)?.reply()?;
-        let mut display = Self { connection, root, atoms, screen, gamescope: None };
+        let compositor = connection.intern_atom(false, format!("_NET_WM_CM_S{screen}").as_bytes())?.reply()?.atom;
+        let mut display = Self { connection, root, atoms, compositor, gamescope: None };
         display.gamescope = display.numbers(root, display.atoms.GAMESCOPE_XWAYLAND_SERVER_ID).first().copied();
         Ok(display)
     }
@@ -118,9 +120,15 @@ impl Display {
     /// The process a window belongs to, as the X server knows it. (What a window says itself
     /// in `_NET_WM_PID` is wrong for a game in a container.)
     pub fn owner(&self, window: Window) -> Option<u32> {
-        let spec = ClientIdSpec { client: window, mask: ClientIdMask::LOCAL_CLIENT_PID };
-        let reply = self.connection.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
-        reply.ids.first()?.value.first().copied()
+        self.owners(&[window])[0]
+    }
+
+    /// The [`owner`](Self::owner) of each window. All asked for before the first answer is
+    /// waited for: the X server is in another process, and each wait costs more than an answer.
+    pub fn owners(&self, windows: &[Window]) -> Vec<Option<u32>> {
+        let ask = |&client: &Window| self.connection.res_query_client_ids(&[ClientIdSpec { client, mask: ClientIdMask::LOCAL_CLIENT_PID }]).ok();
+        let asked: Vec<_> = windows.iter().map(ask).collect();
+        asked.into_iter().map(|cookie| cookie?.reply().ok()?.ids.first()?.value.first().copied()).collect()
     }
 
     /// The application windows there are. With a window manager, that has a list of them.
@@ -161,18 +169,16 @@ impl Display {
 
     /// Where a window's contents are on the screen.
     pub fn rect(&self, window: Window) -> Option<Rect> {
-        let size = self.connection.get_geometry(window).ok()?.reply().ok()?;
-        let at = self.connection.translate_coordinates(window, self.root, 0, 0).ok()?.reply().ok()?;
+        // Both asked for before the first answer is waited for.
+        let (size, at) = (self.connection.get_geometry(window).ok()?, self.connection.translate_coordinates(window, self.root, 0, 0).ok()?);
+        let (size, at) = (size.reply().ok()?, at.reply().ok()?);
         Some((at.dst_x.into(), at.dst_y.into(), size.width.into(), size.height.into()))
     }
 
     /// Whether see-through windows are drawn see-through. XWayland only exists inside a
     /// program that does.
     pub fn is_composited(&self) -> bool {
-        let has_compositor = || {
-            let selection = self.connection.intern_atom(false, format!("_NET_WM_CM_S{}", self.screen).as_bytes()).ok()?.reply().ok()?.atom;
-            Some(self.connection.get_selection_owner(selection).ok()?.reply().ok()?.owner != x11rb::NONE)
-        };
+        let has_compositor = || Some(self.connection.get_selection_owner(self.compositor).ok()?.reply().ok()?.owner != x11rb::NONE);
         self.is_xwayland() || has_compositor().unwrap_or(false)
     }
 

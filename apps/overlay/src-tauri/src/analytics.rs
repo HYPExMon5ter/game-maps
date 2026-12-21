@@ -184,7 +184,7 @@ async fn post(client: reqwest::Client, body: Value) -> Result<(), String> {
 }
 
 fn enabled(app: &AppHandle) -> bool {
-    !cfg!(debug_assertions) && settings::get(app).analytics == Some(true)
+    !cfg!(debug_assertions) && settings::read(app, |s| s.analytics) == Some(true)
 }
 
 fn capture(app: &AppHandle, event: &'static str, properties: Value) {
@@ -233,7 +233,7 @@ pub fn app_started(app: &AppHandle) {
 pub fn game_connected(app: &AppHandle, game_id: &str) {
     *lock(&app.state::<Analytics>().session) = Some(PlaySession::new(game_id));
     let map_version = app.state::<MapPacks>().statuses().into_iter().find(|p| p.game_id == game_id).and_then(|p| p.installed);
-    let hook_mode = match settings::get(app).hook_mode(game_id) {
+    let hook_mode = match settings::read(app, |s| s.hook_mode(game_id)) {
         HookMode::Auto => "auto",
         HookMode::Manual => "manual",
     };

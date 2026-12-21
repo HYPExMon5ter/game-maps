@@ -129,7 +129,8 @@ impl AgentHost {
     pub async fn open(&self, pid: u32) -> Result<Pipe, OpenError> {
         let mut slot = self.helper.lock().await;
         // Without an agent there's no pipe, and no need to start anything to know that.
-        if slot.as_ref().is_none_or(|h| h.game != pid) && !has_agent(pid) {
+        // Not on this thread: the list of what a game has loaded can run to megabytes.
+        if slot.as_ref().is_none_or(|h| h.game != pid) && !tokio::task::spawn_blocking(move || has_agent(pid)).await.unwrap_or(false) {
             return Err(OpenError::NoPipe);
         }
         let (helper, reply) = self.ask(slot.take(), pid, &Request::Open).await.map_err(|e| OpenError::Failed(e.to_string()))?;

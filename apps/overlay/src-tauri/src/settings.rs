@@ -204,17 +204,18 @@ impl SettingsState {
 }
 
 pub fn get(app: &AppHandle) -> AppSettings {
-    lock(&app.state::<SettingsState>().0).clone()
+    read(app, AppSettings::clone)
 }
 
-/// The key that opens `game`'s map. For what asks many times a second: nothing else is copied.
+/// What `pick` takes from the settings, without copying the rest of them.
+pub fn read<T>(app: &AppHandle, pick: impl FnOnce(&AppSettings) -> T) -> T {
+    pick(&lock(&app.state::<SettingsState>().0))
+}
+
+/// The key that opens `game`'s map.
 pub fn map_hotkey(app: &AppHandle, game: &GameEntry) -> Option<Hotkey> {
-    let state = app.state::<SettingsState>();
-    let settings = lock(&state.0);
-    if let Some(key) = settings.map_hotkeys.get(&game.id) {
-        return Some(key.clone());
-    }
-    game.default_hotkeys.iter().find(|h| h.action == HotkeyAction::ToggleMap).cloned()
+    read(app, |s| s.map_hotkeys.get(&game.id).cloned())
+        .or_else(|| game.default_hotkeys.iter().find(|h| h.action == HotkeyAction::ToggleMap).cloned())
 }
 
 /// Applies `change` and saves the result.
@@ -227,12 +228,11 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut AppSettings)) -> Result<
         let mut next = current.clone();
         change(&mut next);
         let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
-        let before = serde_json::to_value(&*current).map_err(|e| e.to_string())?;
         store.set(STORE_KEY, serde_json::to_value(&next).map_err(|e| e.to_string())?);
         if let Err(e) = store.save() {
             // The store keeps what it was given and saves again when the app closes: put
             // back what the app still goes by, or the change would come true at next start.
-            store.set(STORE_KEY, before);
+            store.set(STORE_KEY, serde_json::to_value(&*current).map_err(|e| e.to_string())?);
             return Err(e.to_string());
         }
         *current = next.clone();

@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::analytics::{self, Problem};
 use crate::files::swap_into_place;
-use crate::lock;
+use crate::{lock, platform};
 
 pub const MANIFEST_URL: &str = "https://github.com/HYPExMon5ter/game-maps/releases/download/maps/maps.json";
 
@@ -59,6 +59,8 @@ const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const MAX_UNPACK_THREADS: usize = 8;
 /// A game start re-checks unless the last check is more recent than this.
 const GAME_START_MAX_AGE: Duration = Duration::from_secs(2 * 60);
+/// Shortest time between two reports of how far a download is.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 
 /// Optional parts of a map, each the name of the folder it fills in the game's folder: the
 /// 3D view's data, and the data of a game's guide add-ons (`apps/overlay/src/addons`).
@@ -176,7 +178,9 @@ impl PackStatus {
 
 pub struct MapPacks {
     dir: PathBuf,
-    client: reqwest::Client,
+    /// Made for the first request: on Linux it reads every certificate there is, which the
+    /// app's windows would otherwise wait for at startup.
+    client: OnceLock<reqwest::Client>,
     statuses: Mutex<HashMap<String, PackStatus>>,
     /// The game build each installed map was made from, for those that say.
     builds: Mutex<HashMap<String, String>>,
@@ -277,16 +281,9 @@ impl MapPacks {
                 (id.clone(), PackStatus { game_id: id.clone(), installed, available: None, downloading: None, error: None, extras })
             })
             .collect();
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("GameMaps/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(15))
-            // Between reads, not for the whole download: a stalled server mustn't hang it.
-            .read_timeout(Duration::from_secs(30))
-            .build()
-            .expect("http client");
         Self {
             dir,
-            client,
+            client: OnceLock::new(),
             statuses: Mutex::new(statuses),
             builds: Mutex::new(builds),
             leftovers: Mutex::new(leftovers),
@@ -302,6 +299,18 @@ impl MapPacks {
         &self.dir
     }
 
+    fn client(&self) -> &reqwest::Client {
+        self.client.get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent(concat!("GameMaps/", env!("CARGO_PKG_VERSION")))
+                .connect_timeout(Duration::from_secs(15))
+                // Between reads, not for the whole download: a stalled server mustn't hang it.
+                .read_timeout(Duration::from_secs(30))
+                .build()
+                .expect("http client")
+        })
+    }
+
     /// The game build the installed map of `id` was made from, if it says.
     pub fn installed_build(&self, id: &str) -> Option<String> {
         lock(&self.builds).get(id).cloned()
@@ -312,35 +321,47 @@ impl MapPacks {
     }
 
     pub fn statuses(&self) -> Vec<PackStatus> {
-        let mut list: Vec<_> = lock(&self.statuses).values().cloned().collect();
-        list.sort_by(|a, b| a.game_id.cmp(&b.game_id));
-        list
+        by_game(&lock(&self.statuses))
     }
 
     fn edit(&self, app: &AppHandle, id: &str, f: impl FnOnce(&mut PackStatus)) {
-        if let Some(s) = lock(&self.statuses).get_mut(id) {
-            f(s);
-        }
-        let _ = app.emit(EVENT, self.statuses());
+        let list = {
+            let mut statuses = lock(&self.statuses);
+            if let Some(s) = statuses.get_mut(id) {
+                f(s);
+            }
+            by_game(&statuses)
+        };
+        let _ = app.emit(EVENT, list);
     }
 
     /// Fetches the pack list.
     pub async fn refresh(&self, app: &AppHandle) -> Result<(), String> {
         let manifest: Manifest = async {
-            let res = self.client.get(manifest_url()).send().await?.error_for_status()?;
+            let res = self.client().get(manifest_url()).send().await?.error_for_status()?;
             res.json().await
         }
         .await
         .map_err(|e| format!("could not check for map updates: {e}"))?;
-        {
+        let list = {
             let mut statuses = lock(&self.statuses);
             for (id, status) in statuses.iter_mut() {
                 status.available = manifest.packs.get(id).cloned();
             }
-        }
+            by_game(&statuses)
+        };
         *lock(&self.last_refresh) = Some(Instant::now());
-        let _ = app.emit(EVENT, self.statuses());
+        let _ = app.emit(EVENT, list);
         Ok(())
+    }
+
+    /// Fetches the pack list, unless it was fetched within `max_age`.
+    async fn refresh_older_than(&self, app: &AppHandle, max_age: Duration) -> Result<(), String> {
+        let fresh = lock(&self.last_refresh).is_some_and(|t| t.elapsed() < max_age);
+        if fresh {
+            return Ok(());
+        }
+        self.refresh(app).await
     }
 
     /// Fetches the pack list (unless it was fetched within `max_age`), then updates the
@@ -348,12 +369,9 @@ impl MapPacks {
     /// Returns whether everything worked.
     pub async fn sync(&self, app: &AppHandle, max_age: Duration) -> bool {
         let _sync = self.sync_lock.lock().await;
-        let fresh = lock(&self.last_refresh).is_some_and(|t| t.elapsed() < max_age);
-        if !fresh {
-            if let Err(e) = self.refresh(app).await {
-                log::info!("{e}");
-                return false;
-            }
+        if let Err(e) = self.refresh_older_than(app, max_age).await {
+            log::info!("{e}");
+            return false;
         }
         let mut ok = true;
         let requested = lock(&self.requested).clone();
@@ -400,6 +418,9 @@ impl MapPacks {
     /// which is then kept up to date with the rest.
     pub async fn install_extra(&self, app: &AppHandle, id: &str, name: &str) -> Result<(), String> {
         let part = Part::extra(name).ok_or_else(|| format!("unknown map part {name}"))?;
+        // Only an old list needs replacing: what it points to may be gone by now.
+        let known = lock(&self.statuses).get(id).is_some_and(|s| part.remote(s).is_some());
+        self.refresh_older_than(app, if known { GAME_START_MAX_AGE } else { Duration::ZERO }).await?;
         self.install_part(app, id, part).await
     }
 
@@ -508,7 +529,7 @@ impl MapPacks {
 
     async fn download(&self, app: &AppHandle, id: &str, part: Part, remote: &RemotePack, to: &Path) -> Result<(), String> {
         let err = |e: reqwest::Error| format!("download failed: {e}");
-        let mut res = self.client.get(&remote.url).send().await.map_err(err)?.error_for_status().map_err(err)?;
+        let mut res = self.client().get(&remote.url).send().await.map_err(err)?.error_for_status().map_err(err)?;
         let total = res.content_length().unwrap_or(remote.size);
         let emit_step = (total / 100).max(65_536);
         let (tx, mut rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(16);
@@ -525,7 +546,7 @@ impl MapPacks {
             buf.flush().map_err(|e| e.to_string())?;
             Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
         });
-        let (mut received, mut last_emit) = (0u64, 0u64);
+        let (mut received, mut last_emit, mut last_emit_at) = (0u64, 0u64, Instant::now());
         let failed = loop {
             let chunk = match res.chunk().await {
                 Ok(Some(chunk)) => chunk,
@@ -536,9 +557,11 @@ impl MapPacks {
             if tx.send(chunk).await.is_err() {
                 break None; // writing failed: the writer says why
             }
-            // About one progress event per percent (at least 64 KiB apart).
-            if received - last_emit >= emit_step || (total > 0 && received == total) {
-                last_emit = received;
+            // About one progress event per percent (at least 64 KiB apart), and no more than
+            // can be followed: every window gets the whole list each time.
+            let due = received - last_emit >= emit_step && last_emit_at.elapsed() >= PROGRESS_INTERVAL;
+            if due || (total > 0 && received == total) {
+                (last_emit, last_emit_at) = (received, Instant::now());
                 self.edit(app, id, |s| *part.fields(s).1 = Some(Progress { received, total }));
             }
         };
@@ -554,6 +577,13 @@ impl MapPacks {
         }
         Ok(())
     }
+}
+
+/// Every game's status, always in the same order.
+fn by_game(statuses: &HashMap<String, PackStatus>) -> Vec<PackStatus> {
+    let mut list: Vec<_> = statuses.values().cloned().collect();
+    list.sort_by(|a, b| a.game_id.cmp(&b.game_id));
+    list
 }
 
 /// Sent when an optional part of a map has been installed or updated.
@@ -587,9 +617,13 @@ fn extract(zip: &Path, out: &Path, version: &str, game_build: Option<&str>) -> R
     let open = || std::fs::File::open(zip).map(|file| std::io::BufReader::with_capacity(64 * 1024, file));
     let mut archive = zip::ZipArchive::new(open().map_err(|e| e.to_string())?).map_err(|e| format!("invalid map pack: {e}"))?;
     // Thousands of small files: making them takes the time, not unpacking them. Not on every
-    // core, as a game may be running.
+    // core, and only when a game that's running doesn't want them.
     let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MAX_UNPACK_THREADS);
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .start_handler(|_| platform::lower_thread_priority())
+        .build()
+        .map_err(|e| e.to_string())?;
     pool.install(|| archive.par_extract_with_reader_factory(out, open)).map_err(|e| format!("could not unpack the map: {e}"))?;
     let marker = serde_json::to_vec(&InstalledPack { version: version.to_owned(), game_build: game_build.map(str::to_owned) }).map_err(|e| e.to_string())?;
     std::fs::write(out.join(PACK_FILE), marker).map_err(|e| e.to_string())

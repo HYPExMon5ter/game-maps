@@ -212,7 +212,7 @@ fn run(app: &AppHandle, after_running: bool) {
 
 fn run_once(app: &AppHandle) -> Detection {
     let games = lock(&app.state::<Installs>().games).clone();
-    let folders = settings::get(app).game_folders;
+    let folders = settings::read(app, |s| s.game_folders.clone());
     let started = Instant::now();
     // Store files are other programs' and can be anything: whatever happens, the launcher
     // goes on, with every game.
