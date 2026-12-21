@@ -99,8 +99,6 @@ Hold E to grab a rope; tap E at the top of a zipline.
 
 <img src="../images/sons-of-the-forest/cave-route-2d.webp" alt="A route through Cave F on the underground map, blue where it goes through water" width="900">
 
-<img src="../images/sons-of-the-forest/rope-hint.webp" alt="In a cave, the compass saying to climb up the rope in 10 ft" width="900">
-
 ## Kelvin
 
 Click Kelvin on the map or under **Players** to see his health, energy and mood, and give
