@@ -5,7 +5,8 @@ plans.
 Each region and transition zone is drawn from its own scene (`tld_surface.py`): its
 terrain with the game's ground textures, and every mesh on it with its own textures. They
 don't fit together as they are: `tld_island.py` turns and moves each one so its exits meet
-the places they lead to, and splits the island between them where their ground overlaps.
+the places they lead to, raises or lowers it so its doors meet at one height (`lift`), and
+splits the island between them where their ground overlaps.
 Every interior Survival can reach is drawn top-down from its meshes (`tld_floorplan.py`) in
 rows below the island. `games/the-long-dark/atlas.json` says where each scene went: the
 agent places the player with it, `tools/pins/tld.py` the pins.
@@ -15,7 +16,8 @@ Usage:
         --out games/the-long-dark [--work DIR] [--workers 4] [--layout atlas.json | --new-layout | --extend-layout] [--icons-only]
     python -I tools/mapgen/tld.py --game ... --export-world world.json
 
-The layout is kept from the atlas there is (`--layout`, else `<out>/atlas.json`), and the
+The layout (with the regions' lifts, once it has them) is kept from the atlas there is
+(`--layout`, else `<out>/atlas.json`), and the
 square the map covers from `<out>/game.json`: the agent has the atlas built in and the app
 ships game.json, so a pack made after a game update must put everything where they have it.
 When a scene is new or no longer fits, the script stops; `--new-layout` lays the map out
@@ -47,7 +49,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image
@@ -108,11 +110,41 @@ SUNK_FADE = 30.0
 # grounds meet at different heights, where one picked a cell's height or the other's was a
 # wall up to tens of metres high.
 SEAM_BLEND = 20.0
-# Inside the island, between regions, ground no region's terrain reaches is filled from the
-# ground round it: its heights from `INLAND_MARGIN` cells of the heights' grid round it, eased
-# over `INLAND_RELAX` steps, and its pictures from theirs, `INLAND_SEAM` metres into which,
-# where they fade into the background colour, are drawn anew too.
+# Land no region's terrain reaches is filled from the ground round it (`fill_land`): between
+# regions inside the island, and past a region without a coast in the game (the Far
+# Territory, Great Bear's mountains), as far as `INLAND_SHORE` (metres) from the island, give or
+# take `EDGE_WANDER`, where it comes down to `SHORE_DEPTH` under the sea. Only past a region
+# with a coast is there sea. Its heights are filled from `INLAND_MARGIN` cells of the heights'
+# grid round it, eased over `INLAND_RELAX` steps, and its pictures from theirs, `INLAND_SEAM`
+# metres into which, where they blend into the background colour, are drawn anew too; a gap
+# bigger than `FILL_EXACT` pixels a side from a smaller copy of them.
 INLAND_MARGIN, INLAND_RELAX, INLAND_SEAM = 32, 100, 3.0
+INLAND_SHORE, SHORE_DEPTH, FILL_EXACT = 1500.0, 4.0, 4096
+FILL_ROWS = 512  # rows of the pictures filled from the smaller copy at once
+# It's filled towards `SHORE_HEIGHT` metres above the sea, and slopes down under it over the
+# last `SHORE_SLOPE` metres: filled towards the sea bed, where the ground round it is low too
+# it lay just under the sea for a kilometre inland.
+SHORE_HEIGHT, SHORE_SLOPE = 8.0, 120.0
+# Its colours go over from those round it to the land's usual one about this far in (metres):
+# a frozen pond by its edge coloured it for hundreds of metres, like a pool.
+FILL_FADE = 80.0
+# How much of a wall's rock (`ROCK`) its steep slopes get: they're smooth, and all in one dark
+# colour they looked like pools.
+FILL_ROCK = 0.25
+# A region's ground is cut back from that land by about this (metres), give or take
+# `EDGE_WANDER`, and filled with it (`trim_edges`): else the fill met its terrain's square in a
+# straight line, where its picture ended and the smooth fill began. Not within twice `HELD`
+# of where players go.
+EDGE_TRIM = 120.0
+# Some neighbours on the map are only joined through caves, or not at all, and their grounds
+# meet hundreds of metres apart: a wall. Where the ground rises by more than `CLIFF` metres
+# within `CLIFF_SPAN` of a seam, `CLIFF_SHARE` of that rise is cut away on either side of it, at
+# most `CLIFF_REACH` metres, and filled the same way: a mountainside. Up to `CLIFF_HELD` of where
+# players go: their ground is wrong right under a wall anyway.
+CLIFF, CLIFF_SPAN, CLIFF_SHARE, CLIFF_REACH, CLIFF_HELD = 90.0, 30.0, 0.6, 160.0, 20.0
+# A model whose ground moved by more than this (metres), as it was filled anew or sank, is
+# left out of the 3D view: it'd hang over it or be buried.
+MODEL_SHIFT = 2.0
 # A model stands in the 3D view in the region whose part of the island has this much of its
 # footprint; a landmark this long (metres), such as the dam's walls, with less. Each region's
 # scene has its own copies of what's by its edges, and that keeps one of them.
@@ -151,6 +183,7 @@ SEA_EVENING = 2000  # rounds of evening out the sea's height between the regions
 # dark and deep; its rivers are shallow and clear.
 WATER_COVER = {"sea": 0.85, "river": 0.6}
 FIRST_REGION = "LakeRegion"
+LIFT_MET = 2.0  # metres within which a door between regions counts as meeting, in the log
 
 # Scenes whose plan follows the floor where a player stands (`tld_floorplan.CAVE`): caves,
 # mines and tunnels. Buildings show the storey their doors lead onto, however many they have.
@@ -420,6 +453,43 @@ def region_grounds(game: tld_game.Game, world: dict, work: str) -> dict[str, lis
     return out
 
 
+def region_seas(game: tld_game.Game, world: dict, work: str) -> dict[str, float]:
+    """How high each region's sea is in its own coordinates (`tld_surface.sea_level`), for
+    those that have one: those with a coast. Kept in `work`."""
+    path = os.path.join(work, "seas.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+        if set(kept["regions"]) == set(world["regions"]):
+            return kept["seas"]
+    assets = game.assets()
+    seas = {}
+    for region in sorted(world["regions"]):
+        level = surface.sea_level(assets, world["scenes"][region]["parts"])
+        if level is not None:
+            seas[region] = round(level, 2)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"regions": sorted(world["regions"]), "seas": seas}, f, indent=1)
+    return seas
+
+
+def with_lifts(scenes: dict, world: dict, seas: dict[str, float], kept: dict[str, float] | None = None) -> list[tuple[island.Step, float]]:
+    """Each region's `lift` (`tld_island.lifts`) into its atlas entry, after its turn; the
+    misses at its doors. `kept`: lifts an atlas has already (the agent's), kept as they are;
+    then only the misses at the doors between regions, as the interiors' aren't kept."""
+    if kept is None:
+        lifted, misses = island.lifts(world, seas)
+    else:
+        lifted = kept
+        misses = [(s, kept[s.a] + s.at_a - kept[s.b] - s.at_b) for s in island.steps(world) if not s.through]
+    for region in world["regions"]:
+        entry = scenes[region]
+        keys = list(entry)
+        at = keys.index("rotation") + 1
+        scenes[region] = {k: entry[k] for k in keys[:at]} | {"lift": lifted.get(region, 0.0)} | {k: entry[k] for k in keys[at:] if k != "lift"}
+    return misses
+
+
 def plan_bounds(plans: dict[str, dict], scene: str, world: dict) -> tuple[float, float, float, float]:
     """What an interior's slot covers, in its own coordinates: its plan, or where a player
     stands in it when there's nothing to draw."""
@@ -444,7 +514,8 @@ class Territory:
     distance: np.ndarray  # metres to the owner's playable land
     coast: np.ndarray  # metres to the island's edge
     ground: np.ndarray  # whose ground the 3D view shows (`ground_reach`), as `owner` numbers them
-    ground_edge: np.ndarray  # metres to the edge of that
+    ground_edge: np.ndarray  # metres to the edge of that, where it meets the sea
+    sea: np.ndarray | None = None  # the cells that are sea (`coast_sea`); else `open_sea`
 
 
 def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float]]) -> Territory:
@@ -459,9 +530,9 @@ def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float
     hi = placed.max(axis=0) + reach
     grid = island.Grid(float(lo[0]), float(lo[1]), island.TERRITORY_CELL, int(math.ceil(float((hi - lo).max()) / island.TERRITORY_CELL)))
     owner, distance = island.territories(slots, lands, {r: tuple(g) for r, g in grounds.items()}, grid)
-    # Room round it for the 3D view's ground past the island's edge, in whole cells, so the
-    # island's own cells stay where they are.
-    pad = math.ceil(GROUND_REACH / grid.cell)
+    # Room round it for the 3D view's ground and land past the island's edge, in whole cells,
+    # so the island's own cells stay where they are.
+    pad = math.ceil((INLAND_SHORE + 3 * EDGE_WANDER) / grid.cell)
     owner = np.pad(owner, pad, constant_values=-1)
     distance = np.pad(distance, pad, constant_values=np.inf)
     grid = island.Grid(grid.min_east - pad * grid.cell, grid.min_north - pad * grid.cell, grid.cell, grid.size + 2 * pad)
@@ -470,6 +541,50 @@ def territory(world: dict, slots: dict[str, dict], grounds: dict[str, list[float
     ground = ground_reach(owner, grid, [slots[n] for n in names], [grounds[n] for n in names])
     edge = ndimage.distance_transform_edt(ground >= 0).astype(np.float32) * grid.cell
     return Territory(grid, names, owner, distance, coast, ground, edge)
+
+
+def wander(shape: tuple[int, int], cells: float) -> np.ndarray:
+    """Smooth noise about `cells` across, of standard deviation 1: the same on every run."""
+    from scipy import ndimage
+
+    noise = ndimage.gaussian_filter(np.random.default_rng(0).standard_normal(shape, np.float32), cells)
+    return noise / max(float(noise.std()), 1e-6)
+
+
+def coast_sea(land: Territory, coastal: set[int]) -> np.ndarray:
+    """The cells of the territory's grid that are sea: past the island's coast (`open_sea`)
+    where the nearest region has a coast in the game (`coastal`, as `owner` numbers them),
+    and anyway past `INLAND_SHORE` from the island, give or take `EDGE_WANDER`. Past a region
+    without one (the Far Territory, Great Bear's mountains) it's land, as far as that."""
+    from scipy import ndimage
+
+    outside = land.owner < 0
+    distance, (rows, cols) = ndimage.distance_transform_edt(outside, return_indices=True)
+    shore = INLAND_SHORE + EDGE_WANDER * wander(outside.shape, EDGE_WANDER / land.grid.cell)
+    return open_sea(land) & (np.isin(land.owner[rows, cols], sorted(coastal)) | (distance * land.grid.cell > shore))
+
+
+def with_coast(land: Territory, coastal: set[str]) -> Territory:
+    """`land` with its sea (`coast_sea`) for the regions with a coast (`coastal`), and the edge
+    of the regions' ground in the 3D view where it meets that: past a region without a coast
+    its ground goes on as land (`fill_land`), so its pictures don't fade out there. An island
+    most of whose regions have a coast (Cauldron Island) has the sea all round it."""
+    from scipy import ndimage
+
+    found = {land.names.index(r) for r in coastal if r in land.names}
+    parts, count = ndimage.label(land.owner >= 0)
+    for part in range(1, count + 1):
+        regions = set(np.unique(land.owner[parts == part]).tolist())
+        if len(regions & found) > len(regions) / 2:
+            found |= regions
+    sea = coast_sea(land, found)
+    edge = ndimage.distance_transform_edt((land.ground >= 0) | ~sea).astype(np.float32) * land.grid.cell
+    return replace(land, sea=sea, ground_edge=edge)
+
+
+def sea_cells(land: Territory) -> np.ndarray:
+    """The territory's sea: `coast_sea`'s if it's known (`with_coast`), else all `open_sea`."""
+    return land.sea if land.sea is not None else open_sea(land)
 
 
 def open_sea(land: Territory) -> np.ndarray:
@@ -873,8 +988,9 @@ def block_heights(heights: np.ndarray, k: int) -> np.ndarray:
 
 
 def add_heights(target: Heights, local: Local, slot: dict, canvas: Canvas, grid: island.Grid, share: np.ndarray, bounds) -> None:
-    """A region's heights (`local`) onto `target`, each cell with the region's `share` of it
-    (on `grid`) wherever the region has ground, over `bounds` (west, south, east, north).
+    """A region's heights (`local`, raised by its `lift`) onto `target`, each cell with the
+    region's `share` of it (on `grid`) wherever the region has ground, over `bounds` (west,
+    south, east, north).
 
     They're averaged over squares the size of a cell and read between them, which is what a
     grid turned on the atlas needs: the nearest square's height steps up and down a slope
@@ -896,7 +1012,7 @@ def add_heights(target: Heights, local: Local, slot: dict, canvas: Canvas, grid:
     # Where under half of what's read between is known, it's past the region's ground.
     keep = (cover > 0.5) & (weight > 1e-3)
     u0, v0, u1, v1 = box
-    target.total[v0:v1, u0:u1][keep] += weight[keep] * total[keep] / cover[keep]
+    target.total[v0:v1, u0:u1][keep] += weight[keep] * (total[keep] / cover[keep] + slot.get("lift", 0.0))
     target.weight[v0:v1, u0:u1][keep] += weight[keep]
 
 
@@ -962,7 +1078,8 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
         return stands_in(owned, land.grid, footprint)
 
     parts = world["scenes"][region]["parts"]
-    drawn = surface.build(assets, parts, slot["rotation"], tuple(slot["offset"]), models, rect, textures, standing_here, log=log)
+    drawn = surface.build(assets, parts, slot["rotation"], tuple(slot["offset"]), models, rect, textures, standing_here, log=log,
+                          lift=slot.get("lift", 0.0))
     for triangles, kind, colour in drawn.water:
         water.add(index, triangles, kind, colour)
     try:
@@ -1271,7 +1388,7 @@ class Water:
         return positions.astype(np.float32), faces
 
     def _owners(self, east: np.ndarray, north: np.ndarray, outside: np.ndarray) -> np.ndarray:
-        """Each point's region; -1 in a gap inside the island, -2 out at sea (`outside`: `open_sea`)."""
+        """Each point's region; -1 on land no region's, -2 out at sea (`outside`: `sea_cells`)."""
         g = self.land.grid
         row, col = g.cell_of(east, north)
         on = (row >= 0) & (row < g.size) & (col >= 0) & (col < g.size)
@@ -1298,7 +1415,7 @@ class Water:
         n = math.ceil(side / SEA_CELL)
         steps = np.arange(n + 1) * SEA_CELL
         east, north = np.meshgrid(west + steps, south + n * SEA_CELL - steps)
-        heights = self._sea_of()[self._owners(east, north, open_sea(self.land)) + 2]
+        heights = self._sea_of()[self._owners(east, north, sea_cells(self.land)) + 2]
         known = np.isfinite(heights)
         _, (rows, cols) = ndimage.distance_transform_edt(~known, return_indices=True)
         heights = heights[rows, cols]
@@ -1322,7 +1439,7 @@ class Water:
         steps = np.arange(n + 1) * SEA_CELL
         east, north_ = np.meshgrid(west + steps, north - steps)
         middle = (steps[:-1] + steps[1:]) / 2
-        cell_owner = self._owners(*np.meshgrid(west + middle, north - middle), open_sea(self.land))
+        cell_owner = self._owners(*np.meshgrid(west + middle, north - middle), sea_cells(self.land))
         sea_of = self._sea_of()
         wet = (cell_owner == -2) | np.isfinite(sea_of[cell_owner + 2])
         if sunk is not None:
@@ -1354,12 +1471,14 @@ class Water:
         return listed
 
 
-def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float) -> None:
+def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float, filled: np.ndarray | None = None) -> None:
     """A picture of the 3D view's ground (uint8, changed in place, `mpp` metres a pixel) with
     its steep slopes in even colours (`mesh3d.without_streaks`) and its walls rock (`ROCK`),
     a band of rows at a time. `heights` are the ground's over the same square, at any size:
-    enlarged to the picture's a band at a time too, as all at once they'd be a gigabyte."""
+    enlarged to the picture's a band at a time too, as all at once they'd be a gigabyte.
+    Where `filled` (on their grid) the walls get `FILL_ROCK` of the rock."""
     source = Image.fromarray(heights.astype(np.float32))
+    plain = Image.fromarray(filled.astype(np.float32)) if filled is not None else None
     rows, side = picture.shape[0], picture.shape[1]
     scale = source.height / rows
     margin = math.ceil(max(STEEP_BLUR + STEEP_SPREAD, 2 * ROCK_SPREAD[0]) / mpp) + 4
@@ -1367,7 +1486,11 @@ def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float) -> None:
         a, b = max(0, top - margin), min(rows, top + STEEP_ROWS + margin)
         fine = np.asarray(source.resize((side, b - a), Image.BILINEAR, box=(0, a * scale, source.width, b * scale)))
         part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine, mpp, STEEP, STEEP_BLUR, STEEP_SPREAD)
-        part += (np.asarray(ROCK, np.float32) - part) * rock(fine, mpp)[..., None]
+        walls = rock(fine, mpp)
+        if filled is not None and walls.any():
+            few = np.asarray(plain.resize((side, b - a), Image.BILINEAR, box=(0, a * scale, source.width, b * scale)))
+            walls = walls * (1.0 - (1.0 - FILL_ROCK) * few)
+        part += (np.asarray(ROCK, np.float32) - part) * walls[..., None]
         picture[top:top + STEEP_ROWS] = np.clip(part[top - a:top - a + STEEP_ROWS] + 0.5, 0, 255).astype(np.uint8)
 
 
@@ -1496,78 +1619,250 @@ def smooth_fill(values: np.ndarray, known: np.ndarray) -> np.ndarray:
     return out.astype(values.dtype)
 
 
-def fill_inland(canvas: Canvas, heights: list[np.ndarray], gaps: np.ndarray) -> None:
-    """Fills the gaps inside the island that no region's ground reaches (`gaps`, on the
-    heights' grid) from the ground around them, smoothly: their heights (in place, each of
-    `heights`) and the 3D view's pictures. Else they'd be holes, or pools of sea the game
-    hasn't."""
+def fill_land(canvas: Canvas, heights: list[np.ndarray], gaps: np.ndarray, shore: np.ndarray) -> None:
+    """Fills the land no region's ground reaches (`gaps`, on the heights' grid) from the ground
+    round it, smoothly: the gaps between regions inside the island and the land past those
+    without a coast. Their heights (in place, each of `heights`) come down to `shore` where
+    they meet the sea (its heights there, NaN elsewhere); and the 3D view's pictures. Else
+    they'd be holes, or pools of sea the game hasn't."""
     from scipy import ndimage
 
     size = gaps.shape[0]
-    parts, count = ndimage.label(gaps)
+    parts, _ = ndimage.label(gaps)
     margin = INLAND_MARGIN
+    usual = _usual(canvas.bare)  # for both, else the land changes colour where the view changes pictures
     for index, found in enumerate(ndimage.find_objects(parts), 1):
         rows, cols = found
         r0, r1 = max(0, rows.start - margin), min(size, rows.stop + margin)
         c0, c1 = max(0, cols.start - margin), min(size, cols.stop + margin)
         hole = parts[r0:r1, c0:c1] == index
+        edge = shore[r0:r1, c0:c1]
         for grid in heights:
             block = grid[r0:r1, c0:c1]
-            known = np.isfinite(block) & ~hole
+            given = np.where(np.isfinite(block), block, edge)
+            known = np.isfinite(given) & ~hole
             if not known.any():
                 continue
-            filled = smooth_fill(np.where(known, block, 0.0), known)
+            filled = smooth_fill(np.where(known, given, 0.0), known)
             # Relaxed a little more, so the ground has no creases where the pyramid's levels meet.
             for _ in range(INLAND_RELAX):
                 padded = np.pad(filled, 1, mode="edge")
                 filled = np.where(known, filled, (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4)
-            block[~known] = filled[~known]
+            block[hole] = filled[hole]
+            del given, known, filled
         for picture in (canvas.bare, canvas.overview):
             k = picture.shape[0] // size
-            block = picture[r0 * k:r1 * k, c0 * k:c1 * k]
-            # What wasn't drawn there, and a few pixels into the edge of what was: the regions'
-            # pictures fade into the background colour where they end.
-            blank = (block == np.asarray(BACKGROUND, np.uint8)).all(axis=2) & np.kron(ndimage.binary_dilation(hole, iterations=2), np.ones((k, k), bool))
-            blank = ndimage.binary_dilation(blank, iterations=max(1, round(INLAND_SEAM / (canvas.side / picture.shape[0]))))
-            if blank.all():
-                continue
-            filled = smooth_fill(block.astype(np.float32), ~blank)
-            block[blank] = np.clip(filled[blank] + 0.5, 0, 255).astype(np.uint8)
+            around = ndimage.binary_dilation(hole, iterations=2)
+            if max(r1 - r0, c1 - c0) * k <= FILL_EXACT:
+                _fill_exact(picture[r0 * k:r1 * k, c0 * k:c1 * k], around, k, canvas.side / picture.shape[0], usual)
+            else:
+                _fill_coarse(picture, around, (r0, r1, c0, c1), k, canvas.side / picture.shape[0], usual)
+
+
+def slope_shore(heights: list[np.ndarray], gaps: np.ndarray, sea: np.ndarray, mpp: float) -> None:
+    """Slopes the filled land (`gaps`; each of `heights`, in place) down into the sea (`sea`)
+    over its last `SHORE_SLOPE`, from `SHORE_HEIGHT` above it to `SHORE_DEPTH` under it."""
+    from scipy import ndimage
+
+    distance = ndimage.distance_transform_edt(~sea).astype(np.float32) * mpp
+    drop = (SHORE_HEIGHT + SHORE_DEPTH) * np.clip(1.0 - distance / SHORE_SLOPE, 0.0, 1.0)
+    for grid in heights:
+        np.subtract(grid, drop, out=grid, where=gaps)
+
+
+def trim_edges(canvas: Canvas, land: Territory, drawn: np.ndarray, gaps: np.ndarray, ground: np.ndarray) -> np.ndarray:
+    """The cells of the regions' ground (`drawn`, its heights `ground`, on a grid of the map's
+    square, row 0 north) to fill anew: those within `EDGE_TRIM` of land no region's terrain
+    reaches (`gaps`), along a line that wanders by `EDGE_WANDER` and not within
+    twice `HELD` of where players go, and those by the walls where two regions' grounds meet
+    far apart (`cliffs`), not within `CLIFF_HELD` of there. Their pictures are cleared to the
+    background colour, so that they're filled with the gaps (`fill_land`)."""
+    from scipy import ndimage
+
+    size = gaps.shape[0]
+    frame = canvas.frame(size)
+    wandering = wander((size, size), EDGE_WANDER / frame.mpp)
+    near = _sample(np.nan_to_num(land.distance, nan=1e9, posinf=1e9), land.grid, *frame.centres((0, 0, size, size)), outside=1e9)
+    cut = cliffs(canvas, land, ground, wandering) & (near > CLIFF_HELD)
+    if gaps.any():
+        reach = ndimage.distance_transform_edt(~gaps).astype(np.float32) * frame.mpp
+        cut |= (reach < EDGE_TRIM + EDGE_WANDER * wandering) & (near > 2 * HELD)
+        del reach
+    del wandering, near
+    cut &= drawn
+    for picture in (canvas.bare, canvas.overview):
+        _clear(picture, cut)
+    return cut
+
+
+def cliffs(canvas: Canvas, land: Territory, ground: np.ndarray, wandering: np.ndarray) -> np.ndarray:
+    """The cells of `ground` (heights on a grid of the map's square, row 0 north) by a wall
+    where two regions' grounds meet: the higher it is, the further from it. `wandering`: the
+    noise its line follows (`wander`)."""
+    from scipy import ndimage
+
+    frame = canvas.frame(ground.shape[0])
+    whose = _sample(land.ground.astype(np.float32), land.grid, *frame.centres((0, 0, *ground.shape)), order=0, outside=-1.0).astype(np.int16)
+    seam = np.zeros(ground.shape, bool)
+    seam[1:] |= (whose[1:] != whose[:-1]) & (whose[1:] >= 0) & (whose[:-1] >= 0)
+    seam[:, 1:] |= (whose[:, 1:] != whose[:, :-1]) & (whose[:, 1:] >= 0) & (whose[:, :-1] >= 0)
+    del whose
+    span = 2 * max(1, round(CLIFF_SPAN / frame.mpp)) + 1
+    given = np.isfinite(ground)
+    rise = (ndimage.maximum_filter(np.where(given, ground, -np.inf), span) - ndimage.minimum_filter(np.where(given, ground, np.inf), span))
+    seam &= given & (rise > CLIFF)
+    if not seam.any():
+        return seam
+    distance, (rows, cols) = ndimage.distance_transform_edt(~seam, return_indices=True)
+    reach = np.minimum(CLIFF_SHARE * rise[rows, cols], CLIFF_REACH) * (1.0 + 0.25 * wandering)
+    return distance * frame.mpp < reach
+
+
+def _clear(picture: np.ndarray, cells: np.ndarray) -> None:
+    """A picture (in place) in the background colour over `cells` (a grid of the same square
+    that fits a whole number of times into it), a band of rows at a time."""
+    k = picture.shape[0] // cells.shape[0]
+    rows = max(1, STEEP_ROWS // k)
+    colour = np.asarray(BACKGROUND, np.uint8)
+    for r in range(0, cells.shape[0], rows):
+        part = cells[r:r + rows]
+        if part.any():
+            picture[r * k:(r + rows) * k][np.repeat(np.repeat(part, k, axis=0), k, axis=1)] = colour
+
+
+def _blank(block: np.ndarray, around: np.ndarray, k: int, mpp: float, first: int = 0) -> np.ndarray:
+    """Which pixels of a picture's `block` are to be drawn anew: the background's colour where
+    the gap is (`around`, cells of `k` pixels, from `first` pixels into its first row of them),
+    and `INLAND_SEAM` into what was drawn round it, where its pictures blend into that colour."""
+    from scipy import ndimage
+
+    cells = np.kron(around, np.ones((k, k), bool))[first:first + block.shape[0], :block.shape[1]]
+    blank = _background(block) & cells
+    return ndimage.binary_dilation(blank, iterations=max(1, round(INLAND_SEAM / mpp)))
+
+
+def _usual(picture: np.ndarray) -> np.ndarray:
+    """The usual colour of the land in a picture."""
+    step = max(1, picture.shape[0] // 2048)
+    some = picture[::step, ::step]
+    some = some[~_background(some)]
+    return np.median(some, axis=0).astype(np.float32) if len(some) else np.asarray(BACKGROUND, np.float32)
+
+
+def _fill_colours(values: np.ndarray, known: np.ndarray, mpp: float, usual: np.ndarray) -> np.ndarray:
+    """A picture's `values` where `known`, and where not from those round it, over to the
+    `usual` colour about `FILL_FADE` in."""
+    from scipy import ndimage
+
+    filled = smooth_fill(values, known)
+    share = np.exp(-ndimage.distance_transform_edt(~known).astype(np.float32) * mpp / FILL_FADE)[..., None]
+    return np.where(known[..., None], filled, filled * share + usual * (1.0 - share))
+
+
+def _fill_exact(block: np.ndarray, around: np.ndarray, k: int, mpp: float, usual: np.ndarray) -> None:
+    """A gap's pictures (`block`, in place) filled from what's round it, pixel by pixel."""
+    blank = _blank(block, around, k, mpp)
+    known = ~blank & ~_background(block)
+    if blank.any() and known.any():
+        filled = _fill_colours(block.astype(np.float32), known, mpp, usual)
+        block[blank] = np.clip(filled[blank] + 0.5, 0, 255).astype(np.uint8)
+
+
+def _background(block: np.ndarray) -> np.ndarray:
+    """Where a picture is the background's colour: nothing drawn, out at sea. The land's
+    picture is filled from what's drawn only, else it darkened towards the sea for
+    kilometres."""
+    return (block == np.asarray(BACKGROUND, np.uint8)).all(axis=2)
+
+
+def _fill_coarse(picture: np.ndarray, around: np.ndarray, cells: tuple[int, int, int, int], k: int, mpp: float, usual: np.ndarray) -> None:
+    """A big gap's pictures (`picture` over the heights' `cells` r0, r1, c0, c1; `around` the
+    gap's there) filled from a copy at most `FILL_EXACT` pixels a side, a band of rows at a
+    time: the pictures are gigabytes."""
+    r0, r1, c0, c1 = cells
+    y0, x0 = r0 * k, c0 * k
+    height, width = (r1 - r0) * k, (c1 - c0) * k
+    step = 1
+    while max(height, width) / step > FILL_EXACT:
+        step *= 2
+    ch, cw = -(-height // step), -(-width // step)
+    band = max(step, (FILL_ROWS // step) * step)  # rows at a time, a whole number of the copy's
+    seam = max(1, round(INLAND_SEAM / mpp)) + 1
+    total = np.zeros((ch, cw, 3), np.float32)
+    count = np.zeros((ch, cw), np.float32)
+    for top in range(0, height, band):
+        bottom = min(height, top + band)
+        # A few rows more either side, so the blank's seam is whole across the bands.
+        a, b = max(0, top - seam), min(height, bottom + seam)
+        block = picture[y0 + a:y0 + b, x0:x0 + width]
+        blank = _blank(block, around[a // k:-(-b // k)], k, mpp, a % k)[top - a:top - a + bottom - top]
+        rows = block[top - a:top - a + bottom - top]
+        keep = ~blank & ~_background(rows)
+        rows = rows.astype(np.float32)
+        pad_r, pad_c = -(bottom - top) % step, -width % step
+        rows = np.pad(rows * keep[..., None], ((0, pad_r), (0, pad_c), (0, 0)))
+        keep = np.pad(keep, ((0, pad_r), (0, pad_c))).astype(np.float32)
+        n = rows.shape[0] // step
+        total[top // step:top // step + n] += rows.reshape(n, step, cw, step, 3).sum(axis=(1, 3))
+        count[top // step:top // step + n] += keep.reshape(n, step, cw, step).sum(axis=(1, 3))
+    known = count > 0
+    if not known.any() or known.all():
+        return
+    copy = _fill_colours(np.where(known[..., None], total / np.maximum(count, 1.0)[..., None], 0.0), known, mpp * step, usual)
+    del total, count
+    # Between the copy's pixels, read linearly: their middles are `step` pixels apart.
+    xs = (np.arange(width) + 0.5) / step - 0.5
+    i = np.clip(np.floor(xs).astype(int), 0, cw - 1)
+    j = np.clip(i + 1, 0, cw - 1)
+    wx = np.clip(xs - i, 0.0, 1.0)[None, :, None].astype(np.float32)
+    for top in range(0, height, band):
+        bottom = min(height, top + band)
+        a, b = max(0, top - seam), min(height, bottom + seam)
+        block = picture[y0 + a:y0 + b, x0:x0 + width]
+        blank = _blank(block, around[a // k:-(-b // k)], k, mpp, a % k)[top - a:top - a + bottom - top]
+        if not blank.any():
+            continue
+        ys = (np.arange(top, bottom) + 0.5) / step - 0.5
+        p = np.clip(np.floor(ys).astype(int), 0, ch - 1)
+        q = np.clip(p + 1, 0, ch - 1)
+        wy = np.clip(ys - p, 0.0, 1.0)[:, None, None].astype(np.float32)
+        lines = copy[p] * (1.0 - wy) + copy[q] * wy
+        filled = lines[:, i] * (1.0 - wx) + lines[:, j] * wx
+        rows = block[top - a:top - a + bottom - top]
+        rows[blank] = np.clip(filled[blank] + 0.5, 0, 255).astype(np.uint8)
 
 
 def kept_heights(canvas: Canvas, land: Territory, drawn: np.ndarray) -> np.ndarray:
     """How much of its height above the lowest sea bed each cell of a grid of the map's
-    square (row 0 north) keeps, 0 to 1: all of it on the island, less and less past its coast
-    (`open_sea`) and none by `GROUND_REACH`, and likewise over `EDGE_SINK` towards where no
-    region drew (`drawn` false, on the same grid), along a line that wanders by `EDGE_WANDER`.
-    Within `HELD` of where players go it all stays, and so does the ground inland, between
-    regions."""
+    square (row 0 north) keeps, 0 to 1: all of it on the island and the land past it, less
+    and less into the sea (`sea_cells`) and none by `GROUND_REACH`, and likewise over
+    `EDGE_SINK` towards where nothing is drawn (`drawn` false, on the same grid: out at sea),
+    along a line that wanders by `EDGE_WANDER`. Within `HELD` of where players go it all
+    stays."""
     from scipy import ndimage
 
     size = drawn.shape[0]
-    past = ndimage.distance_transform_edt(open_sea(land)).astype(np.float32) * land.grid.cell
+    past = ndimage.distance_transform_edt(sea_cells(land)).astype(np.float32) * land.grid.cell
     frame = canvas.frame(size)
     east, north = frame.centres((0, 0, size, size))
     # Off the territory's grid is further than the reach.
     beyond = _sample(past, land.grid, east, north, outside=GROUND_REACH)
     gap = ndimage.distance_transform_edt(drawn).astype(np.float32) * frame.mpp
-    # The same wander on every run: rough noise as wide as the wander itself.
-    wander = ndimage.gaussian_filter(np.random.default_rng(0).standard_normal((size, size), np.float32), EDGE_WANDER / frame.mpp)
-    gap = np.where(drawn, gap + wander * (EDGE_WANDER / max(float(wander.std()), 1e-6)), 0.0)
+    gap = np.where(drawn, gap + EDGE_WANDER * wander((size, size), EDGE_WANDER / frame.mpp), 0.0)
     near = _sample(np.nan_to_num(land.distance, nan=1e9, posinf=1e9), land.grid, east, north, outside=1e9)
     t = np.minimum(1.0 - np.clip(beyond / GROUND_REACH, 0.0, 1.0), np.clip(gap / EDGE_SINK, 0.0, 1.0))
     t = np.maximum(t, np.clip(2.0 - near / HELD, 0.0, 1.0))
     return t * t * (3.0 - 2.0 * t)
 
 
-def sea_depth(canvas: Canvas, water: Water, heights: np.ndarray) -> np.ndarray:
-    """How far under the sea (`Water.surface`) each cell of `heights` is, in metres, 0 above
-    it or with no sea: `heights` on a grid of the map's square, row 0 north."""
+def sea_height(canvas: Canvas, water: Water, size: int) -> np.ndarray | None:
+    """The sea's height (`Water.surface`) on a `size` grid of the map's square, row 0 north;
+    None with no sea."""
     surface = water.surface(canvas.min_east, canvas.min_north, canvas.side)
     if surface is None:
-        return np.zeros(heights.shape, np.float32)
+        return None
     surface = surface.astype(np.float32)
-    n, size = surface.shape[0] - 1, heights.shape[0]
+    n = surface.shape[0] - 1
     centres = (np.arange(size) + 0.5) * (canvas.side / size)
 
     def between(at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -1578,7 +1873,15 @@ def sea_depth(canvas: Canvas, water: Water, heights: np.ndarray) -> np.ndarray:
     # The surface's grid starts north of the square when the square isn't a whole number of cells.
     row, south = between((n * SEA_CELL - canvas.side + centres) / SEA_CELL)
     across = surface[:, col] * (1 - east) + surface[:, col + 1] * east
-    level = across[row] * (1 - south)[:, None] + across[row + 1] * south[:, None]
+    return across[row] * (1 - south)[:, None] + across[row + 1] * south[:, None]
+
+
+def sea_depth(canvas: Canvas, water: Water, heights: np.ndarray) -> np.ndarray:
+    """How far under the sea (`Water.surface`) each cell of `heights` is, in metres, 0 above
+    it or with no sea: `heights` on a grid of the map's square, row 0 north."""
+    level = sea_height(canvas, water, heights.shape[0])
+    if level is None:
+        return np.zeros(heights.shape, np.float32)
     return np.maximum(level - heights, 0.0)
 
 
@@ -1610,13 +1913,31 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
     ground, tops = canvas.ground.heights(), canvas.terrain.heights()
     size = canvas.terrain.size
     max_zoom = TILE_ZOOM + (size // mesh3d.DEM_TILE).bit_length() - 1
-    # Inside the island, what no region drew and the sea doesn't reach is land: filled.
+    # What no region drew and isn't sea is land: filled, down to the sea where it meets it.
     drawn = painted(canvas, size) & np.isfinite(ground)
-    sea = _sample(open_sea(land).astype(np.float32), land.grid, *canvas.frame(size).centres((0, 0, size, size)), order=0, outside=1.0) > 0.5
-    parts, _ = ndimage.label(~drawn)
-    gaps = (parts > 0) & ~np.isin(parts, np.unique(parts[sea & ~drawn]))
-    del parts, sea
-    fill_inland(canvas, [ground, tops], gaps)
+    sea = _sample(sea_cells(land).astype(np.float32), land.grid, *canvas.frame(size).centres((0, 0, size, size)), order=0, outside=1.0) > 0.5
+    gaps = ~drawn & ~sea
+    before = ground.copy()
+    trimmed = trim_edges(canvas, land, drawn, gaps, ground)
+    gaps |= trimmed
+    drawn &= ~trimmed
+    del trimmed
+    level = sea_height(canvas, water, size)
+    meets = sea & ~drawn & ndimage.binary_dilation(gaps, iterations=2)
+    shore = np.where(meets, (level if level is not None else 0.0) + SHORE_HEIGHT, np.nan).astype(np.float32)
+    del meets
+    fill_land(canvas, [ground, tops], gaps, shore)
+    del shore
+    # The sea goes on under the filled land that comes down into it, else it ended in its
+    # squares' corners before the land was up out of it.
+    if level is not None:
+        slope_shore([ground, tops], gaps, sea, canvas.side / size)
+        under = gaps & (ground < level + 1.0)
+        flooded = ndimage.binary_propagation(ndimage.binary_dilation(sea) & under, mask=under)
+        del under
+    else:
+        flooded = np.zeros(gaps.shape, bool)
+    del sea, level
     drawn |= gaps & np.isfinite(ground)
     shown = np.isfinite(ground)
     level = float(np.nanmin(ground))
@@ -1626,10 +1947,12 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
         heights[...] = np.where(np.isfinite(heights), level + (heights - level) * kept, level)
     # What sank fades out under the sea; a region's own sea bed and what's still above stay.
     faded = 1.0 - np.clip(sea_depth(canvas, water, ground) / SUNK_FADE, 0.0, 1.0) * (1.0 - kept)
+    # Its slopes run on through the spots kept for players in them (`CLIFF_HELD`): one colour.
+    smooth = ndimage.distance_transform_edt(~gaps) * canvas.side / size < 2 * CLIFF_HELD
     for picture in (canvas.bare, canvas.overview):
-        even_slopes(picture, ground, canvas.side / picture.shape[0])
+        even_slopes(picture, ground, canvas.side / picture.shape[0], smooth)
         fade_sunk(picture, faded)
-    del faded
+    del faded, smooth
     ground_zoom = TILE_ZOOM + (canvas.bare.shape[0] // GROUND_TILE).bit_length() - 1
     detail = None
     if snow is not None:
@@ -1641,15 +1964,17 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
     write_ground(Image.fromarray(canvas.bare), Image.fromarray(canvas.overview), ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X,
                  TILE_Y, max_zoom, bare_zooms=2, detail=detail)
     terrain = mesh3d.write_terrain(tops, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
-    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side, sunk=(kept < 0.999) | ~shown))
+    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side, sunk=(kept < 0.999) | ~shown | flooded))
     mpp = canvas.side / size
+
+    stayed = np.abs(ground - before) < MODEL_SHIFT  # False where there was none
 
     def on_kept_ground(at: np.ndarray) -> np.ndarray:
         rows = np.clip(((canvas.min_north + canvas.side - at[:, 2]) / mpp).astype(int), 0, size - 1)
         cols = np.clip(((at[:, 0] - canvas.min_east) / mpp).astype(int), 0, size - 1)
-        return kept[rows, cols] > 0.99
+        return stayed[rows, cols]
 
-    # What stood on ground that sank would hang over it, over the sea.
+    # What stood on ground that sank or was filled anew would hang over it.
     models.keep(on_kept_ground)
     models.write(textures.layers, out, MAP_ID, surface.look())
 
@@ -1830,6 +2155,16 @@ def main() -> None:
     except LayoutChanged as e:
         sys.exit(f"{e}: lay the map out anew with --new-layout, or add new scenes with --extend-layout, "
                  "then release the agent and the app with it")
+    seas = region_seas(game, world, work)
+    # The heights are kept with the layout: the agent has them built in too.
+    kept_lifts = {r: e["lift"] for r, e in keep["scenes"].items() if r in world["regions"] and "lift" in e} if keep else {}
+    misses = with_lifts(layout["scenes"], world, seas, kept_lifts if set(kept_lifts) == set(world["regions"]) else None)
+    land = with_coast(land, set(seas))
+    regions_met = [abs(m) for step, m in misses if not step.through]
+    log(f"heights: {len(seas)} regions with a sea; of {len(regions_met)} doors between regions, "
+        f"{sum(m <= LIFT_MET for m in regions_met)} meet within {LIFT_MET:g} m, the worst misses by {max(regions_met, default=0):.0f} m")
+    for step, miss in sorted(misses, key=lambda sm: -abs(sm[1]))[:12]:
+        log(f"    {step.a} -> {step.b}: {miss:+.1f} m{' (through an interior)' if step.through else ''}")
     with open(os.path.join(args.out, "atlas.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(layout, f, indent=1, ensure_ascii=False)
         f.write("\n")

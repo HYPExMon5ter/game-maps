@@ -8,6 +8,7 @@
     -218.7
    ],
    "rotation": -25.63,
+   "lift": 188.3,
    "bounds": [
     -2080.0,
     -1120.0,
@@ -396,11 +397,12 @@
   "IslandATrackSection1": {
    "name": "Anna Island -- Track Section 1",
    "kind": "region",
-   "rotation": 0.0,
    "offset": [
     5692.7,
     60.0
    ],
+   "rotation": 0.0,
+   "lift": -62.6,
    "bounds": [
     3688.0,
     56.0,
@@ -741,11 +743,12 @@
   "IslandATrackSection2": {
    "name": "Anna Island -- Track Section 2",
    "kind": "region",
-   "rotation": 4.89,
    "offset": [
     5688.2,
     249.8
    ],
+   "rotation": 4.89,
+   "lift": -68.4,
    "bounds": [
     3560.0,
     224.0,
@@ -1222,11 +1225,12 @@
   "IslandATrackSection3": {
    "name": "Anna Island -- Track Section 3",
    "kind": "region",
-   "rotation": -5.77,
    "offset": [
     9791.4,
     527.3
    ],
+   "rotation": -5.77,
+   "lift": -62.8,
    "bounds": [
     8312.0,
     -48.0,
@@ -1595,11 +1599,12 @@
   "IslandATrackSection4": {
    "name": "Anna Island -- Track Section 4",
    "kind": "region",
-   "rotation": -44.2,
    "offset": [
     12279.3,
     -75.1
    ],
+   "rotation": -44.2,
+   "lift": -48.1,
    "bounds": [
     11344.0,
     -1584.0,
@@ -2168,11 +2173,12 @@
   "IslandATrackSection5": {
    "name": "Anna Island -- Track Section 5",
    "kind": "region",
-   "rotation": -18.9,
    "offset": [
     11575.6,
     -1179.2
    ],
+   "rotation": -18.9,
+   "lift": -10.8,
    "bounds": [
     9952.0,
     -2032.0,
@@ -2641,11 +2647,12 @@
   "IslandATrackSection6": {
    "name": "Anna Island -- Track Section 6",
    "kind": "region",
-   "rotation": 69.4,
    "offset": [
     14403.5,
     -2633.9
    ],
+   "rotation": 69.4,
+   "lift": -60.8,
    "bounds": [
     13528.0,
     -2592.0,
@@ -3007,6 +3014,7 @@
     4083.6
    ],
    "rotation": -15.43,
+   "lift": -19.5,
    "bounds": [
     2832.0,
     2856.0,
@@ -3396,6 +3404,7 @@
     3580.0
    ],
    "rotation": -0.9,
+   "lift": -87.1,
    "bounds": [
     288.0,
     2512.0,
@@ -3649,6 +3658,7 @@
     -1352.4
    ],
    "rotation": 4.24,
+   "lift": 19.3,
    "bounds": [
     -968.0,
     -2776.0,
@@ -4038,6 +4048,7 @@
     -1358.9
    ],
    "rotation": -89.36,
+   "lift": -9.2,
    "bounds": [
     -4304.0,
     -2680.0,
@@ -4303,6 +4314,7 @@
     -1620.2
    ],
    "rotation": 6.07,
+   "lift": 22.7,
    "bounds": [
     1184.0,
     -2496.0,
@@ -4764,6 +4776,7 @@
     -2511.4
    ],
    "rotation": -0.45,
+   "lift": 0.0,
    "bounds": [
     3256.0,
     -2784.0,
@@ -4869,6 +4882,7 @@
     -3274.6
    ],
    "rotation": -0.52,
+   "lift": 29.7,
    "bounds": [
     3952.0,
     -3064.0,
@@ -5102,6 +5116,7 @@
     -1576.8
    ],
    "rotation": 0.43,
+   "lift": 227.7,
    "bounds": [
     -4536.0,
     -1704.0,
@@ -5199,6 +5214,7 @@
     -2616.8
    ],
    "rotation": 38.6,
+   "lift": 356.7,
    "bounds": [
     -3128.0,
     -2904.0,
@@ -5868,6 +5884,7 @@
     1587.4
    ],
    "rotation": 0.0,
+   "lift": 21.5,
    "bounds": [
     -9624.0,
     88.0,
@@ -5953,6 +5970,7 @@
     770.9
    ],
    "rotation": -0.21,
+   "lift": 488.2,
    "bounds": [
     -2904.0,
     896.0,
@@ -6210,6 +6228,7 @@
     2530.6
    ],
    "rotation": 179.63,
+   "lift": -195.8,
    "bounds": [
     24.0,
     2056.0,
@@ -6347,6 +6366,7 @@
     2157.2
    ],
    "rotation": 183.77,
+   "lift": -57.1,
    "bounds": [
     -256.0,
     1200.0,
@@ -6440,6 +6460,7 @@
     -1561.6
    ],
    "rotation": 7.8,
+   "lift": 342.5,
    "bounds": [
     -3432.0,
     -1216.0,
@@ -6901,6 +6922,7 @@
     2849.9
    ],
    "rotation": -100.35,
+   "lift": -44.6,
    "bounds": [
     80.0,
     -408.0,
@@ -7389,11 +7411,12 @@
   "PortRemnantRegion": {
    "name": "Port Remnant",
    "kind": "region",
-   "rotation": 6.33,
    "offset": [
     9179.5,
     308.8
    ],
+   "rotation": 6.33,
+   "lift": 39.4,
    "bounds": [
     8192.0,
     -776.0,
@@ -7639,6 +7662,7 @@
     -371.5
    ],
    "rotation": -30.69,
+   "lift": 92.1,
    "bounds": [
     -40.0,
     -624.0,
@@ -7816,6 +7840,7 @@
     4557.4
    ],
    "rotation": 180.0,
+   "lift": 282.5,
    "bounds": [
     -6456.0,
     3056.0,
@@ -8085,6 +8110,7 @@
     1906.3
    ],
    "rotation": 11.95,
+   "lift": 3.3,
    "bounds": [
     2456.0,
     1984.0,
@@ -8354,6 +8380,7 @@
     55.0
    ],
    "rotation": 0.01,
+   "lift": -22.2,
    "bounds": [
     -5088.0,
     -416.0,
@@ -8427,6 +8454,7 @@
     8.0
    ],
    "rotation": -12.91,
+   "lift": 96.9,
    "bounds": [
     -176.0,
     120.0,
@@ -8628,6 +8656,7 @@
     3705.9
    ],
    "rotation": -0.0,
+   "lift": -45.7,
    "bounds": [
     -3168.0,
     2472.0,

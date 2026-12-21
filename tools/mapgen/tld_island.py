@@ -658,6 +658,136 @@ def join_errors(slots: dict[str, dict], links: list[Join]) -> list[tuple[Join, f
     return out
 
 
+@dataclass
+class Step:
+    """Going from scene `a` into scene `b` through a door: the player stands at height `at_a`
+    in `a`'s coordinates before it and `at_b` in `b`'s after it."""
+
+    a: str
+    at_a: float
+    b: str
+    at_b: float
+    through: bool = False  # one of the two is an interior on the way between regions
+
+
+def _standing(world: dict, scene: str, name: str, near: list[float]) -> list[float] | None:
+    """Of the arrivals called `name` in `scene`, the one nearest `near` (x, y, z)."""
+    spots = [e["position"] for e in world["scenes"][scene]["entries"] if e["kind"] == "arrival" and e["name"] == name]
+    return min(spots, key=lambda p: math.dist((p[0], p[2]), (near[0], near[2]))) if spots else None
+
+
+def ways_between(world: dict) -> set[str]:
+    """The interiors a way between two places goes through (the dam, the caves and mines
+    between regions): those whose doors lead to two places or more, the very ones that lead
+    into them. A scene the game uses for many places (the prepper caches) isn't one."""
+    into: dict[str, set[str]] = defaultdict(set)
+    for s in world["scenes"]:
+        for d in doors(world, s):
+            into[d["props"]["target"]].add(s)
+    out = set()
+    for s in world["scenes"]:
+        if s in world["regions"]:
+            continue
+        leads = {d["props"]["target"] for d in doors(world, s)} - {s}
+        if len(leads) >= 2 and into[s] - {s} == leads:
+            out.add(s)
+    return out
+
+
+STEP_REACH = 60.0  # metres from a door that its side's arrival is looked for
+
+
+def steps(world: dict) -> list[Step]:
+    """Every door between regions, and into and out of the interiors on the ways between
+    them, with the heights a player stands at on either side: the arrival the door names on
+    the far side, and on the near side the arrival the way back names, if it's by the door,
+    else the door's own height."""
+    places = set(world["regions"]) | ways_between(world)
+    out = []
+    for a in sorted(places):
+        for d in doors(world, a):
+            b = d["props"]["target"]
+            if b == a or b not in places:
+                continue
+            back = [x for x in doors(world, b) if x["props"]["target"] == a]
+            there = _standing(world, b, d["props"]["arrival"], back[0]["position"] if back else d["position"])
+            if there is None:
+                continue
+            here = None
+            if back:
+                way_back = min(back, key=lambda x: math.dist((x["position"][0], x["position"][2]), (there[0], there[2])))
+                here = _standing(world, a, way_back["props"]["arrival"], d["position"])
+                if here is not None and math.dist((here[0], here[2]), (d["position"][0], d["position"][2])) > STEP_REACH:
+                    here = None
+            at_a = float(here[1] if here is not None else d["position"][1])
+            out.append(Step(a, at_a, b, float(there[1]), through=not (a in world["regions"] and b in world["regions"])))
+    return out
+
+
+# How much a door through an interior and a region's sea being at the one sea's height count
+# in the heights' fit, against one door straight from region to region: the regions' heights
+# don't add up round every loop. In an interior, which is drawn on its own, a miss doesn't
+# show; a sea out of level shows all along the coast, a door that doesn't meet only by it.
+THROUGH_WEIGHT, SEA_WEIGHT = 0.3, 3.0
+LIFT_ROUNDS = 60  # rounds of reweighting towards the fewest joins that don't meet
+
+
+def lifts(world: dict, seas: dict[str, float]) -> tuple[dict[str, float], list[tuple[Step, float]]]:
+    """How far (metres) each region is raised on the map so that its doors meet the places
+    they lead to, and the regions' seas (`seas`: each one's height in its own coordinates)
+    are one sea. The game's regions don't add up round every loop: the fit is weighted
+    towards as many as can be meeting exactly (least absolute misses, by reweighted least
+    squares), so the misses gather at a few doors, mostly in interiors. Each group of joined
+    regions is raised as little as it can be: half of them up and half down. Also each step's
+    miss, metres."""
+    all_steps = steps(world)
+    places = sorted({s.a for s in all_steps} | {s.b for s in all_steps} | set(seas))
+    index = {p: i for i, p in enumerate(places)}
+    sea = len(places)  # the one sea's height, an unknown too
+    rows = len(all_steps) + len(seas)
+    a = np.zeros((rows, sea + 1))
+    b = np.zeros(rows)
+    weight = np.zeros(rows)
+    for k, s in enumerate(all_steps):
+        a[k, index[s.a]], a[k, index[s.b]], b[k] = 1.0, -1.0, s.at_b - s.at_a
+        weight[k] = THROUGH_WEIGHT if s.through else 1.0
+    for k, (region, height) in enumerate(sorted(seas.items()), len(all_steps)):
+        a[k, index[region]], a[k, sea], b[k] = 1.0, -1.0, -height
+        weight[k] = SEA_WEIGHT
+    # Unjoined places and a free height per group of joined ones: pinned at 0 by a whisper.
+    a = np.vstack([a, np.eye(sea + 1) * 1e-6])
+    b = np.concatenate([b, np.zeros(sea + 1)])
+    weight = np.concatenate([weight, np.ones(sea + 1)])
+    x = np.linalg.lstsq(a * weight[:, None], b * weight, rcond=None)[0]
+    for _ in range(LIFT_ROUNDS):
+        miss = np.abs(a @ x - b)
+        w = np.sqrt(weight / np.maximum(miss, 1.0))
+        w[-(sea + 1):] = 1.0
+        x = np.linalg.lstsq(a * w[:, None], b * w, rcond=None)[0]
+    regions = set(world["regions"])
+    # Each group of joined places as little raised as it can be.
+    parent = list(range(sea + 1))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for s in all_steps:
+        parent[root(index[s.a])] = root(index[s.b])
+    for r in seas:
+        parent[root(index[r])] = root(sea)
+    groups: dict[int, list[int]] = defaultdict(list)
+    for i in range(sea + 1):
+        groups[root(i)].append(i)
+    for members in groups.values():
+        x[members] -= float(np.median([x[i] for i in members if i < sea and places[i] in regions] or [0.0]))
+    out = {p: round(float(x[index[p]]), 1) for p in places if p in regions}
+    misses = [(s, float(x[index[s.a]] + s.at_a - x[index[s.b]] - s.at_b)) for s in all_steps]
+    return out, misses
+
+
 def overlaps(slots: dict[str, dict], lands: dict[str, np.ndarray], room: float = ROOM / 2) -> list[tuple[str, str, int]]:
     """Pairs of regions some of whose land is closer than `room` to the other's: how many points."""
     from scipy.spatial import cKDTree

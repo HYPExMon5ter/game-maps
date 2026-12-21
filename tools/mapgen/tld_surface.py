@@ -468,11 +468,46 @@ def add_trees(assets: Assets, owner: str, td: dict, origin, collector: Collector
         collector.add([replace(rd, matrix=m @ rd.matrix) for rd in proto])
 
 
-def place_matrix(rotation: float, offset: tuple[float, float]) -> np.ndarray:
-    """Scene to atlas, as a 4x4 matrix: turned counter-clockwise seen from above, then moved."""
+def place_matrix(rotation: float, offset: tuple[float, float], lift: float = 0.0) -> np.ndarray:
+    """Scene to atlas, as a 4x4 matrix: turned counter-clockwise seen from above, then moved,
+    and raised by `lift`."""
     t = math.radians(rotation)
     c, s = math.cos(t), math.sin(t)
-    return np.array([[c, 0, -s, offset[0]], [0, 1, 0, 0], [s, 0, c, offset[1]], [0, 0, 0, 1]], np.float32)
+    return np.array([[c, 0, -s, offset[0]], [0, 1, 0, lift], [s, 0, c, offset[1]], [0, 0, 0, 1]], np.float32)
+
+
+def sea_level(assets: Assets, parts: list[str]) -> float | None:
+    """How high a scene set's sea is in its own coordinates (the median of its triangles'
+    heights, as `tld.Water` takes it), or None if it has none: only the ocean shader's meshes
+    are read."""
+    shaders: dict = {}
+
+    def ocean(ref) -> bool:
+        if ref not in shaders:
+            try:
+                shaders[ref] = "WaterOcean" in read_material(assets, ref).shader
+            except Exception:
+                shaders[ref] = False
+        return ref is not None and shaders[ref]
+
+    heights = []
+    for p in parts:
+        if skipped(p):
+            continue
+        h = Hierarchy(assets, assets.asset(p))
+        for root in h.roots():
+            for rd in collect_renderers(h, root, shadow_casters=False):
+                if any(s in rd.path for s in HIDDEN_OBJECTS) or not any(ocean(m) for m in rd.materials):
+                    continue
+                try:
+                    md = read_mesh(assets, rd.mesh)
+                except Exception:
+                    continue
+                pos, submeshes = rd.geometry(md)
+                for i, tri in enumerate(submeshes):
+                    if len(tri) and ocean(rd.materials[min(i, len(rd.materials) - 1)]):
+                        heights.append(pos[np.asarray(tri).reshape(-1, 3)][..., 1].mean(axis=1))
+    return float(np.median(np.concatenate(heights))) if heights else None
 
 
 @dataclass
@@ -488,11 +523,11 @@ class Drawn:
 
 def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 0.0), models: Models | None = None,
           rect: tuple[float, float, float, float] | None = None, textures: Textures | None = None,
-          where: Callable[[np.ndarray], bool] | None = None, log=print) -> Drawn:
+          where: Callable[[np.ndarray], bool] | None = None, log=print, lift: float = 0.0) -> Drawn:
     """A scene set's terrain and meshes on the GPU, lit for its `rotation` on the atlas. `rect`:
     what's drawn (local x, z), by default its terrains. With `models`, what stands in the 3D
-    view is added there too, placed on the atlas, where `where` says, and so is its water
-    (see `Collector`)."""
+    view is added there too, placed on the atlas (raised by `lift`), where `where` says, and so
+    is its water (see `Collector`)."""
     scenes = [Hierarchy(assets, assets.asset(p)) for p in parts if not skipped(p)]
     found = terrains(assets, scenes)
     grounds = [ground_of(h, tid, td) for h, tid, _, td in found]
@@ -504,7 +539,7 @@ def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 
     low = min((float(g.heights.min()) for g in grounds), default=-200.0)
     high = max((float(g.heights.max()) for g in grounds), default=800.0)
     renderer = TopDownRenderer(height_range=(low - 300.0, high + 300.0), tex_size=TEXTURE_SIZE, sun=scene_sun(rotation))
-    collector = Collector(assets, renderer, models, place_matrix(rotation, offset), rect, textures, where)
+    collector = Collector(assets, renderer, models, place_matrix(rotation, offset, lift), rect, textures, where)
     for (h, tid, _, td), g in zip(found, grounds):
         weights, textures, tones, repeat = ground_textures(assets, td)
         renderer.add_ground(g.heights, g.origin, g.cell, weights, textures, tones, repeat)

@@ -64,6 +64,62 @@ def two_regions():
     return world, {"A": land, "B": land}
 
 
+def door(target: str, arrival: str, at: tuple[float, float, float]) -> dict:
+    return {"kind": "door", "name": f"To{target}", "position": list(at), "props": {"target": target, "arrival": arrival}}
+
+
+def landing(name: str, at: tuple[float, float, float]) -> dict:
+    return {"kind": "arrival", "name": name, "position": list(at), "props": {}}
+
+
+class Heights(unittest.TestCase):
+    @staticmethod
+    def through_a_cave() -> dict:
+        """Regions A and B, a door between them and a cave (I) between them too, which disagree:
+        straight through, B's ground is 40 m below A's; through the cave, 10 m. And a prepper's
+        cache (P), which leads to both but only A leads into."""
+        return {"regions": {"A": {}, "B": {}}, "scenes": {
+            "A": {"entries": [door("B", "FromA", (100, 10, 0)), landing("FromB", (95, 10, 0)),
+                              door("I", "InFromA", (0, 10, 0)), landing("FromI", (5, 10, 0)), door("P", "In", (50, 10, 0))]},
+            "B": {"entries": [door("A", "FromB", (0, 50, 0)), landing("FromA", (5, 50, 0)),
+                              door("I", "InFromB", (100, 20, 0)), landing("FromI", (95, 20, 0))]},
+            "I": {"entries": [door("A", "FromI", (0, 0, 0)), landing("InFromA", (2, 0, 0)),
+                              door("B", "FromI", (50, 0, 0)), landing("InFromB", (48, 0, 0))]},
+            "P": {"entries": [door("A", "FromI", (0, 0, 0)), door("B", "FromI", (0, 0, 0)), landing("In", (0, 0, 0))]},
+        }}
+
+    def test_the_ways_between_regions_are_the_interiors_that_lead_where_they_are_led_from(self):
+        self.assertEqual(island.ways_between(self.through_a_cave()), {"I"})
+
+    def test_regions_are_raised_until_their_doors_meet_and_the_miss_is_left_in_the_cave(self):
+        lifts, misses = island.lifts(self.through_a_cave(), {"A": 0.0})
+        self.assertAlmostEqual(lifts["A"] - lifts["B"], 40.0, delta=1.0)  # within what counts as meeting
+        self.assertAlmostEqual(lifts["A"] + lifts["B"], 0.0, delta=0.2)  # as little raised as can be
+        self.assertEqual(set(lifts), {"A", "B"})  # interiors are drawn on their own, unraised
+        direct = [abs(m) for s, m in misses if not s.through]
+        through = [abs(m) for s, m in misses if s.through]
+        self.assertEqual(len(direct), 2)
+        self.assertLess(max(direct), 1.0)
+        self.assertAlmostEqual(sum(through) / 2, 30.0, delta=1.0)  # in and out of it, each way
+
+    def test_the_lifts_go_into_the_atlas_after_the_turn_and_kept_ones_stay(self):
+        world = self.through_a_cave()
+        scenes = {r: {"name": r, "kind": "region", "offset": [0, 0], "rotation": 0.0, "bounds": [0, 0, 1, 1]} for r in ("A", "B")}
+        tld.with_lifts(scenes, world, {"A": 0.0})
+        self.assertEqual(list(scenes["A"]), ["name", "kind", "offset", "rotation", "lift", "bounds"])
+        self.assertAlmostEqual(scenes["A"]["lift"] - scenes["B"]["lift"], 40.0, delta=1.0)
+        misses = tld.with_lifts(scenes, world, {"A": 0.0}, kept={"A": 5.0, "B": -5.0})
+        self.assertEqual((scenes["A"]["lift"], scenes["B"]["lift"]), (5.0, -5.0))
+        self.assertEqual(sorted(round(m, 1) for _, m in misses), [-30.0, 30.0])  # the doors between them only
+
+    def test_regions_seas_are_brought_to_one_height(self):
+        world = {"regions": {"A": {}, "B": {}}, "scenes": {"A": {"entries": []}, "B": {"entries": []}}}
+        lifts, misses = island.lifts(world, {"A": 5.0, "B": 25.0})
+        self.assertEqual(misses, [])
+        self.assertAlmostEqual(lifts["A"] + 5.0, lifts["B"] + 25.0, delta=0.1)
+        self.assertAlmostEqual(lifts["A"], 10.0, delta=0.1)
+
+
 class Layout(unittest.TestCase):
     def test_an_exit_is_found_with_where_it_lets_the_player_out(self):
         world, _ = two_regions()
@@ -492,7 +548,7 @@ class Surface3D(unittest.TestCase):
         canvas.overview = np.full((50, 50, 3), 150, np.uint8)
         canvas.overview[20:30, 20:30] = tld.BACKGROUND
         gaps = np.isnan(ground)
-        tld.fill_inland(canvas, [ground], gaps)
+        tld.fill_land(canvas, [ground], gaps, np.full(gaps.shape, np.nan, np.float32))
         np.testing.assert_allclose(ground, 30.0)
         self.assertTrue((canvas.bare == 150).all() and (canvas.overview == 150).all())
         drawn = np.zeros((50, 50), bool)
@@ -502,6 +558,143 @@ class Surface3D(unittest.TestCase):
             kept = tld.kept_heights(canvas, land, drawn)
         np.testing.assert_allclose(kept[10:40, 10:40], 1.0)  # no pool inland
         self.assertLess(kept[0, 0], 1.0)  # past the coast it still sinks
+
+    def test_past_a_region_without_a_coast_is_land_as_far_as_the_inland_shore(self):
+        owner = np.full((40, 40), -1, np.int16)
+        owner[10:30, 5:20] = 0  # A, with a coast in the game
+        owner[10:30, 20:25] = 1  # B, without one
+        blank = np.zeros((40, 40), np.float32)
+        land = tld.Territory(island.Grid(0.0, 0.0, 100.0, 40), ["A", "B"], owner, blank, blank, owner, blank)
+        with unittest.mock.patch.object(tld, "INLAND_SHORE", 800.0), unittest.mock.patch.object(tld, "EDGE_WANDER", 1e-3):
+            coasted = tld.with_coast(land, {"A"})
+        sea = coasted.sea
+        self.assertTrue(sea[20, 1] and sea[20, 4])  # just off A
+        self.assertFalse(sea[20, 25:32].any())  # off B, as far as 800 m: land
+        self.assertTrue(sea[20, 34:].all())  # and past that sea
+        self.assertFalse(sea[owner >= 0].any())
+        np.testing.assert_array_equal(tld.sea_cells(coasted), sea)
+        np.testing.assert_array_equal(tld.sea_cells(land), tld.open_sea(land))  # with no coast known, all round
+        # B's ground goes on past its edge, which is only where it meets the sea.
+        self.assertGreater(coasted.ground_edge[20, 24], 500.0)
+        self.assertLessEqual(coasted.ground_edge[20, 5], 100.0)
+
+    def test_an_island_mostly_of_regions_with_a_coast_has_the_sea_all_round(self):
+        owner = np.full((40, 40), -1, np.int16)
+        owner[5:15, 5:10], owner[5:15, 10:15], owner[5:15, 15:20] = 0, 1, 2  # A and B have a coast, C beside them not
+        owner[25:35, 5:20] = 3  # D, a land of its own, without one
+        blank = np.zeros((40, 40), np.float32)
+        land = tld.Territory(island.Grid(0.0, 0.0, 100.0, 40), ["A", "B", "C", "D"], owner, blank, blank, owner, blank)
+        with unittest.mock.patch.object(tld, "INLAND_SHORE", 800.0), unittest.mock.patch.object(tld, "EDGE_WANDER", 1e-3):
+            sea = tld.with_coast(land, {"A", "B"}).sea
+        self.assertTrue(sea[10, 21:].all())  # off C
+        self.assertFalse(sea[30, 20:27].any())  # off D
+
+    def test_ground_is_cut_back_from_the_filled_land_along_a_wandering_line(self):
+        canvas = self.heights_canvas(100)  # 2 m cells, from (-100, -100)
+        canvas.bare = np.full((200, 200, 3), 150, np.uint8)
+        canvas.overview = np.full((100, 100, 3), 150, np.uint8)
+        owner = np.full((25, 25), -1, np.int16)
+        owner[:, 8:12] = 0  # the island: from -36 m to -4 m east
+        level = np.zeros((100, 100), np.float32)
+        far = np.full((25, 25), np.inf, np.float32)
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A"], owner, far, far, owner, np.zeros((25, 25), np.float32))
+        gaps = np.zeros((100, 100), bool)
+        gaps[:, 80:] = True  # no region's terrain east of 60 m
+        drawn = ~gaps
+        with unittest.mock.patch.object(tld, "EDGE_TRIM", 40.0), unittest.mock.patch.object(tld, "EDGE_WANDER", 10.0):
+            cut = tld.trim_edges(canvas, land, drawn, gaps, level)
+            reach = cut[5:95].sum(axis=1)  # how far back each row is cut
+            self.assertGreater(int(np.ptp(reach)), 4)  # not one straight line
+            self.assertGreater(reach.mean(), 10)  # about 40 m (20 cells)
+            self.assertFalse((cut & gaps).any())
+            background = np.asarray(tld.BACKGROUND, np.uint8)
+            self.assertTrue((canvas.overview[cut] == background).all() and (canvas.overview[~cut] == 150).all())
+            self.assertTrue((canvas.bare[np.kron(cut, np.ones((2, 2), bool))] == background).all())
+            far[:, 12:] = 0.0  # players go right up to the gap
+            canvas.overview[...] = 150
+            self.assertFalse(tld.trim_edges(canvas, land, drawn, gaps, level)[5:-5].any())
+
+    def test_a_wall_between_two_regions_becomes_a_slope_where_no_one_goes(self):
+        canvas = self.heights_canvas(100)  # 2 m cells, from (-100, -100)
+        canvas.bare = np.full((100, 100, 3), 150, np.uint8)
+        canvas.overview = canvas.bare.copy()
+        owner = np.zeros((25, 25), np.int16)
+        owner[:, 12:] = 1  # A and B meet at -4 m east
+        far = np.full((25, 25), np.inf, np.float32)
+        land = tld.Territory(island.Grid(-100.0, -100.0, 8.0, 25), ["A", "B"], owner, far, far, owner, far)
+        ground = np.zeros((100, 100), np.float32)
+        ground[:, 48:] = 100.0
+        nothing = np.zeros((100, 100), bool)
+        with (unittest.mock.patch.object(tld, "CLIFF_SPAN", 8.0), unittest.mock.patch.object(tld, "CLIFF", 60.0),
+              unittest.mock.patch.object(tld, "EDGE_WANDER", 1e-3)):
+            cut = tld.trim_edges(canvas, land, ~nothing, nothing, ground)
+            row = np.flatnonzero(cut[50])
+            self.assertTrue(cut[50, 48] and 40 <= len(row) <= 80)  # up to 0.6 of the 100 m either side
+            self.assertFalse(tld.trim_edges(canvas, land, ~nothing, nothing, ground / 4).any())  # a step isn't a wall
+            far[:] = 0.0  # players go right up to it
+            self.assertFalse(tld.trim_edges(canvas, land, ~nothing, nothing, ground)[5:-5, 5:-5].any())
+        tld.fill_land(canvas, [ground], cut, np.full(cut.shape, np.nan, np.float32))
+        self.assertLess(np.abs(np.diff(ground[50])).max(), 15.0)
+        self.assertEqual((ground[50, 2], ground[50, 97]), (0.0, 100.0))
+
+    def test_filled_land_goes_over_to_the_usual_colour(self):
+        canvas = self.heights_canvas(100)  # 2 m cells
+        canvas.bare = np.full((100, 100, 3), 200, np.uint8)
+        gaps = np.zeros((100, 100), bool)
+        gaps[30:70, 30:] = True
+        canvas.bare[30:70, 22:30] = (20, 120, 130)  # a frozen pond by its edge
+        canvas.bare[gaps] = tld.BACKGROUND
+        canvas.overview = canvas.bare.copy()
+        with unittest.mock.patch.object(tld, "FILL_FADE", 20.0):
+            tld.fill_land(canvas, [np.where(gaps, np.nan, 0.0).astype(np.float32)], gaps, np.full(gaps.shape, np.nan, np.float32))
+        self.assertLess(int(canvas.bare[50, 31, 0]), 150)  # the pond's by it
+        self.assertGreater(int(canvas.bare[50, 65, 0]), 185)  # and not far from it
+
+    def test_filled_land_slopes_under_the_sea_right_at_the_shore(self):
+        sea = np.zeros((10, 100), bool)
+        sea[:, :10] = True
+        gaps = ~sea
+        gaps[:, 90:] = False
+        ground = np.full((10, 100), 40.0 + tld.SHORE_HEIGHT, np.float32)  # as it's filled, by a sea at 40 m
+        tld.slope_shore([ground], gaps, sea, 4.0)
+        row = ground[5]
+        self.assertTrue((row[:10] == 48.0).all() and (row[90:] == 48.0).all())  # only what's filled
+        self.assertLess(row[10], 40.0)
+        self.assertGreater(row[25], 40.0)  # up out of it 60 m from the shore
+        self.assertTrue((np.diff(row[10:]) >= 0).all() and (row[45:] == 48.0).all())
+
+    def test_filled_slopes_are_not_walls_of_rock(self):
+        heights = np.zeros((60, 60), np.float32)
+        heights[:, 30:] = 200.0
+        filled = np.zeros((60, 60), bool)
+        filled[30:] = True
+        picture = np.full((60, 60, 3), 200, np.uint8)
+        tld.even_slopes(picture, heights, 4.0, filled)
+        self.assertLess(int(picture[10, 29, 0]), 80)
+        self.assertGreater(int(picture[50, 29, 0]), 140)
+
+    def test_land_is_filled_down_to_the_sea_where_it_meets_it(self):
+        canvas = self.heights_canvas(50)  # 4 m cells, from (-100, -100)
+        ground = np.full((50, 50), np.nan, np.float32)
+        ground[:, :20] = 40.0  # a region's ground in the west
+        shore = np.full((50, 50), np.nan, np.float32)
+        shore[:, 45:] = 6.0  # the sea, far east
+        gaps = np.zeros((50, 50), bool)
+        gaps[:, 20:45] = True
+        canvas.bare = np.full((100, 100, 3), tld.BACKGROUND, np.uint8)
+        canvas.bare[:, :40] = 150
+        canvas.overview = np.full((50, 50, 3), tld.BACKGROUND, np.uint8)
+        canvas.overview[:, :20] = 150
+        tld.fill_land(canvas, [ground], gaps, shore)
+        row = ground[25]
+        np.testing.assert_allclose(row[:20], 40.0)  # what was drawn stays
+        self.assertTrue(np.isnan(row[45:]).all())  # the sea isn't filled
+        self.assertTrue((np.diff(row[19:45]) <= 1e-4).all())  # down and down towards the sea
+        self.assertTrue(6.0 < row[44] < row[30] < 40.0)
+        self.assertLess(np.abs(np.diff(row[:45])).max(), 4.0)  # no step
+        self.assertFalse((canvas.overview[:, :45] == np.asarray(tld.BACKGROUND, np.uint8)).all(axis=2).any())  # pictures too
+        np.testing.assert_array_equal(canvas.overview[:, :45], 150)  # from what's drawn, not darkened by the sea
+        np.testing.assert_array_equal(canvas.bare[:, :90], 150)
 
     def test_ground_is_drawn_where_both_pictures_are_but_for_specks_of_the_backgrounds_colour(self):
         bare = np.full((80, 80, 3), 120, np.uint8)

@@ -56,9 +56,11 @@ Their buildings, bunkers, caves and mines have floor plans and are pinned like t
 map shows them whether you own the DLC or not; the game only takes you there if you do.
 
 Choose **3D** to see the island's hills, trees and buildings from the side. In 3D the
-ground goes smoothly from one region to the next where they meet, the few patches between
-regions that no region's ground reaches are land rather than water, and at the island's edge
-the land slopes down into the sea.
+regions are raised or lowered so that most of the ways between them meet at one height, and
+the ground goes smoothly from one region to the next where they meet. The few patches between
+regions that no region's ground reaches are land rather than water. The sea is only where the
+game has a coast: Great Bear's coast and Cauldron Island slope down into it, and past the Far
+Territory and the mountains the land goes on.
 
 <img src="../images/the-long-dark/surface-3d.webp" alt="The Pleasant Valley farmstead in 3D: the farmhouse, its silo and the barn" width="900">
 
@@ -168,7 +170,8 @@ their names. Pings show over the game for 30 seconds. Both can be turned off in
 Teleport to any spot or pin in the region or building you're in, or into a building, cave
 or region next to it: one you could walk into from where you are. The game saves and loads
 as it does when you go through the door yourself. Somewhere further away is a few steps:
-teleport to the place in between first. **Backspace** takes you back.
+teleport to the place in between first. **Backspace** takes you back, into the same region
+even where two regions overlap on the map.
 
 It's refused while you're climbing a rope, and once you're dead.
 
