@@ -13,11 +13,11 @@ games/*/nav/
 games/*/3d/
 games/*/guide/
 games/*/build/
-games/*/guide/
 games/*/icons/game/
 games/*/icons/kinds.json
 games/*/icons/creatures.json
 games/*/icons/items.json
+games/*/icons/markers.json
 games/*/preview*.png
 games/*/previews/
 games/*/biomes.bin
