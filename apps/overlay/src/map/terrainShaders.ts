@@ -19,8 +19,9 @@ const DRAPED = 'vec4 surface_color=texture(u_texture,vec2(v_texture_pos.x,1.0-v_
 /** Where its terrain shaders say how far down a strip's lower edge is. */
 const SKIRT = 'float ele_delta=a_pos3d.z==1.0 ? u_ele_delta : 0.0;'
 
-/** How much of MapLibre's strips is left. */
-const SKIRT_SHARE = '0.03'
+/** How much of MapLibre's strips is left: a fiftieth of a tile. Under a hundredth left cracks on
+ * mountainsides, where the far tile's heights are furthest off. */
+const SKIRT_SHARE = '0.1'
 
 /** A shader's source with the line added, if it's the terrain's. What only tints the
  * ground, like biomes and unexplored parts, doesn't fill a hole. */

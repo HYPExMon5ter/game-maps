@@ -14,5 +14,5 @@ it('fits the terrain shader of the MapLibre the app ships, and only that', () =>
 it('shortens the strips at the edges of its terrain, as drawn and as measured', () => {
   const changed = shaders.filter((s) => withShortSkirts(s) !== s)
   expect(changed).toHaveLength(2)
-  for (const s of changed) expect(withShortSkirts(s)).toContain('? 0.03*u_ele_delta : 0.0')
+  for (const s of changed) expect(withShortSkirts(s)).toContain('? 0.1*u_ele_delta : 0.0')
 })
