@@ -47,7 +47,7 @@ import { MODELS_LAYER, ModelsLayer } from './modelsLayer'
 import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
 import { applyPinDisplay, AREA_FOG, AREA_NAMES, baseLayers, BIOME_TINT, buildStyle, CAVES_LAYER, DOT_LAYERS, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
-import { cutHoles } from './terrainHoles'
+import { adaptTerrain } from './terrainShaders'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
 import { trueScaleExaggeration, type GroundInfo, type TerrainInfo } from '../lib/map3d'
@@ -175,12 +175,12 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       // Tiles kept once out of view, in screenfuls. MapLibre's 5 hold 290 MB of graphics
       // memory on an ultrawide screen, which the game needs while the map is hidden too.
       maxTileCacheZoomLevels: full ? 2 : 1,
-      // Strips that hang from the edges of tiles, against cracks between near and far ones.
-      // There are none to see, and where the ground ends the strips would be (see `cutHoles`).
-      terrainSkirtLength: 'none',
+      // Strips that hang from the edges of tiles, against cracks between near and far ones
+      // (see `adaptTerrain`).
+      terrainSkirtLength: 'auto',
     })
     const gl = full && m.getCanvas().getContext('webgl2')
-    if (gl) cutHoles(gl)
+    if (gl) adaptTerrain(gl)
     m.touchZoomRotate.disableRotation()
     m.touchPitch.disable()
     m.keyboard.disable() // the overlay handles its own keys (M / Esc)
@@ -1349,7 +1349,7 @@ function addRelief(map: MlMap, p: Projection, terrain: TerrainInfo, ground: Grou
     drape(GROUND, ground.pictures)
     if (ground.detail) drape(GROUND_DETAIL, ground.detail)
     for (const layer of pictures) map.setLayoutProperty(layer, 'visibility', 'none')
-    // Where there's no ground there's nothing (see `cutHoles`): the canvas has the colour.
+    // Where there's no ground there's nothing (see `adaptTerrain`): the canvas has the colour.
     map.setPaintProperty('background', 'background-opacity', 0)
   }
   // Over everything draped on the terrain, which is drawn in one go, and under the pins.
