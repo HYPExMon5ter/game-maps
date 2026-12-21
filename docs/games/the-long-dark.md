@@ -246,7 +246,7 @@ Riken, Hibernia and the sea off Desolation Point:
   the view draws the wall's face all of it is rock, and 2 m past its top, so the snow up
   there isn't edged with a dark rim (`ROCK_SPREAD`; which side is which goes by the wall's
   middle height).
-- **Up close** the ground's picture is 1 m a pixel (zoom 8), rendered from the game's own
+- **Up close** the ground's picture is 1 m a pixel (zoom 9), rendered from the game's own
   ground textures as the 2D map is; it was 2 m. Closer still it's a smear where the game has
   the grain of its snow, so the grain of its two commonest snows (`TRN_Snow_Ground_A_Noise`
   and `_B_Noise`, as Mystery Lake has them, mixed half and half) lightens and darkens the
@@ -271,9 +271,8 @@ Riken, Hibernia and the sea off Desolation Point:
   1920x1080). They cost the browser's own work a frame, flying close up: 5.7 to 6.6 ms
   close up and 7.4 to 8.9 among the trees at 3440x1440, about what Grounded 2's mid view
   takes (10.5); 0.4 ms of that is the 1 m pictures. The grain's pictures take graphics
-  memory: 533 to 900 MB at 3440x1440 after a flight round the island, 355 to 575 MB at
-  1920x1080. Twice as many tiles half the size (`DETAIL_TILE` 512) would take 210 MB
-  rather than 370, but about 2 ms more a frame. The 3D pack grew from 45 to 50 MB, the
+  memory: up to 370 MB of it as tiles of 1024 pixels. They're 512 now (`DETAIL_TILE`), about
+  210 MB, for up to 2 ms more a frame close up. The 3D pack grew from 45 to 50 MB, the
   1 m pictures; the grain is 19 KB. It loads as fast as before.
 
 Still off:

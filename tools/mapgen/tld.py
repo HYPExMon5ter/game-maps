@@ -139,7 +139,7 @@ ROCK, ROCK_STEEP, ROCK_SPREAD = (45.0, 58.0, 80.0), (2.5, 4.0), (8.0, 2.0)
 # pictures have (metres). Every tile the view draws costs it time each frame, however small:
 # so they're big, as many pixels a side as the view counts it.
 DETAIL_REGION, DETAIL_LAYERS = "LakeRegion", ("TRN_Snow_Ground_A_Noise", "TRN_Snow_Ground_B_Noise")
-DETAIL_REPEAT, DETAIL_COARSEST, DETAIL_ZOOMS, DETAIL_TILE = 15.0, 1.0, 3, 1024
+DETAIL_REPEAT, DETAIL_COARSEST, DETAIL_ZOOMS, DETAIL_TILE = 15.0, 1.0, 3, 512
 # What's left of a tree's cut-out leaves at each level of detail (`Models`): the game's pines
 # are a trunk and about fifty cards, 600 to 800 triangles, that the packer would thin to poles.
 LEAVES = (900, 480, 240, 120)

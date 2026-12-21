@@ -680,13 +680,13 @@ class Surface3D(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             detail = tld.write_detail(snow, out, 16384.0, 8, 150.0)
             # from where the ground's closest pictures (z8, 512 pixels) are drawn twice their size
-            self.assertEqual(detail, {"url": "3d/ground-detail/{z}.webp", "tileSize": 1024, "minNativeZoom": 8, "maxNativeZoom": 10})
-            pictures = [np.asarray(Image.open(os.path.join(out, detail["url"].format(z=z)))) for z in range(8, 11)]
+            self.assertEqual(detail, {"url": "3d/ground-detail/{z}.webp", "tileSize": 512, "minNativeZoom": 9, "maxNativeZoom": 11})
+            pictures = [np.asarray(Image.open(os.path.join(out, detail["url"].format(z=z)))) for z in range(9, 12)]
         coarse, middle, fine = pictures
-        self.assertEqual({p.shape for p in pictures}, {(1024, 1024, 4)})
-        np.testing.assert_array_equal(coarse[:32, :32], coarse[992:, 32:64])  # 512 m: 32 repeats of 16 m
-        np.testing.assert_array_equal(middle[:64, :64], middle[64:128, 960:])  # 256 m: 16
-        np.testing.assert_array_equal(fine[:128, :128], fine[128:256, 896:])  # 128 m: 8
+        self.assertEqual({p.shape for p in pictures}, {(512, 512, 4)})
+        np.testing.assert_array_equal(coarse[:32, :32], coarse[480:, 32:64])  # 256 m: 16 repeats of 16 m
+        np.testing.assert_array_equal(middle[:64, :64], middle[64:128, 448:])  # 128 m: 8
+        np.testing.assert_array_equal(fine[:128, :128], fine[128:256, 384:])  # 64 m: 4
         self.assertFalse(np.array_equal(fine[:128, :128], fine[:128, 64:192]))
         for picture in pictures:  # see-through on the whole, white as much as black
             self.assertLess(picture[..., 3].mean(), 0.1 * 255)
