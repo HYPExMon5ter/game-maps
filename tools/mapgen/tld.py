@@ -22,7 +22,7 @@ square the map covers from `<out>/game.json`: the agent has the atlas built in a
 ships game.json, so a pack made after a game update must put everything where they have it.
 When a scene is new or no longer fits, the script stops; `--new-layout` lays the map out
 anew, `--extend-layout` lays out only what's new (a DLC's regions and interiors) around what's
-kept, and the agent and app then need a release with the new atlas.json and game.json.
+kept and draws the regions' outlines anew, and the agent and app then need a release with the new atlas.json and game.json.
 
 `--export-world` writes what's in every scene Survival reaches (doors, map labels, beds,
 containers, gear, plants, wildlife...) in its own coordinates, with the English text it
@@ -50,7 +50,8 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 from PIL import Image
@@ -129,10 +130,19 @@ SHORE_HEIGHT, SHORE_SLOPE = 8.0, 120.0
 # Its colours go over from those round it to the land's usual one about this far in (metres):
 # a frozen pond by its edge coloured it for hundreds of metres, like a pool.
 FILL_FADE = 80.0
-# How much of a wall's rock (`ROCK`) its steep slopes get: they're smooth, and all in one dark
-# colour they looked like pools. A region's own walls get as little where their rock is this
-# wide on the map (metres): so smooth a slope looks the same (`broad_walls`).
-FILL_ROCK, FILL_ROCK_WIDTH = 0.25, 36.0
+# Its steep slopes are snow as the rest of it, not a wall's rock (`ROCK`): they're smooth, and
+# rock on them looked like pools or slabs. So are a region's own walls whose rock is this wide
+# on the map (metres), as far as they go within `SMOOTH_REACH` (`broad_walls`). Rock comes back
+# over about `SMOOTH_EDGE` past them.
+SMOOTH_WIDTH, SMOOTH_REACH, SMOOTH_EDGE = 36.0, 64.0, 12.0
+# So are all the regions' slopes away from where players go, from this far (metres) more and
+# more to twice that, from the first steepness (metres down a metre) to the second: the
+# game's rocks don't cover those, as no one sees them (`bare_slopes`).
+BARE_AWAY, BARE_STEEP = 60.0, (0.6, 1.2)
+# The shade drawn into the pictures of such slopes goes this much of the way to the land's
+# usual colour: with no rock on them, the dark side of one looked like a slab or a pool.
+# Wholly from `SHADE` (of 255) darker than that.
+SMOOTH_LIGHTEN, SHADE = 0.7, 24.0
 # A region's ground is cut back from that land by about this (metres), give or take
 # `EDGE_WANDER`, and filled with it (`trim_edges`): else the fill met its terrain's square in a
 # straight line, where its picture ended and the smooth fill began. Not within twice `HELD`
@@ -144,14 +154,27 @@ EDGE_TRIM = 120.0
 # most `CLIFF_REACH` metres, and filled the same way: a mountainside. Up to `CLIFF_HELD` of where
 # players go: their ground is wrong right under a wall anyway.
 CLIFF, CLIFF_SPAN, CLIFF_SHARE, CLIFF_REACH, CLIFF_HELD = 90.0, 30.0, 0.6, 160.0, 20.0
+# A region's terrain can end in a wall too, up to 230 m down to another of its terrains, where
+# no player sees it: cut away and filled the same way (`terrain_walls`) where the ground steps
+# `WALL_STEP` metres or more at a terrain's edge, beyond what it does beside it, for `WALL_LENGTH`
+# metres on end, further than `WALL_AWAY` from where players go. A cliff that crosses an edge
+# is no such line.
+WALL_STEP, WALL_LENGTH, WALL_AWAY = 8.0, 120.0, 80.0
 # A model whose ground moved by more than this (metres), as it was filled anew or sank, is
 # left out of the 3D view: it'd hang over it or be buried. So is one the ground sank from under
 # at more than `MODEL_HANGS` of its footprint: a cliff's rocks reach far out from where they stand.
 MODEL_SHIFT, MODEL_HANGS = 2.0, 0.25
+# But the cliffs around where players go stay: a model from this long to this (metres; longer
+# ones are the mountains behind them) with some of its footprint this near to there, while at
+# least half of that still stands on the ground.
+CLIFF_SIZE, CLIFF_NEAR, CLIFF_STANDS = (20.0, 150.0), 40.0, 0.5
 # A model stands in the 3D view in the region whose part of the island has this much of its
 # footprint; a landmark this long (metres), such as the dam's walls, with less. Each region's
 # scene has its own copies of what's by its edges, and that keeps one of them.
 STANDS_SHARE, LANDMARK, LANDMARK_SHARE = 0.5, 40.0, 0.25
+# But not one that goes this far (metres) or more above a spot players go to in another region
+# (`in_the_way`): a neighbour's cliffs reach over it where the two regions' grounds don't match.
+OVERHANG = 1.5
 # The 3D view's ground picture is stretched down steep slopes: from the first slope (metres
 # down a metre) to the second, its colours run together over so many metres: as far as the
 # streaks are apart on the walls where two regions' grounds meet at different heights. Those
@@ -182,6 +205,9 @@ STEEP_ROWS = 1024  # rows of the picture made even at once
 WATER_CELL = 4.0  # metres a side of the squares the 3D view's rivers are made of
 SEA_CELL = 64.0  # and of its sea's
 SEA_EVENING = 2000  # rounds of evening out the sea's height between the regions'
+# Ground without the sea up to `ICE_LOW` metres lower than it, within `ICE_BESIDE` of its
+# water, is raised to `ICE_ABOVE` over it.
+ICE_LOW, ICE_ABOVE, ICE_BESIDE = 1.5, 0.3, 48.0
 # How much of what's under it the water hides, seen from straight above. The game's sea is
 # dark and deep; its rivers are shallow and clear.
 WATER_COVER = {"sea": 0.85, "river": 0.6}
@@ -434,7 +460,7 @@ def render_plans(game: tld_game.Game, world: dict, folder: str, workers: int) ->
 def region_grounds(game: tld_game.Game, world: dict, work: str) -> dict[str, list[float]]:
     """What each region's terrain covers in its own coordinates (min x, min z, max x, max z):
     no region's ground shows past it. Kept in `work`."""
-    path = os.path.join(work, "grounds.json")
+    path = os.path.join(work, "terrains.json")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             kept = json.load(f)
@@ -654,7 +680,8 @@ def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str],
     areas follow their plans. Raises `LayoutChanged` when a scene is new or the kept slots
     now overlap. With `extend`, scenes new to the kept atlas (a DLC's) are laid out around
     the kept ones instead: new regions fitted to them, new interiors in rows below theirs,
-    and every region's outline drawn anew, as a new region next to one changes its edge."""
+    and every region's outline is drawn anew, as a new region next to one changes its edge
+    (and so do the rules for which region shows where, `island.territories`)."""
     regions = region_order(world)
     new: list[str] = []
     if keep is not None:
@@ -672,11 +699,8 @@ def build_atlas(world: dict, plans: dict[str, dict], regions_of: dict[str, str],
                 max(b[2] for b in kept_interiors), max(b[3] for b in kept_interiors)) if kept_interiors else None
         if any(r in new for r in regions):
             slots = {**slots, **fit_regions(world, regions, {r: slots[r] for r in regions if r in slots}, avoid=[band] if band else [])}
-            land = territory(world, {r: slots[r] for r in regions}, grounds)
-            outlines = {r: island.outline(land.owner == land.names.index(r), land.grid) for r in regions}
-        else:
-            land = territory(world, {r: slots[r] for r in regions}, grounds)
-            outlines = {r: keep["scenes"][r]["outline"] for r in regions}
+        land = territory(world, {r: slots[r] for r in regions}, grounds)
+        outlines = {r: island.outline(land.owner == land.names.index(r), land.grid) if extend else keep["scenes"][r]["outline"] for r in regions}
     else:
         slots = fit_regions(world, regions)
         land = territory(world, slots, grounds)
@@ -820,6 +844,8 @@ class Canvas:
     overview: np.ndarray
     terrain: Heights
     ground: Heights
+    # Each terrain's edges, by its region's number: [4, 2, 2], their two ends, east and north.
+    edges: list[tuple[int, np.ndarray]] = field(default_factory=list)
 
     @classmethod
     def blank(cls, min_east: float, min_north: float, side: float, px: int) -> Canvas:
@@ -1040,6 +1066,28 @@ def stands_in(owned: np.ndarray, grid: island.Grid, footprint: np.ndarray) -> bo
     return share >= STANDS_SHARE or (longest >= LANDMARK and share >= LANDMARK_SHARE)
 
 
+def in_the_way(spots: np.ndarray, footprint: np.ndarray, triangles: Callable[[], np.ndarray]) -> bool:
+    """Whether a model goes `OVERHANG` or more above any of `spots` ([n, 3] east, up, north),
+    where players go in other regions. `triangles` ([n, 3, 3], the same axes) is only asked
+    for when some are within its `footprint`."""
+    low, high = footprint.min(axis=0), footprint.max(axis=0)
+    under = spots[((spots[:, [0, 2]] >= low) & (spots[:, [0, 2]] <= high)).all(axis=1)]
+    if not len(under):
+        return False
+    a, b, c = triangles().transpose(1, 0, 2)
+    area = (b[:, 2] - c[:, 2]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 2] - c[:, 2])
+    flat = np.abs(area) > 1e-6  # not seen edge on from above
+    a, b, c, area = a[flat], b[flat], c[flat], area[flat]
+    for east, up, north in under:
+        first = ((b[:, 2] - c[:, 2]) * (east - c[:, 0]) + (c[:, 0] - b[:, 0]) * (north - c[:, 2])) / area
+        second = ((c[:, 2] - a[:, 2]) * (east - c[:, 0]) + (a[:, 0] - c[:, 0]) * (north - c[:, 2])) / area
+        third = 1.0 - first - second
+        over = (first >= 0) & (second >= 0) & (third >= 0)
+        if ((first * a[:, 1] + second * b[:, 1] + third * c[:, 1])[over] > up + OVERHANG).any():
+            return True
+    return False
+
+
 def local_rect(bounds, slot: dict, within) -> tuple[float, float, float, float] | None:
     """What `bounds` (west, south, east, north on the atlas) covers in a scene's own
     coordinates (min x, min z, max x, max z), within `within` (the same), or None if nothing."""
@@ -1058,9 +1106,10 @@ def owns_some(owned: np.ndarray, grid: island.Grid, bounds) -> bool:
 
 
 def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float], land: Territory, canvas: Canvas, deep: Deep,
-                models: Models, textures: surface.Textures, water: Water) -> None:
+                models: Models, textures: surface.Textures, water: Water, places: Places) -> None:
     """A region drawn from its scene: onto the deep level where the island is the region's,
-    and onto the canvas's pictures and heights for the 3D view where its ground is shown."""
+    and onto the canvas's pictures and heights for the 3D view where its ground is shown.
+    None of its models stand in the way of the other regions' `places`."""
     from scipy import ndimage
 
     index = land.names.index(region)
@@ -1082,7 +1131,11 @@ def draw_region(assets, world: dict, region: str, slot: dict, ground: list[float
 
     parts = world["scenes"][region]["parts"]
     drawn = surface.build(assets, parts, slot["rotation"], tuple(slot["offset"]), models, rect, textures, standing_here, log=log,
-                          lift=slot.get("lift", 0.0))
+                          lift=slot.get("lift", 0.0), in_the_way=partial(in_the_way, places.at[places.region != index]))
+    for ground_part in drawn.grounds:
+        x0, z0, x1, z1 = ground_part.rect
+        corners = np.stack(island.to_atlas(slot, np.array([x0, x1, x1, x0]), np.array([z0, z0, z1, z1])), -1)
+        canvas.edges.append((index, np.stack([corners, np.roll(corners, -1, axis=0)], 1)))
     for triangles, kind, colour in drawn.water:
         water.add(index, triangles, kind, colour)
     try:
@@ -1297,13 +1350,13 @@ def update_game_json(out: str, scenes: dict, plans: dict[str, dict], origin: tup
     areas = []
     for scene in order:
         b = scenes[scene]["bounds"]
-        areas.append({"name": scenes[scene]["name"], "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3],
+        areas.append({"name": scenes[scene]["name"], "scene": scene, "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3],
                       "outline": scenes[scene]["outline"]})
     for region in order:
         for scene, e in sorted(scenes.items(), key=lambda kv: kv[1]["name"]):
             if e["kind"] == "interior" and e["region"] == region:
                 b = e["bounds"]
-                areas.append({"name": e["name"], "parent": scenes[region]["name"], "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3]})
+                areas.append({"name": e["name"], "scene": scene, "parent": scenes[region]["name"], "minEast": b[0], "maxEast": b[2], "minNorth": b[1], "maxNorth": b[3]})
     game["maps"] = [{
         "id": MAP_ID,
         "name": MAP_NAME,
@@ -1329,11 +1382,13 @@ class Water:
     made of `WATER_CELL` squares, a row of them one rectangle: their edges are under the
     ground around them.
 
-    The sea is one surface all over the map, of `SEA_CELL` squares: at each region's own
-    sea's height where the island is that region's (the regions' seas aren't at one height),
-    and evened out between them past the coast. Wherever the ground is higher it hides the
-    sea, which is how the sea gets its shore. There's none where a region without a sea is,
-    nor in the gaps between regions inside the island."""
+    The sea is one surface all over the map, of `SEA_CELL` squares, cut to `WATER_CELL` ones
+    along its edges: at each region's own sea's height where the island is that region's
+    (the regions' seas aren't at one height), and evened out between them past the coast.
+    Wherever the ground is higher it hides the sea, which is how the sea gets its shore. On a
+    region's own ground it's only where the game has it: the ice of a frozen bay can lie
+    lower than the open water past it. There's none where a region without a sea is, nor in
+    the gaps between regions inside the island."""
 
     def __init__(self, land: Territory):
         self.land = land
@@ -1343,16 +1398,27 @@ class Water:
         self.found: dict[tuple, list[tuple[np.ndarray, np.ndarray]]] = {}
         self.seas: dict[int, list[np.ndarray]] = {}  # the heights of each region's sea's triangles
         self.sea_colours: list[tuple[int, ...]] = []
+        self.ocean = np.zeros((self.size, self.size), bool)  # where the regions have their sea
 
     def add(self, region: int, triangles: np.ndarray, kind: str, colour: tuple[float, float, float]) -> None:
         """A region's water surfaces ([n, 3, 3] east, up, north), "sea" or "river"."""
-        from PIL import ImageDraw
-
         key = (kind, *(int(round(c * 255)) for c in colour))
         if kind == "sea":
             self.seas.setdefault(region, []).append(triangles[..., 1].mean(axis=1))
             self.sea_colours.append(key[1:])
-            return
+            # On its ground past the island's edge too.
+            if (found := self._over(triangles, self.land.ground == region)) is not None:
+                heights, c0, r0 = found
+                self.ocean[r0:r0 + heights.shape[0], c0:c0 + heights.shape[1]] |= np.isfinite(heights)
+        elif (found := self._over(triangles, self.land.owner == region)) is not None:
+            self.found.setdefault(key, []).append(self._rectangles(*found))
+
+    def _over(self, triangles: np.ndarray, where: np.ndarray) -> tuple[np.ndarray, int, int] | None:
+        """The heights of water surfaces on the grid of `WATER_CELL` squares, NaN beside them
+        and off the territory's cells of `where`: the part they're on, and its first column
+        and row. None when that's off the grid."""
+        from PIL import ImageDraw
+
         g = self.land.grid
         top = g.min_north + g.size * g.cell
         cols = (triangles[..., 0] - g.min_east) / self.cell
@@ -1360,16 +1426,23 @@ class Water:
         c0, r0 = max(0, math.floor(cols.min())), max(0, math.floor(rows.min()))
         c1, r1 = min(self.size, math.ceil(cols.max()) + 1), min(self.size, math.ceil(rows.max()) + 1)
         if c1 <= c0 or r1 <= r0:
-            return
+            return None
         height = Image.new("F", (c1 - c0, r1 - r0), float("nan"))
         draw = ImageDraw.Draw(height)
         for tri, y in zip(np.stack([cols - c0, rows - r0], axis=-1), triangles[..., 1].mean(axis=1)):
             draw.polygon([tuple(p) for p in tri.tolist()], fill=float(y))
         heights = np.asarray(height)
-        owner = self.land.owner[np.arange(r0, r1)[:, None] // self.split, np.arange(c0, c1)[None] // self.split]
-        wet = np.isfinite(heights) & (owner == region)
-        heights = np.where(wet, np.round(heights, 1), np.nan)
-        self.found.setdefault(key, []).append(self._rectangles(heights, c0, r0))
+        wet = np.isfinite(heights) & where[np.arange(r0, r1)[:, None] // self.split, np.arange(c0, c1)[None] // self.split]
+        return np.where(wet, np.round(heights, 1), np.nan), c0, r0
+
+    def ocean_at(self, east: np.ndarray, north: np.ndarray) -> np.ndarray:
+        """Where a region has its sea in the game, on the grid of these eastings (columns) and
+        northings (rows)."""
+        g = self.land.grid
+        cols = np.floor((east - g.min_east) / self.cell).astype(int)
+        rows = np.floor((g.min_north + g.size * g.cell - north) / self.cell).astype(int)
+        inside = ((rows >= 0) & (rows < self.size))[:, None] & ((cols >= 0) & (cols < self.size))[None]
+        return self.ocean[np.ix_(np.clip(rows, 0, self.size - 1), np.clip(cols, 0, self.size - 1))] & inside
 
     def _rectangles(self, heights: np.ndarray, c0: int, r0: int) -> tuple[np.ndarray, np.ndarray]:
         """Each row's runs of cells at one height as rectangles: positions and faces."""
@@ -1430,34 +1503,52 @@ class Water:
 
     def sea(self, west: float, south: float, side: float, sunk: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray] | None:
         """The sea over the map's square (`west`, `south`, `side` metres): positions and faces,
-        or None if no region has one. It's also wherever `sunk` (a grid of the square, row 0
-        north) says the ground was brought down under it, a region with no sea of its own
-        and gaps inside the island included."""
-        from scipy import ndimage
-
+        or None if no region has one. It's where the regions have it in the game, and where
+        `sunk` (a grid of the square, row 0 north) says there's no ground of theirs or it was
+        brought down under the sea, a region with no sea of its own and gaps inside the
+        island included. Without `sunk`, all over the open sea."""
         if (heights := self.surface(west, south, side)) is None:
             return None
         n = heights.shape[0] - 1
         north = south + n * SEA_CELL
         steps = np.arange(n + 1) * SEA_CELL
-        east, north_ = np.meshgrid(west + steps, north - steps)
-        middle = (steps[:-1] + steps[1:]) / 2
-        cell_owner = self._owners(*np.meshgrid(west + middle, north - middle), sea_cells(self.land))
-        sea_of = self._sea_of()
-        wet = (cell_owner == -2) | np.isfinite(sea_of[cell_owner + 2])
-        if sunk is not None:
-            # A square is wet if any of the ground under it is sunk.
-            per = side / sunk.shape[0]
-            near = ndimage.maximum_filter(sunk, size=max(1, round(SEA_CELL / per)))
-            rows = np.clip(((middle - (n * SEA_CELL - side)) / per).astype(int), 0, sunk.shape[0] - 1)
-            cols = np.clip((middle / per).astype(int), 0, sunk.shape[0] - 1)
-            wet |= near[np.ix_(rows, cols)]
-        positions = np.stack([east, heights, north_], axis=-1).reshape(-1, 3).astype(np.float32)
-        row, col = np.nonzero(wet)
-        sw, se = (row + 1) * (n + 1) + col, (row + 1) * (n + 1) + col + 1
-        ne, nw = row * (n + 1) + col + 1, row * (n + 1) + col
-        faces = np.concatenate([np.stack([sw, se, ne], 1), np.stack([sw, ne, nw], 1)]).astype(np.uint32)
-        return positions, faces
+        k = round(SEA_CELL / WATER_CELL)
+        middle = (np.arange(n * k) + 0.5) * WATER_CELL
+        open_sea = sea_cells(self.land) if sunk is None else None
+        positions = [np.stack([*np.meshgrid(west + steps, north - steps), heights], axis=-1)[..., [0, 2, 1]].reshape(-1, 3)]
+        faces = []
+        count = (n + 1) ** 2
+        for r in range(n):
+            y = middle[r * k:(r + 1) * k]
+            wet = self.ocean_at(west + middle, north - y)
+            if sunk is None:
+                wet |= self._owners(*np.meshgrid(west + middle, north - y), open_sea) == -2
+            else:
+                per = side / sunk.shape[0]
+                rows = np.clip(((y - (n * SEA_CELL - side)) / per).astype(int), 0, sunk.shape[0] - 1)
+                wet |= sunk[np.ix_(rows, np.clip((middle / per).astype(int), 0, sunk.shape[0] - 1))]
+            squares = wet.reshape(k, n, k).transpose(1, 0, 2)
+            whole = squares.all(axis=(1, 2))
+            col = np.nonzero(whole)[0]
+            sw, se = (r + 1) * (n + 1) + col, (r + 1) * (n + 1) + col + 1
+            ne, nw = r * (n + 1) + col + 1, r * (n + 1) + col
+            faces += [np.stack([sw, se, ne], 1), np.stack([sw, ne, nw], 1)]
+            col = np.nonzero(squares.any(axis=(1, 2)) & ~whole)[0]
+            if not len(col):
+                continue
+            # The runs of wet cells in each row of a square the sea's edge goes through.
+            edge = np.diff(np.pad(squares[col].astype(np.int8), ((0, 0), (0, 0), (1, 1))), axis=2)
+            at, line, first = np.nonzero(edge == 1)
+            last = np.nonzero(edge == -1)[2]
+            corners = []
+            for down, along in ((line + 1, first), (line + 1, last), (line, last), (line, first)):
+                c, v, u = col[at], down / k, along / k
+                up = (heights[r, c] * (1 - u) + heights[r, c + 1] * u) * (1 - v) + (heights[r + 1, c] * (1 - u) + heights[r + 1, c + 1] * u) * v
+                corners.append(np.stack([west + (c + u) * SEA_CELL, up, north - (r + v) * SEA_CELL], 1))
+            positions.append(np.stack(corners, 1).reshape(-1, 3))
+            faces.append((count + np.arange(len(at))[:, None] * 4 + np.array([[0, 1, 2, 0, 2, 3]])).reshape(-1, 3))
+            count += 4 * len(at)
+        return np.concatenate(positions).astype(np.float32), np.concatenate(faces).astype(np.uint32)
 
     def write(self, out: str, west: float, south: float, side: float, sunk: np.ndarray | None = None) -> list[dict]:
         """Writes the rivers and the sea over the map's square into `out`'s `3d` folder, one
@@ -1474,14 +1565,18 @@ class Water:
         return listed
 
 
-def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float, filled: np.ndarray | None = None) -> None:
+def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float, filled: np.ndarray | None = None, usual: np.ndarray | None = None) -> None:
     """A picture of the 3D view's ground (uint8, changed in place, `mpp` metres a pixel) with
     its steep slopes in even colours (`mesh3d.without_streaks`) and its walls rock (`ROCK`),
     a band of rows at a time. `heights` are the ground's over the same square, at any size:
     enlarged to the picture's a band at a time too, as all at once they'd be a gigabyte.
-    Where `filled` (on their grid) the walls get `FILL_ROCK` of the rock."""
+    `filled` (on their grid, 0 to 1) is how much of the rock its walls are left without, and
+    how far their shade is lightened towards the land's `usual` colour (by default the
+    picture's own, `_usual`)."""
     source = Image.fromarray(heights.astype(np.float32))
     plain = Image.fromarray(filled.astype(np.float32)) if filled is not None else None
+    if filled is not None and usual is None:
+        usual = _usual(picture)
     rows, side = picture.shape[0], picture.shape[1]
     scale = source.height / rows
     margin = math.ceil(max(STEEP_BLUR + STEEP_SPREAD, 2 * ROCK_SPREAD[0]) / mpp) + 4
@@ -1490,9 +1585,11 @@ def even_slopes(picture: np.ndarray, heights: np.ndarray, mpp: float, filled: np
         fine = np.asarray(source.resize((side, b - a), Image.BILINEAR, box=(0, a * scale, source.width, b * scale)))
         part = mesh3d.without_streaks(picture[a:b].astype(np.float32), fine, mpp, STEEP, STEEP_BLUR, STEEP_SPREAD)
         walls = rock(fine, mpp)
-        if filled is not None and walls.any():
+        if filled is not None:
             few = np.asarray(plain.resize((side, b - a), Image.BILINEAR, box=(0, a * scale, source.width, b * scale)))
-            walls = walls * (1.0 - (1.0 - FILL_ROCK) * few)
+            walls = walls * (1.0 - few)
+            darker = np.clip((usual.mean() - part.mean(axis=2)) / SHADE, 0.0, 1.0)
+            part += (usual - part) * (SMOOTH_LIGHTEN * few * darker)[..., None]
         part += (np.asarray(ROCK, np.float32) - part) * walls[..., None]
         picture[top:top + STEEP_ROWS] = np.clip(part[top - a:top - a + STEEP_ROWS] + 0.5, 0, 255).astype(np.uint8)
 
@@ -1517,13 +1614,25 @@ def rock(heights: np.ndarray, mpp: float) -> np.ndarray:
 
 
 def broad_walls(heights: np.ndarray, mpp: float) -> np.ndarray:
-    """Where a wall's rock (`rock`) is `FILL_ROCK_WIDTH` wide or more on the map, not the thin
-    line a cliff is."""
+    """Where a wall's rock (`rock`) is `SMOOTH_WIDTH` wide or more on the map, not the thin
+    line a cliff is, and what goes on from there, within `SMOOTH_REACH`."""
     from scipy import ndimage
 
-    walls = rock(heights, mpp) > 0.5
-    across = 2 * round(FILL_ROCK_WIDTH / 2 / mpp) + 1
-    return walls & ndimage.maximum_filter(ndimage.minimum_filter(walls, across), across + 4)
+    any_rock = rock(heights, mpp)
+    walls = any_rock > 0.5
+    across = 2 * round(SMOOTH_WIDTH / 2 / mpp) + 1
+    broad = walls & ndimage.maximum_filter(ndimage.minimum_filter(walls, across), across + 4)
+    return ndimage.binary_dilation(broad, iterations=max(1, round(SMOOTH_REACH / mpp)), mask=any_rock > 0)
+
+
+def bare_slopes(canvas: Canvas, land: Territory, heights: np.ndarray) -> np.ndarray:
+    """How much of each cell of `heights` (on a grid of the map's square, row 0 north) is a
+    slope the game left bare, away from where players go (`BARE_AWAY`), 0 to 1."""
+    size = heights.shape[0]
+    away = _sample(np.nan_to_num(land.distance, nan=1e9, posinf=1e9), land.grid, *canvas.frame(size).centres((0, 0, size, size)), outside=1e9)
+    steep = np.hypot(*np.gradient(heights, canvas.side / size))
+    first, second = BARE_STEEP
+    return (np.clip(away / BARE_AWAY - 1.0, 0.0, 1.0) * np.clip((steep - first) / (second - first), 0.0, 1.0)).astype(np.float32)
 
 
 def snow(assets, world: dict) -> np.ndarray | None:
@@ -1710,8 +1819,8 @@ def trim_edges(canvas: Canvas, land: Territory, drawn: np.ndarray, gaps: np.ndar
 
 def cliffs(canvas: Canvas, land: Territory, ground: np.ndarray, wandering: np.ndarray) -> np.ndarray:
     """The cells of `ground` (heights on a grid of the map's square, row 0 north) by a wall
-    where two regions' grounds meet: the higher it is, the further from it. `wandering`: the
-    noise its line follows (`wander`)."""
+    where two regions' grounds meet, or one's terrain ends (`terrain_walls`): the higher it is,
+    the further from it. `wandering`: the noise its line follows (`wander`)."""
     from scipy import ndimage
 
     frame = canvas.frame(ground.shape[0])
@@ -1724,11 +1833,53 @@ def cliffs(canvas: Canvas, land: Territory, ground: np.ndarray, wandering: np.nd
     given = np.isfinite(ground)
     rise = (ndimage.maximum_filter(np.where(given, ground, -np.inf), span) - ndimage.minimum_filter(np.where(given, ground, np.inf), span))
     seam &= given & (rise > CLIFF)
+    seam |= terrain_walls(canvas, land, ground)
     if not seam.any():
         return seam
     distance, (rows, cols) = ndimage.distance_transform_edt(~seam, return_indices=True)
     reach = np.minimum(CLIFF_SHARE * rise[rows, cols], CLIFF_REACH) * (1.0 + 0.25 * wandering)
     return distance * frame.mpp < reach
+
+
+def terrain_walls(canvas: Canvas, land: Territory, ground: np.ndarray) -> np.ndarray:
+    """The cells of `ground` (heights on a grid of the map's square, row 0 north) on the walls
+    a region's terrains end in (`canvas.edges`, `WALL_STEP`), away from where players go."""
+    from scipy import ndimage
+
+    size = ground.shape[0]
+    mpp = canvas.side / size
+    walls = np.zeros(ground.shape, bool)
+
+    def cells(at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        rows, cols = ((canvas.min_north + canvas.side - at[:, 1]) / mpp).astype(int), ((at[:, 0] - canvas.min_east) / mpp).astype(int)
+        return np.clip(rows, 0, size - 1), np.clip(cols, 0, size - 1)
+
+    for region, edges in canvas.edges:
+        for start, end in edges:
+            length = float(np.hypot(*(end - start)))
+            along = (end - start) / length
+            at = start + (np.arange(int(length / mpp)) + 0.5)[:, None] * mpp * along
+            row, col = land.grid.cell_of(at[:, 0], at[:, 1])
+            on = (row >= 0) & (row < land.grid.size) & (col >= 0) & (col < land.grid.size)
+            at, row, col = at[on], row[on], col[on]
+            beside = [ground[cells(at + steps * mpp * np.array([-along[1], along[0]]))] for steps in (-4, -2, 2, 4)]
+            step = np.abs(beside[2] - beside[1]) - 2 * np.maximum(np.abs(beside[1] - beside[0]), np.abs(beside[3] - beside[2]))
+            found = (land.ground[row, col] == region) & (land.distance[row, col] > WALL_AWAY) & (step > WALL_STEP)
+            parts, count = ndimage.label(ndimage.binary_closing(found, iterations=2))
+            long = np.flatnonzero(np.bincount(parts, minlength=count + 1) * mpp >= WALL_LENGTH)
+            walls[cells(at[np.isin(parts, long[long > 0])])] = True
+    return walls
+
+
+def closed_in(sea: np.ndarray, ocean: np.ndarray) -> np.ndarray:
+    """The parts of the `sea` no region drew that aren't joined to the map's edge, a notch
+    between the grounds of regions, but for those by one's own sea (`ocean`): a hole in the
+    land with a pool in it."""
+    from scipy import ndimage
+
+    parts, count = ndimage.label(sea)
+    outside = np.concatenate([parts[0], parts[-1], parts[:, 0], parts[:, -1], parts[ndimage.binary_dilation(ocean, iterations=2)]])
+    return ~np.isin(parts, np.append(outside, 0)) if count else np.zeros(sea.shape, bool)
 
 
 def _clear(picture: np.ndarray, cells: np.ndarray) -> None:
@@ -1898,6 +2049,16 @@ def sea_depth(canvas: Canvas, water: Water, heights: np.ndarray) -> np.ndarray:
     return np.maximum(level - heights, 0.0)
 
 
+def under_sea(canvas: Canvas, ground: np.ndarray, level: np.ndarray, wet: np.ndarray, places: np.ndarray) -> np.ndarray:
+    """Which `places` (east and north) are on ground under the sea as it's drawn: `ground` and
+    the sea's height `level` on a grid of the map's square (row 0 north), where it's `wet`."""
+    size = ground.shape[0]
+    mpp = canvas.side / size
+    rows = np.clip(((canvas.min_north + canvas.side - places[:, 1]) / mpp).astype(int), 0, size - 1)
+    cols = np.clip(((places[:, 0] - canvas.min_east) / mpp).astype(int), 0, size - 1)
+    return wet[rows, cols] & (ground[rows, cols] < level[rows, cols])
+
+
 def fade_sunk(picture: np.ndarray, share: np.ndarray) -> None:
     """A picture of the 3D view's ground (uint8, changed in place) faded into the background:
     each pixel keeps `share` (0 to 1, on a grid of the same square that fits a whole number of
@@ -1916,10 +2077,11 @@ def fade_sunk(picture: np.ndarray, share: np.ndarray) -> None:
         block[...] = np.clip(block * part + background * (1.0 - part) + 0.5, 0, 255).astype(np.uint8)
 
 
-def on_same_ground(canvas: Canvas, before: np.ndarray, ground: np.ndarray) -> Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+def on_same_ground(canvas: Canvas, land: Territory, before: np.ndarray, ground: np.ndarray) -> Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
     """Whether a model's ground stayed as it was where it stands, and didn't sink from under
-    it (`Models.keep`): `before` and `ground` are its heights then and now, on a grid of the
-    map's square, row 0 north."""
+    it (`Models.keep`), or it's a cliff by where players go that still stands on it
+    (`CLIFF_SIZE`): `before` and `ground` are its heights then and now, on a grid of the map's
+    square, row 0 north."""
     size = ground.shape[0]
     mpp = canvas.side / size
 
@@ -1935,16 +2097,43 @@ def on_same_ground(canvas: Canvas, before: np.ndarray, ground: np.ndarray) -> Ca
         spots = low[:, None, [0, 2]] + (high - low)[:, None, [0, 2]] * share
         now, then = (heights_at(grid, spots[..., 0], spots[..., 1]) for grid in (ground, before))
         hangs = (now < low[:, None, 1] - MODEL_SHIFT) & (then - now > MODEL_SHIFT)
-        return (np.abs(moved) < MODEL_SHIFT) & (hangs.mean(axis=1) <= MODEL_HANGS)  # False where there was no ground
+        same = (np.abs(moved) < MODEL_SHIFT) & (hangs.mean(axis=1) <= MODEL_HANGS)  # False where there was no ground
+        buried = now > high[:, None, 1]
+        row, col = land.grid.cell_of(spots[..., 0], spots[..., 1])
+        inside = (row >= 0) & (row < land.grid.size) & (col >= 0) & (col < land.grid.size)
+        away = np.where(inside, land.distance[np.clip(row, 0, land.grid.size - 1), np.clip(col, 0, land.grid.size - 1)], np.inf).min(axis=1)
+        long = (high - low)[:, [0, 2]].max(axis=1)
+        cliff = (long >= CLIFF_SIZE[0]) & (long <= CLIFF_SIZE[1]) & (away <= CLIFF_NEAR)
+        return same | (cliff & ((hangs | buried).mean(axis=1) <= 1.0 - CLIFF_STANDS))
 
     return stayed
 
 
+@dataclass
+class Places:
+    """Where players go: the regions' things (`island.CONTENT`) on their own region's part of
+    the map."""
+
+    at: np.ndarray  # [n, 3] east, up, north
+    region: np.ndarray  # each one's, as `Territory.owner` numbers them
+
+    @classmethod
+    def of(cls, world: dict, scenes: dict, land: Territory) -> Places:
+        found = []
+        for i, region in enumerate(land.names):
+            at = np.array([e["position"] for e in world["scenes"][region]["entries"] if e["kind"] in island.CONTENT], np.float64).reshape(-1, 3)
+            east, north = island.to_atlas(scenes[region], at[:, 0], at[:, 2])
+            row, col = land.grid.cell_of(east, north)
+            found.append(np.stack([east, at[:, 1] + scenes[region].get("lift", 0.0), north], 1)[land.owner[row, col] == i])
+        return cls(np.concatenate(found), np.repeat(np.arange(len(found)), [len(f) for f in found]))
+
+
 def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Models, textures: surface.Textures, water: Water,
-             snow: np.ndarray | None) -> None:
+             snow: np.ndarray | None, places: Places) -> None:
     """The ground's heights and pictures, the heights of what's on it, the models that stand
     on it and the water. Only the keys this writes change in `3d/index.json`. `snow`: what
-    the ground's detail up close is made of (`snow()`), if anything."""
+    the ground's detail up close is made of (`snow()`), if anything. `places`: where players
+    go, which the sea mustn't be over."""
     from scipy import ndimage
 
     ground, tops = canvas.ground.heights(), canvas.terrain.heights()
@@ -1953,6 +2142,9 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
     # What no region drew and isn't sea is land: filled, down to the sea where it meets it.
     drawn = painted(canvas, size) & np.isfinite(ground)
     sea = _sample(sea_cells(land).astype(np.float32), land.grid, *canvas.frame(size).centres((0, 0, size, size)), order=0, outside=1.0) > 0.5
+    centres = (np.arange(size) + 0.5) * canvas.side / size
+    ocean = water.ocean_at(canvas.min_east + centres, canvas.min_north + canvas.side - centres)
+    sea &= ~closed_in(sea & ~drawn, ocean)
     gaps = ~drawn & ~sea
     before = ground.copy()
     trimmed = trim_edges(canvas, land, drawn, gaps, ground)
@@ -1982,13 +2174,31 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
     kept = kept_heights(canvas, land, drawn)
     for heights in (ground, tops):
         heights[...] = np.where(np.isfinite(heights), level + (heights - level) * kept, level)
+    sunk = (kept < 0.999) | ~shown | flooded
+    if (surface_height := sea_height(canvas, water, size)) is not None:
+        wet = sunk | ocean
+        # Ice about as high as the open water beside it, or a little lower, is raised out of
+        # it: the water's edge would be a line of squares on it.
+        beside = ndimage.uniform_filter(wet.astype(np.float32), 2 * round(ICE_BESIDE * size / canvas.side) + 1) > 1e-6
+        rise = surface_height + ICE_ABOVE - ground
+        ice = beside & ~wet & (rise > 0) & (rise < ICE_LOW + ICE_ABOVE)
+        for heights in (ground, tops):
+            heights[ice] += rise[ice]
+        spots = places.at[:, [0, 2]]
+        drowned = under_sea(canvas, ground, surface_height, wet, spots)
+        log(f"  the sea is over {drowned.sum()} of {len(spots)} places players go" + "".join(f"\n    {e:.0f} {n:.0f}" for e, n in spots[drowned][:20]))
+        del wet, beside, rise, ice, surface_height
     # What sank fades out under the sea; a region's own sea bed and what's still above stay.
     faded = 1.0 - np.clip(sea_depth(canvas, water, ground) / SUNK_FADE, 0.0, 1.0) * (1.0 - kept)
     # Its slopes run on through the spots kept for players in them (`CLIFF_HELD`): one colour.
     smooth = ndimage.distance_transform_edt(~gaps) * canvas.side / size < 2 * CLIFF_HELD
     smooth |= broad_walls(np.where(shown, ground, level), canvas.side / size)
+    # Whole a little past them, then less and less: their edges mustn't show either.
+    smooth = np.maximum(smooth, bare_slopes(canvas, land, np.where(shown, ground, level)))
+    smooth = np.clip(1.5 * ndimage.gaussian_filter(smooth, SMOOTH_EDGE * size / canvas.side), 0.0, 1.0)
+    usual = _usual(canvas.bare)  # for both, as in `fill_land`
     for picture in (canvas.bare, canvas.overview):
-        even_slopes(picture, ground, canvas.side / picture.shape[0], smooth)
+        even_slopes(picture, ground, canvas.side / picture.shape[0], smooth, usual)
         fade_sunk(picture, faded)
     del faded, smooth
     ground_zoom = TILE_ZOOM + (canvas.bare.shape[0] // GROUND_TILE).bit_length() - 1
@@ -2002,9 +2212,9 @@ def write_3d(canvas: Canvas, land: Territory, out: str, levels: int, models: Mod
     write_ground(Image.fromarray(canvas.bare), Image.fromarray(canvas.overview), ground, level, canvas.side, out, MAP_ID, TILE_ZOOM, TILE_X,
                  TILE_Y, max_zoom, bare_zooms=2, detail=detail)
     terrain = mesh3d.write_terrain(tops, out, TILE_ZOOM, TILE_X, TILE_Y, max_zoom)
-    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side, sunk=(kept < 0.999) | ~shown | flooded))
+    mesh3d.update_index(out, MAP_ID, terrain=terrain, water=water.write(out, canvas.min_east, canvas.min_north, canvas.side, sunk=sunk))
     # What stood on ground that sank or was filled anew would hang over it.
-    models.keep(on_same_ground(canvas, before, ground))
+    models.keep(on_same_ground(canvas, land, before, ground))
     models.write(textures.layers, out, MAP_ID, surface.look())
 
 
@@ -2205,13 +2415,14 @@ def main() -> None:
     canvas = Canvas.blank(min_east, min_north, side, tiles.TILE * 2**levels)
     deep = Deep(os.path.join(work, "deep"), min_east, min_north, side, levels + DEEP_ZOOMS)
     models, textures, water = Models(surface.SMALLEST_MODEL, leaves=LEAVES), surface.Textures(), Water(land)
+    visited = Places.of(world, layout["scenes"], land)
     for region in region_order(world):
         log(f"  {region}")
         # Each region loads its own bundles, so they are let go before the next one: kept for
         # the whole island they come to more memory than most machines have.
-        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, deep, models, textures, water)
+        draw_region(game.assets(), world, region, layout["scenes"][region], grounds[region], land, canvas, deep, models, textures, water, visited)
     log(f"island drawn ({time.time() - started:.0f} s)")
-    write_3d(canvas, land, args.out, levels, models, textures, water, snow(game.assets(), world))
+    write_3d(canvas, land, args.out, levels, models, textures, water, snow(game.assets(), world), visited)
     canvas.bare = canvas.overview = None  # a gigabyte the map's own tiles need more
     log(f"3D view: ground, heights and models ({time.time() - started:.0f} s)")
     tiles_dir = os.path.join(args.out, "tiles")

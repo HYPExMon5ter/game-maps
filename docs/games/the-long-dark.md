@@ -22,6 +22,9 @@ every position on the plane, through the engine's `MapFrame`; `tools/pins/tld.py
 pins the same way. `game.json`'s `maps[].areas` are the regions (with their outlines) and
 the interiors, and an interior names its region as `parent`: the app's area list, the
 region breadcrumb and the map following the player into a building all come from that.
+Each has its `scene` too. The agent says which scene the player is in, so the app names
+the region from that, and goes by the outlines only without it: on the dam of Winding
+River, a few metres from the Ravine's part, they said Ravine (`areaOf`).
 
 A scene and its parts (`_SANDBOX`, `_DLC01`, `_DLC02`, `_TrainTracks`, `_WILDLIFE`...) are
 one scene to the atlas. A new
@@ -46,7 +49,12 @@ where the two regions' ground would meet. The layout is a least-squares fit
 Exits meet within about 90 m. Two pairs overlap a little where the game has them on top of
 each other: Ash Canyon and Timberwolf Mountain, Mystery Lake and Mountain Town. Where two
 regions' ground overlaps, the island is split between them by whose playable land is nearer
-(`tld_island.territories`), and nothing shows further than 450 m past a region's land.
+(`tld_island.territories`), and nothing shows further than 450 m past a region's land. The
+distances are smoothed over `SMOOTHING` (30 m), so the split is a line and not a patchwork.
+Smoothed over more, a narrow region loses its land to the one along it: Winding River lost
+its dam to the Ravine, whose ground was drawn 13 m over the player there. Three of Cauldron
+Island's track sections run into each other and need 60 m (`SMOOTHING_OF`), or the last of
+them is cut in two. `--extend-layout` draws the outlines anew when these rules change.
 
 The regions' heights don't agree either: Mystery Lake's ground is about 200 m higher than
 Broken Railroad's would put it. Each region is raised (or lowered) on the map by its `lift`
@@ -228,6 +236,22 @@ Riken, Hibernia and the sea off Desolation Point:
   over everything below it, so it ends at the coast. Its colour is the ocean shader's
   `_Waterlowercolour` times its texture, a dark blue, and it hides 85 % of what's under it.
   Rivers and lakes are each region's own, only on its part of the island, and hide 60 %.
+- **Water or ice.** On a region's own ground the sea is only where the scene has the ocean's
+  mesh (`Water.ocean`, on 4 m squares): the bays are ice, a terrain of its own, and some of
+  it lies lower than the open water past it. A sea over everything lower than it drowned
+  Bleak Inlet's ice. What's up to `ICE_LOW` (1.5 m) lower beside the water is raised
+  just over it, so the water's edge isn't a line of squares. The Coastal Highway's bay,
+  Desolation Point, the Crumbling Highway and Cauldron Island's track have ice along the
+  shore and open water past it; Bleak Inlet has ice with an open pool by the cannery; Port
+  Remnant has open sea in the north and frozen flats inland. The map step counts the
+  places players go (`Places`) that are under the drawn sea and logs them.
+- **Terrains that aren't square.** The ice terrains are longer one way than the other
+  (the Coastal Highway's is 3800 x 3000 m), and `m_Heightmap.m_Scale` has a size for each:
+  taking one for both put their paint and edges up to 600 m off, on the 2D map as well,
+  and showed the bay as snow and open sea. The bay's paint is snow and cracked ice, about half
+  and half. The cracks are some 0.3 m wide, so in the 1 m ground picture they're a faint
+  net, and up close the ice in 3D is paler and plainer than the game's. Terrains also have holes (`m_Holes`), cut
+  for caves and buildings, and what's under one shows.
 - **The heights** are the game's, each region raised by its lift (see [The layout](#the-layout)),
   its models and water with it.
 - **Where the sea is.** Only past a region with a coast in the game (one whose scene has the
@@ -263,19 +287,38 @@ Riken, Hibernia and the sea off Desolation Point:
   region's ground is cut back from that land by `EDGE_TRIM` (120 m), give or take `EDGE_WANDER`, and
   filled with it (`trim_edges`): its terrain's square ended in a straight line there, where
   its picture stopped and the smooth fill began, and the crease between the two caught the
-  light. The sea's surface goes on under the filled land that comes down into it.
+  light. The sea's surface goes on under the filled land that comes down into it. A notch of
+  sea between regions' grounds that isn't joined to the open sea (80 m of it between the
+  Coastal Highway and the Crumbling Highway) is filled too, or it's a pool (`closed_in`).
 - **Where neighbours don't meet.** Some regions side by side on the map are only joined
   through caves, or not at all, and their grounds meet up to 300 m apart (Mystery Lake and
   Hushed River Valley, Zone of Contamination and Hushed River Valley): walls. Where the
   ground rises more than `CLIFF` (90 m) right at a seam, a strip either side of it, wider the
   higher the wall, is cut away and filled as the gaps are, into a mountainside (`cliffs`); up
-  to `CLIFF_HELD` (20 m) of where players go. Filled slopes get only `FILL_ROCK` of the walls'
-  rock colour: smooth and all in it, they looked like dark pools. So does a region's own
-  wall where its rock is `FILL_ROCK_WIDTH` (36 m) wide or more on the map (`broad_walls`).
+  to `CLIFF_HELD` (20 m) of where players go. Filled slopes are snow like the
+  rest of the filled land, without the walls' rock colour: smooth and all in it, or a
+  quarter of it, they looked like dark pools and slabs. So is a region's own wall where its
+  rock is `SMOOTH_WIDTH` (36 m) wide or more on the map (`broad_walls`), and the rock fades in
+  past them over about `SMOOTH_EDGE`. Their shade is lightened to within `SMOOTH_LIGHTEN` of the
+  land's usual colour: the dark side of one still looked like a slab. All slopes more than 60 to
+  120 m from where players go are treated so too (`bare_slopes`): the game's rocks stop there.
+- **Where a terrain ends.** A region can have more than one terrain, and out of players' sight
+  the main one can end in a straight wall up to 230 m down to the next: 1.3 km of it east of
+  the Coastal Highway. Where the ground steps like that along a terrain's edge for 120 m or
+  more, 80 m or more from where players go (`terrain_walls`), it's cut away and filled as
+  the seams above are.
 - **Models on ground that moved.** What stood on ground that sank or was filled anew by more
   than `MODEL_SHIFT` (2 m) is left out: it would hang over it. So is a model the ground sank
   from under at more than a quarter of its footprint (`on_same_ground`): a cliff's rocks
-  reach far out from where they stand.
+  reach far out from where they stand. The cliffs within 40 m of where players go stay as
+  long as half their footprint is on the ground still (`CLIFF_NEAR`, up to 150 m long), else there were gaps in
+  the walls around them. Past them, on the side no one sees in the game, some overhang.
+- **A neighbour's cliffs.** Each region's scene has its own copy of the cliffs around its
+  edges, and a region's own ones could reach over its neighbour's land, where the two grounds
+  don't match: one of the Ravine's hung over the top of Winding River's dam. A model that
+  goes 1.5 m or more above a spot players go to in another region (`in_the_way`) is left
+  out, with the other meshes of the same object, its snow and its rock. The neighbour has its
+  own copy of what the game shows there. That's about 110 of some 200,000 models.
 - **The ground's pictures aren't faded** past the playable land (the 2D map's are): faded,
   the hills around the edges were grey.
 - **Steep slopes.** The view stretches the ground picture down a slope, so every speck on it

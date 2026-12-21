@@ -464,7 +464,11 @@ TERRITORY_CELL = 8.0  # metres a cell of the territory grid
 # and the mountains no region has: the map's background.
 ISLAND_REACH = 450.0
 OUTLINE_TOLERANCE = 8.0  # metres an outline may stray from its cells, to keep it short
-SMOOTHING = 60.0  # metres over which the distances to land are smoothed
+# Metres over which the distances to land are smoothed: more and a narrow region gives its
+# land away to the one along it (Winding River its dam). The Far Territory's track sections
+# run into each other: less would cut the last of them in two, and an outline is one piece.
+SMOOTHING = 30.0
+SMOOTHING_OF = {"IslandATrackSection4": 60.0, "IslandATrackSection5": 60.0, "IslandATrackSection6": 60.0}
 
 
 @dataclass
@@ -513,7 +517,7 @@ def territories(slots: dict[str, dict], lands: dict[str, np.ndarray], grounds: d
         distance = np.maximum(ndimage.distance_transform_edt(empty) * grid.cell - ROOM_CELL / 2, 0).astype(np.float32)
         # Where two regions' land overlaps, the nearest jumps from one to the other cell by
         # cell: smoothed, the split between them is a line.
-        distance = ndimage.gaussian_filter(np.minimum(distance, 2 * ISLAND_REACH), SMOOTHING / grid.cell)
+        distance = ndimage.gaussian_filter(np.minimum(distance, 2 * ISLAND_REACH), SMOOTHING_OF.get(name, SMOOTHING) / grid.cell)
         slot = slots[name]
         lx, lz = rotate(east - slot["offset"][0], north - slot["offset"][1], -slot["rotation"])
         x0, z0, x1, z1 = grounds[name]

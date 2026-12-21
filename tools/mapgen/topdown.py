@@ -85,11 +85,12 @@ void main() {
 GROUND_VERTEX = """#version 430
 """ + PROJECT + """
 uniform sampler2D u_heights;
-uniform vec4 u_ground;  // east and north of sample 0, metres per sample, samples a side
+uniform vec3 u_ground;  // east and north of sample 0, samples a side
+uniform vec2 u_cell;  // metres per sample, east and north
 out vec3 v_pos;
 void main() {
     ivec2 at = ivec2(gl_VertexID / 2, gl_InstanceID + gl_VertexID % 2);
-    vec2 xz = u_ground.xy + vec2(at) * u_ground.z;
+    vec2 xz = u_ground.xy + vec2(at) * u_cell;
     v_pos = vec3(xz.x, texelFetch(u_heights, at, 0).r, xz.y);
     gl_Position = project(v_pos);
 }
@@ -102,19 +103,21 @@ in vec3 v_pos;
 uniform sampler2D u_heights;
 uniform sampler2DArray u_weights;
 uniform sampler2DArray u_albedo;
-uniform vec4 u_ground;
+uniform sampler2D u_holes;  // 0 where the ground has a hole, a cell between its samples each
+uniform vec3 u_ground;
+uniform vec2 u_cell;
 uniform vec3 u_tone[LAYERS];  // map colour of a ground texture, over its average
 uniform float u_repeat[LAYERS]; // metres each ground texture spans
 uniform vec3 u_sun;
 layout(location = 0) out vec4 out_color;
 layout(location = 1) out float out_height;
-float sampled(vec2 at) { return textureLod(u_heights, (at + 0.5) / u_ground.w, 0.0).r; }
+float sampled(vec2 at) { return textureLod(u_heights, (at + 0.5) / u_ground.z, 0.0).r; }
 void main() {
-    vec2 at = (v_pos.xz - u_ground.xy) / u_ground.z;
+    vec2 at = (v_pos.xz - u_ground.xy) / u_cell;
     vec3 total = vec3(0.0);
     float sum = 0.0;
     for (int m = 0; m < MAPS; m++) {
-        vec4 w = texture(u_weights, vec3((at + 0.5) / u_ground.w, float(m)));
+        vec4 w = texture(u_weights, vec3((at + 0.5) / u_ground.z, float(m)));
         for (int c = 0; c < 4 && m * 4 + c < LAYERS; c++) {
             if (w[c] < 0.004) continue;
             int k = m * 4 + c;
@@ -133,11 +136,14 @@ void main() {
     }
     vec3 color = total / max(sum, 1e-4);
     vec2 slope = vec2(sampled(at + vec2(1, 0)) - sampled(at - vec2(1, 0)),
-                      sampled(at + vec2(0, 1)) - sampled(at - vec2(0, 1))) / (2.0 * u_ground.z);
+                      sampled(at + vec2(0, 1)) - sampled(at - vec2(0, 1))) / (2.0 * u_cell);
     vec3 n = normalize(vec3(-slope.x, 0.8, -slope.y));
     float light = 0.42 + 0.78 * max(dot(n, u_sun), 0.0);
     out_color = vec4(clamp(color * light, 0.0, 1.0), 1.0);
     out_height = v_pos.y;
+    // Whatever's under a hole shows in it; with nothing there, the ground does all the same.
+    bool hole = texture(u_holes, at / (u_ground.z - 1.0)).r < 0.5;
+    gl_FragDepth = hole ? 0.999 + 0.0005 * gl_FragCoord.z : gl_FragCoord.z;
 }
 """
 
@@ -286,13 +292,14 @@ class TopDownRenderer:
         self.vertex_total += len(used)
 
     @in_context
-    def add_ground(self, heights: np.ndarray, origin: tuple[float, float], cell: float, weights: np.ndarray,
-                   albedo: np.ndarray, tones: np.ndarray, repeat: float | np.ndarray):
-        """Adds a terrain: `heights` (row 0 = min north, metres) every `cell` metres from
-        `origin` (east, north), blended from the `albedo` textures ([k, side, side, 3]) by
+    def add_ground(self, heights: np.ndarray, origin: tuple[float, float], cell: float | tuple[float, float], weights: np.ndarray,
+                   albedo: np.ndarray, tones: np.ndarray, repeat: float | np.ndarray, holes: np.ndarray | None = None):
+        """Adds a terrain: `heights` (row 0 = min north, metres) every `cell` metres (one for
+        both ways, or east's and north's) from `origin` (east, north), blended from the `albedo` textures ([k, side, side, 3]) by
         `weights` ([ceil(k / 4), side, side, 4], the same way up as the heights). Each
         texture is multiplied by its `tones` colour and repeats every `repeat` metres (one
-        for all, or one each)."""
+        for all, or one each). `holes` (one less a side than the heights, the same way up) is
+        false where the ground has a hole."""
         n, layers, maps = heights.shape[0], len(albedo), len(weights)
         program = self.ctx.program(vertex_shader=GROUND_VERTEX, fragment_shader=GROUND_FRAGMENT % (layers, maps))
         height_map = self.ctx.texture((n, n), 1, np.ascontiguousarray(heights, dtype="f4"), dtype="f4")
@@ -302,11 +309,16 @@ class TopDownRenderer:
         textures = self.ctx.texture_array((albedo.shape[2], albedo.shape[1], layers), 3, np.ascontiguousarray(albedo), alignment=1)
         textures.build_mipmaps()
         textures.anisotropy = 8.0
-        program["u_heights"].value, program["u_weights"].value, program["u_albedo"].value = 0, 1, 2
-        program["u_ground"].value = (*origin, cell, float(n))
+        solid = np.full((1, 1), 255, np.uint8) if holes is None else holes.astype(np.uint8) * 255
+        hole_map = self.ctx.texture(solid.shape[::-1], 1, np.ascontiguousarray(solid), alignment=1)
+        hole_map.filter = (self.ctx.NEAREST, self.ctx.NEAREST)
+        hole_map.repeat_x = hole_map.repeat_y = False
+        program["u_heights"].value, program["u_weights"].value, program["u_albedo"].value, program["u_holes"].value = 0, 1, 2, 3
+        program["u_ground"].value = (*origin, float(n))
+        program["u_cell"].value = tuple(float(c) for c in np.broadcast_to(cell, 2))
         program["u_tone"].write(np.ascontiguousarray(tones, dtype="f4"))
         program["u_repeat"].write(np.ascontiguousarray(np.broadcast_to(np.asarray(repeat, dtype="f4"), (layers,))))
-        self.grounds.append((program, self.ctx.vertex_array(program, []), (height_map, weight_maps, textures), n))
+        self.grounds.append((program, self.ctx.vertex_array(program, []), (height_map, weight_maps, textures, hole_map), n))
 
     @in_context
     def add_instanced(self, positions: np.ndarray, triangles: np.ndarray, matrices: np.ndarray, tints: np.ndarray,
