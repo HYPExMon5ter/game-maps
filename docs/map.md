@@ -89,6 +89,8 @@ developer console does. Games with add-ons have an **Add-ons** button on their c
 launcher; on the map, the add-ons are under Settings, Map, Add-ons, behind the puzzle button
 in the guide, and behind a puzzle button at the top of the map until you install one.
 
+<img src="./images/the-long-dark/add-ons.webp" alt="The Long Dark's add-ons in the launcher: Install all at the top, and each add-on below with its own Install button" width="700">
+
 The add-ons window says what each one does and how much it downloads. **Install** downloads
 what it needs and turns it on; the add-ons share the game's guide data, so it downloads once.
 **Install all** installs every one at once, **Turn all on** and **Turn all off** switch the

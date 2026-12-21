@@ -8,9 +8,9 @@ workbenches, gear and wildlife are all pinned.**
 
 [All games](index.md) · [Sons of the Forest](sons-of-the-forest.md) · [Sunkenland](sunkenland.md) · [Valheim](valheim.md) · [Grounded 2](grounded-2.md) · [Stranded Deep](stranded-deep.md) · [Enshrouded](enshrouded.md) · [Subnautica 2](subnautica-2.md)
 
-<img src="../images/the-long-dark/map.webp" alt="Pleasant Valley around the farmhouse in Game Maps, over the game, with deer nearby" width="900">
+<img src="../images/the-long-dark/map.webp" alt="Pleasant Valley in Game Maps, with its landmarks, buildings, caves and cairns pinned, and Cauldron Island's first stretch of track off its coast" width="900">
 
-<sub>Pleasant Valley around the farmhouse, with its stove, a note, the barn and deer nearby.</sub>
+<sub>Pleasant Valley, with its landmarks, buildings, caves and cairns.</sub>
 
 </div>
 
@@ -27,6 +27,8 @@ workbenches, gear and wildlife are all pinned.**
 | **Graphics** | Direct3D 11 |
 
 ## One map of the island
+
+<img src="../images/the-long-dark/island.webp" alt="The whole map: Great Bear Island in the middle, the Far Territory to its west and Cauldron Island out at sea to its east" width="900">
 
 The map is the island seen from above, drawn from the game's own world: its snow, ice,
 forests, roads, rocks and buildings, in the game's own colours. Each region joins the ones
@@ -62,7 +64,7 @@ regions that no region's ground reaches are land rather than water. The sea is o
 game has a coast: Great Bear's coast and Cauldron Island slope down into it, and past the Far
 Territory and the mountains the land goes on.
 
-<img src="../images/the-long-dark/surface-3d.webp" alt="The Pleasant Valley farmstead in 3D: the farmhouse, its silo and the barn" width="900">
+<img src="../images/the-long-dark/surface-3d.webp" alt="Pleasant Valley in 3D: the frozen river, its cliffs and woods, and the farm's snowy fields" width="900">
 
 The map follows you. Walk into the farmhouse and it shows the farmhouse; go through a region
 exit and it shows the region you've come to.
@@ -85,7 +87,7 @@ In **3D**, **Interiors** builds the building, cave or mine you're in from the ga
 models, every floor of it, with its pins in their rooms. What's above you is cut away, the
 pins of the floors below you hide, and it goes along through the doors with you. See [3D and flying](../3d.md#underground).
 
-<img src="../images/the-long-dark/interior-3d.webp" alt="The Pleasant Valley farmhouse in 3D, its upper floor cut away: the kitchen, the living room and the stairs" width="900">
+<img src="../images/the-long-dark/interior-3d.webp" alt="The Pleasant Valley farmhouse in 3D, with its roof cut away: the bedrooms, the bathroom and the stairs" width="900">
 
 ### What's pinned
 

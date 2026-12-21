@@ -522,7 +522,8 @@ export function buildStyle(game: GameDefinition, map: GameMap, baseTiles = tileU
               layout: {
                 'text-field': ['get', 'name'] as ExpressionSpecification,
                 'text-font': FONT,
-                'text-size': 15,
+                // Smaller with the whole map in view, where the regions lie close together.
+                'text-size': ['interpolate', ['linear'], ['zoom'], names - 3, 9, names - 1.5, 15] as ExpressionSpecification,
                 'text-max-width': 9,
                 'text-letter-spacing': 0.12,
                 'text-transform': 'uppercase' as const,

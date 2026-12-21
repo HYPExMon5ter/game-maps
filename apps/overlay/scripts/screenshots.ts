@@ -169,6 +169,20 @@ async function controller(page: Page, buttons: number) {
 /** XInput's bits. */
 const DPAD_RIGHT = 0x0008
 
+/** The Long Dark's guide over the map, with every add-on on, at one of its parts. */
+async function guide(page: Page, part: string) {
+  await page.getByRole('button', { name: /add-ons/i }).first().click()
+  const manager = page.getByRole('dialog', { name: 'Add-ons' })
+  await manager.getByRole('button', { name: 'Install all' }).click()
+  // The console changes the game, so it asks first.
+  await manager.getByRole('alertdialog').getByRole('button', { name: 'Install all', exact: true }).click()
+  await page.waitForTimeout(2000)
+  await manager.getByRole('button', { name: 'Close' }).click()
+  await page.keyboard.press('j')
+  await page.getByRole('navigation', { name: 'Guide' }).getByRole('button', { name: part }).click()
+  await page.waitForTimeout(2000)
+}
+
 const settingsPanel = (page: Page) => page.getByRole('complementary', { name: 'Settings' })
 
 const SHOTS: Shot[] = [
@@ -255,7 +269,8 @@ const SHOTS: Shot[] = [
     dark: true,
     flown: true,
     steps: async (page) => {
-      await page.getByRole('button', { name: 'The Abyss' }).click()
+      // The tab at the top; the sidebar has a biome of that name.
+      await page.getByRole('button', { name: 'The Abyss' }).last().click()
       await threeD(page)
       await page.getByRole('button', { name: 'Underground', exact: true }).click()
       await page.waitForTimeout(12000)
@@ -373,7 +388,49 @@ const SHOTS: Shot[] = [
     },
   },
   // Single player: a region, and a building's floor plan.
-  { name: 'the-long-dark/map', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley'), size: FULL },
+  { name: 'the-long-dark/map', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley'), size: FULL, steps: (page) => zoom(page, 5) },
+  { name: 'the-long-dark/island', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley'), size: FULL },
+  { name: 'the-long-dark/surface-3d', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley'), size: FULL, flown: true, steps: (page) => threeD(page, 6) },
+  {
+    name: 'the-long-dark/interior-3d',
+    url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Farmhouse&theme=dark&clock=22:30'),
+    size: FULL,
+    dark: true,
+    flown: true,
+    steps: (page) => threeD(page, 2),
+  },
+  {
+    name: 'the-long-dark/guide',
+    url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley&theme=light'),
+    size: FULL,
+    steps: async (page) => {
+      await guide(page, 'Field guide')
+      await page.getByRole('searchbox', { name: 'Find anything' }).fill('storm lantern')
+      await page.getByRole('region', { name: 'In the guide' }).getByRole('button', { name: /storm lantern/i }).first().click()
+      await page.getByRole('button', { name: 'Clear search' }).click()
+      await page.waitForTimeout(1500)
+    },
+  },
+  {
+    name: 'the-long-dark/console',
+    url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Pleasant Valley&theme=light'),
+    size: FULL,
+    steps: async (page) => {
+      await guide(page, 'Console')
+      await page.getByRole('dialog', { name: 'Guide' }).getByRole('tab', { name: 'World' }).click()
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    name: 'the-long-dark/add-ons',
+    url: page('/launcher.html', 'the-long-dark', 'people=1&theme=light'),
+    size: [1100, 760],
+    width: 1100,
+    steps: async (page) => {
+      await page.getByRole('button', { name: /add-ons/i }).first().click()
+      await page.waitForTimeout(1000)
+    },
+  },
   { name: 'the-long-dark/floor-plan', url: map('the-long-dark', 'people=1&world=single_player&name=Pilgrim&area=Farmhouse&theme=dark&clock=22:30'), size: FULL, dark: true },
   { name: 'valheim/map', url: map('valheim'), size: FULL, world: 'valheim' },
   {
