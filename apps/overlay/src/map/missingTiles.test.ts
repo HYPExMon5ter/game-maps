@@ -12,7 +12,7 @@ import { buildStyle } from './style'
 const OLD_DEEPEST = 7
 
 /** What MapLibre keeps track of a source's tiles with. It isn't exported, so it's the source
- * the library comes with; `terrainHoles.test.ts` watches for new versions the same way. */
+ * the library comes with; `terrainShaders.test.ts` watches for new versions the same way. */
 const library = '../../node_modules/maplibre-gl/src'
 const inside = (file: string) => import(/* @vite-ignore */ `${library}/${file}.ts`)
 

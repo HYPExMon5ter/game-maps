@@ -68,16 +68,19 @@ def scene_sun(rotation: float) -> tuple[float, float, float]:
 
 @dataclass
 class Ground:
-    """A terrain: heights every `cell` metres from `origin` (row 0 at the south)."""
+    """A terrain: heights every `cell` metres (east, north) from `origin` (row 0 at the south).
+    The game's lakes, rivers and sea ice are longer one way than the other. `holes`: false
+    where it has a hole, a cell between its samples each; None without any."""
 
     heights: np.ndarray
     origin: tuple[float, float]
-    cell: float
+    cell: tuple[float, float]
+    holes: np.ndarray | None = None
 
     @property
     def rect(self) -> tuple[float, float, float, float]:
         n = self.heights.shape[0] - 1
-        return (self.origin[0], self.origin[1], self.origin[0] + n * self.cell, self.origin[1] + n * self.cell)
+        return (self.origin[0], self.origin[1], self.origin[0] + n * self.cell[0], self.origin[1] + n * self.cell[1])
 
 
 @dataclass(frozen=True)
@@ -223,13 +226,16 @@ class Collector:
     """Puts a scene's meshes on the renderer, and those big enough to stand in the 3D view
     into `models` (their textures in `textures`), placed by `place` (scene to atlas): those
     that stand where `where` says, if it says, asked with points across the model's
-    footprint (`footprint`). The water's surfaces go to `water` instead, on the atlas:
-    triangles [n, 3, 3] (east, up, north), "sea" or "river", and their colour."""
+    footprint (`footprint`), and that aren't `in_the_way`, asked with those and a call for
+    the model's triangles on the atlas ([n, 3, 3] east, up, north); the rest of an object in
+    the way, its snow or its rock, goes with it. The water's surfaces go to `water` instead,
+    on the atlas: triangles as those, "sea" or "river", and their colour."""
 
     def __init__(self, assets: Assets, renderer: TopDownRenderer, models: Models | None, place: np.ndarray, rect,
-                 textures: Textures | None = None, where: Callable[[np.ndarray], bool] | None = None):
+                 textures: Textures | None = None, where: Callable[[np.ndarray], bool] | None = None,
+                 in_the_way: Callable[[np.ndarray, Callable[[], np.ndarray]], bool] | None = None):
         self.assets, self.r, self.models, self.place = assets, renderer, models, place
-        self.textures, self.where = textures or Textures(), where
+        self.textures, self.where, self.in_the_way = textures or Textures(), where, in_the_way
         self.material = Material(assets, renderer, models)
         self.rect = rect
         self.meshes: dict = {}
@@ -239,6 +245,8 @@ class Collector:
 
     def add(self, renderers) -> None:
         x0, z0, x1, z1 = self.rect
+        standing: list[tuple] = []  # `Models.add`'s arguments
+        out: list[np.ndarray] = []  # where the objects in the way are
         for rd in renderers:
             if any(s in rd.path for s in HIDDEN_OBJECTS):
                 continue
@@ -274,13 +282,22 @@ class Collector:
                 self.r.add(pos, uv, tri, layer, tint, clip, stands or look in water)
                 self.triangles += len(tri)
                 if look in water and self.models is not None:
-                    on_atlas = pos.astype(np.float64) @ self.place[:3, :3].T + self.place[:3, 3]
-                    self.water.append((on_atlas[tri], *water[look]))
+                    self.water.append((self._on_atlas(pos)[tri], *water[look]))
             solid = [(tri, look) for tri, look in parts if look not in water]
             if stands and solid:
                 placed = self.place @ matrix
-                if self.where is None or self.where(footprint(placed, low, high)):
-                    self.models.add(key, placed[None, :3], lambda md=md, solid=solid: (md.positions, md.uv, [(tri, self._model_material(mat)) for tri, mat in solid]))
+                across = footprint(placed, low, high)
+                if self.where is not None and not self.where(across):
+                    continue
+                if self.in_the_way is not None and self.in_the_way(across, lambda pos=pos, solid=solid: self._on_atlas(pos)[np.concatenate([tri for tri, _ in solid])]):
+                    out.append(placed[:3, 3])
+                standing.append((key, placed[None, :3], lambda md=md, solid=solid: (md.positions, md.uv, [(tri, self._model_material(mat)) for tri, mat in solid])))
+        for key, matrices, geometry in standing:
+            if not any(np.abs(matrices[0, :, 3] - at).max() < SAME_OBJECT for at in out):
+                self.models.add(key, matrices, geometry)
+
+    def _on_atlas(self, positions: np.ndarray) -> np.ndarray:
+        return positions.astype(np.float64) @ self.place[:3, :3].T + self.place[:3, 3]
 
     def _model_material(self, mat) -> int:
         layer = mat[0]
@@ -372,6 +389,9 @@ def split_snow(mesh: MeshData, triangles: np.ndarray, side: np.ndarray, threshol
 
 
 FOOTPRINT_STEPS = 5  # points across a model's footprint each way
+# The meshes of one object, a cliff's rock and the snow on it, have their origins within this
+# of each other (metres).
+SAME_OBJECT = 0.5
 
 
 def footprint(matrix: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
@@ -411,7 +431,10 @@ def ground_of(h: Hierarchy, tid: int, td: dict) -> Ground:
     res, scale = hm["m_Resolution"], hm["m_Scale"]
     origin = h.world(tid)[:3, 3]
     heights = origin[1] + np.asarray(hm["m_Heights"], np.float32).reshape(res, res) / UNITY_MAX_HEIGHT * scale["y"]
-    return Ground(heights, (float(origin[0]), float(origin[2])), float(scale["x"]))
+    found = hm.get("m_Holes") or b""
+    holes = np.frombuffer(found, np.uint8) if isinstance(found, (bytes, bytearray)) else np.asarray(found, np.uint8)
+    solid = holes.reshape(res - 1, res - 1) > 0 if holes.size and not holes.all() else None
+    return Ground(heights, (float(origin[0]), float(origin[2])), (float(scale["x"]), float(scale["z"])), solid)
 
 
 def ground_textures(assets: Assets, td: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -468,11 +491,46 @@ def add_trees(assets: Assets, owner: str, td: dict, origin, collector: Collector
         collector.add([replace(rd, matrix=m @ rd.matrix) for rd in proto])
 
 
-def place_matrix(rotation: float, offset: tuple[float, float]) -> np.ndarray:
-    """Scene to atlas, as a 4x4 matrix: turned counter-clockwise seen from above, then moved."""
+def place_matrix(rotation: float, offset: tuple[float, float], lift: float = 0.0) -> np.ndarray:
+    """Scene to atlas, as a 4x4 matrix: turned counter-clockwise seen from above, then moved,
+    and raised by `lift`."""
     t = math.radians(rotation)
     c, s = math.cos(t), math.sin(t)
-    return np.array([[c, 0, -s, offset[0]], [0, 1, 0, 0], [s, 0, c, offset[1]], [0, 0, 0, 1]], np.float32)
+    return np.array([[c, 0, -s, offset[0]], [0, 1, 0, lift], [s, 0, c, offset[1]], [0, 0, 0, 1]], np.float32)
+
+
+def sea_level(assets: Assets, parts: list[str]) -> float | None:
+    """How high a scene set's sea is in its own coordinates (the median of its triangles'
+    heights, as `tld.Water` takes it), or None if it has none: only the ocean shader's meshes
+    are read."""
+    shaders: dict = {}
+
+    def ocean(ref) -> bool:
+        if ref not in shaders:
+            try:
+                shaders[ref] = "WaterOcean" in read_material(assets, ref).shader
+            except Exception:
+                shaders[ref] = False
+        return ref is not None and shaders[ref]
+
+    heights = []
+    for p in parts:
+        if skipped(p):
+            continue
+        h = Hierarchy(assets, assets.asset(p))
+        for root in h.roots():
+            for rd in collect_renderers(h, root, shadow_casters=False):
+                if any(s in rd.path for s in HIDDEN_OBJECTS) or not any(ocean(m) for m in rd.materials):
+                    continue
+                try:
+                    md = read_mesh(assets, rd.mesh)
+                except Exception:
+                    continue
+                pos, submeshes = rd.geometry(md)
+                for i, tri in enumerate(submeshes):
+                    if len(tri) and ocean(rd.materials[min(i, len(rd.materials) - 1)]):
+                        heights.append(pos[np.asarray(tri).reshape(-1, 3)][..., 1].mean(axis=1))
+    return float(np.median(np.concatenate(heights))) if heights else None
 
 
 @dataclass
@@ -488,11 +546,12 @@ class Drawn:
 
 def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 0.0), models: Models | None = None,
           rect: tuple[float, float, float, float] | None = None, textures: Textures | None = None,
-          where: Callable[[np.ndarray], bool] | None = None, log=print) -> Drawn:
+          where: Callable[[np.ndarray], bool] | None = None, log=print, lift: float = 0.0,
+          in_the_way: Callable[[np.ndarray, Callable[[], np.ndarray]], bool] | None = None) -> Drawn:
     """A scene set's terrain and meshes on the GPU, lit for its `rotation` on the atlas. `rect`:
     what's drawn (local x, z), by default its terrains. With `models`, what stands in the 3D
-    view is added there too, placed on the atlas, where `where` says, and so is its water
-    (see `Collector`)."""
+    view is added there too, placed on the atlas (raised by `lift`), where `where` and
+    `in_the_way` say, and so is its water (see `Collector`)."""
     scenes = [Hierarchy(assets, assets.asset(p)) for p in parts if not skipped(p)]
     found = terrains(assets, scenes)
     grounds = [ground_of(h, tid, td) for h, tid, _, td in found]
@@ -504,10 +563,10 @@ def build(assets: Assets, parts: list[str], rotation: float = 0.0, offset=(0.0, 
     low = min((float(g.heights.min()) for g in grounds), default=-200.0)
     high = max((float(g.heights.max()) for g in grounds), default=800.0)
     renderer = TopDownRenderer(height_range=(low - 300.0, high + 300.0), tex_size=TEXTURE_SIZE, sun=scene_sun(rotation))
-    collector = Collector(assets, renderer, models, place_matrix(rotation, offset), rect, textures, where)
+    collector = Collector(assets, renderer, models, place_matrix(rotation, offset, lift), rect, textures, where, in_the_way)
     for (h, tid, _, td), g in zip(found, grounds):
         weights, textures, tones, repeat = ground_textures(assets, td)
-        renderer.add_ground(g.heights, g.origin, g.cell, weights, textures, tones, repeat)
+        renderer.add_ground(g.heights, g.origin, g.cell, weights, textures, tones, repeat, g.holes)
         add_trees(assets, td["_ref"][0], td, h.world(tid)[:3, 3], collector)
     # Not what only casts a shadow: copies inside what's seen, and black proxies of whole
     # mountainsides (`TRN_CrashMountain_ShadowProxy`) that stand out of the ground in 3D.

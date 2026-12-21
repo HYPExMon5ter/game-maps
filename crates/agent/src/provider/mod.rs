@@ -262,6 +262,8 @@ pub struct MapFrame {
     sin: f32,
     /// Map east and north of the world's origin.
     offset: [f32; 2],
+    /// How far the world is raised on the map, so that its ground meets its neighbours'.
+    lift: f32,
 }
 
 impl MapFrame {
@@ -269,12 +271,22 @@ impl MapFrame {
     /// moved by `offset`.
     pub fn new(degrees: f32, offset: [f32; 2]) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
-        Self { cos, sin, offset }
+        Self { cos, sin, offset, lift: 0.0 }
+    }
+
+    /// The same frame raised `lift` metres on the map.
+    pub fn lifted(self, lift: f32) -> Self {
+        Self { lift, ..self }
     }
 
     pub fn to_map(self, p: Vec3) -> Vec3 {
         let d = self.direction_to_map(p);
-        Vec3::new(d.x + self.offset[0], d.y, d.z + self.offset[1])
+        Vec3::new(d.x + self.offset[0], d.y + self.lift, d.z + self.offset[1])
+    }
+
+    /// A height in the world, on the map.
+    pub fn height_to_map(self, y: f32) -> f32 {
+        y + self.lift
     }
 
     pub fn direction_to_map(self, d: Vec3) -> Vec3 {
@@ -283,7 +295,7 @@ impl MapFrame {
 
     pub fn to_world(self, p: Vec3) -> Vec3 {
         let (x, z) = (p.x - self.offset[0], p.z - self.offset[1]);
-        Vec3::new(x * self.cos + z * self.sin, p.y, z * self.cos - x * self.sin)
+        Vec3::new(x * self.cos + z * self.sin, p.y - self.lift, z * self.cos - x * self.sin)
     }
 
     pub fn camera_to_map(self, c: CameraView) -> CameraView {
@@ -353,6 +365,20 @@ mod tests {
         assert!(near(frame.to_world(frame.to_map(p)), p));
         let still = MapFrame::new(0.0, [0.0, 0.0]);
         assert!(near(still.to_map(p), p));
+    }
+
+    #[test]
+    fn a_lifted_frame_raises_positions_but_not_directions() {
+        let frame = MapFrame::new(90.0, [100.0, -50.0]).lifted(-18.5);
+        assert!(near(frame.to_map(Vec3::new(10.0, 7.0, 0.0)), Vec3::new(100.0, -11.5, -40.0)));
+        assert!(near(frame.direction_to_map(Vec3::new(0.0, 1.0, 0.0)), Vec3::new(0.0, 1.0, 0.0)));
+        assert_eq!(frame.height_to_map(7.0), -11.5);
+        let p = Vec3::new(-12.5, 3.0, 40.25);
+        assert!(near(frame.to_world(frame.to_map(p)), p));
+        let camera = CameraView { position: Vec3::new(1.0, 2.0, 0.0), forward: Vec3::new(0.0, 0.0, 1.0), up: Vec3::new(0.0, 1.0, 0.0), fov_y: 60.0, aspect: 2.0 };
+        let on_map = frame.camera_to_map(camera);
+        assert!((on_map.position.y - -16.5).abs() < 1e-5);
+        assert!(near(on_map.up, camera.up));
     }
 
     #[test]

@@ -139,7 +139,9 @@ class Pins:
         else:
             low_east, low_north, high_east, high_north = entry["bounds"]
             east, north = min(max(east, low_east), high_east), min(max(north, low_north), high_north)
-        pin = {"id": pin_id, "category": category, "name": name, "position": {"x": round(east, 2), "y": round(y, 2), "z": round(north, 2)},
+        # Up as high as the region is raised on the map (`tools/mapgen/tld_island.py`'s lifts).
+        up = y + entry.get("lift", 0.0)
+        pin = {"id": pin_id, "category": category, "name": name, "position": {"x": round(east, 2), "y": round(up, 2), "z": round(north, 2)},
                "layer": "surface"}
         pin.update({k: v for k, v in extra.items() if v})
         self.pins[pin_id] = pin

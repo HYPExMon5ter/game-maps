@@ -339,9 +339,10 @@ impl Provider for TheLongDark {
         let map_frame = self.frame();
         let world_position = (!player.is_null()).then(|| cx.unity.position(cx.rt, player).ok()).flatten().map(to_proto).filter(|p| p.is_finite() && *p != Vec3::ZERO);
         let world_position = self.arrival.settle(world_position, self.scene, now);
+        let scene = self.atlas.zip(self.scene).map(|(a, s)| a.get(s).key.clone());
         let local = world_position.zip(map_frame).map(|(p, f)| {
             let forward = cx.unity.rotation(cx.rt, player).ok().map(|q| f.direction_to_map(to_proto(q.forward())));
-            LocalPlayer { position: f.to_map(p), forward, layer: WorldLayer::Surface, camera: None, color: None, character: None }
+            LocalPlayer { position: f.to_map(p), forward, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene }
         });
 
         if Self::due(&mut self.last_world, WORLD_REFRESH, now) {

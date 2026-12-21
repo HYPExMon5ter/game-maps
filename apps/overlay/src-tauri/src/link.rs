@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use game_maps_protocol::{
     ConsoleAction, ConsoleStatus, PlaceInfo,
     decode_line, encode_line_into, AgentMessage, AppMessage, Capabilities, CompanionOrderOption, Hotkey, HotkeyAction, LogLevel, MovePlayers, TeleportNote, TeleportTarget,
-    GamePin, GameWorld, GroundPoint, PathInfo, RouteCheck, SnapshotUpdate, Vec3, WorldExport, WorldKind, WorldLayer, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
+    GamePin, GameWorld, GroundPoint, LocalPlayer, PathInfo, RouteCheck, SnapshotUpdate, Vec3, WorldExport, WorldKind, WorldMap, WorldSnapshot, PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
@@ -337,6 +337,12 @@ fn here(snapshot: &WorldSnapshot) -> Result<TeleportTarget, String> {
     Ok(TeleportTarget::Position { position: local.position, snap_to_ground: false, layer: local.layer, scene: None })
 }
 
+/// Where the player is, to bring them back to: in the part of the world they're in, where
+/// two parts' areas overlap on the map.
+fn where_they_are(local: &LocalPlayer) -> TeleportTarget {
+    TeleportTarget::Position { position: local.position, snap_to_ground: false, layer: local.layer, scene: local.scene.clone() }
+}
+
 struct Inner {
     status: LinkStatus,
     snapshot: Option<Arc<WorldSnapshot>>,
@@ -344,7 +350,7 @@ struct Inner {
     /// The connected agent can lend the map the player's controller.
     controller: bool,
     /// Where the player was before each teleport this session (most recent last).
-    teleported_from: Vec<(Vec3, WorldLayer)>,
+    teleported_from: Vec<TeleportTarget>,
     /// Counts the times `teleported_from` started over (another world, another session):
     /// a teleport that began before one doesn't add to the history after it.
     history_of: u64,
@@ -654,7 +660,7 @@ impl AgentLink {
         let _travel = self.travel.try_lock().map_err(|_| "Teleport already in progress")?;
         let (from, world) = {
             let inner = lock(&self.inner);
-            (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(|l| (l.position, l.layer)), inner.history_of)
+            (inner.snapshot.as_ref().and_then(|s| s.local.as_ref()).map(where_they_are), inner.history_of)
         };
         let note = self.send_teleport(target).await?;
         analytics::count(app, Feature::Teleport);
@@ -679,8 +685,7 @@ impl AgentLink {
             let mut inner = lock(&self.inner);
             (inner.teleported_from.pop().ok_or("no teleport to go back from")?, inner.history_of)
         };
-        let (position, layer) = from;
-        let result = self.send_teleport(TeleportTarget::Position { position, snap_to_ground: false, layer, scene: None }).await;
+        let result = self.send_teleport(from.clone()).await;
         if result.is_err() {
             let mut inner = lock(&self.inner);
             // Still somewhere to go back to, unless the history has started over since.
@@ -1448,7 +1453,7 @@ fn world_changed(before: Option<&str>, now: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use game_maps_protocol::MultiplayerSession;
+    use game_maps_protocol::{MultiplayerSession, WorldLayer};
 
     use super::*;
 
@@ -1456,7 +1461,7 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let link = Arc::new(AgentLink::new());
         let mut s = snapshot("session:7", WorldKind::Joined, Some("party"));
-        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None });
         {
             let mut inner = lock(&link.inner);
             inner.status = LinkStatus {
@@ -1469,7 +1474,7 @@ mod tests {
             inner.world = Some(LoadedWorld { id: "park".into(), agent_id: "session:7".into() });
             inner.snapshot = Some(Arc::new(s));
             inner.sender = Some(tx);
-            inner.teleported_from.push((Vec3::new(42.0, 2.0, -15.0), WorldLayer::Surface));
+            inner.teleported_from.push(TeleportTarget::Position { position: Vec3::new(42.0, 2.0, -15.0), snap_to_ground: false, layer: WorldLayer::Surface, scene: None });
         }
         (link, rx)
     }
@@ -1530,6 +1535,21 @@ mod tests {
         link.teleports.resolve(request_id, Some(None), None, "");
         assert_eq!(trip.await.unwrap().unwrap_err(), "the map changed to another world");
         assert_eq!(link.teleport_back_steps(), 0);
+    }
+
+    #[test]
+    fn going_back_is_to_the_part_of_the_world_they_were_in() {
+        let local = LocalPlayer {
+            position: Vec3::new(1.0, 2.0, 3.0),
+            forward: None,
+            layer: WorldLayer::Surface,
+            camera: None,
+            color: None,
+            character: None,
+            scene: Some("TracksRegion".into()),
+        };
+        let TeleportTarget::Position { position, snap_to_ground, scene, .. } = where_they_are(&local) else { panic!("not a position") };
+        assert_eq!((position, snap_to_ground, scene.as_deref()), (local.position, false, Some("TracksRegion")));
     }
 
     /// A hosted world with a friend 100 m away.
@@ -1651,7 +1671,7 @@ mod tests {
     #[test]
     fn guest_arrival_requires_a_new_snapshot_near_the_target() {
         let mut s = snapshot("park", WorldKind::Joined, None);
-        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None });
         let target = |snap| TeleportTarget::Position { position: Vec3::new(100.0, 0.0, 50.0), snap_to_ground: snap, layer: WorldLayer::Surface, scene: None };
         let exact = Arrival::requested(&s, None, &target(false)).unwrap();
         let ground = Arrival::requested(&s, None, &target(true)).unwrap();
@@ -1672,7 +1692,7 @@ mod tests {
         let mut s = snapshot("park", WorldKind::Joined, None);
         let target = TeleportTarget::Position { position: Vec3::new(3.0, 0.0, 0.0), snap_to_ground: true, layer: WorldLayer::Surface, scene: None };
         assert!(Arrival::requested(&s, None, &target).is_err());
-        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None });
+        s.local = Some(game_maps_protocol::LocalPlayer { position: Vec3::ZERO, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None });
         let trip = Arrival::requested(&s, None, &target).unwrap();
         s.frame += 1;
         assert!(!trip.observed(&s));

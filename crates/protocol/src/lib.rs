@@ -123,6 +123,10 @@ pub struct LocalPlayer {
     /// pack's `playerIcons`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character: Option<String>,
+    /// The part of the world they're in, for a game whose parts' areas overlap on the map
+    /// (The Long Dark's regions): as `TeleportTarget::Position`'s, to bring them back there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<String>,
 }
 
 /// Where the game's camera is and what it sees.
@@ -978,6 +982,7 @@ mod tests {
                     camera: None,
                     color: Some([90, 170, 24]),
                     character: Some("Max".into()),
+                    scene: Some("LakeRegion".into()),
                 }),
                 others: vec![RemotePlayer {
                     id: "7".into(),
@@ -1083,7 +1088,7 @@ mod tests {
         let nan = Vec3::new(f32::NAN, 0.0, 0.0);
         let at = Vec3::new(1.0, 2.0, 3.0);
         let mut snapshot = WorldSnapshot {
-            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None, color: None, character: None }),
+            local: Some(LocalPlayer { position: at, forward: Some(nan), layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None }),
             others: vec![
                 RemotePlayer { id: "1".into(), name: "A".into(), color: None, character: None, position: nan, forward: None },
                 RemotePlayer { id: "2".into(), name: "B".into(), color: None, character: None, position: at, forward: Some(Vec3::new(f32::INFINITY, 0.0, 0.0)) },
@@ -1113,7 +1118,7 @@ mod tests {
         assert_eq!((back.companions[0].position, back.companions[0].stats.len()), (None, 0));
         assert_eq!((back.dropped_bag, back.visited.as_slice()), (None, [at].as_slice()));
 
-        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None }), ..Default::default() };
+        let mut lost = WorldSnapshot { local: Some(LocalPlayer { position: nan, forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None }), ..Default::default() };
         lost.sanitize();
         assert_eq!(lost.local, None);
     }

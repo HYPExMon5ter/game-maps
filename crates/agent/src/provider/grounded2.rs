@@ -560,7 +560,7 @@ impl Provider<UnrealEngine> for Grounded2 {
             self.creature_reader.follow(cx, m, &mut self.slow.creatures);
         }
         let PlayerLook { color, character } = self.slow.look.clone();
-        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color, character });
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color, character, scene: None });
         self.as_read(frame, self.dying)
     }
 

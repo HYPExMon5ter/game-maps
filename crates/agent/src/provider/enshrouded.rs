@@ -703,7 +703,7 @@ impl Provider<KeenEngine> for Enshrouded {
         let live = &mut snap.live;
         live.dying = players.dying;
         live.environment = self.environment();
-        live.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None, character: None });
+        live.local = Some(LocalPlayer { position: to_proto(pose.position), forward: Some(rotate(pose.orientation, [0.0, 0.0, 1.0])), layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None });
         let mut markers = self.server_markers(Some(local));
         if let Some(m) = &self.markers {
             m.refresh();

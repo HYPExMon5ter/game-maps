@@ -9,7 +9,7 @@ import { AddonsMapButton } from '../addons/AddonsButton'
 import { GuideButton } from '../addons/GuideHost'
 import { t } from '../i18n'
 import { centerOnPlayer } from '../lib/actions'
-import { areaAt, areaNamed, areaNear, areaOfBox, areasInside, areaTrail, hasInteriors, regionOf, regions } from '../lib/areas'
+import { areaAt, areaNamed, areaOf, areaOfBox, areasInside, areaShown, areaTrail, hasInteriors, regionOf, regions } from '../lib/areas'
 import { backend } from '../lib/backend'
 import { hasClock } from '../lib/environment'
 import { useControllerFocus } from '../lib/focusNav'
@@ -90,7 +90,7 @@ function usePlayerArea(): MapArea | undefined {
   const areas = useStore((s) => s.map?.areas)
   const name = useStore((s) => {
     const local = s.snapshot?.local
-    return local && s.map ? areaAt(s.map.areas, s.map.projection, local.position)?.name : undefined
+    return local && s.map ? areaOf(s.map.areas, s.map.projection, local)?.name : undefined
   })
   return areaNamed(areas, name)
 }
@@ -234,11 +234,17 @@ function AreaPicker({ areas }: { areas: MapArea[] }) {
   )
 }
 
-/** Which of the map's areas is in view: the one the middle of the view is in, or nearest. The
+/** Metres from the player within which the middle of the view counts as on them: following them
+ * keeps it there. */
+const ON_PLAYER = 50
+
+/** Which of the map's areas is in view: the one the middle of the view is in, or nearest; with
+ * the player in the middle, the one the game has them in. The
  * 3D view of a cave or building covers the 2D map, which stays where it was: there, the place
  * that view shows. */
 function useShownArea(): MapArea | undefined {
   const gameMap = useStore((s) => s.map)
+  const scene = useStore((s) => s.snapshot?.local?.scene)
   const [shown, setShown] = useState<MapArea>()
   const mode = use3DMode()
   const data = useMap3D()
@@ -253,7 +259,8 @@ function useShownArea(): MapArea | undefined {
     const p = gameMap.projection
     let map = mapHandle.current
     const look = () => {
-      if (map) setShown(areaNear(areas, p, toWorld(p, map.getCenter())))
+      const { snapshot, game } = useStore.getState()
+      if (map) setShown(areaShown(areas, p, toWorld(p, map.getCenter()), snapshot?.local, ON_PLAYER * (game?.unitsPerMeter ?? 1)))
     }
     const bind = (next: typeof map) => {
       map?.off('moveend', look)
@@ -267,7 +274,7 @@ function useShownArea(): MapArea | undefined {
       unsubscribe()
       bind(null)
     }
-  }, [gameMap])
+  }, [gameMap, scene])
   return in3d ?? shown
 }
 

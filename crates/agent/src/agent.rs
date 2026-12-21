@@ -500,9 +500,15 @@ impl<E: Engine> Ticker for Main<E> {
                 Command::ProbeGround { request_id, points } => {
                     let camera = unsafe { st.provider.as_mut().and_then(|p| p.camera(&cx)).or_else(|| self.engine.camera()) }.map(|c| to_unity(c.position));
                     let to_world = world_of(st.provider.as_deref());
+                    let frame = st.provider.as_deref().and_then(|p| p.map_frame());
                     let result = self.with_world(s, st, &cx, |world| {
                         let points: Vec<_> = points.iter().take(MAX_PROBE_POINTS).map(|&p| to_unity(to_world(p))).collect();
-                        crate::walk::probe_ground(world, &points, camera)
+                        let mut found = crate::walk::probe_ground(world, &points, camera);
+                        // The heights on the map, where the app asked.
+                        if let Some(frame) = frame {
+                            found.iter_mut().for_each(|g| g.y = g.y.map(|y| frame.height_to_map(y)));
+                        }
+                        found
                     });
                     let (points, error) = split(result);
                     answer(reply, AgentMessage::GroundProbeResult { request_id, points, error });
@@ -890,7 +896,7 @@ pub(crate) mod tests {
         unsafe fn snapshot(&mut self, _cx: &(), frame: u64) -> Sample {
             let live = WorldSnapshot {
                 frame,
-                local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None }),
+                local: Some(LocalPlayer { position: Vec3::new(1.0, 2.0, 3.0), forward: None, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None }),
                 world: Some(GameWorld { id: "world-1".into(), name: None, kind: WorldKind::SinglePlayer }),
                 ..Default::default()
             };

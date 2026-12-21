@@ -57,11 +57,27 @@ in vec3 v_world;
 out vec4 color;
 const vec3 SUN = vec3(-0.4494, 0.7989, 0.3995);
 const vec3 SKY = vec3(0.5, 0.72, 0.86);
-// How steep ripples of about this length (metres) are here: none where they'd be too small to see.
+// Which way the water leans at a corner of the ripples' grid: any, the same every time.
+vec2 lean(ivec2 corner) {
+  uvec2 h = uvec2(corner) * uvec2(1597334677u, 3812015801u);
+  uint n = (h.x ^ h.y) * 1597334677u;
+  n = (n ^ (n >> 15u)) * 2246822519u;
+  return vec2(n & 0xffffu, n >> 16u) / 32767.5 - 1.0;
+}
+// How steep ripples of about this length (metres) are here: none where they'd be too small to
+// see. The slope of gradient noise: waves that repeat make a pattern all over an open sea.
 vec2 ripples(vec2 at, float wave, float pixel) {
-  vec2 p = at * 6.2832 / wave;
-  vec2 slope = vec2(cos(p.x + 1.7 * sin(p.y * 0.63)), cos(p.y * 1.13 + 1.9 * sin(p.x * 0.71)));
-  return slope * (1.0 - smoothstep(0.1, 0.35, pixel / wave));
+  float seen = 1.0 - smoothstep(0.1, 0.35, pixel / wave);
+  if (seen <= 0.0) return vec2(0.0);
+  vec2 p = at / wave;
+  ivec2 i = ivec2(floor(p));
+  vec2 f = p - floor(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  vec2 a = lean(i), b = lean(i + ivec2(1, 0)), c = lean(i + ivec2(0, 1)), d = lean(i + 1);
+  float va = dot(a, f), vb = dot(b, f - vec2(1.0, 0.0)), vc = dot(c, f - vec2(0.0, 1.0)), vd = dot(d, f - 1.0);
+  vec2 slope = a + u.x * (b - a) + u.y * (c - a) + u.x * u.y * (a - b - c + d) + du * (u.yx * (va - vb - vc + vd) + vec2(vb, vc) - va);
+  return 1.4 * seen * slope;
 }
 void main() {
   if (v_world.y > u_ceiling) discard;
@@ -71,7 +87,9 @@ void main() {
   vec3 toEye = normalize(u_eye - v_world);
   vec2 across = fwidth(v_world.xz);
   float pixel = max(across.x, across.y);
-  vec2 slope = 0.055 * ripples(v_world.xz, 37.0, pixel) + 0.05 * ripples(v_world.zx + 11.0, 13.0, pixel) + 0.04 * ripples(v_world.xz * mat2(0.8, 0.6, -0.6, 0.8), 4.7, pixel);
+  // Each length's grid is turned its own way, so that none of them shows.
+  const mat2 SOME = mat2(0.8, 0.6, -0.6, 0.8), MORE = mat2(0.28, 0.96, -0.96, 0.28);
+  vec2 slope = 0.055 * SOME * ripples(v_world.xz * SOME, 37.0, pixel) + 0.05 * MORE * ripples(v_world.xz * MORE, 13.0, pixel) + 0.04 * ripples(v_world.xz, 4.7, pixel);
   vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
   // The flatter it's looked at, the more of the sky it mirrors and the less shows through.
   float mirrored = 0.16 + 0.7 * pow(1.0 - abs(dot(n, toEye)), 2.5);

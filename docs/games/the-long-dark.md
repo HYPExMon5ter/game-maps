@@ -22,6 +22,9 @@ every position on the plane, through the engine's `MapFrame`; `tools/pins/tld.py
 pins the same way. `game.json`'s `maps[].areas` are the regions (with their outlines) and
 the interiors, and an interior names its region as `parent`: the app's area list, the
 region breadcrumb and the map following the player into a building all come from that.
+Each has its `scene` too. The agent says which scene the player is in, so the app names
+the region from that, and goes by the outlines only without it: on the dam of Winding
+River, a few metres from the Ravine's part, they said Ravine (`areaOf`).
 
 A scene and its parts (`_SANDBOX`, `_DLC01`, `_DLC02`, `_TrainTracks`, `_WILDLIFE`...) are
 one scene to the atlas. A new
@@ -47,7 +50,30 @@ Exits meet within about 90 m. Two pairs overlap a little where the game has them
 each other: Ash Canyon and Timberwolf Mountain, Mystery Lake and Mountain Town. Where two
 regions' ground overlaps, the island is split between them by whose playable land is nearer
 (`tld_island.territories`), and nothing shows further than 450 m past a region's land. The
-regions' heights are the game's: where two meet, the ground can step.
+distances are smoothed over `SMOOTHING` (30 m), so the split is a line and not a patchwork.
+Smoothed over more, a narrow region loses its land to the one along it: Winding River lost
+its dam to the Ravine, whose ground was drawn 13 m over the player there. Three of Cauldron
+Island's track sections run into each other and need 60 m (`SMOOTHING_OF`), or the last of
+them is cut in two. `--extend-layout` draws the outlines anew when these rules change.
+
+The regions' heights don't agree either: Mystery Lake's ground is about 200 m higher than
+Broken Railroad's would put it. Each region is raised (or lowered) on the map by its `lift`
+in `atlas.json` (`tld_island.lifts`), fitted the same way:
+
+- where a door leads from one region to another, the player stands at the same height on
+  both sides (as the arrival points in each have it);
+- through a cave, a mine or the dam, likewise into it and out of it, counting less: an
+  interior is drawn on its own, so a miss there doesn't show;
+- every region with a coast has its sea at one height, counting most: a sea out of level
+  would show all along the coast.
+
+The heights don't add up round every loop, so the fit is towards as many doors as can be
+meeting exactly (least absolute misses, by reweighted least squares) rather than all of them
+a little off. Of the 48 doors straight from region to region, 33 meet within 2 m (none did
+before), and the seas are at 40 to 47 m. The misses gather in the caves, and at Bleak
+Inlet's door to the Ravine (251 m): the way round through Mystery Lake and Coastal Highway
+puts the two that far apart. The agent raises the player, the creatures and the camera by
+the same lift, and the pins are raised with their region.
 
 The game's navigation mesh was tried as the playable land: it covers the out-of-bounds
 mountains too, so it says nothing about where a player can go.
@@ -210,9 +236,34 @@ Riken, Hibernia and the sea off Desolation Point:
   over everything below it, so it ends at the coast. Its colour is the ocean shader's
   `_Waterlowercolour` times its texture, a dark blue, and it hides 85 % of what's under it.
   Rivers and lakes are each region's own, only on its part of the island, and hide 60 %.
+- **Water or ice.** On a region's own ground the sea is only where the scene has the ocean's
+  mesh (`Water.ocean`, on 4 m squares): the bays are ice, a terrain of its own, and some of
+  it lies lower than the open water past it. A sea over everything lower than it drowned
+  Bleak Inlet's ice. What's up to `ICE_LOW` (1.5 m) lower beside the water is raised
+  just over it, so the water's edge isn't a line of squares. The Coastal Highway's bay,
+  Desolation Point, the Crumbling Highway and Cauldron Island's track have ice along the
+  shore and open water past it; Bleak Inlet has ice with an open pool by the cannery; Port
+  Remnant has open sea in the north and frozen flats inland. The map step counts the
+  places players go (`Places`) that are under the drawn sea and logs them.
+- **Terrains that aren't square.** The ice terrains are longer one way than the other
+  (the Coastal Highway's is 3800 x 3000 m), and `m_Heightmap.m_Scale` has a size for each:
+  taking one for both put their paint and edges up to 600 m off, on the 2D map as well,
+  and showed the bay as snow and open sea. The bay's paint is snow and cracked ice, about half
+  and half. The cracks are some 0.3 m wide, so in the 1 m ground picture they're a faint
+  net, and up close the ice in 3D is paler and plainer than the game's. Terrains also have holes (`m_Holes`), cut
+  for caves and buildings, and what's under one shows.
+- **The heights** are the game's, each region raised by its lift (see [The layout](#the-layout)),
+  its models and water with it.
+- **Where the sea is.** Only past a region with a coast in the game (one whose scene has the
+  ocean's water): Great Bear's coast, Cauldron Island and its track. Past the others (the
+  Far Territory, the mountains; Cauldron Island's last bit of track has no water of its own
+  either, but most of its island's regions have, so the sea goes all round that) it's land for `INLAND_SHORE` (1.5 km, give or take
+  `EDGE_WANDER`), then the sea (`coast_sea`). That land is filled from the ground round it as
+  the gaps inside the island are (`fill_land`, below), towards `SHORE_HEIGHT` above the sea,
+  and slopes to `SHORE_DEPTH` under it over its last `SHORE_SLOPE` (`slope_shore`), and the regions' ground and pictures go on into it without sinking.
 - **Where the regions end.** Each region's terrain is a square, much larger than its part of
-  the island. Past the coast (`open_sea`: the territory's outside, joined to the map's edge)
-  its ground goes on for `GROUND_REACH` and sinks under the sea all the way by then, and it
+  the island. Past the coast (`coast_sea`) its ground goes on for `GROUND_REACH` and sinks
+  under the sea all the way by then, and it
   sinks the same way over `EDGE_SINK` towards where its square ends, along a line that
   wanders by `EDGE_WANDER` so the square's straight sides don't show (`kept_heights`); within
   `HELD` of where players go it never sinks. What stood on ground that sank is left out, and
@@ -223,11 +274,51 @@ Riken, Hibernia and the sea off Desolation Point:
   over `SEAM_BLEND`, so they meet smoothly instead of in a wall.
 - **Between regions, inside the island**, a few patches no region's terrain reaches (four,
   0.1 km² in all; the largest, 58,000 m², between Timberwolf Mountain, Mystery Lake and
-  Crash Mountain) are filled from the ground round them (`fill_inland`): heights and
+  Crash Mountain) are filled from the ground round them (`fill_land`): heights and
   pictures from `INLAND_MARGIN` cells round them, smoothed out from coarse to fine and eased
   over `INLAND_RELAX` steps; the pictures' fringe of background colour `INLAND_SEAM` into
-  what was drawn is drawn anew too. They don't sink: inland, only the open sea makes ground
-  sink. They were pools of sea the game hasn't.
+  what was drawn is drawn anew too. They don't sink: inland, only the sea makes ground
+  sink. They were pools of sea the game hasn't. The land past the Far Territory is filled the
+  same way; it's kilometres across, so its pictures are filled from a copy at most
+  `FILL_EXACT` pixels a side, a band of rows at a time. The pictures are filled from what
+  the regions drew only: counting the background colour out at sea, the land darkened
+  towards the sea for kilometres. The colours go over to the land's usual colour about `FILL_FADE`
+  (80 m) in: a frozen pond by the edge coloured it like a pool. Away from where players go, a
+  region's ground is cut back from that land by `EDGE_TRIM` (120 m), give or take `EDGE_WANDER`, and
+  filled with it (`trim_edges`): its terrain's square ended in a straight line there, where
+  its picture stopped and the smooth fill began, and the crease between the two caught the
+  light. The sea's surface goes on under the filled land that comes down into it. A notch of
+  sea between regions' grounds that isn't joined to the open sea (80 m of it between the
+  Coastal Highway and the Crumbling Highway) is filled too, or it's a pool (`closed_in`).
+- **Where neighbours don't meet.** Some regions side by side on the map are only joined
+  through caves, or not at all, and their grounds meet up to 300 m apart (Mystery Lake and
+  Hushed River Valley, Zone of Contamination and Hushed River Valley): walls. Where the
+  ground rises more than `CLIFF` (90 m) right at a seam, a strip either side of it, wider the
+  higher the wall, is cut away and filled as the gaps are, into a mountainside (`cliffs`); up
+  to `CLIFF_HELD` (20 m) of where players go. Filled slopes are snow like the
+  rest of the filled land, without the walls' rock colour: smooth and all in it, or a
+  quarter of it, they looked like dark pools and slabs. So is a region's own wall where its
+  rock is `SMOOTH_WIDTH` (36 m) wide or more on the map (`broad_walls`), and the rock fades in
+  past them over about `SMOOTH_EDGE`. Their shade is lightened to within `SMOOTH_LIGHTEN` of the
+  land's usual colour: the dark side of one still looked like a slab. All slopes more than 60 to
+  120 m from where players go are treated so too (`bare_slopes`): the game's rocks stop there.
+- **Where a terrain ends.** A region can have more than one terrain, and out of players' sight
+  the main one can end in a straight wall up to 230 m down to the next: 1.3 km of it east of
+  the Coastal Highway. Where the ground steps like that along a terrain's edge for 120 m or
+  more, 80 m or more from where players go (`terrain_walls`), it's cut away and filled as
+  the seams above are.
+- **Models on ground that moved.** What stood on ground that sank or was filled anew by more
+  than `MODEL_SHIFT` (2 m) is left out: it would hang over it. So is a model the ground sank
+  from under at more than a quarter of its footprint (`on_same_ground`): a cliff's rocks
+  reach far out from where they stand. The cliffs within 40 m of where players go stay as
+  long as half their footprint is on the ground still (`CLIFF_NEAR`, up to 150 m long), else there were gaps in
+  the walls around them. Past them, on the side no one sees in the game, some overhang.
+- **A neighbour's cliffs.** Each region's scene has its own copy of the cliffs around its
+  edges, and a region's own ones could reach over its neighbour's land, where the two grounds
+  don't match: one of the Ravine's hung over the top of Winding River's dam. A model that
+  goes 1.5 m or more above a spot players go to in another region (`in_the_way`) is left
+  out, with the other meshes of the same object, its snow and its rock. The neighbour has its
+  own copy of what the game shows there. That's about 110 of some 200,000 models.
 - **The ground's pictures aren't faded** past the playable land (the 2D map's are): faded,
   the hills around the edges were grey.
 - **Steep slopes.** The view stretches the ground picture down a slope, so every speck on it
@@ -236,9 +327,8 @@ Riken, Hibernia and the sea off Desolation Point:
   their colours meet in the territory's 8 m steps, a cell to either side of it, which drew
   stripes down the wall; the ground 8 m beside a slope runs together with it too
   (`STEEP_SPREAD`).
-- **Walls are rock.** The tallest walls are such seams: below the dam, the Dam River
-  transition zone lies up to 100 m below Pleasant Valley's and Mystery Lake's ground where
-  they meet, and the game, whose regions are separate scenes, has no wall there at all.
+- **Walls are rock.** The tallest walls left are such seams, close to where players go; the
+  game, whose regions are separate scenes, has no wall there at all.
   Seen from above, the ground picture there is the snow on top, and stretched down the wall
   it was tall white sheets. Ground steeper than 2.5 m down a metre turns to the rock colour
   of the game's cliffs, (45, 58, 80) as measured in the dam's gorge, fully from 4
@@ -246,12 +336,12 @@ Riken, Hibernia and the sea off Desolation Point:
   the view draws the wall's face all of it is rock, and 2 m past its top, so the snow up
   there isn't edged with a dark rim (`ROCK_SPREAD`; which side is which goes by the wall's
   middle height).
-- **Up close** the ground's picture is 1 m a pixel (zoom 8), rendered from the game's own
+- **Up close** the ground's picture is 1 m a pixel (zoom 9), rendered from the game's own
   ground textures as the 2D map is; it was 2 m. Closer still it's a smear where the game has
   the grain of its snow, so the grain of its two commonest snows (`TRN_Snow_Ground_A_Noise`
   and `_B_Noise`, as Mystery Lake has them, mixed half and half) lightens and darkens the
-  ground there: `ground.detail` in the 3D index, one picture a zoom (8 to 10, 0.5 m to
-  12.5 cm a pixel, repeating every 16 m) that every tile of that zoom shows. The view
+  ground there: `ground.detail` in the 3D index, one 512-pixel picture a zoom (10 to 12,
+  0.5 m to 12.5 cm a pixel, repeating every 16 m) that every tile of that zoom shows. The view
   draws them only where it would draw tiles that close, from where the 1 m picture is shown
   twice its size. They're white and black, as see-through as makes the ground lighter or
   darker by the grain's share, made for the land's middle brightness (151 in 255). The grain
@@ -271,9 +361,8 @@ Riken, Hibernia and the sea off Desolation Point:
   1920x1080). They cost the browser's own work a frame, flying close up: 5.7 to 6.6 ms
   close up and 7.4 to 8.9 among the trees at 3440x1440, about what Grounded 2's mid view
   takes (10.5); 0.4 ms of that is the 1 m pictures. The grain's pictures take graphics
-  memory: 533 to 900 MB at 3440x1440 after a flight round the island, 355 to 575 MB at
-  1920x1080. Twice as many tiles half the size (`DETAIL_TILE` 512) would take 210 MB
-  rather than 370, but about 2 ms more a frame. The 3D pack grew from 45 to 50 MB, the
+  memory: up to 370 MB of it as tiles of 1024 pixels. They're 512 now (`DETAIL_TILE`), about
+  210 MB, for up to 2 ms more a frame close up. The 3D pack grew from 45 to 50 MB, the
   1 m pictures; the grain is 19 KB. It loads as fast as before.
 
 Still off:
@@ -288,28 +377,15 @@ Still off:
 - The 2D map's sea is its texture's colour, (93, 104, 109): as bright as the game's but
   greyer, as it has no sky in it.
 - The Blackrock mine's tunnels and Ice Cave A weren't compared with the game.
-- The seam walls are rock where the game has none: the regions' grounds still meet at
-  different heights. Evening the heights out across a seam would leave the models by it
-  floating or buried. Where two regions' grounds meet without overlapping, `SEAM_BLEND`
-  has nothing to blend: by the filled patch between Timberwolf Mountain and Crash Mountain
-  such a wall runs 60 to 80 m high, under water before the patch was filled, and from above
-  it's a straight dark line. From above, the 2 m of rock past a wall's top is a thin dark line,
+- The seam walls left are rock where the game has none: under 90 m high, or right by where
+  players go. From above, the 2 m of rock past a wall's top is a thin dark line,
   and beside the dam's waterfall, where the ground's steepness comes and goes, short
   streaks of snow still run down between patches of rock.
 - The grain is the same snow everywhere, on rock, ice and roads too, and it repeats every
   16 m, as the game's own snow does. The game's snow also sparkles and has normal maps,
   which a picture can't have. Closer than 12.5 cm a pixel it's drawn larger.
-- The Far Territory has no sea of its own, but the 3D view treats what's past its regions as
-  open sea like Great Bear's coast: their ground sinks there, and the sea over them is
-  evened out from Bleak Inlet's, at 25 m. Far Range Branch Line's valley floor is at 0 m and
-  its walls past the playable land sink, so where the game has cliffs either side of the
-  track the view has sea, and that sea stands above the valley floor beside it. The
-  DLC-only 3D had the regions' terrain squares standing in the sea instead. Transfer Pass,
-  up at 250 m, matches the game.
-- Regions' heights aren't made to agree across a door: the game loads each region on its
-  own. Far Range Branch Line's end of the track is 237 m below Broken Railroad's, and Winding
-  River's Lower Dam is 18 m below the ground Pleasant Valley gives the same spot, so from
-  the dam's top the view's camera is under that ground.
+- Not every door can meet its other side: some ways round the island don't add up in the
+  game's own heights (see [The layout](#the-layout)).
 
 ## Interiors in 3D
 

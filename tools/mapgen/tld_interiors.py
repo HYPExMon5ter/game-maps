@@ -108,10 +108,12 @@ def log(message: str) -> None:
 
 def atlas_matrix(entry: dict) -> np.ndarray:
     """From a scene's own coordinates to the map's (4x4, Unity's axes: east x, up y, north z):
-    turned counter-clockwise seen from above by its rotation, then moved by its offset."""
+    turned counter-clockwise seen from above by its rotation, then moved by its offset and
+    raised by its lift (a region's: `tld_island.lifts`)."""
     t = math.radians(entry.get("rotation", 0.0))
     c, s = math.cos(t), math.sin(t)
-    return np.array([[c, 0.0, -s, entry["offset"][0]], [0.0, 1.0, 0.0, 0.0], [s, 0.0, c, entry["offset"][1]], [0.0, 0.0, 0.0, 1.0]])
+    return np.array([[c, 0.0, -s, entry["offset"][0]], [0.0, 1.0, 0.0, entry.get("lift", 0.0)], [s, 0.0, c, entry["offset"][1]],
+                     [0.0, 0.0, 0.0, 1.0]])
 
 
 def extent(standing: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

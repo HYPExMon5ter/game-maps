@@ -8,6 +8,7 @@ import { areaZoomHandle, mapHandle, OUTSIDE_STEPS, view3dHandle } from '../map/h
 import { areaAt } from './areas'
 import { sceneOf } from './interiors'
 import { isCategoryVisible, selectAllPins, selectCanTeleport, useStore } from '../state/store'
+import { doorOnLand } from '../state/outside'
 import { pinFilter } from './filters'
 import { backend } from './backend'
 import { groundHeight, loadGround, packGroundAt } from './ground'
@@ -303,8 +304,10 @@ export function flyToPin(pin: Pick<Pin, 'position'>) {
   if (view3dHandle.current?.show(pin.position)) return
   const map = mapHandle.current
   if (!map) return
-  const ll = toLngLat(projection(), pin.position)
-  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(pin.position, Math.max(keptZoom(map, pin.position), mapZoom(projection(), LABEL_ZOOM))), speed: 2 })
+  // The land in 3D has no floor plans: a pin inside a building is at its door there.
+  const at = (map.getTerrain() && doorOnLand(pin.position)) || pin.position
+  const ll = toLngLat(projection(), at)
+  map.flyTo({ center: [ll.lng, ll.lat], zoom: zoomFor(at, Math.max(keptZoom(map, at), mapZoom(projection(), LABEL_ZOOM))), speed: 2 })
 }
 
 export function centerOnPlayer() {

@@ -132,6 +132,7 @@ fn live_changed(prev: &WorldSnapshot, next: &WorldSnapshot) -> bool {
             a.layer != b.layer
                 || a.color != b.color
                 || a.character != b.character
+                || a.scene != b.scene
                 || a.position.distance_sq(b.position) > LOCAL_MOVE_EPSILON * LOCAL_MOVE_EPSILON
                 || forward_changed(a.forward, b.forward)
                 || camera_changed(a.camera.as_ref(), b.camera.as_ref())
@@ -395,7 +396,7 @@ mod tests {
     fn snap(pos: Vec3, fwd: Vec3) -> WorldSnapshot {
         WorldSnapshot {
             frame: 0,
-            local: Some(LocalPlayer { position: pos, forward: Some(fwd), layer: WorldLayer::Surface, camera: None, color: None, character: None }),
+            local: Some(LocalPlayer { position: pos, forward: Some(fwd), layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None }),
             others: vec![],
             markers: vec![],
             creatures: vec![],

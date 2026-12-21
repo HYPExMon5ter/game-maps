@@ -352,7 +352,7 @@ impl Provider<UnrealEngine> for Subnautica2 {
                 self.slow.environment = self.m.world.as_ref().and_then(|w| self.world_reader.environment(cx, w, state));
             }
         }
-        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None });
+        self.last_local = Some(LocalPlayer { position: here, forward, layer: WorldLayer::Surface, camera: None, color: None, character: None, scene: None });
         let sample = self.as_read(frame, self.dying);
         self.measure(started.elapsed());
         sample

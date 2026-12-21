@@ -92,6 +92,13 @@ class Placement(unittest.TestCase):
         self.assertAlmostEqual(back["position"]["z"], -2000.0)
         self.assertTrue(all(p["layer"] == "surface" for p in pins.values()))
 
+    def test_pins_are_raised_with_their_region(self):
+        lifted = copy.deepcopy(ATLAS)
+        lifted["scenes"]["LakeRegion"]["lift"] = -20.5
+        [hatchet] = find(build(atlas=lifted), "gear", "Hatchet")
+        self.assertEqual(hatchet["position"], {"x": 1010.0, "y": -19.5, "z": 2010.0})
+        self.assertEqual(hatchet["id"], find(build(), "gear", "Hatchet")[0]["id"])  # the same pin
+
     def test_what_is_past_the_edge_of_its_map_goes_on_the_edge(self):
         tight = copy.deepcopy(ATLAS)
         tight["scenes"]["LakeRegion"]["bounds"] = [1000, 1000, 1005, 3000]

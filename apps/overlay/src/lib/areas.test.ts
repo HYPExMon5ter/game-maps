@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apart, areaAt, areaMiddle, areaNear, areaOfBox, areasInside, areaTrail, fittedArea, followsIntoArea, hasInteriors, interiors, linkedArea, regionOf, regions } from './areas'
+import { apart, areaAt, areaMiddle, areaNear, areaOf, areaOfBox, areaShown, areasInside, areaTrail, fittedArea, followsIntoArea, hasInteriors, interiors, linkedArea, onFloorPlan, regionOf, regions } from './areas'
 import type { MapArea, Pin } from './game'
 
 const p = { east: 'x', north: 'z' } as const
@@ -31,6 +31,48 @@ describe('areaAt', () => {
     const [first, second] = [{ ...office, name: 'First' }, { ...office, name: 'Second' }]
     expect(areaAt([lake, first, second], p, at(20, -180))).toBe(first)
     expect(areaAt([lake, second, first], p, at(20, -180))).toBe(second)
+  })
+})
+
+describe('areaOf', () => {
+  // Winding River's dam is in a corner that the outlines give to the Ravine.
+  const ravine: MapArea = { ...lake, name: 'Ravine', scene: 'RavineTransitionZone' }
+  const river: MapArea = { ...railroad, name: 'Winding River', scene: 'DamRiverTransitionZoneB' }
+  const dam = at(900, 500)
+
+  it('is the one the game has the player in, wherever the outlines put them', () => {
+    expect(areaOf([ravine, river], p, { position: dam, scene: 'DamRiverTransitionZoneB' })).toBe(river)
+  })
+
+  it('goes by the outlines without a scene, or with one the map has no area for', () => {
+    expect(areaOf([ravine, river], p, { position: dam })).toBe(ravine)
+    expect(areaOf([ravine, river], p, { position: dam, scene: null })).toBe(ravine)
+    expect(areaOf([ravine, river], p, { position: dam, scene: 'MainMenu' })).toBe(ravine)
+    expect(areaOf([lake, railroad], p, { position: dam, scene: 'LakeRegion' })).toBe(lake)
+    expect(areaOf(undefined, p, { position: dam, scene: 'LakeRegion' })).toBeUndefined()
+  })
+
+  it('names the view after the player while they are in its middle', () => {
+    const player = { position: dam, scene: 'DamRiverTransitionZoneB' }
+    expect(areaShown([ravine, river], p, at(910, 510), player, 50)).toBe(river)
+    expect(areaShown([ravine, river], p, at(700, 500), player, 50)).toBe(ravine)
+    expect(areaShown([ravine, river], p, at(910, 510), null, 50)).toBe(ravine)
+    expect(areaShown([ravine, river], p, at(1150, 500), { position: at(1150, 500) }, 50)).toBe(river) // the nearest
+  })
+})
+
+describe('onFloorPlan', () => {
+  it('tells floor plans from the land and the empty sea between them', () => {
+    const inside = onFloorPlan(areas, p)
+    expect(inside(at(20, -180))).toBe(true)
+    expect(inside(at(200, -200))).toBe(true)
+    expect(inside(at(70, -180))).toBe(false) // between the two
+    expect(inside(at(500, 500))).toBe(false)
+  })
+
+  it('is nowhere on a map without any', () => {
+    expect(onFloorPlan([lake, railroad], p)(at(500, 500))).toBe(false)
+    expect(onFloorPlan(undefined, p)(at(20, -180))).toBe(false)
   })
 })
 

@@ -42,6 +42,9 @@ struct SceneEntry {
     offset: [f32; 2],
     #[serde(default)]
     rotation: f32,
+    /// Metres a region is raised on the map, so that its ground meets its neighbours'.
+    #[serde(default)]
+    lift: f32,
     /// `[min east, min north, max east, max north]` on the map: the scene's area.
     #[serde(default)]
     bounds: Option<[f32; 4]>,
@@ -109,7 +112,7 @@ impl Atlas {
                 name: e.name,
                 kind: e.kind,
                 region: e.region,
-                frame: MapFrame::new(e.rotation, e.offset),
+                frame: MapFrame::new(e.rotation, e.offset).lifted(e.lift),
                 bounds: e.bounds,
                 outline: e.outline.filter(|o| o.len() >= 3),
             })
@@ -180,7 +183,7 @@ mod tests {
     const JSON: &str = r#"{
         "scenes": {
             "LakeRegion": { "name": "Mystery Lake", "kind": "region", "offset": [0, 0], "rotation": 0, "bounds": [-1000, -1000, 1000, 1000] },
-            "TracksRegion": { "name": "Broken Railroad", "kind": "region", "offset": [4000, 0], "rotation": -90, "bounds": [3000, -1000, 5000, 1000] },
+            "TracksRegion": { "name": "Broken Railroad", "kind": "region", "offset": [4000, 0], "rotation": -90, "lift": -20, "bounds": [3000, -1000, 5000, 1000] },
             "CampOffice": { "name": "Camp Office", "kind": "interior", "region": "LakeRegion", "offset": [100, -1500], "rotation": 0, "bounds": [80, -1520, 120, -1480] },
             "LostCabin": { "name": "Lost cabin", "kind": "interior", "offset": [0, -3000], "rotation": 0 }
         }
@@ -212,9 +215,9 @@ mod tests {
     fn positions_go_onto_the_map_and_back() {
         let atlas = Atlas::parse(JSON).unwrap();
         let tracks = atlas.get(atlas.find("TracksRegion").unwrap());
-        // Turned a quarter clockwise: the scene's north is east on the map.
+        // Turned a quarter clockwise: the scene's north is east on the map; and 20 m down.
         let on_map = tracks.frame.to_map(Vec3::new(0.0, 12.0, 100.0));
-        assert!(near(on_map, Vec3::new(4100.0, 12.0, 0.0)));
+        assert!(near(on_map, Vec3::new(4100.0, -8.0, 0.0)));
         assert!(near(tracks.frame.direction_to_map(Vec3::new(0.0, 0.0, 1.0)), Vec3::new(1.0, 0.0, 0.0)));
         assert!(near(tracks.frame.to_world(on_map), Vec3::new(0.0, 12.0, 100.0)));
         let office = atlas.get(atlas.find("CampOffice").unwrap());

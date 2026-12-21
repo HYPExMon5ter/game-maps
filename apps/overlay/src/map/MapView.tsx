@@ -15,12 +15,12 @@ import { LiveMarkerFilter, markerLook, markerName, withoutAppPings } from '../li
 import { findMover } from '../lib/movers'
 import { resolveTracked } from '../lib/tracking'
 import { mapBounds, mapCenter, toLngLat, toWorld, zoomToFit, type Projection, type WorldBounds } from '../lib/projection'
-import { apart, areaAt, areaMiddle, areaNear, fittedArea, followsIntoArea, interiors, regions } from '../lib/areas'
+import { apart, areaAt, areaMiddle, areaNear, fittedArea, followsIntoArea, interiors, onFloorPlan, regions } from '../lib/areas'
 import { gameSettings } from '../settings/model'
 import { mapBearing, miniBearing } from '../lib/minimap'
 import { CREATURE_COLORS, creatureName, visibleCreatures } from '../lib/creatures'
 import { PING_MS, useSyncStore, type Ping } from '../lib/sync/sync'
-import type { Creature, Marker, PathInfo, Vec3, WorldLayer } from '../lib/protocol'
+import type { Creature, PathInfo, Vec3, WorldLayer } from '../lib/protocol'
 import { CLOUD_BACKGROUND } from '../lib/clouds'
 import { exploredAt, exploredIn, type Fog } from '../lib/fog'
 import { dropClouds, FogPainter } from '../lib/fogCanvas'
@@ -49,7 +49,7 @@ import { useModelsRest } from './modelsRest'
 import { waterOf } from './water3d'
 import { DOT_LAYERS } from './pinLayers'
 import { applyPinDisplay, AREA_FOG, AREA_NAMES, baseLayers, BIOME_TINT, buildStyle, CAVES_LAYER, FOG_LAYER, FOG_SHADE, insetBounds, LABEL_ZOOM, markPins, nameBiomes, paintFocus, pinLabelZoom, placeBiomeNames, raiseMarks, setMarks } from './style'
-import { cutHoles } from './terrainHoles'
+import { adaptTerrain } from './terrainShaders'
 import { hoverTip } from './tip'
 import { useSurfaceFlight } from './surfaceFly'
 import { mapZoom } from '../lib/projection'
@@ -178,12 +178,12 @@ function GameMapView({ variant, fitPadding = NO_PADDING }: Props) {
       // Tiles kept once out of view, in screenfuls. MapLibre's 5 hold 290 MB of graphics
       // memory on an ultrawide screen, which the game needs while the map is hidden too.
       maxTileCacheZoomLevels: full ? 2 : 1,
-      // Strips that hang from the edges of tiles, against cracks between near and far ones.
-      // There are none to see, and where the ground ends the strips would be (see `cutHoles`).
-      terrainSkirtLength: 'none',
+      // Strips that hang from the edges of tiles, against cracks between near and far ones
+      // (see `adaptTerrain`).
+      terrainSkirtLength: 'auto',
     })
     const gl = full && m.getCanvas().getContext('webgl2')
-    if (gl) cutHoles(gl)
+    if (gl) adaptTerrain(gl)
     m.touchZoomRotate.disableRotation()
     m.touchPitch.disable()
     m.keyboard.disable() // the overlay handles its own keys (M / Esc)
@@ -427,6 +427,7 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
   const pins = useMemo(() => selectAllPins({ gamePins, user: { ...EMPTY_USER_DATA, customPins }, friendPins }), [gamePins, customPins, friendPins])
   // The selected pin is left hidden here like any other: its own layer shows it.
   const hiddenByFog = usePinFog(false)
+  const inView = useMemo(() => pins.filter(drawnIn(relief, gameMap)), [pins, relief, gameMap])
 
   // Which pins are found: a change of state, not of the pins, so it costs the same for ten
   // thousand of them as for one.
@@ -448,13 +449,13 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
       return
     }
     if (!active || !game || !gameMap) return
-    const inputs = [game, gameMap, revision, relief, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog]
+    const inputs = [game, gameMap, revision, relief, inView, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog]
     const last = drawn.current?.map === map ? drawn.current : null
     // Coming back to a map that nothing has changed on.
     if (last && last.inputs.every((v, i) => v === inputs[i])) return
     let cancelled = false
     const categories = new Map(game.categories.map((c) => [c.id, c]))
-    const visible = shownPins(pins, categories, { hiddenCategories, shownCategories }, foundSet(leftOut ?? NOTHING_FOUND), {
+    const visible = shownPins(inView, categories, { hiddenCategories, shownCategories }, foundSet(leftOut ?? NOTHING_FOUND), {
       selected: null,
       showFound: leftOut === null,
       hiddenByFog,
@@ -495,10 +496,18 @@ function usePinsLayer(map: MlMap | null, active: boolean, relief: Relief | null)
     return () => {
       cancelled = true
     }
-  }, [map, active, game, gameMap, revision, relief, pins, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog])
+  }, [map, active, game, gameMap, revision, relief, inView, leftOut, hiddenCategories, shownCategories, viewLayer, hiddenByFog])
 }
 
 const NOTHING_FOUND: string[] = []
+
+/** Which of what's marked the map's view has a place for: the land in 3D has no floor plans, and
+ * what's on them would float over the empty sea they're laid out on. */
+function drawnIn(relief: Relief | null, map: GameMap | null): (mark: { position: Vec3 }) => boolean {
+  if (!relief || !map) return () => true
+  const elsewhere = onFloorPlan(map.areas, map.projection)
+  return (mark) => !elsewhere(mark.position)
+}
 
 /** Selected and tracked pins stay visible, even if their category is filtered out. */
 function useSelectedPinLayer(map: MlMap | null, relief: Relief | null) {
@@ -519,7 +528,7 @@ function useSelectedPinLayer(map: MlMap | null, relief: Relief | null) {
       if (!id) return []
       const pin = pinById(gamePins, id) ?? pinById(customPins, id) ?? pinById(friendPins, id)
       return pin ? [pin] : []
-    })
+    }).filter(drawnIn(relief, gameMap))
     let cancelled = false
     const features = focused.map(async (pin) => {
       const cat = game.categories.find((c) => c.id === pin.category)
@@ -585,8 +594,9 @@ function useLiveMarkers(map: MlMap | null, relief: Relief | null) {
     let last: string | null = null
     let cancelled = false
     let seq = 0
+    const inView = drawnIn(relief, gameMap)
     const apply = () => {
-      const markers: Marker[] = useStore.getState().snapshot?.markers ?? []
+      const markers = (useStore.getState().snapshot?.markers ?? []).filter(inView)
       const visible = shown ? withoutAppPings(filter.visible(markers, selectedId, trackedId), useSyncStore.getState().pings, game.unitsPerMeter) : markers.filter((m) => m.kind !== 'companion' && (m.id === trackedId || m.id === selectedId))
       const looks = visible.map((m) => markerLook(m, game.markerArt))
       const key = visible.map((m, i) => `${m.id}:${looks[i].icon}:${looks[i].color}:${m.label}:${m.translate_label}:${m.kind}:${m.position[gameMap.projection.east].toFixed(1)},${m.position[gameMap.projection.north].toFixed(1)},${relief?.above(m.position).toFixed(1)}`).join('|')
@@ -1342,7 +1352,7 @@ function addRelief(map: MlMap, p: Projection, terrain: TerrainInfo, ground: Grou
     drape(GROUND, ground.pictures)
     if (ground.detail) drape(GROUND_DETAIL, ground.detail)
     for (const layer of pictures) map.setLayoutProperty(layer, 'visibility', 'none')
-    // Where there's no ground there's nothing (see `cutHoles`): the canvas has the colour.
+    // Where there's no ground there's nothing (see `adaptTerrain`): the canvas has the colour.
     map.setPaintProperty('background', 'background-opacity', 0)
   }
   // Over everything draped on the terrain, which is drawn in one go, and under the pins.
